@@ -1,6 +1,12 @@
 const requests = globalThis.mapiHydraRequests ??= new Map();
 let isolateId;
 let isolateInvocation = 0;
+const diagnosticPaths = new Set([
+  "/.well-known/openid-configuration", "/.well-known/jwks.json", "/oauth2/auth", "/oauth2/token",
+  "/phase0/fence", "/mapi/bind-code", "/mapi/admin-session-next", "/mapi/admin-session-page",
+  "/admin/oauth2/auth/requests/login", "/admin/oauth2/auth/requests/login/accept",
+  "/admin/oauth2/auth/requests/consent", "/admin/oauth2/auth/requests/consent/accept",
+]);
 
 // Go's syscall/js callbacks may settle after a request-scoped instance exits
 // (for example when a closing socket rejects a pending read). Do not resume a
@@ -31,6 +37,11 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
   let completed = false;
   let phase = "instantiate";
   let responseStatus = null;
+  let transportFailure = null;
+  const transportOperation = async (kind, operation) => {
+    try { return await operation(); }
+    catch (error) { transportFailure ??= kind; throw error; }
+  };
   const sampleMemory = () => {
     peakWasmBytes = Math.max(peakWasmBytes, instance?.exports.mem?.buffer.byteLength ?? 0);
   };
@@ -53,9 +64,10 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
     checkpoint: fence?.checkpoint ?? (async () => {}),
     async dial(requestedHost, requestedPort, timeout) {
       if (requestedHost !== hostname || requestedPort !== port) {
+        transportFailure ??= "target_denied";
         throw new Error("Postgres target outside the selected binding");
       }
-      const transport = dial(hostname, Number(port));
+      const transport = await transportOperation("connect", () => dial(hostname, Number(port)));
       let closed = false;
       function close() {
         if (closed) return;
@@ -64,19 +76,19 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
         void Promise.resolve(transport.close()).catch(() => {});
       }
       closeSockets.add(close);
-      await deadline(transport.opened, timeout, close);
+      await transportOperation("connect", () => deadline(transport.opened, timeout, close));
       const reader = transport.readable.getReader();
       const writer = transport.writable.getWriter();
       return {
         read(timeoutMs) {
           sampleMemory();
           socketReads++;
-          return deadline(reader.read(), timeoutMs, close);
+          return transportOperation("read", () => deadline(reader.read(), timeoutMs, close));
         },
         write(bytes, timeoutMs) {
           sampleMemory();
           socketWrites++;
-          return deadline(writer.write(bytes), timeoutMs, close);
+          return transportOperation("write", () => deadline(writer.write(bytes), timeoutMs, close));
         },
         close,
       };
@@ -116,9 +128,10 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
       completed,
       phase,
       responseStatus,
+      transportFailure,
       isolateId,
       isolateInvocation: invocation,
-      path: input.path.split("?")[0],
+      path: diagnosticPaths.has(input.path.split("?")[0]) ? input.path.split("?")[0] : "other",
       grantType: ["authorization_code", "refresh_token", "client_credentials"].includes(grantType) ? grantType : null,
       elapsedMs: performance.now() - started,
       peakWasmBytes,

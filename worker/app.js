@@ -31,6 +31,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const rejected = Symbol("transaction rejected");
 const noStore = { "cache-control": "no-store" };
+const hydraCompletionRetentionMs = 90 * 24 * 60 * 60 * 1000;
+const hydraCompletionAgeSchema = "CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion_age (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, completed_at INTEGER NOT NULL, PRIMARY KEY (project_id, kind, target, epoch), FOREIGN KEY (project_id, kind, target, epoch) REFERENCES mapi_hydra_admin_completion (project_id, kind, target, epoch) ON DELETE CASCADE)";
 
 // Different upstream stages depend on whether the identifier exists. Keep
 // their failures indistinguishable until an equal-work admission design is
@@ -774,7 +776,7 @@ export class NextgenApplication extends DurableObject {
     } catch (error) {
       this.#sampleWasmMemory();
       const fatal = this.#wasmDiagnostic.match(/(?:^|\n)fatal error: ([^\n]+)/)?.[1];
-      if (fatal) console.error("Go/Wasm runtime:", fatal);
+      if (fatal) console.error("Go/Wasm runtime: fatal error");
       if (this.env.MAPI_LOCAL_TEST === "1" && this.#wasmDiagnostic) {
         console.error("Go/Wasm diagnostic:", this.#wasmDiagnostic.slice(0, 1400));
       }
@@ -947,9 +949,8 @@ export class NextgenApplication extends DurableObject {
     });
   }
 
-  // Old recovery eras can never become current again. Preserve every marker
-  // in the current era, and bound each authorized maintenance call to one
-  // page. No user IDs or cursors leave the owner object.
+  // Preserve current-era markers for at least 90 days; older eras can never
+  // become current again. Each authorized call scans one bounded page.
   hydraAdminPrune(secret, route) {
     if (this.env.MAPI_HYDRA_ENABLED !== "1" || !this.env.MAPI_OPERATOR_TOKEN ||
         !sameKey(secret, this.env.MAPI_OPERATOR_TOKEN) || this.env.HYDRA_ISSUER !== `${route?.origin}/oauth/${route?.projectId}`) throw new Error("Administrative retention denied");
@@ -960,24 +961,46 @@ export class NextgenApplication extends DurableObject {
       return this.ctx.storage.transactionSync(() => {
         if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
         const sql = this.ctx.storage.sql;
-        if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_hydra_admin_completion'").toArray().length) return { scanned: 0, deleted: 0, done: true };
+        if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_hydra_admin_completion'").toArray().length) return { scanned: 0, deleted: 0, initialized: 0, done: true };
         const epoch = sql.exec("SELECT epoch FROM mapi_recovery_epoch").one().epoch;
         if (typeof epoch !== "string" || !epoch || new TextEncoder().encode(epoch).length > 128) throw new Error("Invalid recovery epoch");
+        const now = Date.now();
+        if (!Number.isSafeInteger(now) || now <= hydraCompletionRetentionMs) throw new Error("Invalid retention clock");
+        sql.exec(hydraCompletionAgeSchema);
         sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_retention (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), cursor INTEGER NOT NULL, epoch TEXT NOT NULL DEFAULT '')");
         if (!sql.exec("PRAGMA table_info(mapi_hydra_admin_retention)").toArray().some(column => column.name === "epoch")) sql.exec("ALTER TABLE mapi_hydra_admin_retention ADD COLUMN epoch TEXT NOT NULL DEFAULT ''");
         sql.exec("INSERT OR IGNORE INTO mapi_hydra_admin_retention (singleton, cursor, epoch) VALUES (1, 0, ?)", epoch);
         const checkpoint = sql.exec("SELECT cursor, epoch FROM mapi_hydra_admin_retention WHERE singleton = 1").one();
         const cursor = checkpoint.epoch === epoch ? checkpoint.cursor : 0;
         if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error("Invalid retention cursor");
-        const rows = sql.exec("SELECT rowid AS id, CASE WHEN length(CAST(epoch AS BLOB)) <= 128 THEN epoch END AS epoch FROM mapi_hydra_admin_completion WHERE rowid > ? ORDER BY rowid LIMIT 64", cursor).toArray();
-        let deleted = 0;
+        const rows = sql.exec(`SELECT c.rowid AS id,
+          CASE WHEN length(CAST(c.project_id AS BLOB)) <= 128 THEN c.project_id END AS project_id,
+          CASE WHEN length(CAST(c.kind AS BLOB)) <= 16 THEN c.kind END AS kind,
+          CASE WHEN length(CAST(c.target AS BLOB)) <= 128 THEN c.target END AS target,
+          CASE WHEN length(CAST(c.epoch AS BLOB)) <= 128 THEN c.epoch END AS epoch,
+          CASE WHEN a.completed_at IS NULL THEN NULL WHEN typeof(a.completed_at) = 'integer' THEN a.completed_at ELSE -1 END AS completed_at
+          FROM mapi_hydra_admin_completion c LEFT JOIN mapi_hydra_admin_completion_age a
+          ON a.project_id = c.project_id AND a.kind = c.kind AND a.target = c.target AND a.epoch = c.epoch
+          WHERE c.rowid > ? ORDER BY c.rowid LIMIT 64`, cursor).toArray();
+        let deleted = 0, initialized = 0;
         for (const row of rows) {
-          if (!Number.isSafeInteger(row.id) || row.id < 1 || typeof row.epoch !== "string" || !row.epoch) throw new Error("Invalid completion record");
-          if (row.epoch !== epoch) { sql.exec("DELETE FROM mapi_hydra_admin_completion WHERE rowid = ? AND epoch = ?", row.id, row.epoch); deleted++; }
+          if (!Number.isSafeInteger(row.id) || row.id < 1 || row.project_id !== route.projectId || !["user", "session"].includes(row.kind) ||
+              typeof row.target !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(row.target) || typeof row.epoch !== "string" || !row.epoch) throw new Error("Invalid completion record");
+          if (row.completed_at !== null && (!Number.isSafeInteger(row.completed_at) || row.completed_at < 0)) throw new Error("Invalid completion timestamp");
+          if (row.epoch !== epoch || (row.completed_at !== null && row.completed_at <= now - hydraCompletionRetentionMs)) {
+            sql.exec("DELETE FROM mapi_hydra_admin_completion_age WHERE project_id = ? AND kind = ? AND target = ? AND epoch = ?", row.project_id, row.kind, row.target, row.epoch);
+            sql.exec("DELETE FROM mapi_hydra_admin_completion WHERE rowid = ? AND epoch = ?", row.id, row.epoch);
+            deleted++;
+          } else if (row.completed_at === null) {
+            // Older builds did not record completion time. Start their window
+            // now instead of guessing when the deletion completed.
+            sql.exec("INSERT INTO mapi_hydra_admin_completion_age VALUES (?, ?, ?, ?, ?)", row.project_id, row.kind, row.target, row.epoch, now);
+            initialized++;
+          }
         }
         const done = rows.length < 64;
         sql.exec("UPDATE mapi_hydra_admin_retention SET cursor = ?, epoch = ? WHERE singleton = 1", done ? 0 : rows.at(-1).id, epoch);
-        return { scanned: rows.length, deleted, done };
+        return { scanned: rows.length, deleted, initialized, done };
       });
     });
   }
@@ -1041,7 +1064,9 @@ export class NextgenApplication extends DurableObject {
           if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
           const epoch = this.ctx.storage.sql.exec("SELECT epoch FROM mapi_recovery_epoch").one().epoch;
           this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (project_id, kind, target, epoch))");
+          this.ctx.storage.sql.exec(hydraCompletionAgeSchema);
           this.ctx.storage.sql.exec("INSERT OR IGNORE INTO mapi_hydra_admin_completion VALUES (?, ?, ?, ?)", route.projectId, kind, target, epoch);
+          this.ctx.storage.sql.exec("INSERT OR IGNORE INTO mapi_hydra_admin_completion_age VALUES (?, ?, ?, ?, ?)", route.projectId, kind, target, epoch, Date.now());
           this.ctx.storage.sql.exec("DELETE FROM mapi_hydra_admin_job WHERE singleton = 1 AND job_id = ?", jobId);
         });
         return { done: true };
@@ -1532,7 +1557,7 @@ export default {
         await registry.activate(origin, reserved.object_name, result.projectId);
         return Response.json({ projectId: result.projectId, origin }, { headers: noStore });
       } catch (error) {
-        console.error("Project initialization failed", error.code ?? "internal error");
+        console.error("Project initialization failed");
         return new Response(null, { status: 503, headers: noStore });
       }
     }
@@ -1715,7 +1740,7 @@ export default {
           await registry.activate(route.origin, route.object_name, result.projectId);
           return Response.json(result, { headers: { "cache-control": "no-store" } });
         } catch (error) {
-          console.error("Project initialization failed", String(error));
+          console.error("Project initialization failed");
           return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
         }
       }
@@ -1731,7 +1756,7 @@ export default {
         } catch (error) {
           if (!(await ownerRouteStillAvailable(registry, object, route, ownerRoute))) return new Response(null, { status: 503, headers: noStore });
           if (error.code === "user.already_exists") return new Response(null, { status: 409, headers: noStore });
-          console.error("User creation failed", error.code ?? "internal error");
+          console.error("User creation failed");
           return new Response(null, { status: 400, headers: noStore });
         }
       }

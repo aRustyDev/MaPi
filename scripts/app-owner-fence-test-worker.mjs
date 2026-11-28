@@ -74,6 +74,14 @@ export class AppOwnerFenceTest extends NextgenApplication {
   retentionCountsForTest() {
     return this.ctx.storage.sql.exec("SELECT epoch, COUNT(*) AS count FROM mapi_hydra_admin_completion GROUP BY epoch ORDER BY epoch").toArray();
   }
+  setCompletionAgeForTest(project, target, elapsedMs) {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO mapi_hydra_admin_completion_age VALUES (?, 'session', ?, '0', ?)", project, target, Date.now() - elapsedMs);
+  }
+  setCompletionTimestampForTest(project, target, value) { this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_completion_age SET completed_at=? WHERE project_id=? AND kind='session' AND target=? AND epoch='0'", value, project, target); }
+  completionAgeForTest(project, target) {
+    return this.ctx.storage.sql.exec("SELECT a.completed_at FROM mapi_hydra_admin_completion c LEFT JOIN mapi_hydra_admin_completion_age a ON a.project_id=c.project_id AND a.kind=c.kind AND a.target=c.target AND a.epoch=c.epoch WHERE c.project_id=? AND c.kind='session' AND c.target=? AND c.epoch='0'", project, target).toArray()[0] ?? null;
+  }
+  addLegacyCompletionForTest(project) { this.ctx.storage.sql.exec("INSERT INTO mapi_hydra_admin_completion VALUES (?, 'session', 'sess_legacy_age_test', '0')", project); }
   seedLegacyRetentionCursorForTest() {
     this.ctx.storage.sql.exec("CREATE TABLE mapi_hydra_admin_retention (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), cursor INTEGER NOT NULL)");
     this.ctx.storage.sql.exec("INSERT INTO mapi_hydra_admin_retention VALUES (1, 1000000)");
@@ -313,6 +321,41 @@ export default {
         const afterRetention = await owner.retentionCountsForTest();
         if (!retentionDone || afterRetention.some(row => row.epoch !== '0') || afterRetention.find(row => row.epoch === '0')?.count !== currentRecords ||
             !(await owner.hydraAdminBegin(token, "session", first.session_id, route)).done) throw Error("Retention removed current markers or failed to resume");
+        await owner.setCompletionAgeForTest(projectId, first.session_id, 91 * 24 * 60 * 60 * 1000);
+        await owner.setCompletionAgeForTest(projectId, "sess_retention_1", 89 * 24 * 60 * 60 * 1000);
+        await owner.addLegacyCompletionForTest(projectId);
+        let policyDone = false, initialized = 0;
+        for (let i = 0; i < 8 && !policyDone; i++) {
+          const page = await owner.hydraAdminPrune(token, route);
+          if (page.scanned > 64 || page.deleted > page.scanned) throw Error("Policy cleanup exceeded its bound");
+          initialized += page.initialized; policyDone = page.done;
+        }
+        if (!policyDone || initialized < 1 || await owner.completionAgeForTest(projectId, first.session_id) !== null ||
+            !await owner.completionAgeForTest(projectId, "sess_retention_1") || !await owner.completionAgeForTest(projectId, "sess_legacy_age_test")) throw Error("Current-epoch retention policy failed");
+        const expiredRetry = await owner.hydraAdminBegin(token, "session", first.session_id, route);
+        if (!expiredRetry.jobId || expiredRetry.done) throw Error("Expired completion was not retried");
+        let retryDone = false;
+        for (let i = 0; i < 5 && !retryDone; i++) retryDone = (await owner.hydraAdminAdvance(token, "session", first.session_id, expiredRetry.jobId, route)).done;
+        if (!retryDone || !(await owner.hydraAdminBegin(token, "session", first.session_id, route)).done) throw Error("Expired completion retry did not complete idempotently");
+        for (const invalid of [-1, 1.5, "x".repeat(100000)]) {
+          await owner.setCompletionTimestampForTest(projectId, "sess_legacy_age_test", invalid);
+          const beforeBadTimestamp = JSON.stringify(await owner.retentionCountsForTest());
+          let timestampRejected = false;
+          for (let i = 0; i < 8; i++) { try { if ((await owner.hydraAdminPrune(token, route)).done) break; } catch { timestampRejected = true; break; } }
+          if (!timestampRejected || JSON.stringify(await owner.retentionCountsForTest()) !== beforeBadTimestamp) throw Error("Malformed completion timestamp was accepted");
+        }
+        await owner.setCompletionAgeForTest(projectId, "sess_legacy_age_test", 0);
+        const largeHistory = Array.from({length: 256}, (_, i) => `sess_large_${String(i).padStart(4, '0')}`);
+        await owner.configureAdminFence(largeHistory, true);
+        const largeJob = await owner.hydraAdminBegin(token, "user", "user_large_synthetic", route);
+        let largeDone = false, largeCalls = 0, observedFailure = false;
+        while (!largeDone && largeCalls++ < 80) {
+          try { largeDone = (await owner.hydraAdminAdvance(token, "user", "user_large_synthetic", largeJob.jobId, route)).done; }
+          catch { if (observedFailure) throw Error("Large deletion failed twice"); observedFailure = true; }
+          if (largeCalls === 32 && !await other.hydraSessionValid({ userId: otherIdentity.user_id, sessionId: otherIdentity.session_id }, otherRoute)) throw Error("Large deletion affected another project");
+        }
+        if (!largeDone || !observedFailure || (await owner.adminPageCalls()) !== 66) throw Error(`Large deletion failed to resume bounded history pages: done=${largeDone}, failure=${observedFailure}, pages=${await owner.adminPageCalls()}`);
+        for (const id of largeHistory) if (!await owner.administrativeFenceClosed(id)) throw Error("Large deletion omitted a historical session");
       } else if (await owner.hydraSessionValid(identity, route)) throw Error("Disabled Hydra session check accepted");
       const beforeStaleAuth = await owner.testCounts();
       const beforeStaleEffects = JSON.stringify(await owner.fenceSideEffects());

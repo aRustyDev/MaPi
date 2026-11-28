@@ -5,11 +5,16 @@ export class RetentionFixture extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (project_id, kind, target, epoch))');
+    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion_age (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, completed_at INTEGER NOT NULL, PRIMARY KEY (project_id, kind, target, epoch), FOREIGN KEY (project_id, kind, target, epoch) REFERENCES mapi_hydra_admin_completion (project_id, kind, target, epoch) ON DELETE CASCADE)');
   }
   seed(start, count) {
     if (!Number.isInteger(start) || !Number.isInteger(count) || count < 1 || count > 1000) throw Error('invalid synthetic batch');
     this.ctx.storage.transactionSync(() => {
-      for (let i = start; i < start + count; i++) this.ctx.storage.sql.exec('INSERT INTO mapi_hydra_admin_completion VALUES (?, ?, ?, ?)', 'proj_00000000000000000000000000', i % 2 ? 'session' : 'user', `${i % 2 ? 'sess' : 'user'}_${String(i).padStart(26, '0')}`, '0');
+      for (let i = start; i < start + count; i++) {
+        const values = ['proj_00000000000000000000000000', i % 2 ? 'session' : 'user', `${i % 2 ? 'sess' : 'user'}_${String(i).padStart(26, '0')}`, '0'];
+        this.ctx.storage.sql.exec('INSERT INTO mapi_hydra_admin_completion VALUES (?, ?, ?, ?)', ...values);
+        this.ctx.storage.sql.exec('INSERT INTO mapi_hydra_admin_completion_age VALUES (?, ?, ?, ?, ?)', ...values, 1700000000000);
+      }
     });
   }
   stats() {
