@@ -5,6 +5,7 @@ import { SessionFence } from '../experiments/hydra-phase0/session-fence.mjs';
 import { hydraFenceName } from '../worker/hydra-fence-key.js';
 import { recoveryInventoryPayload, recoveryInventoryCommitment, recoveryReceiptPayload } from '../worker/recovery-rp-evidence.js';
 import { RecoveryCoordinator } from '../worker/recovery-coordinator.js';
+import { recoveryBookmarkDigest } from '../worker/recovery-restore.js';
 
 // Dedicated, disposable namespace only. Never deploy as an application Worker.
 export class ProofOwner extends NextgenApplication {
@@ -17,7 +18,8 @@ export class ProofOwner extends NextgenApplication {
         return Array.from({length:256}, (_,i) => `sess_large_${String(i).padStart(4,'0')}`).filter(id => id > cursor).slice(0,4);
       },
     };
-    super(ctx, {...env, MAPI_HYDRA_ENABLED:'1', HYDRA_ISSUER_WORKER:engine});
+    const restoreAuthority={storeUndo:request=>env.PROJECT_REGISTRY.getByName('projects').storeUndoProof(request)};
+    super(ctx, {...env, MAPI_HYDRA_ENABLED:'1', HYDRA_ISSUER_WORKER:engine,RECOVERY_RESTORE_AUTHORITY:restoreAuthority});
   }
   configureLarge(route) { this.env.HYDRA_ISSUER = `${route.origin}/oauth/${route.projectId}`; }
   async bookmark() { await this.ctx.storage.sync(); return this.ctx.storage.getCurrentBookmark(); }
@@ -36,15 +38,27 @@ export class ProofOwner extends NextgenApplication {
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofRegistry extends ProjectRegistry {
+  constructor(ctx,env){const credentials={enabled:false},release={enabled:false};super(ctx,{...env,RECOVERY_RELEASE_AUTHORITY:{async verifyReopen(request){return {...request,rpBarriersHeld:release.enabled,credentialsVerified:release.enabled,epochDeployed:release.enabled,writersDrained:release.enabled,cutoverAuthorized:release.enabled,expiresAt:Date.now()+30000};}},RECOVERY_CREDENTIAL_AUTHORITY:{async verifyReconciliation(request){return {...request,storedCredentialsInvalidated:credentials.enabled,legacyCredentialsHandled:credentials.enabled,issuerGrantsReconciled:credentials.enabled,clientSecretsReconciled:credentials.enabled,replayStateReconciled:credentials.enabled,independentSourceVerified:credentials.enabled,inventoryDigest:'b'.repeat(64),evidenceDigest:'c'.repeat(64),expiresAt:Date.now()+30000};}},RECOVERY_RESTORE_AUTHORITY:{async verifyApplied(request){
+    const undo=await ctx.storage.get('synthetic-undo'), owner=env.NEXTGEN_APPLICATION.getByName('primary');
+    const valid=typeof undo==='string' && await owner.sessionCount(request.projectId)===1;
+    return {...request,undoDigest:valid?await recoveryBookmarkDigest(undo):'',evidenceDigest:'a'.repeat(64),restoredSnapshotVerified:valid,ownerIdentityVerified:valid,undoStored:valid,writersDrained:valid,expiresAt:Date.now()+30000};
+  }}});this.testCredentialAuthority=credentials;this.testReleaseAuthority=release;}
+  credentialAuthorityForTest(enabled){this.testCredentialAuthority.enabled=enabled;}
+  releaseAuthorityForTest(enabled){this.testReleaseAuthority.enabled=enabled;}
+  routeTriggerForTest(enabled){if(enabled)this.ctx.storage.sql.exec('CREATE TRIGGER mapi_test_route_trigger AFTER UPDATE ON project_routes BEGIN SELECT 1; END');else this.ctx.storage.sql.exec('DROP TRIGGER mapi_test_route_trigger');}
   configureEvidenceForTest(issuer,key) { this.env.HYDRA_ISSUER=issuer; this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED='1'; this.env.MAPI_RECOVERY_RP_INVENTORY_KEY=JSON.stringify(key); }
   securityForTest(project) { return this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_security_context WHERE project_id=?',project).one(); }
+  async storeUndoProof(request) { await this.ctx.storage.put('synthetic-undo',request.undoBookmark); await this.ctx.storage.sync(); return {nonce:request.nonce,undoDigest:request.undoDigest,stored:true}; }
+  evictProof(){this.ctx.abort('synthetic registry restart');}
+  async productionArchiveBlocked(projectId){const old=this.env.MAPI_LOCAL_TEST;try{this.env.MAPI_LOCAL_TEST='0';try{await this.archiveStagingRecoveryCheckpoint(this.env.MAPI_RELOCATION_CONTROL_TOKEN,projectId,'proof-recovery')}catch{return true}return false}finally{this.env.MAPI_LOCAL_TEST=old}}
+  async productionReopenBlocked(projectId){const old=this.env.MAPI_LOCAL_TEST;try{this.env.MAPI_LOCAL_TEST='0';try{await this.prepareStagingRecoveryReopen(this.env.MAPI_RELOCATION_CONTROL_TOKEN,projectId,'proof-recovery')}catch{return true}return false}finally{this.env.MAPI_LOCAL_TEST=old}}
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofFence extends SessionFence {
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofCoordinator extends RecoveryCoordinator {
-  constructor(ctx,env) { super(ctx,{...env,MAPI_RECOVERY_EXECUTOR_PREPARE_ENABLED:'1',RECOVERY_PRECONDITION_AUTHORITY:{async verifyPreparation(request){return {...request,writersDrained:true,inventoryLocked:true,backupVerified:true,expiresAt:Date.now()+30000};}}}); }
+  constructor(ctx,env) { super(ctx,{...env,MAPI_RECOVERY_EXECUTOR_PREPARE_ENABLED:'1',RECOVERY_PRECONDITION_AUTHORITY:{async verifyPreparation(request){return {...request,writersDrained:true,inventoryLocked:true,backupVerified:true,expiresAt:Date.now()+30000};}},RECOVERY_RESTORE_AUTHORITY:{async verifyRestore(request){return {...request,bookmarkVerified:true,epochDeployed:true,writersDrained:true,expiresAt:Date.now()+30000};}}}); }
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofController extends DurableObject {
@@ -87,15 +101,21 @@ export class ProofController extends DurableObject {
     await registry.configureEvidenceForTest(issuer,rootPublic);
     const proof=await registry.recordRecoveryRPEvidence(this.env.MAPI_RELOCATION_CONTROL_TOKEN,projectId,'proof-recovery',{inventory,signature:await sign(root.privateKey,recoveryInventoryPayload(context,inventory)),receipts:[receipt]});
     if(proof.inventoryDigest!==digest)throw Error('synthetic RP evidence mismatch');
-    await this.ctx.storage.put('state', {projectId,otherId,route,otherRoute,sessionId,names,bookmark,admitted,rootPublic,digest});
+    await this.ctx.storage.put('state', {projectId,otherId,route,otherRoute,sessionId,sessionCookie:session.cookie,names,bookmark,admitted,rootPublic,digest});
     return {objectId:this.env.NEXTGEN_APPLICATION.idFromName('primary').toString(),epoch:'proof-epoch'};
   }
   async verify() {
     const s = await this.ctx.storage.get('state'); if (!s?.bookmark) throw Error('proof preparation incomplete');
     let a = this.env.NEXTGEN_APPLICATION.getByName('primary'); const b = this.env.NEXTGEN_APPLICATION.getByName('other');
-    const registry = this.env.PROJECT_REGISTRY.getByName('projects');
-    try { await a.restoreProof(s.bookmark); } catch {} a = this.env.NEXTGEN_APPLICATION.getByName('primary');
+    let registry = this.env.PROJECT_REGISTRY.getByName('projects');
+    const coordinator=this.env.PROOF_COORDINATOR.getByName('coordinator');
+    const restored=await coordinator.restoreStaging(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery',s.bookmark);
+    if(restored.phase!=='scheduled'||restored.ambiguous) throw Error('hosted restore was not journaled');
+    const retry=await coordinator.restoreStaging(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery',s.bookmark);
+    if(retry.phase!=='scheduled'||retry.ambiguous) throw Error('restore retry rescheduled the bookmark');
+    a = this.env.NEXTGEN_APPLICATION.getByName('primary');
     if (await a.sessionCount(s.projectId) !== 1) throw Error('hosted restore did not resurrect session');
+    if(!(await registry.verifyStagingRecoveryApplied(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')).verified)throw Error('hosted restore was not independently verified');
     let rejected = false; try { await a.login('a@example.test','Synthetic-password-123!','127.0.0.1',s.route); } catch { rejected = true; }
     if (!rejected) throw Error('restored owner accepted stale route');
     const fa = this.env.PROOF_FENCES.getByName(s.names[0]), fb = this.env.PROOF_FENCES.getByName(s.names[1]);
@@ -106,9 +126,45 @@ export class ProofController extends DurableObject {
     if ((await registry.assertRecoveryRPEvidence(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')).inventoryDigest!==s.digest) throw Error('independent RP evidence did not survive hosted restore');
     if (!await a.verifyProductionGate(s.projectId)) throw Error('production recovery gate was bypassed');
     let step; do { step = await a.stageRecoveryScopes(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery'); } while (!step.done);
+    let refused=false;try{await registry.archiveStagingRecoveryCheckpoint(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')}catch{refused=true}if(!refused)throw Error('unfinished recovery checkpoint was archived');
     let done = false; for (let i=0;i<100;i++) { step = await a.advanceRecoveryInvalidation(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery'); if(step.done) { done=true; break; } }
     if (!done || await a.sessionCount(s.projectId) !== 0 || (await registry.resolve(s.route.origin)).state !== 'recovering') throw Error('invalidation failed or route reopened');
-    return {restoredSession:true, staleRouteDenied:true, closedFencePreserved:true, heldReleaseDenied:true, otherProjectActive:true, syntheticRPEvidenceSurvived:true, productionInvalidationBlocked:true, invalidated:true, routeStillRecovering:true};
+    if(!await registry.productionArchiveBlocked(s.projectId))throw Error('production checkpoint archive was enabled');
+    const archived=await registry.archiveStagingRecoveryCheckpoint(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery');
+    if(JSON.stringify(archived)!==JSON.stringify(await registry.archiveStagingRecoveryCheckpoint(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')))throw Error('checkpoint archive retry changed');
+    try{await registry.evictProof()}catch{}registry=this.env.PROJECT_REGISTRY.getByName('projects');
+    if(JSON.stringify(archived)!==JSON.stringify(await registry.archiveStagingRecoveryCheckpoint(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')) || !(await a.advanceRecoveryInvalidation(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')).done)throw Error('checkpoint archive did not survive restart');
+    let rejectedCredentials=false;try{await coordinator.reconcileStaging(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')}catch{rejectedCredentials=true}if(!rejectedCredentials)throw Error('missing credential reconciliation was accepted');
+    await registry.credentialAuthorityForTest(true);
+    const reconciliation=await coordinator.reconcileStaging(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery');
+    if(reconciliation.phase!=='credentials-reconciled'||(await registry.resolve(s.route.origin)).state!=='recovering')throw Error('synthetic credential reconciliation failed');
+    await registry.configureEvidenceForTest(`${s.route.origin}/oauth/${s.projectId}`,s.rootPublic);
+    if(!await registry.productionReopenBlocked(s.projectId))throw Error('production reopening was enabled');
+    let releaseDenied=false;try{await coordinator.reopenStaging(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')}catch{releaseDenied=true}if(!releaseDenied)throw Error('unverified reopening was accepted');
+    await registry.releaseAuthorityForTest(true);
+    await registry.prepareStagingRecoveryReopen(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery');
+    await a.activateStagingRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery');
+    const newRoute={...s.route,generation:s.route.generation+1};
+    if((await registry.resolve(s.route.origin)).state!=='recovering')throw Error('owner activation reopened route before registry commit');
+    let blocked=false;try{await a.login('a@example.test','Synthetic-password-123!','127.0.0.3',newRoute)}catch{blocked=true}if(!blocked)throw Error('owner served before atomic route cutover');
+    try{await a.evict()}catch{}a=this.env.NEXTGEN_APPLICATION.getByName('primary');
+    await registry.releaseAuthorityForTest(false);
+    let finalDenied=false;try{await registry.finalizeStagingRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')}catch{finalDenied=true}
+    if(!finalDenied||(await registry.resolve(s.route.origin)).state!=='recovering')throw Error('lost release authority reopened route');
+    await registry.releaseAuthorityForTest(true);
+    await registry.routeTriggerForTest(true);let triggerDenied=false;try{await registry.finalizeStagingRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')}catch{triggerDenied=true}
+    if(!triggerDenied||(await registry.resolve(s.route.origin)).state!=='recovering')throw Error('recovery route trigger bypassed atomic cutover');
+    await registry.routeTriggerForTest(false);
+    const attempts=await Promise.allSettled([registry.finalizeStagingRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery'),registry.finalizeStagingRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')]);
+    const reopened=attempts.find(item=>item.status==='fulfilled')?.value;
+    if(!reopened?.done||reopened.generation!==2||(await registry.resolve(s.route.origin)).state!=='active')throw Error('atomic recovery reopening failed');
+    if((await a.session(s.sessionCookie,'read','',newRoute)).status!==401)throw Error('restored session survived reopening');
+    if((await a.login('a@example.test','Synthetic-password-123!','127.0.0.4',newRoute)).status!==200)throw Error('new session failed after reopening');
+    let staleDenied=false;try{await a.login('a@example.test','Synthetic-password-123!','127.0.0.5',s.route)}catch{staleDenied=true}if(!staleDenied)throw Error('old route became active');
+    if(!(await coordinator.reopenStaging(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')).done)throw Error('completed reopen retry failed');
+    try{await registry.evictProof()}catch{}registry=this.env.PROJECT_REGISTRY.getByName('projects');
+    if(!(await registry.stagingRecoveryCompletion(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')).done||(await registry.resolve(s.otherRoute.origin)).state!=='active')throw Error('recovery completion did not survive registry restart');
+    return {restoredSession:true,restoreJournaled:true,restoreRetryDidNotRepeat:true,staleRouteDenied:true, closedFencePreserved:true, heldReleaseDenied:true, otherProjectActive:true, syntheticRPEvidenceSurvived:true, productionInvalidationBlocked:true, invalidated:true,checkpointArchived:true,syntheticCredentialReconciliation:true,productionReopenBlocked:true,stagingReopenAtomic:true,oldSessionDenied:true,newSessionUsable:true};
   }
   async largeDeletion() {
     const s = await this.ctx.storage.get('state'); if (!s?.otherRoute) throw Error('proof preparation incomplete');

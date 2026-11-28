@@ -3,7 +3,15 @@ import { ProjectRegistry as BaseRegistry } from '../worker/registry.js';
 import { RecoveryCoordinator } from '../worker/recovery-coordinator.js';
 export { NextgenApplication };
 export class ProjectRegistry extends BaseRegistry {
+  constructor(ctx,env){
+    const exists=ctx.storage.sql.exec("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='mapi_recovery_epoch_deployments'").toArray().length;
+    const deployed=exists?ctx.storage.sql.exec('SELECT object_id,epoch FROM mapi_recovery_epoch_deployments').toArray():[];
+    super(ctx,deployed.length?{...env,MAPI_RECOVERY_TARGET_OBJECT:deployed[0].object_id,MAPI_RECOVERY_OBJECT_EPOCHS:JSON.stringify(Object.fromEntries(deployed.map(item=>[item.object_id,item.epoch])))}:env);
+  }
   setGenerationForTest(projectId,generation){this.ctx.storage.sql.exec('UPDATE project_routes SET generation=? WHERE project_id=?',generation,projectId);}
+  setEpochDeploymentForTest(objectId,epoch){this.ctx.storage.sql.exec('INSERT INTO mapi_recovery_epoch_deployments VALUES (?,?)',objectId,epoch);}
+  evict(){this.ctx.abort('synthetic registry restart');}
+  productionJournalBlockedForTest(projectId,recoveryId){const previous=this.env.MAPI_LOCAL_TEST;try{this.env.MAPI_LOCAL_TEST='0';try{this.recoveryRestoreStatus('secret',projectId,recoveryId);}catch{return true;}return false;}finally{this.env.MAPI_LOCAL_TEST=previous;}}
 }
 export class CoordinatorFixture extends RecoveryCoordinator {
   constructor(ctx,env) {
@@ -22,7 +30,7 @@ const reject=async(fn)=>{try{await fn()}catch{return}throw Error('expected rejec
 export default {async fetch(_request,env){
   try {
     const origin='https://prepare.example',otherOrigin='https://other-prepare.example',backupDigest='b'.repeat(64);
-    const registry=env.PROJECT_REGISTRY.getByName('projects'),owner=env.NEXTGEN_APPLICATION.getByName('primary'),other=env.NEXTGEN_APPLICATION.getByName('other');
+    let registry=env.PROJECT_REGISTRY.getByName('projects');const owner=env.NEXTGEN_APPLICATION.getByName('primary'),other=env.NEXTGEN_APPLICATION.getByName('other');
     await registry.reserve(origin,'primary');await registry.reserve(otherOrigin,'other');
     const project=(await owner.provision('Recovery preparation',origin,{projectId:null,origin,objectName:'primary',generation:1})).projectId;
     const otherProject=(await other.provision('Other',otherOrigin,{projectId:null,origin:otherOrigin,objectName:'other',generation:1})).projectId;
@@ -47,6 +55,22 @@ export default {async fetch(_request,env){
     await reject(()=>coordinator.evict());coordinator=env.RECOVERY_COORDINATOR.getByName('coordinator');await coordinator.mode('good');
     let result;for(let i=0;i<10;i++){result=await coordinator.prepare('secret',origin,project,'prepare_1','era_1',backupDigest);if(result.done)break;}
     if(!result?.done||result.phase!=='prepared'||result.count<1||(await registry.resolve(origin)).state!=='recovering')throw Error('bounded preparation did not resume');
+    const objectId=env.NEXTGEN_APPLICATION.idFromName('primary').toString();
+    await registry.setEpochDeploymentForTest(objectId,'era_1');
+    if(!await registry.productionJournalBlockedForTest(project,'prepare_1'))throw Error('production journal enabled');
+    const bookmarkDigest='d'.repeat(64), undoDigest='e'.repeat(64);
+    await reject(()=>registry.reserveRecoveryRestore('wrong',project,'prepare_1',bookmarkDigest));
+    const reservations=await Promise.all([registry.reserveRecoveryRestore('secret',project,'prepare_1',bookmarkDigest),registry.reserveRecoveryRestore('secret',project,'prepare_1',bookmarkDigest)]);
+    if(reservations.some(item=>item.phase!=='reserved'))throw Error('journal reservation retry failed');
+    await reject(()=>registry.reserveRecoveryRestore('secret',project,'prepare_1','f'.repeat(64)));
+    const claims=await Promise.all([registry.claimRecoveryRestore('secret',project,'prepare_1',bookmarkDigest),registry.claimRecoveryRestore('secret',project,'prepare_1',bookmarkDigest)]);
+    if(claims.filter(Boolean).length!==1)throw Error('restore claimed more than once');
+    await reject(()=>registry.evict());registry=env.PROJECT_REGISTRY.getByName('projects');
+    if((await registry.recoveryRestoreStatus('secret',project,'prepare_1')).journal.phase!=='claimed' || await registry.claimRecoveryRestore('secret',project,'prepare_1',bookmarkDigest))throw Error('ambiguous restore was retried after restart');
+    await registry.acknowledgeRecoveryRestore('secret',project,'prepare_1',bookmarkDigest,undoDigest);
+    await registry.acknowledgeRecoveryRestore('secret',project,'prepare_1',bookmarkDigest,undoDigest);
+    await reject(()=>registry.acknowledgeRecoveryRestore('secret',project,'prepare_1',bookmarkDigest,'f'.repeat(64)));
+    if((await registry.recoveryRestoreStatus('secret',project,'prepare_1')).journal.phase!=='scheduled' || (await registry.resolve(origin)).state!=='recovering')throw Error('journal acknowledgment reopened route');
     if((await other.login('other@example.test','Other-password-123!','192.0.2.2',otherRoute)).status!==200)throw Error('other project affected');
     return Response.json({ok:true});
   }catch(error){return Response.json({error:String(error),stack:error?.stack},{status:500});}

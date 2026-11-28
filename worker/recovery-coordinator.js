@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { canonicalOrigin } from './registry.js';
+import { recoveryBookmarkDigest } from './recovery-restore.js';
 
 function authorize(env, secret) {
   const token=env.MAPI_RELOCATION_CONTROL_TOKEN;
@@ -14,8 +15,8 @@ const identity=/^[A-Za-z0-9_-]{1,128}$/;
 // complete consumer inventory, verify backup and verify drain of older writers.
 // The authority must keep its locks and writer drain in force until explicit
 // release; expiry limits proof freshness and does not release those locks.
-// A response is not evidence that restore or reopen are complete. There is
-// intentionally no restore or reopen method.
+// A response is not evidence that restore or reopen are complete. The restore
+// executor below is limited to synthetic staging and never reopens a route.
 export class RecoveryCoordinator extends DurableObject {
   async prepare(secret, origin, projectId, recoveryId, epoch, backupDigest) {
     authorize(this.env,secret);
@@ -52,5 +53,56 @@ export class RecoveryCoordinator extends DurableObject {
     if (recovery.phase!=='anchored' || recovery.clock_kind!=='revision') throw Error('Revision recovery anchor required');
     const page=await registry.captureRecoveryScopes(secret,projectId,recoveryId);
     return {done:page.done,phase:page.done?'prepared':'capturing-scopes',count:page.count};
+  }
+
+  async restoreStaging(secret, projectId, recoveryId, bookmark) {
+    authorize(this.env,secret);
+    if (this.env.MAPI_LOCAL_TEST!=='1' || this.env.MAPI_RECOVERY_RESTORE_STAGING_ENABLED!=='1') throw Error('Recovery restore is not enabled');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'), bookmarkDigest=await recoveryBookmarkDigest(bookmark);
+    let status=await registry.recoveryRestoreStatus(secret,projectId,recoveryId);
+    if (status.journal) {
+      if(status.journal.bookmark_digest!==bookmarkDigest) throw Error('Recovery bookmark changed');
+      if(status.journal.phase!=='reserved') return {phase:status.journal.phase,ambiguous:status.journal.phase==='claimed'};
+    }
+    if (!this.env.RECOVERY_RESTORE_AUTHORITY || typeof this.env.RECOVERY_RESTORE_AUTHORITY.verifyRestore!=='function') throw Error('Independent restore authority unavailable');
+    const rec=status.recovery, nonce=crypto.randomUUID();
+    const request={version:1,nonce,projectId,recoveryId,epoch:rec.epoch,origin:rec.origin,objectId:rec.object_id,generation:rec.generation,backupDigest:status.backupDigest,bookmarkDigest};
+    const proof=await this.env.RECOVERY_RESTORE_AUTHORITY.verifyRestore(request), now=Date.now();
+    if(!proof || Object.keys(request).some(key=>proof[key]!==request[key]) || proof.bookmarkVerified!==true || proof.epochDeployed!==true || proof.writersDrained!==true ||
+        !Number.isSafeInteger(now) || !Number.isSafeInteger(proof.expiresAt) || proof.expiresAt<=now || proof.expiresAt-now>30000) throw Error('Recovery restore preconditions not verified');
+    status=await registry.recoveryRestoreStatus(secret,projectId,recoveryId);
+    if(status.recovery.epoch!==rec.epoch || status.recovery.object_id!==rec.object_id || status.recovery.generation!==rec.generation || status.backupDigest!==request.backupDigest || Date.now()>=proof.expiresAt) throw Error('Recovery changed during restore verification');
+    const journal=await registry.reserveRecoveryRestore(secret,projectId,recoveryId,bookmarkDigest);
+    if(journal.phase!=='reserved')return {phase:journal.phase,ambiguous:journal.phase==='claimed'};
+    try { await this.env.NEXTGEN_APPLICATION.getByName(rec.object_name).scheduleStagingRecoveryRestore(secret,projectId,recoveryId,bookmark); } catch {}
+    const after=await registry.recoveryRestoreStatus(secret,projectId,recoveryId);
+    if (!after.journal || after.journal.bookmark_digest!==bookmarkDigest || after.journal.phase==='reserved') throw Error('Recovery restore was not claimed');
+    return {phase:after.journal.phase,ambiguous:after.journal.phase==='claimed'};
+  }
+
+  async reconcileStaging(secret, projectId, recoveryId) {
+    authorize(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_RESTORE_STAGING_ENABLED!=='1'||this.env.MAPI_RECOVERY_ARCHIVE_STAGING_ENABLED!=='1'||this.env.MAPI_RECOVERY_CREDENTIAL_STAGING_ENABLED!=='1')throw Error('Recovery reconciliation is not enabled');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'), status=await registry.recoveryRestoreStatus(secret,projectId,recoveryId);
+    if(!status.journal||status.journal.phase!=='verified')throw Error('Recovery restore has not been independently verified');
+    const owner=this.env.NEXTGEN_APPLICATION.getByName(status.recovery.object_name);
+    const staged=await owner.stageRecoveryScopes(secret,projectId,recoveryId);
+    if(!staged.done)return {done:false,phase:'scopes'};
+    const invalidated=await owner.advanceRecoveryInvalidation(secret,projectId,recoveryId);
+    if(!invalidated.done)return {done:false,phase:'invalidating'};
+    await registry.archiveStagingRecoveryCheckpoint(secret,projectId,recoveryId);
+    await registry.reconcileStagingCredentials(secret,projectId,recoveryId);
+    // RP verification and atomic reopening are intentionally separate gates.
+    return {done:false,phase:'credentials-reconciled'};
+  }
+
+  async reopenStaging(secret, projectId, recoveryId) {
+    authorize(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_REOPEN_STAGING_ENABLED!=='1')throw Error('Recovery reopening is not enabled');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'),completed=await registry.stagingRecoveryCompletion(secret,projectId,recoveryId);
+    if(completed)return completed;
+    const prepared=await registry.prepareStagingRecoveryReopen(secret,projectId,recoveryId);
+    await this.env.NEXTGEN_APPLICATION.getByName(prepared.recovery.object_name).activateStagingRecovery(secret,projectId,recoveryId);
+    return registry.finalizeStagingRecovery(secret,projectId,recoveryId);
   }
 }

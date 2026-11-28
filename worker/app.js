@@ -19,6 +19,7 @@ import { RELOCATION_CHUNK_VERSION, RELOCATION_RECONCILIATION_VERSION } from "./r
 import { destinationTransferHistory, sourceTransferHistory, transferHistoryStatus } from "./relocation-history.js";
 import { assertRecoveryEnvelope, readOwnerRecoveryScopes, recoveryPageDigest, validRecoveryStamp, validateRecoveryScope } from "./recovery-scopes.js";
 import { recoveryEpochConfiguration } from "./recovery-epochs.js";
+import { recoveryBookmarkDigest } from "./recovery-restore.js";
 import { authorizeSchemaMigration } from "./schema-migration.js";
 import { admitLogin } from "./login-throttle.js";
 import { readBoundedText as readLimited } from "./request-body.js";
@@ -636,6 +637,124 @@ export class NextgenApplication extends DurableObject {
     this.#recoveryAuthority = { projectId, recoveryId, origin: rec.origin, objectName: rec.object_name, generation: rec.generation + 1, epoch: rec.epoch, digest: status.digest, count: status.count };
     try { this.#initialize(); return this.#call('mapi_recover_batch', { projectId, recoveryId }); }
     finally { this.#recoveryAuthority = undefined; }
+  }
+
+  // A claimed restore must never be repeated after an ambiguous failure. The
+  // independently stored journal is claimed before the platform call, and
+  // remains claimed if scheduling, undo archival or acknowledgment fails.
+  async scheduleStagingRecoveryRestore(secret, projectId, recoveryId, bookmark) {
+    if (this.env.MAPI_LOCAL_TEST!=='1' || this.env.MAPI_RECOVERY_RESTORE_STAGING_ENABLED!=='1' || this.env.MAPI_RELOCATION_ENABLED!=='1' ||
+        !this.env.MAPI_RELOCATION_CONTROL_TOKEN || !sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN)) throw Error('Recovery restore is not enabled');
+    const bookmarkDigest=await recoveryBookmarkDigest(bookmark), registry=this.env.PROJECT_REGISTRY.getByName('projects');
+    const status=await registry.recoveryRestoreStatus(secret,projectId,recoveryId), rec=status.recovery;
+    if (rec.object_id!==this.ctx.id.toString() || this.#recoveryObjectEpoch!==rec.epoch ||
+        !status.journal || status.journal.bookmark_digest!==bookmarkDigest) throw Error('Recovery restore authority mismatch');
+    if (!this.env.RECOVERY_RESTORE_AUTHORITY || typeof this.env.RECOVERY_RESTORE_AUTHORITY.storeUndo!=='function') throw Error('Recovery undo authority unavailable');
+    if (!await registry.claimRecoveryRestore(secret,projectId,recoveryId,bookmarkDigest)) throw Error('Recovery restore already claimed');
+    try {
+      const undoBookmark=await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
+      const undoDigest=await recoveryBookmarkDigest(undoBookmark), nonce=crypto.randomUUID();
+      const request={version:1,nonce,projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation,backupDigest:status.backupDigest,bookmarkDigest,undoDigest,undoBookmark};
+      const receipt=await this.env.RECOVERY_RESTORE_AUTHORITY.storeUndo(request);
+      if (!receipt || receipt.nonce!==nonce || receipt.undoDigest!==undoDigest || receipt.stored!==true) throw Error('Recovery undo was not durably archived');
+      await registry.acknowledgeRecoveryRestore(secret,projectId,recoveryId,bookmarkDigest,undoDigest);
+    } finally {
+      // Once claimed, a scheduling failure can be ambiguous. Never leave an
+      // old instance running or retry without independent reconciliation.
+      this.ctx.abort('staging recovery restore');
+    }
+  }
+
+  // Staging attestation only: the independent registry keeps the completed
+  // checkpoint; this does not delete or reset the owner's singleton marker.
+  async stagingRecoveryCheckpoint(secret, projectId, recoveryId) {
+    if (this.env.MAPI_LOCAL_TEST!=='1' || this.env.MAPI_RECOVERY_ARCHIVE_STAGING_ENABLED!=='1' || this.env.MAPI_RELOCATION_ENABLED!=='1' ||
+        !this.env.MAPI_RELOCATION_CONTROL_TOKEN || !sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN)) throw Error('Recovery checkpoint archive is not enabled');
+    const status=await this.env.PROJECT_REGISTRY.getByName('projects').recoveryScopeStatus(secret,projectId,recoveryId), rec=status.recovery;
+    if (rec.object_id!==this.ctx.id.toString() || this.#recoveryObjectEpoch!==rec.epoch || !Number.isSafeInteger(rec.generation) || rec.generation===Number.MAX_SAFE_INTEGER) throw Error('Recovery checkpoint authority mismatch');
+    this.#recoveryAuthority={projectId,recoveryId,origin:rec.origin,objectName:rec.object_name,generation:rec.generation+1,epoch:rec.epoch,digest:status.digest,count:status.count};
+    try {
+      return this.ctx.storage.transactionSync(()=>{
+        this.#assertRecoveryInvalidation();const sql=this.ctx.storage.sql;
+        const row=sql.exec(`SELECT CASE WHEN project_id=? AND recovery_id=? AND phase='done' AND session_id IS NULL AND attempt_id IS NULL THEN 1 ELSE 0 END AS complete,
+          CASE WHEN typeof(sessions)='integer' THEN sessions ELSE -1 END AS sessions,
+          CASE WHEN typeof(attempts)='integer' THEN attempts ELSE -1 END AS attempts,
+          CASE WHEN typeof(handoffs)='integer' THEN handoffs ELSE -1 END AS handoffs,
+          CASE WHEN typeof(credentials)='integer' THEN credentials ELSE -1 END AS credentials
+          FROM mapi_recovery_invalidation WHERE singleton=1`,projectId,recoveryId).toArray()[0];
+        if (!row || row.complete!==1 || ['sessions','attempts','handoffs','credentials'].some(k=>!Number.isSafeInteger(row[k])||row[k]<0)) throw Error('Recovery invalidation checkpoint is incomplete');
+        const audit=sql.exec("SELECT 1 FROM events WHERE project_id=? AND event_type='mapi.recovery.completed' AND json_valid(payload) AND json_extract(payload,'$.recovery_id')=? LIMIT 2",projectId,recoveryId).toArray();
+        if(audit.length!==1)throw Error('Recovery completion audit is missing or ambiguous');
+        return {projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation,scopeDigest:status.digest,sessions:row.sessions,attempts:row.attempts,handoffs:row.handoffs,credentials:row.credentials};
+      });
+    } finally { this.#recoveryAuthority=undefined; }
+  }
+
+  async activateStagingRecovery(secret, projectId, recoveryId) {
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_REOPEN_STAGING_ENABLED!=='1'||this.env.MAPI_RELOCATION_ENABLED!=='1'||!this.env.MAPI_RELOCATION_CONTROL_TOKEN||!sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN))throw Error('Recovery reopening is not enabled');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'),status=await registry.stagingRecoveryReopenStatus(secret,projectId,recoveryId),rec=status.recovery;
+    if(rec.object_id!==this.ctx.id.toString()||this.#recoveryObjectEpoch!==rec.epoch||!Number.isSafeInteger(rec.generation)||rec.generation===Number.MAX_SAFE_INTEGER)throw Error('Recovery activation authority mismatch');
+    const sql=this.ctx.storage.sql;
+    const existing=sql.exec("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='mapi_recovery_activation'").toArray().length;
+    let prior=null;
+    if(existing) {
+      prior=sql.exec(`SELECT
+        CASE WHEN typeof(project_id)='text' AND length(CAST(project_id AS BLOB))<=128 THEN project_id END AS project_id,
+        CASE WHEN typeof(recovery_id)='text' AND length(CAST(recovery_id AS BLOB))<=128 THEN recovery_id END AS recovery_id,
+        CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+        CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation,
+        CASE WHEN typeof(scope_digest)='text' AND length(CAST(scope_digest AS BLOB))<=64 THEN scope_digest END AS scope_digest,
+        CASE WHEN typeof(backup_digest)='text' AND length(CAST(backup_digest AS BLOB))<=64 THEN backup_digest END AS backup_digest,
+        CASE WHEN typeof(rp_digest)='text' AND length(CAST(rp_digest AS BLOB))<=64 THEN rp_digest END AS rp_digest,
+        CASE WHEN typeof(credential_digest)='text' AND length(CAST(credential_digest AS BLOB))<=64 THEN credential_digest END AS credential_digest
+        FROM mapi_recovery_activation WHERE singleton=1`).toArray()[0];
+      if(!prior||prior.project_id!==projectId)throw Error('Recovery activation marker mismatch');
+      if(prior.recovery_id===recoveryId)return this.stagingRecoveryActivation(secret,projectId,recoveryId);
+      const marker={recoveryId:prior.recovery_id,epoch:prior.epoch,objectId:rec.object_id,generation:prior.generation,scopeDigest:prior.scope_digest,backupDigest:prior.backup_digest,rpDigest:prior.rp_digest,credentialDigest:prior.credential_digest};
+      if(!await registry.stagingRecoveryArchivedActivation(secret,projectId,marker))throw Error('Previous recovery activation is not archived');
+    }
+    const checkpoint=await this.stagingRecoveryCheckpoint(secret,projectId,recoveryId);
+    if(checkpoint.scopeDigest!==status.scopeDigest)throw Error('Recovery checkpoint changed');
+    this.#recoveryAuthority={projectId,recoveryId,origin:rec.origin,objectName:rec.object_name,generation:rec.generation+1,epoch:rec.epoch,digest:status.scopeDigest,count:(await registry.recoveryScopeStatus(secret,projectId,recoveryId)).count};
+    try {
+      this.ctx.storage.transactionSync(()=>{
+        this.#assertRecoveryInvalidation();this.#assertNoHydraAdminJob();
+        if(sql.exec("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name IN ('mapi_owner_fence','mapi_recovery_epoch','mapi_recovery_activation') LIMIT 1").toArray().length)throw Error('Recovery activation trigger denied');
+        if(prior){
+          if(sql.exec('SELECT 1 FROM mapi_recovery_activation WHERE singleton=1 AND project_id=? AND recovery_id=? AND epoch=? AND generation=? AND scope_digest=? AND backup_digest=? AND rp_digest=? AND credential_digest=?',projectId,prior.recovery_id,prior.epoch,prior.generation,prior.scope_digest,prior.backup_digest,prior.rp_digest,prior.credential_digest).toArray().length!==1 || sql.exec('SELECT epoch FROM mapi_recovery_epoch').one().epoch!==prior.epoch)throw Error('Previous recovery activation changed');
+          sql.exec('DROP TABLE mapi_recovery_activation');
+        }
+        sql.exec('CREATE TABLE mapi_recovery_activation (singleton INTEGER PRIMARY KEY CHECK(singleton=1), project_id TEXT NOT NULL, recovery_id TEXT NOT NULL, epoch TEXT NOT NULL, generation INTEGER NOT NULL, scope_digest TEXT NOT NULL, backup_digest TEXT NOT NULL, rp_digest TEXT NOT NULL, credential_digest TEXT NOT NULL)');
+        sql.exec('UPDATE mapi_recovery_epoch SET epoch=?',rec.epoch);
+        if(sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery epoch activation failed');
+        sql.exec("UPDATE mapi_owner_fence SET state='active' WHERE singleton=1 AND state='frozen' AND project_id=? AND generation=? AND move_id=?",projectId,rec.generation+1,`recovery:${recoveryId}`);
+        if(sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery fence activation failed');
+        sql.exec('INSERT INTO mapi_recovery_activation VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)',projectId,recoveryId,rec.epoch,rec.generation+1,status.scopeDigest,status.backupDigest,status.rpDigest,status.credentialDigest);
+        // The registry has already retained the completed audited checkpoint.
+        // Remove only this recovery's completed local singleton so another era
+        // can start; snapshots taken during an older recovery need additional
+        // independent reconciliation and must not be silently reset.
+        sql.exec("DELETE FROM mapi_recovery_invalidation WHERE singleton=1 AND project_id=? AND recovery_id=? AND phase='done'",projectId,recoveryId);
+        if(sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery checkpoint archive transition failed');
+        sql.exec('DROP TABLE mapi_recovery_scope_stage');
+        const epoch=sql.exec('SELECT epoch FROM mapi_recovery_epoch').toArray(),fence=sql.exec('SELECT * FROM mapi_owner_fence WHERE singleton=1').toArray()[0];
+        if(epoch.length!==1||epoch[0].epoch!==rec.epoch||!fence||fence.state!=='active'||fence.generation!==rec.generation+1||fence.move_id!==`recovery:${recoveryId}`)throw Error('Recovery activation postcondition failed');
+      });
+    } finally {this.#recoveryAuthority=undefined;}
+    this.#fenceArmed=true;
+    return this.stagingRecoveryActivation(secret,projectId,recoveryId);
+  }
+
+  async stagingRecoveryActivation(secret, projectId, recoveryId) {
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_REOPEN_STAGING_ENABLED!=='1'||this.env.MAPI_RELOCATION_ENABLED!=='1'||!this.env.MAPI_RELOCATION_CONTROL_TOKEN||!sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN))throw Error('Recovery reopening is not enabled');
+    const status=await this.env.PROJECT_REGISTRY.getByName('projects').stagingRecoveryReopenStatus(secret,projectId,recoveryId),rec=status.recovery,sql=this.ctx.storage.sql;
+    if(rec.object_id!==this.ctx.id.toString()||this.#recoveryObjectEpoch!==rec.epoch)throw Error('Recovery activation authority mismatch');
+    return this.ctx.storage.transactionSync(()=>{
+      const fence=sql.exec('SELECT * FROM mapi_owner_fence WHERE singleton=1').toArray()[0],epoch=sql.exec('SELECT epoch FROM mapi_recovery_epoch').toArray();
+      const marker=sql.exec('SELECT 1 FROM mapi_recovery_activation WHERE singleton=1 AND project_id=? AND recovery_id=? AND epoch=? AND generation=? AND scope_digest=? AND backup_digest=? AND rp_digest=? AND credential_digest=?',projectId,recoveryId,rec.epoch,rec.generation+1,status.scopeDigest,status.backupDigest,status.rpDigest,status.credentialDigest).toArray();
+      if(marker.length!==1||epoch.length!==1||epoch[0].epoch!==rec.epoch||!fence||fence.state!=='active'||fence.project_id!==projectId||fence.origin!==rec.origin||fence.object_name!==rec.object_name||fence.generation!==rec.generation+1||fence.move_id!==`recovery:${recoveryId}`)throw Error('Recovery activation proof mismatch');
+      return {projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation+1,scopeDigest:status.scopeDigest,backupDigest:status.backupDigest,rpDigest:status.rpDigest,credentialDigest:status.credentialDigest};
+    });
   }
 
   #withRoute(route, callback) {

@@ -41,6 +41,43 @@ function recoveryBackup(sql, projectId) {
     CASE WHEN typeof(backup_digest)='text' AND length(CAST(backup_digest AS BLOB))<=64 THEN backup_digest END AS backup_digest
     FROM mapi_recovery_backup_context WHERE project_id=?`,projectId).toArray()[0];
 }
+function recoveryRestoreJournal(sql, projectId) {
+  return sql.exec(`SELECT
+    CASE WHEN typeof(recovery_id)='text' AND length(CAST(recovery_id AS BLOB))<=128 THEN recovery_id END AS recovery_id,
+    CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+    CASE WHEN typeof(object_id)='text' AND length(CAST(object_id AS BLOB))<=64 THEN object_id END AS object_id,
+    CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation,
+    CASE WHEN typeof(backup_digest)='text' AND length(CAST(backup_digest AS BLOB))<=64 THEN backup_digest END AS backup_digest,
+    CASE WHEN typeof(bookmark_digest)='text' AND length(CAST(bookmark_digest AS BLOB))<=64 THEN bookmark_digest END AS bookmark_digest,
+    CASE WHEN typeof(undo_digest)='text' AND length(CAST(undo_digest AS BLOB))<=64 THEN undo_digest END AS undo_digest,
+    CASE WHEN typeof(verification_digest)='text' AND length(CAST(verification_digest AS BLOB))<=64 THEN verification_digest END AS verification_digest,
+    CASE WHEN typeof(phase)='text' AND length(CAST(phase AS BLOB))<=16 THEN phase END AS phase
+    FROM mapi_recovery_restore_journal WHERE project_id=?`,projectId).toArray()[0];
+}
+function recoveryCredentialEvidence(sql, recoveryId) {
+  return sql.exec(`SELECT
+    CASE WHEN typeof(project_id)='text' AND length(CAST(project_id AS BLOB))<=128 THEN project_id END AS project_id,
+    CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+    CASE WHEN typeof(object_id)='text' AND length(CAST(object_id AS BLOB))<=64 THEN object_id END AS object_id,
+    CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation,
+    CASE WHEN typeof(backup_digest)='text' AND length(CAST(backup_digest AS BLOB))<=64 THEN backup_digest END AS backup_digest,
+    CASE WHEN typeof(restore_digest)='text' AND length(CAST(restore_digest AS BLOB))<=64 THEN restore_digest END AS restore_digest,
+    CASE WHEN typeof(scope_digest)='text' AND length(CAST(scope_digest AS BLOB))<=64 THEN scope_digest END AS scope_digest,
+    CASE WHEN typeof(inventory_digest)='text' AND length(CAST(inventory_digest AS BLOB))<=64 THEN inventory_digest END AS inventory_digest,
+    CASE WHEN typeof(evidence_digest)='text' AND length(CAST(evidence_digest AS BLOB))<=64 THEN evidence_digest END AS evidence_digest
+    FROM mapi_recovery_credential_evidence WHERE recovery_id=?`,recoveryId).toArray()[0];
+}
+function recoveryReopenIntent(sql, projectId) {
+  return sql.exec(`SELECT
+    CASE WHEN typeof(recovery_id)='text' AND length(CAST(recovery_id AS BLOB))<=128 THEN recovery_id END AS recovery_id,
+    CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+    CASE WHEN typeof(object_id)='text' AND length(CAST(object_id AS BLOB))<=64 THEN object_id END AS object_id,
+    CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation,
+    CASE WHEN typeof(backup_digest)='text' AND length(CAST(backup_digest AS BLOB))<=64 THEN backup_digest END AS backup_digest,
+    CASE WHEN typeof(rp_digest)='text' AND length(CAST(rp_digest AS BLOB))<=64 THEN rp_digest END AS rp_digest,
+    CASE WHEN typeof(credential_digest)='text' AND length(CAST(credential_digest AS BLOB))<=64 THEN credential_digest END AS credential_digest
+    FROM mapi_recovery_reopen_intent WHERE project_id=?`,projectId).toArray()[0];
+}
 
 function authorizeRelocation(env, secret) {
   if (env.MAPI_RELOCATION_ENABLED !== "1" || !env.MAPI_RELOCATION_CONTROL_TOKEN ||
@@ -195,13 +232,18 @@ export class ProjectRegistry extends DurableObject {
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_epoch_deployments (object_id TEXT PRIMARY KEY, epoch TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_security_context (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, closed_at INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_backup_context (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_restore_journal (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, bookmark_digest TEXT NOT NULL, undo_digest TEXT, verification_digest TEXT, phase TEXT NOT NULL CHECK (phase IN ('reserved','claimed','scheduled','verified')))");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_checkpoint_archive (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, epoch TEXT NOT NULL UNIQUE, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, bookmark_digest TEXT NOT NULL, undo_digest TEXT NOT NULL, verification_digest TEXT NOT NULL, scope_digest TEXT NOT NULL, sessions INTEGER NOT NULL, attempts INTEGER NOT NULL, handoffs INTEGER NOT NULL, credentials INTEGER NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_credential_evidence (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, restore_digest TEXT NOT NULL, scope_digest TEXT NOT NULL, inventory_digest TEXT NOT NULL, evidence_digest TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_reopen_intent (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, rp_digest TEXT NOT NULL, credential_digest TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_completion (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, origin TEXT NOT NULL, object_name TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, epoch TEXT NOT NULL UNIQUE, clock_highwater TEXT NOT NULL, clock_kind TEXT NOT NULL, scope_digest TEXT NOT NULL, backup_digest TEXT NOT NULL, rp_digest TEXT NOT NULL, rp_authority_digest TEXT NOT NULL, rp_valid_until INTEGER NOT NULL, credential_digest TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_rp_evidence (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, inventory_digest TEXT NOT NULL, authority_digest TEXT NOT NULL, backup_digest TEXT NOT NULL, consumer_count INTEGER NOT NULL, valid_until INTEGER NOT NULL, verified_at INTEGER NOT NULL)");
       const epochs = recoveryEpochConfiguration(env);
       const deployed = ctx.storage.sql.exec('SELECT object_id FROM mapi_recovery_epoch_deployments').toArray();
       for (const item of deployed) if (!epochs || !Object.hasOwn(epochs, item.object_id)) throw new Error('Registry recovery epoch entry missing');
       if (epochs) {
         for (const [objectId, epoch] of Object.entries(epochs)) {
-          const anchored = ctx.storage.sql.exec("SELECT clock_highwater, clock_kind FROM mapi_project_recoveries WHERE object_id = ? AND epoch = ? AND phase = 'anchored'", objectId, epoch).toArray();
+          const anchored = ctx.storage.sql.exec("SELECT clock_highwater, clock_kind FROM mapi_project_recoveries WHERE object_id = ? AND epoch = ? AND phase = 'anchored' UNION ALL SELECT clock_highwater, clock_kind FROM mapi_recovery_completion WHERE object_id = ? AND epoch = ?", objectId, epoch, objectId, epoch).toArray();
           if (anchored.length !== 1 || !validRecoveryStamp(anchored[0].clock_highwater) || !['revision', 'timestamp'].includes(anchored[0].clock_kind)) throw new Error("Registry recovery anchor missing");
           ctx.storage.sql.exec('INSERT INTO mapi_recovery_epoch_deployments VALUES (?, ?) ON CONFLICT(object_id) DO UPDATE SET epoch = excluded.epoch', objectId, epoch);
         }
@@ -313,6 +355,7 @@ export class ProjectRegistry extends DurableObject {
     const before = this.resolve(origin);
     if (!before || before.state !== "active" || before.project_id !== projectId) throw new Error("Project route is not active");
     const sql = this.ctx.storage.sql;
+    if (sql.exec('SELECT 1 FROM mapi_recovery_completion WHERE recovery_id=? OR epoch=?',recoveryId,epoch).toArray().length) throw Error('Recovery ID or epoch already completed');
     if (sql.exec("SELECT 1 FROM mapi_move_intents WHERE project_id = ?", projectId).toArray().length) throw new Error("Project relocation is pending");
     if (sql.exec("SELECT 1 FROM mapi_schema_migrations WHERE project_id = ? AND phase <> 'complete'", projectId).toArray().length) throw new Error('Project schema migration is pending');
     const previousMove = sql.exec("SELECT move_id, phase FROM mapi_route_moves WHERE project_id = ?", projectId).toArray()[0];
@@ -445,6 +488,220 @@ export class ProjectRegistry extends DurableObject {
       }
       sql.exec('INSERT INTO mapi_recovery_backup_context VALUES (?, ?, ?, ?, ?, ?)',projectId,recoveryId,rec.epoch,rec.object_id,rec.generation,backupDigest);
       return {backupDigest};
+    });
+  }
+
+  // This journal is deliberately staging-only until the independent restore
+  // authority and production reconciliation protocol have been qualified.
+  recoveryRestoreStatus(secret, projectId, recoveryId) {
+    authorizeRelocation(this.env,secret);
+    if (this.env.MAPI_LOCAL_TEST!=='1' || this.env.MAPI_RECOVERY_RESTORE_STAGING_ENABLED!=='1') throw Error('Recovery restore is not enabled');
+    const rec=this.recoveryScopeStatus(secret,projectId,recoveryId).recovery, sql=this.ctx.storage.sql;
+    const backup=recoveryBackup(sql,projectId), route=this.resolve(rec.origin);
+    const deployment=sql.exec('SELECT epoch FROM mapi_recovery_epoch_deployments WHERE object_id=?',rec.object_id).toArray()[0];
+    if (!backup || backup.recovery_id!==recoveryId || backup.epoch!==rec.epoch || backup.object_id!==rec.object_id || backup.generation!==rec.generation ||
+        typeof backup.backup_digest!=='string' || !/^[a-f0-9]{64}$/.test(backup.backup_digest) || !route || route.state!=='recovering' ||
+        route.project_id!==projectId || route.object_name!==rec.object_name || route.generation!==rec.generation || deployment?.epoch!==rec.epoch) throw Error('Recovery restore authority mismatch');
+    const journal=recoveryRestoreJournal(sql,projectId);
+    if (journal && (journal.recovery_id!==recoveryId || journal.epoch!==rec.epoch || journal.object_id!==rec.object_id || journal.generation!==rec.generation || journal.backup_digest!==backup.backup_digest ||
+        typeof journal.bookmark_digest!=='string' || !/^[a-f0-9]{64}$/.test(journal.bookmark_digest) || !['reserved','claimed','scheduled','verified'].includes(journal.phase) ||
+        (['scheduled','verified'].includes(journal.phase) ? typeof journal.undo_digest!=='string' || !/^[a-f0-9]{64}$/.test(journal.undo_digest) : journal.undo_digest!==null) ||
+        (journal.phase==='verified' ? typeof journal.verification_digest!=='string' || !/^[a-f0-9]{64}$/.test(journal.verification_digest) : journal.verification_digest!==null))) throw Error('Invalid recovery restore journal');
+    return {recovery:rec,backupDigest:backup.backup_digest,journal:journal??null};
+  }
+
+  reserveRecoveryRestore(secret, projectId, recoveryId, bookmarkDigest) {
+    if (typeof bookmarkDigest!=='string' || !/^[a-f0-9]{64}$/.test(bookmarkDigest)) throw Error('Invalid recovery bookmark digest');
+    return this.ctx.storage.transactionSync(() => {
+      const status=this.recoveryRestoreStatus(secret,projectId,recoveryId), {recovery:rec,journal}=status;
+      if (journal) {
+        if(journal.bookmark_digest!==bookmarkDigest) throw Error('Recovery bookmark changed');
+        return journal;
+      }
+      this.ctx.storage.sql.exec("INSERT INTO mapi_recovery_restore_journal VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'reserved')",projectId,recoveryId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,bookmarkDigest);
+      return recoveryRestoreJournal(this.ctx.storage.sql,projectId);
+    });
+  }
+
+  claimRecoveryRestore(secret, projectId, recoveryId, bookmarkDigest) {
+    return this.ctx.storage.transactionSync(() => {
+      const {journal}=this.recoveryRestoreStatus(secret,projectId,recoveryId);
+      if (!journal || journal.bookmark_digest!==bookmarkDigest) throw Error('Recovery restore not reserved');
+      if (journal.phase!=='reserved') return false;
+      this.ctx.storage.sql.exec("UPDATE mapi_recovery_restore_journal SET phase='claimed' WHERE project_id=? AND recovery_id=? AND phase='reserved'",projectId,recoveryId);
+      if(this.ctx.storage.sql.exec('SELECT changes() AS n').one().n!==1) throw Error('Recovery restore claim failed');
+      return true;
+    });
+  }
+
+  acknowledgeRecoveryRestore(secret, projectId, recoveryId, bookmarkDigest, undoDigest) {
+    if(typeof undoDigest!=='string'||!/^[a-f0-9]{64}$/.test(undoDigest)) throw Error('Invalid recovery undo digest');
+    return this.ctx.storage.transactionSync(() => {
+      const {journal}=this.recoveryRestoreStatus(secret,projectId,recoveryId);
+      if (!journal || journal.bookmark_digest!==bookmarkDigest) throw Error('Recovery restore not reserved');
+      if (['scheduled','verified'].includes(journal.phase)) { if(journal.undo_digest!==undoDigest)throw Error('Conflicting recovery undo');return true; }
+      if(journal.phase!=='claimed')throw Error('Recovery restore is not claimed');
+      this.ctx.storage.sql.exec("UPDATE mapi_recovery_restore_journal SET phase='scheduled',undo_digest=? WHERE project_id=? AND recovery_id=? AND phase='claimed'",undoDigest,projectId,recoveryId);
+      if(this.ctx.storage.sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery restore acknowledgment failed');
+      return true;
+    });
+  }
+
+  async verifyStagingRecoveryApplied(secret, projectId, recoveryId) {
+    const status=this.recoveryRestoreStatus(secret,projectId,recoveryId), rec=status.recovery, journal=status.journal;
+    if(!journal||!['claimed','scheduled','verified'].includes(journal.phase))throw Error('Recovery restore is not claimed');
+    if(journal.phase==='verified')return {verified:true,evidenceDigest:journal.verification_digest};
+    if(!this.env.RECOVERY_RESTORE_AUTHORITY||typeof this.env.RECOVERY_RESTORE_AUTHORITY.verifyApplied!=='function')throw Error('Independent restore authority unavailable');
+    const nonce=crypto.randomUUID(),request={version:1,nonce,projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation,backupDigest:status.backupDigest,bookmarkDigest:journal.bookmark_digest};
+    const proof=await this.env.RECOVERY_RESTORE_AUTHORITY.verifyApplied(request),now=Date.now();
+    if(!proof||Object.keys(request).some(k=>proof[k]!==request[k])||proof.restoredSnapshotVerified!==true||proof.ownerIdentityVerified!==true||proof.undoStored!==true||proof.writersDrained!==true||
+       typeof proof.undoDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.undoDigest)||typeof proof.evidenceDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.evidenceDigest)||
+       !Number.isSafeInteger(now)||!Number.isSafeInteger(proof.expiresAt)||proof.expiresAt<=now||proof.expiresAt-now>30000)throw Error('Recovery restore verification failed');
+    return this.ctx.storage.transactionSync(()=>{
+      const current=this.recoveryRestoreStatus(secret,projectId,recoveryId),row=current.journal;
+      if(!row||row.bookmark_digest!==journal.bookmark_digest||current.backupDigest!==status.backupDigest||current.recovery.object_id!==rec.object_id||current.recovery.epoch!==rec.epoch||current.recovery.generation!==rec.generation||
+          !['claimed','scheduled','verified'].includes(row.phase)||(row.undo_digest!==null&&row.undo_digest!==proof.undoDigest)||Date.now()>=proof.expiresAt)throw Error('Recovery changed during restore verification');
+      if(row.phase==='verified'){if(row.verification_digest!==proof.evidenceDigest)throw Error('Recovery restore verification changed');return {verified:true,evidenceDigest:row.verification_digest};}
+      this.ctx.storage.sql.exec("UPDATE mapi_recovery_restore_journal SET phase='verified',undo_digest=?,verification_digest=? WHERE project_id=? AND recovery_id=? AND phase IN ('claimed','scheduled')",proof.undoDigest,proof.evidenceDigest,projectId,recoveryId);
+      if(this.ctx.storage.sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery restore verification did not commit');
+      return {verified:true,evidenceDigest:proof.evidenceDigest};
+    });
+  }
+
+  async archiveStagingRecoveryCheckpoint(secret, projectId, recoveryId) {
+    authorizeRelocation(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_ARCHIVE_STAGING_ENABLED!=='1')throw Error('Recovery checkpoint archive is not enabled');
+    const status=this.recoveryRestoreStatus(secret,projectId,recoveryId), scope=this.recoveryScopeStatus(secret,projectId,recoveryId);
+    const rec=status.recovery, journal=status.journal;
+    if(!journal||journal.phase!=='verified')throw Error('Recovery restore journal is incomplete');
+    const proof=await this.env.NEXTGEN_APPLICATION.getByName(rec.object_name).stagingRecoveryCheckpoint(secret,projectId,recoveryId);
+    if(!proof||proof.projectId!==projectId||proof.recoveryId!==recoveryId||proof.epoch!==rec.epoch||proof.objectId!==rec.object_id||proof.generation!==rec.generation||proof.scopeDigest!==scope.digest||
+        ['sessions','attempts','handoffs','credentials'].some(k=>!Number.isSafeInteger(proof[k])||proof[k]<0))throw Error('Invalid recovery checkpoint attestation');
+    return this.ctx.storage.transactionSync(()=>{
+      const current=this.recoveryRestoreStatus(secret,projectId,recoveryId), anchored=this.recoveryScopeStatus(secret,projectId,recoveryId);
+      if(!current.journal||current.journal.phase!=='verified'||current.recovery.object_id!==rec.object_id||current.recovery.epoch!==rec.epoch||current.recovery.generation!==rec.generation||current.backupDigest!==status.backupDigest||
+          current.journal.bookmark_digest!==journal.bookmark_digest||current.journal.undo_digest!==journal.undo_digest||current.journal.verification_digest!==journal.verification_digest||anchored.digest!==scope.digest||anchored.count!==scope.count)throw Error('Recovery changed during checkpoint archive');
+      const sql=this.ctx.storage.sql, args=[recoveryId,projectId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,journal.bookmark_digest,journal.undo_digest,journal.verification_digest,scope.digest,proof.sessions,proof.attempts,proof.handoffs,proof.credentials];
+      const existing=sql.exec('SELECT 1 FROM mapi_recovery_checkpoint_archive WHERE recovery_id=?',recoveryId).toArray().length;
+      if(existing){
+        if(!sql.exec('SELECT 1 FROM mapi_recovery_checkpoint_archive WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND backup_digest=? AND bookmark_digest=? AND undo_digest=? AND verification_digest=? AND scope_digest=? AND sessions=? AND attempts=? AND handoffs=? AND credentials=?',...args).toArray().length)throw Error('Recovery checkpoint archive conflict');
+      } else sql.exec('INSERT INTO mapi_recovery_checkpoint_archive VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',...args);
+      return {recoveryId,scopeDigest:scope.digest,sessions:proof.sessions,attempts:proof.attempts,handoffs:proof.handoffs,credentials:proof.credentials};
+    });
+  }
+
+  async reconcileStagingCredentials(secret, projectId, recoveryId) {
+    authorizeRelocation(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_CREDENTIAL_STAGING_ENABLED!=='1')throw Error('Recovery credential reconciliation is not enabled');
+    const status=this.recoveryRestoreStatus(secret,projectId,recoveryId),scope=this.recoveryScopeStatus(secret,projectId,recoveryId),rec=status.recovery,journal=status.journal,sql=this.ctx.storage.sql;
+    if(!journal||journal.phase!=='verified'||!sql.exec('SELECT 1 FROM mapi_recovery_checkpoint_archive WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND backup_digest=? AND bookmark_digest=? AND undo_digest=? AND verification_digest=? AND scope_digest=?',recoveryId,projectId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,journal.bookmark_digest,journal.undo_digest,journal.verification_digest,scope.digest).toArray().length)throw Error('Recovery checkpoint archive unavailable');
+    if(!this.env.RECOVERY_CREDENTIAL_AUTHORITY||typeof this.env.RECOVERY_CREDENTIAL_AUTHORITY.verifyReconciliation!=='function')throw Error('Independent credential authority unavailable');
+    const nonce=crypto.randomUUID(),request={version:1,nonce,projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation,backupDigest:status.backupDigest,restoreDigest:journal.verification_digest,scopeDigest:scope.digest};
+    const proof=await this.env.RECOVERY_CREDENTIAL_AUTHORITY.verifyReconciliation(request),now=Date.now();
+    const claims=['storedCredentialsInvalidated','legacyCredentialsHandled','issuerGrantsReconciled','clientSecretsReconciled','replayStateReconciled','independentSourceVerified'];
+    if(!proof||Object.keys(request).some(k=>proof[k]!==request[k])||claims.some(k=>proof[k]!==true)||typeof proof.inventoryDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.inventoryDigest)||typeof proof.evidenceDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.evidenceDigest)||
+       !Number.isSafeInteger(now)||!Number.isSafeInteger(proof.expiresAt)||proof.expiresAt<=now||proof.expiresAt-now>30000)throw Error('Recovery credential reconciliation not verified');
+    return this.ctx.storage.transactionSync(()=>{
+      const current=this.recoveryRestoreStatus(secret,projectId,recoveryId),anchored=this.recoveryScopeStatus(secret,projectId,recoveryId),row=current.journal;
+      if(!row||row.phase!=='verified'||current.recovery.object_id!==rec.object_id||current.recovery.epoch!==rec.epoch||current.recovery.generation!==rec.generation||current.backupDigest!==status.backupDigest||row.verification_digest!==journal.verification_digest||anchored.digest!==scope.digest||Date.now()>=proof.expiresAt||
+          !sql.exec('SELECT 1 FROM mapi_recovery_checkpoint_archive WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND backup_digest=? AND bookmark_digest=? AND undo_digest=? AND verification_digest=? AND scope_digest=?',recoveryId,projectId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,journal.bookmark_digest,journal.undo_digest,journal.verification_digest,scope.digest).toArray().length)throw Error('Recovery changed during credential reconciliation');
+      const args=[recoveryId,projectId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,journal.verification_digest,scope.digest,proof.inventoryDigest,proof.evidenceDigest];
+      if(sql.exec('SELECT 1 FROM mapi_recovery_credential_evidence WHERE recovery_id=?',recoveryId).toArray().length){
+        if(!sql.exec('SELECT 1 FROM mapi_recovery_credential_evidence WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND backup_digest=? AND restore_digest=? AND scope_digest=? AND inventory_digest=? AND evidence_digest=?',...args).toArray().length)throw Error('Recovery credential evidence changed');
+      } else sql.exec('INSERT INTO mapi_recovery_credential_evidence VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',...args);
+      return {inventoryDigest:proof.inventoryDigest,evidenceDigest:proof.evidenceDigest};
+    });
+  }
+
+  // Reopening is available only in synthetic staging. A production authority,
+  // independent drain and complete consumer integration are not configured.
+  async stagingRecoveryReopenStatus(secret, projectId, recoveryId, requireIntent=true) {
+    authorizeRelocation(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_REOPEN_STAGING_ENABLED!=='1')throw Error('Recovery reopening is not enabled');
+    const status=this.recoveryRestoreStatus(secret,projectId,recoveryId),scope=this.recoveryScopeStatus(secret,projectId,recoveryId),rec=status.recovery,journal=status.journal,sql=this.ctx.storage.sql;
+    if(!journal||journal.phase!=='verified')throw Error('Recovery restore has not been verified');
+    const rp=await this.assertRecoveryRPEvidence(secret,projectId,recoveryId),cred=recoveryCredentialEvidence(sql,recoveryId);
+    if(!cred||cred.project_id!==projectId||cred.epoch!==rec.epoch||cred.object_id!==rec.object_id||cred.generation!==rec.generation||cred.backup_digest!==status.backupDigest||cred.restore_digest!==journal.verification_digest||cred.scope_digest!==scope.digest||
+       typeof cred.inventory_digest!=='string'||!/^[a-f0-9]{64}$/.test(cred.inventory_digest)||typeof cred.evidence_digest!=='string'||!/^[a-f0-9]{64}$/.test(cred.evidence_digest)||
+       !sql.exec('SELECT 1 FROM mapi_recovery_checkpoint_archive WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND backup_digest=? AND bookmark_digest=? AND undo_digest=? AND verification_digest=? AND scope_digest=?',recoveryId,projectId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,journal.bookmark_digest,journal.undo_digest,journal.verification_digest,scope.digest).toArray().length)throw Error('Recovery reconciliation evidence unavailable');
+    const intent=recoveryReopenIntent(sql,projectId);
+    if(requireIntent&&!intent)throw Error('Recovery reopen not prepared');
+    if(intent&&(intent.recovery_id!==recoveryId||intent.epoch!==rec.epoch||intent.object_id!==rec.object_id||intent.generation!==rec.generation||intent.backup_digest!==status.backupDigest||intent.rp_digest!==rp.inventoryDigest||intent.credential_digest!==cred.evidence_digest))throw Error('Recovery reopen intent mismatch');
+    return {recovery:rec,backupDigest:status.backupDigest,scopeDigest:scope.digest,rpDigest:rp.inventoryDigest,rpAuthorityDigest:rp.authorityDigest,rpValidUntil:rp.validUntil,credentialDigest:cred.evidence_digest,intent:!!intent};
+  }
+
+  async prepareStagingRecoveryReopen(secret, projectId, recoveryId) {
+    const status=await this.stagingRecoveryReopenStatus(secret,projectId,recoveryId,false),rec=status.recovery;
+    if(!this.env.RECOVERY_RELEASE_AUTHORITY||typeof this.env.RECOVERY_RELEASE_AUTHORITY.verifyReopen!=='function')throw Error('Independent recovery release authority unavailable');
+    const nonce=crypto.randomUUID(),request={version:1,nonce,projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation,backupDigest:status.backupDigest,scopeDigest:status.scopeDigest,rpDigest:status.rpDigest,credentialDigest:status.credentialDigest};
+    const proof=await this.env.RECOVERY_RELEASE_AUTHORITY.verifyReopen(request),now=Date.now();
+    if(!proof||Object.keys(request).some(k=>proof[k]!==request[k])||proof.rpBarriersHeld!==true||proof.credentialsVerified!==true||proof.epochDeployed!==true||proof.writersDrained!==true||proof.cutoverAuthorized!==true||
+       !Number.isSafeInteger(now)||!Number.isSafeInteger(proof.expiresAt)||proof.expiresAt<=now||proof.expiresAt-now>30000)throw Error('Recovery reopening preconditions not verified');
+    const fresh=await this.stagingRecoveryReopenStatus(secret,projectId,recoveryId,false);
+    if(fresh.recovery.epoch!==rec.epoch||fresh.recovery.object_id!==rec.object_id||fresh.recovery.generation!==rec.generation||fresh.backupDigest!==status.backupDigest||fresh.scopeDigest!==status.scopeDigest||fresh.rpDigest!==status.rpDigest||fresh.rpAuthorityDigest!==status.rpAuthorityDigest||fresh.credentialDigest!==status.credentialDigest||Date.now()>=proof.expiresAt)throw Error('Recovery changed during reopening verification');
+    return this.ctx.storage.transactionSync(()=>{
+      const sql=this.ctx.storage.sql,current=this.recoveryRestoreStatus(secret,projectId,recoveryId),rp=recoveryRPEvidence(sql,projectId),cred=recoveryCredentialEvidence(sql,recoveryId);
+      if(!current.journal||current.journal.phase!=='verified'||current.recovery.epoch!==rec.epoch||current.recovery.object_id!==rec.object_id||current.recovery.generation!==rec.generation||current.backupDigest!==status.backupDigest||
+          !rp||rp.inventory_digest!==status.rpDigest||rp.authority_digest!==status.rpAuthorityDigest||rp.backup_digest!==status.backupDigest||rp.valid_until<=Date.now()||!cred||cred.evidence_digest!==status.credentialDigest||Date.now()>=proof.expiresAt)throw Error('Recovery changed before reopening intent');
+      const args=[projectId,recoveryId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,status.rpDigest,status.credentialDigest];
+      const prior=recoveryReopenIntent(sql,projectId);
+      if(prior){if(prior.recovery_id!==recoveryId||prior.epoch!==rec.epoch||prior.object_id!==rec.object_id||prior.generation!==rec.generation||prior.backup_digest!==status.backupDigest||prior.rp_digest!==status.rpDigest||prior.credential_digest!==status.credentialDigest)throw Error('Recovery reopen intent mismatch');}
+      else sql.exec('INSERT INTO mapi_recovery_reopen_intent VALUES (?, ?, ?, ?, ?, ?, ?, ?)',...args);
+      return {...status,expiresAt:proof.expiresAt,intent:true};
+    });
+  }
+
+  stagingRecoveryCompletion(secret, projectId, recoveryId) {
+    authorizeRelocation(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_REOPEN_STAGING_ENABLED!=='1')throw Error('Recovery reopening is not enabled');
+    const sql=this.ctx.storage.sql,row=sql.exec(`SELECT
+      CASE WHEN typeof(origin)='text' AND length(CAST(origin AS BLOB))<=2048 THEN origin END AS origin,
+      CASE WHEN typeof(object_name)='text' AND length(CAST(object_name AS BLOB))<=256 THEN object_name END AS object_name,
+      CASE WHEN typeof(object_id)='text' AND length(CAST(object_id AS BLOB))<=64 THEN object_id END AS object_id,
+      CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+      CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation
+      FROM mapi_recovery_completion WHERE recovery_id=? AND project_id=?`,recoveryId,projectId).toArray()[0];
+    if(!row)return null;
+    if(typeof row.origin!=='string'||typeof row.object_name!=='string'||typeof row.object_id!=='string'||!/^[a-f0-9]{64}$/.test(row.object_id)||typeof row.epoch!=='string'||!row.epoch||!Number.isSafeInteger(row.generation)||row.generation<2)throw Error('Invalid recovery completion');
+    const route=this.resolve(row.origin),deployment=sql.exec('SELECT 1 FROM mapi_recovery_epoch_deployments WHERE object_id=? AND epoch=?',row.object_id,row.epoch).toArray().length;
+    if(!route||route.state!=='active'||route.project_id!==projectId||route.object_name!==row.object_name||route.generation!==row.generation||!deployment)throw Error('Recovery completion route mismatch');
+    return {done:true,epoch:row.epoch,generation:row.generation};
+  }
+
+  stagingRecoveryArchivedActivation(secret, projectId, marker) {
+    authorizeRelocation(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_REOPEN_STAGING_ENABLED!=='1')throw Error('Recovery reopening is not enabled');
+    if(!marker||typeof marker.recoveryId!=='string'||marker.recoveryId.length>128||typeof marker.epoch!=='string'||marker.epoch.length>128||typeof marker.objectId!=='string'||!/^[a-f0-9]{64}$/.test(marker.objectId)||!Number.isSafeInteger(marker.generation)||marker.generation<2||
+       ['scopeDigest','backupDigest','rpDigest','credentialDigest'].some(k=>typeof marker[k]!=='string'||!/^[a-f0-9]{64}$/.test(marker[k])))throw Error('Invalid archived recovery activation');
+    const sql=this.ctx.storage.sql;
+    return !!sql.exec('SELECT 1 FROM mapi_recovery_completion WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND scope_digest=? AND backup_digest=? AND rp_digest=? AND credential_digest=?',marker.recoveryId,projectId,marker.epoch,marker.objectId,marker.generation,marker.scopeDigest,marker.backupDigest,marker.rpDigest,marker.credentialDigest).toArray().length &&
+      !!sql.exec('SELECT 1 FROM mapi_recovery_checkpoint_archive WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND scope_digest=? AND backup_digest=?',marker.recoveryId,projectId,marker.epoch,marker.objectId,marker.generation-1,marker.scopeDigest,marker.backupDigest).toArray().length;
+  }
+
+  async finalizeStagingRecovery(secret, projectId, recoveryId) {
+    const completed=this.stagingRecoveryCompletion(secret,projectId,recoveryId);if(completed)return completed;
+    const configuredKey=this.env.MAPI_RECOVERY_RP_INVENTORY_KEY;
+    const prepared=await this.prepareStagingRecoveryReopen(secret,projectId,recoveryId),rec=prepared.recovery;
+    const activation=await this.env.NEXTGEN_APPLICATION.getByName(rec.object_name).stagingRecoveryActivation(secret,projectId,recoveryId);
+    if(!activation||activation.projectId!==projectId||activation.recoveryId!==recoveryId||activation.epoch!==rec.epoch||activation.objectId!==rec.object_id||activation.generation!==rec.generation+1||activation.scopeDigest!==prepared.scopeDigest||activation.backupDigest!==prepared.backupDigest||activation.rpDigest!==prepared.rpDigest||activation.credentialDigest!==prepared.credentialDigest)throw Error('Recovery owner activation mismatch');
+    return this.ctx.storage.transactionSync(()=>{
+      const already=this.stagingRecoveryCompletion(secret,projectId,recoveryId);if(already)return already;
+      const sql=this.ctx.storage.sql,status=this.recoveryRestoreStatus(secret,projectId,recoveryId),scope=this.recoveryScopeStatus(secret,projectId,recoveryId),rp=recoveryRPEvidence(sql,projectId),cred=recoveryCredentialEvidence(sql,recoveryId),intent=recoveryReopenIntent(sql,projectId),now=Date.now();
+      if(this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED!=='1'||this.env.MAPI_RECOVERY_RP_INVENTORY_KEY!==configuredKey||!status.journal||status.journal.phase!=='verified'||status.recovery.epoch!==rec.epoch||status.recovery.object_id!==rec.object_id||status.recovery.generation!==rec.generation||status.backupDigest!==prepared.backupDigest||scope.digest!==prepared.scopeDigest||
+         !rp||rp.inventory_digest!==prepared.rpDigest||rp.authority_digest!==prepared.rpAuthorityDigest||rp.backup_digest!==prepared.backupDigest||!Number.isSafeInteger(rp.valid_until)||rp.valid_until<=now||!cred||cred.evidence_digest!==prepared.credentialDigest||!intent||intent.recovery_id!==recoveryId||intent.epoch!==rec.epoch||intent.object_id!==rec.object_id||intent.generation!==rec.generation||intent.backup_digest!==prepared.backupDigest||intent.rp_digest!==prepared.rpDigest||intent.credential_digest!==prepared.credentialDigest||now>=prepared.expiresAt)throw Error('Recovery changed before atomic reopening');
+      if(sql.exec("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name IN ('project_routes','mapi_recovery_completion','mapi_recovery_scope_progress','mapi_recovery_rp_evidence','mapi_recovery_restore_journal','mapi_recovery_backup_context','mapi_recovery_security_context','mapi_recovery_reopen_intent','mapi_recovery_intents','mapi_project_recoveries') LIMIT 1").toArray().length)throw Error('Recovery route trigger denied');
+      sql.exec('INSERT INTO mapi_recovery_completion VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',recoveryId,projectId,rec.origin,rec.object_name,rec.object_id,rec.generation+1,rec.epoch,rec.clock_highwater,rec.clock_kind,scope.digest,prepared.backupDigest,prepared.rpDigest,prepared.rpAuthorityDigest,rp.valid_until,prepared.credentialDigest);
+      sql.exec("UPDATE project_routes SET generation=? WHERE project_id=? AND origin=? AND object_name=? AND generation=? AND state='active'",rec.generation+1,projectId,rec.origin,rec.object_name,rec.generation);
+      if(sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery route cutover failed');
+      for(const table of ['mapi_recovery_scope_progress','mapi_recovery_rp_evidence','mapi_recovery_restore_journal','mapi_recovery_backup_context','mapi_recovery_security_context','mapi_recovery_reopen_intent','mapi_recovery_intents','mapi_project_recoveries']) {
+        sql.exec(`DELETE FROM ${table} WHERE project_id=? AND recovery_id=?`,projectId,recoveryId);
+        if(sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery transition cleanup failed');
+      }
+      const route=this.resolve(rec.origin);
+      if(!route||route.state!=='active'||route.project_id!==projectId||route.object_name!==rec.object_name||route.generation!==rec.generation+1)throw Error('Recovery route postcondition failed');
+      const completion=this.stagingRecoveryCompletion(secret,projectId,recoveryId);
+      if(!completion||completion.epoch!==rec.epoch||completion.generation!==rec.generation+1)throw Error('Recovery completion postcondition failed');
+      return completion;
     });
   }
 
