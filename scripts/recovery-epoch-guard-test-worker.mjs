@@ -6,6 +6,7 @@ import { recoveryEpochConfiguration } from '../worker/recovery-epochs.js';
 import { canonicalScopeVectors, noncanonicalScopeVectors } from './recovery-scope-vectors.mjs';
 import { SessionFence } from '../experiments/hydra-phase0/session-fence.mjs';
 import { hydraFenceName } from '../worker/hydra-fence-key.js';
+import { recoveryInventoryPayload, recoveryInventoryCommitment, recoveryReceiptPayload } from '../worker/recovery-rp-evidence.js';
 export class RecoveryHydraFence extends SessionFence {}
 
 export class RecoveryRegistry extends ProjectRegistry {
@@ -18,6 +19,14 @@ export class RecoveryRegistry extends ProjectRegistry {
     super(ctx, omitted ? { ...env, MAPI_RECOVERY_TARGET_OBJECT: nextTarget, MAPI_RECOVERY_OBJECT_EPOCHS: JSON.stringify({ [nextTarget]: 'era-stuck' }) } : switched ? { ...env, MAPI_RECOVERY_TARGET_OBJECT: nextTarget, MAPI_RECOVERY_OBJECT_EPOCHS: JSON.stringify({ [target]: 'era-new', [nextTarget]: 'era-stuck' }) } : marker ? { ...env, MAPI_RECOVERY_TARGET_OBJECT: target, MAPI_RECOVERY_OBJECT_EPOCHS: JSON.stringify({ [target]: 'era-new' }) } : env);
   }
   evict() { this.ctx.abort('simulate registry restart'); }
+  configureRPEvidenceForTest(issuer, key) { this.env.HYDRA_ISSUER=issuer; this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED='1'; this.env.MAPI_RECOVERY_RP_INVENTORY_KEY=JSON.stringify(key); }
+  securityContextForTest(projectId) { return this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_security_context WHERE project_id=?',projectId).one(); }
+  storedRPEvidenceForTest(projectId) { return this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_rp_evidence WHERE project_id=?',projectId).toArray()[0] ?? null; }
+  setRPEvidenceExpiryForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_rp_evidence SET valid_until=? WHERE project_id=?',value,projectId); }
+  setRPEvidenceDigestForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_rp_evidence SET inventory_digest=? WHERE project_id=?',value,projectId); }
+  setRouteGenerationForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE project_routes SET generation=? WHERE project_id=?',value,projectId); }
+  setRecoveryBackupForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_backup_context SET backup_digest=? WHERE project_id=?',value,projectId); }
+  removeRecoveryBackupForTest(projectId) { this.ctx.storage.sql.exec('DELETE FROM mapi_recovery_backup_context WHERE project_id=?',projectId); }
   tamperScopeForTest(recoveryId, scope, stamp) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_scope_anchors SET stamp = ? WHERE recovery_id = ? AND scope = ?', stamp, recoveryId, scope); }
   tamperScopeKeyForTest(recoveryId, scope, nextScope) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_scope_anchors SET scope = ? WHERE recovery_id = ? AND scope = ?', nextScope, recoveryId, scope); }
   inspectCorruptAnchorForTest(recoveryId, projectId, cursor = null) {
@@ -232,6 +241,58 @@ export default {
       let capture;
       do { capture = await registry.captureRecoveryScopes('secret', projectId, 'recovery-1'); } while (!capture.done);
       if (capture.count < 130 || !/^[a-f0-9]{64}$/.test(capture.digest)) throw Error('Recovery scopes were not captured');
+      await reject(() => registry.recordRecoveryRPEvidence('secret', projectId, 'recovery-1', {}), 'Recovery relying-party authority unavailable');
+      const rootKey=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+      const rpKey=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+      const publicKey=async key=>{const {kty,crv,x,y}=await crypto.subtle.exportKey('jwk',key);return {kty,crv,x,y}};
+      const sign=async(key,data)=>{const bytes=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(JSON.stringify(data))));return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');};
+      const security=await registry.securityContextForTest(projectId), now=Date.now(), issuer=`${origin}/oauth/${projectId}`;
+      const backupDigest='b'.repeat(64);
+      await registry.recordRecoveryBackup('secret',projectId,'recovery-1',backupDigest);
+      const context={projectId,recoveryId:'recovery-1',epoch:'era-new',objectId:security.object_id,generation:security.generation,issuer,closedAt:security.closed_at,backupDigest};
+      const inventory={version:1,lockedAt:security.closed_at-1,issuedAt:now,expiresAt:now+60000,consumers:[{id:'rp_a',key:await publicKey(rpKey.publicKey)}]};
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(recoveryInventoryCommitment(context,inventory)))));
+      const digest=Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');
+      const receipt={id:'rp_a',issuedAt:now,expiresAt:now+60000,oldCredentialsDenied:true,downstreamSessionsInvalidated:true,currentEpochEnforced:true};
+      receipt.signature=await sign(rpKey.privateKey,recoveryReceiptPayload(context,digest,receipt));
+      const evidence={inventory,signature:await sign(rootKey.privateKey,recoveryInventoryPayload(context,inventory)),receipts:[receipt]};
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rootKey.publicKey));
+      await reject(() => registry.recordRecoveryRPEvidence('wrong',projectId,'recovery-1',evidence), 'Relocation control denied');
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await reject(() => registry.recordRecoveryRPEvidence('secret',projectId,'recovery-1',{...evidence,receipts:[{...receipt,downstreamSessionsInvalidated:false}]}));
+      const accepted=await registry.recordRecoveryRPEvidence('secret',projectId,'recovery-1',evidence);
+      if (accepted.inventoryDigest!==digest || accepted.consumerCount!==1 || (await registry.resolve(origin)).state!=='recovering') throw Error('Relying-party evidence did not stay independently anchored');
+      if ((await registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1')).inventoryDigest!==digest) throw Error('Fresh relying-party evidence was not accepted');
+      const changedInventory={...inventory,consumers:[{id:'rp_b',key:await publicKey(rpKey.publicKey)}]};
+      const changedHash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(recoveryInventoryCommitment(context,changedInventory)))));
+      const changedDigest=Array.from(changedHash,b=>b.toString(16).padStart(2,'0')).join('');
+      const changedReceipt={...receipt,id:'rp_b'};
+      changedReceipt.signature=await sign(rpKey.privateKey,recoveryReceiptPayload(context,changedDigest,changedReceipt));
+      const changedEvidence={inventory:changedInventory,signature:await sign(rootKey.privateKey,recoveryInventoryPayload(context,changedInventory)),receipts:[changedReceipt]};
+      await reject(() => registry.recordRecoveryRPEvidence('secret',projectId,'recovery-1',changedEvidence), 'Recovery consumer inventory changed');
+      if ((await registry.storedRPEvidenceForTest(projectId)).inventory_digest!==digest) throw Error('Changed consumer inventory replaced the independent commitment');
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rpKey.publicKey));
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rootKey.publicKey));
+      await registry.setRPEvidenceExpiryForTest(projectId,now-1);
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRPEvidenceExpiryForTest(projectId,accepted.validUntil);
+      await registry.setRPEvidenceDigestForTest(projectId,'x'.repeat(100000));
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRPEvidenceDigestForTest(projectId,digest);
+      await registry.setRouteGenerationForTest(projectId,2);
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRouteGenerationForTest(projectId,1);
+      await registry.setRecoveryBackupForTest(projectId,'c'.repeat(64));
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRecoveryBackupForTest(projectId,backupDigest);
+      await registry.removeRecoveryBackupForTest(projectId);
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.recordRecoveryBackup('secret',projectId,'recovery-1',backupDigest);
+      await reject(() => registry.evict()); registry=env.PROJECT_REGISTRY.getByName('projects');
+      if ((await registry.storedRPEvidenceForTest(projectId)).inventory_digest!==digest || (await registry.resolve(origin)).state!=='recovering') throw Error('Relying-party evidence did not survive restart');
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rootKey.publicKey));
+      if ((await registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1')).inventoryDigest!==digest) throw Error('Relying-party evidence was not usable after restart');
       if (JSON.stringify(await registry.captureRecoveryScopes('secret', projectId, 'recovery-1')) !== JSON.stringify(capture)) throw Error('Recovery scope capture retry changed result');
       let snapshotCursor = null, snapshot;
       do { snapshot = await registry.recoveryScopeSnapshot('secret', projectId, 'recovery-1', snapshotCursor); snapshotCursor = snapshot.page.cursor; } while (!snapshot.page.done);

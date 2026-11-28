@@ -3,8 +3,44 @@ import { beginRegistryMove, initializeMoveRegistry, validRelocationDigest } from
 import { initializeHistoryCheckpoint, readHistoryCheckpoint, advanceHistoryCheckpoint } from "./registry-history.js";
 import { assertRecoveryEnvelope, readAnchoredRecoveryScopes, recoveryPageDigest, validRecoveryStamp, validateRecoveryScope, validateRecoveryScopePage } from "./recovery-scopes.js";
 import { recoveryEpochConfiguration } from "./recovery-epochs.js";
+import { recoveryInventoryAuthorityDigest, verifyRecoveryRelyingParties } from "./recovery-rp-evidence.js";
 import { isRelocationRealTag, RELOCATION_CHUNK_VERSION, RELOCATION_RECONCILIATION_VERSION } from "./relocation-values.js";
 import { authorizeSchemaMigration } from "./schema-migration.js";
+
+// Control rows can survive restores and corruption. Bound every text value
+// before it crosses the SQLite-to-JavaScript boundary.
+function recoverySecurity(sql, projectId) {
+  return sql.exec(`SELECT
+    CASE WHEN typeof(recovery_id)='text' AND length(CAST(recovery_id AS BLOB))<=128 THEN recovery_id END AS recovery_id,
+    CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+    CASE WHEN typeof(object_id)='text' AND length(CAST(object_id AS BLOB))<=64 THEN object_id END AS object_id,
+    CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation,
+    CASE WHEN typeof(closed_at)='integer' THEN closed_at ELSE -1 END AS closed_at
+    FROM mapi_recovery_security_context WHERE project_id=?`,projectId).toArray()[0];
+}
+function recoveryRPEvidence(sql, projectId) {
+  return sql.exec(`SELECT
+    CASE WHEN typeof(recovery_id)='text' AND length(CAST(recovery_id AS BLOB))<=128 THEN recovery_id END AS recovery_id,
+    CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+    CASE WHEN typeof(object_id)='text' AND length(CAST(object_id AS BLOB))<=64 THEN object_id END AS object_id,
+    CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation,
+    CASE WHEN typeof(inventory_digest)='text' AND length(CAST(inventory_digest AS BLOB))<=64 THEN inventory_digest END AS inventory_digest,
+    CASE WHEN typeof(authority_digest)='text' AND length(CAST(authority_digest AS BLOB))<=64 THEN authority_digest END AS authority_digest,
+    CASE WHEN typeof(backup_digest)='text' AND length(CAST(backup_digest AS BLOB))<=64 THEN backup_digest END AS backup_digest,
+    CASE WHEN typeof(consumer_count)='integer' THEN consumer_count ELSE -1 END AS consumer_count,
+    CASE WHEN typeof(valid_until)='integer' THEN valid_until ELSE -1 END AS valid_until,
+    CASE WHEN typeof(verified_at)='integer' THEN verified_at ELSE -1 END AS verified_at
+    FROM mapi_recovery_rp_evidence WHERE project_id=?`,projectId).toArray()[0];
+}
+function recoveryBackup(sql, projectId) {
+  return sql.exec(`SELECT
+    CASE WHEN typeof(recovery_id)='text' AND length(CAST(recovery_id AS BLOB))<=128 THEN recovery_id END AS recovery_id,
+    CASE WHEN typeof(epoch)='text' AND length(CAST(epoch AS BLOB))<=128 THEN epoch END AS epoch,
+    CASE WHEN typeof(object_id)='text' AND length(CAST(object_id AS BLOB))<=64 THEN object_id END AS object_id,
+    CASE WHEN typeof(generation)='integer' THEN generation ELSE -1 END AS generation,
+    CASE WHEN typeof(backup_digest)='text' AND length(CAST(backup_digest AS BLOB))<=64 THEN backup_digest END AS backup_digest
+    FROM mapi_recovery_backup_context WHERE project_id=?`,projectId).toArray()[0];
+}
 
 function authorizeRelocation(env, secret) {
   if (env.MAPI_RELOCATION_ENABLED !== "1" || !env.MAPI_RELOCATION_CONTROL_TOKEN ||
@@ -157,6 +193,9 @@ export class ProjectRegistry extends DurableObject {
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_scope_progress (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, cursor TEXT, row_count INTEGER NOT NULL, digest TEXT NOT NULL, done INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_scope_anchors (recovery_id TEXT NOT NULL, project_id TEXT NOT NULL, scope TEXT NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (recovery_id, scope))");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_epoch_deployments (object_id TEXT PRIMARY KEY, epoch TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_security_context (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, closed_at INTEGER NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_backup_context (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_rp_evidence (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, inventory_digest TEXT NOT NULL, authority_digest TEXT NOT NULL, backup_digest TEXT NOT NULL, consumer_count INTEGER NOT NULL, valid_until INTEGER NOT NULL, verified_at INTEGER NOT NULL)");
       const epochs = recoveryEpochConfiguration(env);
       const deployed = ctx.storage.sql.exec('SELECT object_id FROM mapi_recovery_epoch_deployments').toArray();
       for (const item of deployed) if (!epochs || !Object.hasOwn(epochs, item.object_id)) throw new Error('Registry recovery epoch entry missing');
@@ -314,6 +353,9 @@ export class ProjectRegistry extends DurableObject {
       if (move?.phase === "committed" && !sql.exec("SELECT 1 FROM mapi_move_completion WHERE project_id = ? AND move_id = ?", projectId, move.move_id).toArray().length) throw new Error("Previous move has not been finalized");
       const objectId = this.env.NEXTGEN_APPLICATION.idFromName(route.object_name).toString();
       sql.exec("INSERT INTO mapi_project_recoveries (project_id, recovery_id, origin, object_name, object_id, generation, epoch, phase, clock_highwater, clock_kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'closing', NULL, NULL)", projectId, recoveryId, origin, route.object_name, objectId, route.generation, epoch);
+      const closedAt = Date.now();
+      if (!Number.isSafeInteger(closedAt) || closedAt < 0) throw new Error('Invalid recovery clock');
+      sql.exec("INSERT INTO mapi_recovery_security_context VALUES (?, ?, ?, ?, ?, ?)", projectId, recoveryId, epoch, objectId, route.generation, closedAt);
       return sql.exec("SELECT * FROM mapi_project_recoveries WHERE project_id = ?", projectId).one();
     });
   }
@@ -384,6 +426,86 @@ export class ProjectRegistry extends DurableObject {
     validateRecoveryScopeCheckpoint(progress, projectId, recoveryId, this.ctx.storage.sql);
     if (progress.done !== 1) throw new Error('Recovery scope anchor is incomplete');
     return assertRecoveryEnvelope({ recovery, count: progress.row_count, digest: progress.digest });
+  }
+
+  // The independent precondition authority verifies the manifest; this record
+  // only prevents a retry from switching to another backup during preparation.
+  recordRecoveryBackup(secret, projectId, recoveryId, backupDigest) {
+    authorizeRelocation(this.env,secret);
+    if (typeof backupDigest!=='string' || !/^[a-f0-9]{64}$/.test(backupDigest)) throw new Error('Invalid recovery backup digest');
+    return this.ctx.storage.transactionSync(() => {
+      const rec=this.recoveryStatus(secret,projectId), sql=this.ctx.storage.sql;
+      if (!rec || rec.recovery_id!==recoveryId || !['closing','anchored'].includes(rec.phase)) throw new Error('Recovery backup reservation unavailable');
+      const route=this.resolve(rec.origin);
+      if (!route || route.state!=='recovering' || route.project_id!==projectId || route.object_name!==rec.object_name || route.generation!==rec.generation) throw new Error('Recovery route changed');
+      const prior=recoveryBackup(sql,projectId);
+      if (prior) {
+        if (prior.recovery_id!==recoveryId || prior.epoch!==rec.epoch || prior.object_id!==rec.object_id || prior.generation!==rec.generation || prior.backup_digest!==backupDigest) throw new Error('Recovery backup changed');
+        return {backupDigest};
+      }
+      sql.exec('INSERT INTO mapi_recovery_backup_context VALUES (?, ?, ?, ?, ?, ?)',projectId,recoveryId,rec.epoch,rec.object_id,rec.generation,backupDigest);
+      return {backupDigest};
+    });
+  }
+
+  // A separate inventory authority and all listed RPs must sign the same
+  // recovery-specific barrier. Recording evidence does not reopen the route.
+  async recordRecoveryRPEvidence(secret, projectId, recoveryId, evidence) {
+    authorizeRelocation(this.env, secret);
+    if (this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED !== '1' || typeof this.env.MAPI_RECOVERY_RP_INVENTORY_KEY !== 'string') throw new Error('Recovery relying-party authority unavailable');
+    const status = this.recoveryScopeStatus(secret, projectId, recoveryId), rec = status.recovery;
+    const sql = this.ctx.storage.sql;
+    const security = recoverySecurity(sql,projectId);
+    if (!security || security.recovery_id !== recoveryId || security.epoch !== rec.epoch || security.object_id !== rec.object_id || security.generation !== rec.generation) throw new Error('Recovery security context missing');
+    const backup=recoveryBackup(sql,projectId);
+    if (!backup || backup.recovery_id!==recoveryId || backup.epoch!==rec.epoch || backup.object_id!==rec.object_id || backup.generation!==rec.generation || typeof backup.backup_digest!=='string' || !/^[a-f0-9]{64}$/.test(backup.backup_digest)) throw new Error('Recovery backup context missing');
+    const issuer = `${rec.origin}/oauth/${projectId}`;
+    if (this.env.HYDRA_ISSUER !== issuer) throw new Error('Recovery issuer mismatch');
+    const configuredKey = this.env.MAPI_RECOVERY_RP_INVENTORY_KEY;
+    let inventoryKey;
+    try { inventoryKey = JSON.parse(configuredKey); } catch { throw new Error('Recovery relying-party authority unavailable'); }
+    const context = {projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation,issuer,closedAt:security.closed_at,backupDigest:backup.backup_digest};
+    const proof = await verifyRecoveryRelyingParties({context,inventory:evidence?.inventory,signature:evidence?.signature,receipts:evidence?.receipts,inventoryKey});
+    return this.ctx.storage.transactionSync(() => {
+      const current=this.recoveryScopeStatus(secret,projectId,recoveryId).recovery;
+      const state=recoverySecurity(sql,projectId);
+      const currentBackup=recoveryBackup(sql,projectId);
+      const route=this.resolve(rec.origin);
+      if (this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED!=='1' || this.env.MAPI_RECOVERY_RP_INVENTORY_KEY!==configuredKey || this.env.HYDRA_ISSUER!==issuer ||
+          !state || state.recovery_id!==recoveryId || state.epoch!==rec.epoch || state.object_id!==rec.object_id || state.generation!==rec.generation || state.closed_at!==security.closed_at ||
+          !currentBackup || currentBackup.recovery_id!==recoveryId || currentBackup.epoch!==rec.epoch || currentBackup.object_id!==rec.object_id || currentBackup.generation!==rec.generation || currentBackup.backup_digest!==backup.backup_digest ||
+          !route || route.state!=='recovering' || route.project_id!==projectId || route.object_name!==rec.object_name || route.generation!==rec.generation ||
+          current.epoch!==rec.epoch || current.object_id!==rec.object_id || current.generation!==rec.generation || current.origin!==rec.origin || proof.validUntil<=Date.now()) throw new Error('Recovery changed during relying-party verification');
+      const prior=recoveryRPEvidence(sql,projectId);
+      if (prior && (prior.recovery_id!==recoveryId || prior.epoch!==rec.epoch || prior.object_id!==rec.object_id || prior.generation!==rec.generation || prior.inventory_digest!==proof.inventoryDigest || prior.authority_digest!==proof.authorityDigest || prior.backup_digest!==backup.backup_digest || prior.consumer_count!==proof.consumerCount)) throw new Error('Recovery consumer inventory changed');
+      const now=Date.now();
+      sql.exec('INSERT INTO mapi_recovery_rp_evidence VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET valid_until=excluded.valid_until, verified_at=excluded.verified_at',projectId,recoveryId,rec.epoch,rec.object_id,rec.generation,proof.inventoryDigest,proof.authorityDigest,backup.backup_digest,proof.consumerCount,proof.validUntil,now);
+      return {...proof,verifiedAt:now};
+    });
+  }
+
+  async assertRecoveryRPEvidence(secret, projectId, recoveryId) {
+    authorizeRelocation(this.env, secret);
+    if (this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED !== '1' || typeof this.env.MAPI_RECOVERY_RP_INVENTORY_KEY !== 'string') throw new Error('Recovery relying-party authority unavailable');
+    const configuredKey=this.env.MAPI_RECOVERY_RP_INVENTORY_KEY;
+    let key; try { key=JSON.parse(configuredKey); } catch { throw new Error('Recovery relying-party authority unavailable'); }
+    const authorityDigest=await recoveryInventoryAuthorityDigest(key);
+    return this.ctx.storage.transactionSync(() => {
+      const rec=this.recoveryScopeStatus(secret,projectId,recoveryId).recovery;
+      const sql=this.ctx.storage.sql, now=Date.now();
+      const state=recoverySecurity(sql,projectId);
+      const proof=recoveryRPEvidence(sql,projectId);
+      const backup=recoveryBackup(sql,projectId);
+      const route=this.resolve(rec.origin);
+      if (this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED!=='1' || this.env.MAPI_RECOVERY_RP_INVENTORY_KEY!==configuredKey || !Number.isSafeInteger(now) || !state || state.recovery_id!==recoveryId || state.epoch!==rec.epoch || state.object_id!==rec.object_id || state.generation!==rec.generation || !Number.isSafeInteger(state.closed_at) || state.closed_at<0 ||
+          !route || route.state!=='recovering' || route.project_id!==projectId || route.object_name!==rec.object_name || route.generation!==rec.generation ||
+          !backup || backup.recovery_id!==recoveryId || backup.epoch!==rec.epoch || backup.object_id!==rec.object_id || backup.generation!==rec.generation || typeof backup.backup_digest!=='string' || !/^[a-f0-9]{64}$/.test(backup.backup_digest) ||
+          !proof || proof.recovery_id!==recoveryId || proof.epoch!==rec.epoch || proof.object_id!==rec.object_id || proof.generation!==rec.generation ||
+          proof.authority_digest!==authorityDigest || proof.backup_digest!==backup.backup_digest || typeof proof.inventory_digest!=='string' || !/^[a-f0-9]{64}$/.test(proof.inventory_digest) || !Number.isSafeInteger(proof.consumer_count) || proof.consumer_count<1 || proof.consumer_count>128 ||
+          !Number.isSafeInteger(proof.valid_until) || proof.valid_until<=now || !Number.isSafeInteger(proof.verified_at) || proof.verified_at<state.closed_at || proof.verified_at>now || proof.valid_until-proof.verified_at>15*60*1000 ||
+          this.env.HYDRA_ISSUER!==`${rec.origin}/oauth/${projectId}`) throw new Error('Recovery relying-party evidence is unavailable or expired');
+      return {inventoryDigest:proof.inventory_digest,authorityDigest,consumerCount:proof.consumer_count,validUntil:proof.valid_until,verifiedAt:proof.verified_at};
+    });
   }
 
   recoveryScopeSnapshot(secret, projectId, recoveryId, cursor = null) {

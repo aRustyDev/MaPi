@@ -3,6 +3,8 @@ import { NextgenApplication } from '../worker/app.js';
 import { ProjectRegistry } from '../worker/registry.js';
 import { SessionFence } from '../experiments/hydra-phase0/session-fence.mjs';
 import { hydraFenceName } from '../worker/hydra-fence-key.js';
+import { recoveryInventoryPayload, recoveryInventoryCommitment, recoveryReceiptPayload } from '../worker/recovery-rp-evidence.js';
+import { RecoveryCoordinator } from '../worker/recovery-coordinator.js';
 
 // Dedicated, disposable namespace only. Never deploy as an application Worker.
 export class ProofOwner extends NextgenApplication {
@@ -34,9 +36,15 @@ export class ProofOwner extends NextgenApplication {
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofRegistry extends ProjectRegistry {
+  configureEvidenceForTest(issuer,key) { this.env.HYDRA_ISSUER=issuer; this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED='1'; this.env.MAPI_RECOVERY_RP_INVENTORY_KEY=JSON.stringify(key); }
+  securityForTest(project) { return this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_security_context WHERE project_id=?',project).one(); }
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofFence extends SessionFence {
+  async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
+}
+export class ProofCoordinator extends RecoveryCoordinator {
+  constructor(ctx,env) { super(ctx,{...env,MAPI_RECOVERY_EXECUTOR_PREPARE_ENABLED:'1',RECOVERY_PRECONDITION_AUTHORITY:{async verifyPreparation(request){return {...request,writersDrained:true,inventoryLocked:true,backupVerified:true,expiresAt:Date.now()+30000};}}}); }
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofController extends DurableObject {
@@ -61,12 +69,25 @@ export class ProofController extends DurableObject {
     const bookmark = await a.bookmark();
     await a.removeSessions(projectId); if (await a.sessionCount(projectId) !== 0) throw Error('session mutation failed');
     await fence.close(sessionId);
-    await registry.beginProjectRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN, origin, projectId, 'proof-recovery', 'proof-epoch');
-    await a.armRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN, projectId, 'proof-recovery');
-    await a.freezeRecovery(this.env.MAPI_RELOCATION_CONTROL_TOKEN, projectId, 'proof-recovery');
-    await registry.captureRecoveryClock(this.env.MAPI_RELOCATION_CONTROL_TOKEN, projectId, 'proof-recovery');
-    let step; do { step = await registry.captureRecoveryScopes(this.env.MAPI_RELOCATION_CONTROL_TOKEN, projectId, 'proof-recovery'); } while (!step.done);
-    await this.ctx.storage.put('state', {projectId,otherId,route,otherRoute,sessionId,names,bookmark,admitted});
+    const coordinator=this.env.PROOF_COORDINATOR.getByName('coordinator');
+    const bookmarkHash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(bookmark)));
+    const backupDigest=Array.from(bookmarkHash,b=>b.toString(16).padStart(2,'0')).join('');
+    let step; do { step = await coordinator.prepare(this.env.MAPI_RELOCATION_CONTROL_TOKEN,origin,projectId,'proof-recovery','proof-epoch',backupDigest); } while (!step.done);
+    const root=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+    const rp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+    const publicKey=async key=>{const {kty,crv,x,y}=await crypto.subtle.exportKey('jwk',key);return {kty,crv,x,y}};
+    const sign=async(key,data)=>{const bytes=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(JSON.stringify(data))));return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');};
+    const security=await registry.securityForTest(projectId),now=security.closed_at,issuer=`${origin}/oauth/${projectId}`,rootPublic=await publicKey(root.publicKey);
+    const context={projectId,recoveryId:'proof-recovery',epoch:'proof-epoch',objectId:security.object_id,generation:security.generation,issuer,closedAt:security.closed_at,backupDigest};
+    const inventory={version:1,lockedAt:security.closed_at-1,issuedAt:now,expiresAt:now+600000,consumers:[{id:'synthetic_rp',key:await publicKey(rp.publicKey)}]};
+    const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(recoveryInventoryCommitment(context,inventory)))));
+    const digest=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    const receipt={id:'synthetic_rp',issuedAt:now,expiresAt:now+600000,oldCredentialsDenied:true,downstreamSessionsInvalidated:true,currentEpochEnforced:true};
+    receipt.signature=await sign(rp.privateKey,recoveryReceiptPayload(context,digest,receipt));
+    await registry.configureEvidenceForTest(issuer,rootPublic);
+    const proof=await registry.recordRecoveryRPEvidence(this.env.MAPI_RELOCATION_CONTROL_TOKEN,projectId,'proof-recovery',{inventory,signature:await sign(root.privateKey,recoveryInventoryPayload(context,inventory)),receipts:[receipt]});
+    if(proof.inventoryDigest!==digest)throw Error('synthetic RP evidence mismatch');
+    await this.ctx.storage.put('state', {projectId,otherId,route,otherRoute,sessionId,names,bookmark,admitted,rootPublic,digest});
     return {objectId:this.env.NEXTGEN_APPLICATION.idFromName('primary').toString(),epoch:'proof-epoch'};
   }
   async verify() {
@@ -81,11 +102,13 @@ export class ProofController extends DurableObject {
     if (!(await fa.state()).closed || (await fb.state()).closed || await fa.release('synthetic_attempt',s.admitted.epoch)) throw Error('fence isolation or release failed');
     if ((await registry.resolve(s.route.origin)).state !== 'recovering' || (await registry.resolve(s.otherRoute.origin)).state !== 'active') throw Error('registry isolation failed');
     if ((await b.login('b@example.test','Synthetic-password-123!','127.0.0.2',s.otherRoute)).status !== 200) throw Error('other project unavailable');
+    await registry.configureEvidenceForTest(`${s.route.origin}/oauth/${s.projectId}`,s.rootPublic);
+    if ((await registry.assertRecoveryRPEvidence(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery')).inventoryDigest!==s.digest) throw Error('independent RP evidence did not survive hosted restore');
     if (!await a.verifyProductionGate(s.projectId)) throw Error('production recovery gate was bypassed');
     let step; do { step = await a.stageRecoveryScopes(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery'); } while (!step.done);
     let done = false; for (let i=0;i<100;i++) { step = await a.advanceRecoveryInvalidation(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery'); if(step.done) { done=true; break; } }
     if (!done || await a.sessionCount(s.projectId) !== 0 || (await registry.resolve(s.route.origin)).state !== 'recovering') throw Error('invalidation failed or route reopened');
-    return {restoredSession:true, staleRouteDenied:true, closedFencePreserved:true, heldReleaseDenied:true, otherProjectActive:true, productionInvalidationBlocked:true, invalidated:true, routeStillRecovering:true};
+    return {restoredSession:true, staleRouteDenied:true, closedFencePreserved:true, heldReleaseDenied:true, otherProjectActive:true, syntheticRPEvidenceSurvived:true, productionInvalidationBlocked:true, invalidated:true, routeStillRecovering:true};
   }
   async largeDeletion() {
     const s = await this.ctx.storage.get('state'); if (!s?.otherRoute) throw Error('proof preparation incomplete');
@@ -111,6 +134,7 @@ export class ProofController extends DurableObject {
     }));
     for (const name of ['primary','other']) await this.env.NEXTGEN_APPLICATION.getByName(name).cleanupProof();
     await this.env.PROJECT_REGISTRY.getByName('projects').cleanupProof();
+    await this.env.PROOF_COORDINATOR.getByName('coordinator').cleanupProof();
     await this.ctx.storage.deleteAll();
     return true;
   }

@@ -25,6 +25,7 @@ import { readBoundedText as readLimited } from "./request-body.js";
 
 export { ProjectRegistry };
 export { RelocationCoordinator } from "./relocation-coordinator.js";
+export { RecoveryCoordinator } from "./recovery-coordinator.js";
 export { HydraSessionAuthority } from "./hydra-session-authority.js";
 
 const encoder = new TextEncoder();
