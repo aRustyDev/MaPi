@@ -91,19 +91,41 @@ try {
   assert(!callbackResult?.error, callbackResult?.error);
   await page.getByText("Authenticated", { exact: true }).waitFor({ timeout: 30000 });
   assert(!callbackResult.error, callbackResult.error);
-  if (process.argv.includes("--prepare-unavailable")) {
+  if (process.argv.includes("--prepare-race")) {
+    await page.goto(`${origin}/app`);
+    const csrf = await page.locator('input[name="csrf"]').getAttribute("value");
+    assert(csrf, "session CSRF token");
+    const cookies = await page.context().cookies(origin);
+    const cookie = cookies.map(value => `${value.name}=${value.value}`).join("; ");
+    assert(cookie, "session cookie");
+    await writeFile(`${fixtureDirectory}/race-fixture.json`, JSON.stringify({ cookie, csrf, refresh: currentRefresh, projectId: user.projectId, userId: user.userId, issuer }), { mode: 0o600, flag: "wx" });
+    console.log("Hosted journey prepared a private synthetic grant for race verification.");
+  } else if (process.argv.includes("--prepare-unavailable")) {
     await writeFile(`${fixtureDirectory}/unavailable-refresh-token`, currentRefresh, { mode: 0o600, flag: "wx" });
     console.log("Hosted journey obtained a refresh token for the private session-authority failure probe.");
   } else {
   await page.goto(`${origin}/app`);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  if (process.argv.includes("--sdk-logout")) {
+    const csrf = await page.locator('input[name="csrf"]').getAttribute("value");
+    assert(csrf, "session CSRF token");
+    const remove = async token => (await page.request.delete(`${origin}/__nextgen/api/v1/sessions/me?project_id=${encodeURIComponent(user.projectId)}`, {
+      headers: { origin, "x-zitadel-csrf": token },
+    })).status();
+    assert.equal(await remove("invalid-csrf"), 403, "invalid CSRF must not revoke");
+    const stillActive = await token({ grant_type: "refresh_token", refresh_token: currentRefresh });
+    assert.equal(stillActive.status, 200, "invalid CSRF must leave the grant usable");
+    currentRefresh = (await stillActive.json()).refresh_token;
+    assert.equal(await remove(csrf), 204, "SDK sign-out");
+  } else {
+    await page.getByRole("button", { name: "Sign out" }).click();
+  }
   const revoked = await token({ grant_type: "refresh_token", refresh_token: currentRefresh });
   assert.equal(revoked.status, 400, "refresh after logout status");
   assert.equal((await revoked.json()).error, "invalid_grant", "refresh after logout error");
   const replay = await token(callbackResult.fields);
   assert.equal(replay.status, 400, "code replay status");
   assert.equal((await replay.json()).error, "invalid_grant", "code replay error");
-  console.log("Hosted independent RP passed login, consent, S256 exchange, signed ID token, refresh, logout denial and code replay denial.");
+  console.log(`Hosted independent RP passed login, consent, S256 exchange, signed ID token, refresh, ${process.argv.includes("--sdk-logout") ? "SDK" : "form"} logout denial and code replay denial.`);
   }
 } catch (error) {
   console.error("Hosted RP failed:", error.message.split("\n")[0], "RP:", callbackResult?.error ?? "not reached");

@@ -7,6 +7,13 @@ export class MaintenanceRegistry extends ProjectRegistry {
 }
 
 export class AppOwnerFenceTest extends NextgenApplication {
+  constructor(ctx, env) {
+    const fence = { closed: false, async sessionClosed() { return this.closed; } };
+    super(ctx, { ...env, HYDRA_ISSUER_WORKER: fence, HYDRA_ISSUER: "https://owner.example/oauth/" + "placeholder" });
+    this.testFence = fence;
+  }
+  armHydraLogout(issuer) { this.testFence.closed = true; this.env.HYDRA_ISSUER = issuer; }
+  configureHydraIssuer(issuer) { this.env.HYDRA_ISSUER = issuer; }
   async arm(route) { initializeOwnerFence(this.ctx.storage, route); await this.ctx.storage.sync(); }
   freeze(route) { freezeOwnerFence(this.ctx.storage, route, "test-move"); }
   throttleCount() { return this.ctx.storage.sql.exec("SELECT COALESCE(SUM(count), 0) AS count FROM mapi_login_limits").one().count; }
@@ -64,6 +71,13 @@ export default {
       const identity = { userId: session.data.user_id, sessionId: session.data.session_id };
       if (env.MAPI_HYDRA_ENABLED === "1") {
         if (!await owner.hydraSessionValid(identity, route)) throw Error("Live Hydra session rejected");
+        for (const path of [`/api/v1/sessions/${identity.sessionId}`, `/api/v1/users/${identity.userId}`]) {
+          const result = await owner.handleRequest({ method: "DELETE", url: origin + path, headers: {}, body: "", peer: "127.0.0.1" }, route);
+          if (result.status !== 503) throw Error("Private mutation bypassed Hydra session fence");
+        }
+        const flowBypass = await owner.flowRequest({ method: "DELETE", url: origin + "/api/v1/sessions/me", headers: {}, body: "", peer: "127.0.0.1" }, route);
+        if (flowBypass.status !== 403) throw Error("Private flow adapter allowed session deletion");
+        if (!await owner.hydraSessionValid(identity, route)) throw Error("Rejected private mutation changed session");
         if (await owner.hydraSessionValid({ ...identity, userId: "user_other" }, route)) throw Error("Foreign Hydra subject accepted");
         if (await owner.hydraSessionValid(identity, { ...route, projectId: "project_other" })) throw Error("Foreign Hydra project accepted");
         if (await owner.hydraSessionValid(identity, { ...route, generation: 2 })) throw Error("Stale Hydra owner route accepted");
@@ -77,7 +91,12 @@ export default {
       if (JSON.stringify(await owner.testCounts()) !== JSON.stringify(beforeStaleAuth) || JSON.stringify(await owner.fenceSideEffects()) !== beforeStaleEffects) throw Error("Stale auth changed data, audit, or throttle");
       if (env.MAPI_HYDRA_ENABLED === "1") {
         const csrf = await owner.session(signedIn.cookie, "csrf", "", route);
-        if (csrf.status !== 200 || (await owner.session(signedIn.cookie, "logout", csrf.data.csrf_token, route)).status !== 204) throw Error("Session logout failed");
+        await owner.configureHydraIssuer(`${origin}/oauth/${projectId}`);
+        if ((await owner.session(signedIn.cookie, "unexpected", csrf.data.csrf_token, route)).status !== 400) throw Error("Unknown session operation accepted");
+        if (csrf.status !== 200 || (await owner.session(signedIn.cookie, "logout", csrf.data.csrf_token, route)).status !== 503) throw Error("Unfenced direct logout was accepted");
+        if (!await owner.hydraSessionValid(identity, route)) throw Error("Unfenced direct logout changed session");
+        await owner.armHydraLogout(`${origin}/oauth/${projectId}`);
+        if ((await owner.session(signedIn.cookie, "logout", csrf.data.csrf_token, route)).status !== 204) throw Error("Fenced session logout failed");
         if (await owner.hydraSessionValid(identity, route)) throw Error("Revoked Hydra session accepted");
       }
       const after = await owner.testCounts();

@@ -2,6 +2,20 @@ const requests = globalThis.mapiHydraRequests ??= new Map();
 let isolateId;
 let isolateInvocation = 0;
 
+// Go's syscall/js callbacks may settle after a request-scoped instance exits
+// (for example when a closing socket rejects a pending read). Do not resume a
+// finished Go program; callbacks while it is running retain their semantics.
+export function guardGoCallbacks(go) {
+  const makeWrapper = go._makeFuncWrapper.bind(go);
+  go._makeFuncWrapper = id => {
+    const callback = makeWrapper(id);
+    return function (...args) {
+      if (go.exited) return undefined;
+      return callback.apply(this, args);
+    };
+  };
+}
+
 export async function runHydra({ module, input, dsn, issuer, systemSecret, dial, fence, verifiedBindings = false }) {
   isolateId ??= crypto.randomUUID();
   const invocation = ++isolateInvocation;
@@ -69,6 +83,7 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
   requests.set(key, host);
   try {
     const go = new globalThis.Go();
+    guardGoCallbacks(go);
     let exitCode = 0;
     go.exit = (code) => {
       exitCode = code;

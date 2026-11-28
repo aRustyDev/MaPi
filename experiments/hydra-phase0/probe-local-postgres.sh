@@ -78,6 +78,11 @@ if [ "$ready" != true ] || ! kill -0 "$server_pid" 2>/dev/null ||
 fi
 
 "$hydra" create oauth2-client -e "http://127.0.0.1:$admin_port" --id mapi-phase0-local-cc --secret "$client_secret" --grant-type client_credentials --scope probe --token-endpoint-auth-method client_secret_basic --format json > "$fixture/client.json"
+if [ "${MAPI_HYDRA_PREWARM_SIGNING_KEY:-0}" = 1 ]; then
+  # Generate the synthetic key with native Hydra before the request-scoped
+  # Wasm invocation; the private response is deleted with the fixture.
+  "$hydra" create jwk hydra.openid.id-token --alg RS256 --use sig -e "http://127.0.0.1:$admin_port" --format json > "$fixture/signing-key.json"
+fi
 if [ "${MAPI_HYDRA_SKIP_BASIC_PROBE:-0}" != 1 ]; then
   node experiments/hydra-phase0/probe-local.mjs "$build" "$fixture" "$port" workerd
 fi

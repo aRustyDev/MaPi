@@ -93,6 +93,17 @@ export class HydraIssuer extends WorkerEntrypoint {
           }
           return fence.release(id, attempts.get(id));
         },
+        async checkpoint(identity, phase) {
+          if (env.MAPI_HYDRA_TESTING !== "1") return;
+          const fence = fenceFor(env, identity);
+          let state = await fence.barrier(phase, "arrive");
+          const deadline = Date.now() + 9_000;
+          while (state === "arrived" && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 60));
+            state = await fence.barrier(phase, "read");
+          }
+          if (state !== "pass") throw new Error("staging barrier interrupted processing");
+        },
       });
       const outgoing = new Headers(noStore);
       for (const [name, values] of Object.entries(result.headers || {})) {
@@ -136,6 +147,22 @@ export class HydraIssuer extends WorkerEntrypoint {
     if (!validIdentity(identity, this.env.HYDRA_ISSUER) ||
         await this.env.HYDRA_SESSION_AUTHORITY.verify(identity) !== true) throw new Error("session unavailable");
     return fenceFor(this.env, identity).close(identity.sessionId);
+  }
+
+  async sessionClosed(identity) {
+    if (!validIdentity(identity, this.env.HYDRA_ISSUER)) return false;
+    try { return (await fenceFor(this.env, identity).state()).closed === 1; }
+    catch { return false; }
+  }
+
+  // This RPC is available only through a private binding on an explicitly
+  // enabled staging deployment. It never accepts or returns credentials.
+  async testFence(identity, operation, phase, state) {
+    if (this.env.MAPI_HYDRA_TESTING !== "1") throw new Error("test controls disabled");
+    const fence = fenceFor(this.env, identity);
+    if (operation === "barrier") return fence.barrier(phase, state);
+    if (operation === "evidence") return fence.evidence();
+    throw new Error("invalid test operation");
   }
 }
 

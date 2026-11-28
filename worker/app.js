@@ -5,9 +5,10 @@ import { instantiateReactor } from "./wasi.js";
 import { execute, sqliteError, stringifySQLResponse } from "./sql.js";
 import { canonicalOrigin, ProjectRegistry } from "./registry.js";
 import { renderLogin } from "./login-ui.js";
-import { handleFlowProxy } from "./flow-proxy.js";
+import { handleFlowProxy, isFlowRoute } from "./flow-proxy.js";
 import { handleOAuthIngress, isOAuthRoute } from "./oauth-ingress.js";
 import { handleHydraIngress, isHydraRoute } from "./hydra-ingress.js";
+import { revokeHydraSession } from "./hydra-revocation.js";
 import { logOverload, logReactorLifecycle, observeWasmHighWater } from "./runtime-diagnostics.js";
 import { classifyFlowSubmission } from "./flow-diagnostics.js";
 import { assertOwnerFence, createOwnerFenceTable, freezeOwnerFence, initializeOwnerFence, reserveMoveDestination, retireOwnerFence, withOwnerFence } from "./owner-fence.js";
@@ -774,6 +775,12 @@ export class NextgenApplication extends DurableObject {
 
   #handleRequest(request) {
     try {
+      // The private general-purpose adapter must not bypass the grant fence.
+      // Hydra permits only the existing read-only management query here.
+      if (this.env.MAPI_HYDRA_ENABLED === "1" && request.method !== "GET" &&
+          !(request.method === "POST" && /^\/(?:api\/v1\/)?users\/query$/.test(new URL(request.url).pathname))) {
+        return { status: 503, headers: {}, body: null };
+      }
       this.#initialize();
       return this.#call("mapi_request", request);
     } catch (error) {
@@ -816,7 +823,7 @@ export class NextgenApplication extends DurableObject {
     }
     if (!this.#admitRoute(route)) return { status: 503, headers: {}, body: null };
     const url = new URL(request.url);
-    if (url.origin !== route.origin) return { status: 403, headers: {}, body: null };
+    if (url.origin !== route.origin || !isFlowRoute(request.method, url.pathname)) return { status: 403, headers: {}, body: null };
     if (request.method === "POST" && /^\/api\/v1\/flows\/flow_[A-Za-z0-9_-]+\/submit$/.test(url.pathname) && !this.allowLogin(request.peer ?? "127.0.0.1")) return { status: 429, headers: {}, body: null };
     this.#initialize();
     const projectId = route.projectId;
@@ -1228,7 +1235,25 @@ export class NextgenApplication extends DurableObject {
   }
 
   session(cookie, operation = "read", csrfToken = "", route) {
+    if (!["read", "csrf", "logout"].includes(operation)) return { status: 400, headers: {} };
+    if (operation === "logout" && this.env.MAPI_HYDRA_ENABLED === "1") return this.#guardedHydraLogout(cookie, csrfToken, route);
     return this.#withRoute(route, () => this.#session(cookie, operation, csrfToken));
+  }
+
+  async #guardedHydraLogout(cookie, csrfToken, route) {
+    try {
+      const issuer = `${route.origin}/oauth/${route.projectId}`;
+      if (this.env.HYDRA_ISSUER !== issuer || !this.env.HYDRA_ISSUER_WORKER) return { status: 503, headers: {} };
+      const result = await this.#withRoute(route, () => this.#session(cookie, "read", ""));
+      if (result.status !== 200 || result.data?.project_id !== route.projectId ||
+          typeof result.data?.user_id !== "string" || typeof result.data?.session_id !== "string") return { status: 403, headers: {} };
+      const identity = { issuer, projectId: route.projectId, userId: result.data.user_id, sessionId: result.data.session_id };
+      if (await this.env.HYDRA_ISSUER_WORKER.sessionClosed(identity) !== true) return { status: 503, headers: {} };
+      // Re-enter the owner's route fence after the asynchronous service call.
+      return await this.#withRoute(route, () => this.#session(cookie, "logout", csrfToken));
+    } catch {
+      return { status: 503, headers: {} };
+    }
   }
 
   #session(cookie, operation, csrfToken) {
@@ -1340,6 +1365,16 @@ export default {
     }
     if (route.state === "active" && env.MAPI_OFFICIAL_LOGIN === "1" && url.pathname.startsWith("/__nextgen/")) {
       if (env.MAPI_MAINTENANCE === "1") return new Response(null, { status: 503, headers: noStore });
+      if (env.MAPI_HYDRA_ENABLED === "1" && request.method === "DELETE" &&
+          ["/__nextgen/api/v1/sessions/me", "/__nextgen/sessions/me"].includes(url.pathname)) {
+        const projects = url.searchParams.getAll("project_id");
+        if (request.headers.get("origin") !== route.origin || projects.length > 1 ||
+            projects.some(project => project !== route.project_id)) return new Response(null, { status: 403, headers: noStore });
+        const result = await revokeHydraSession(env, object, ownerRoute, request.headers.get("cookie") ?? "", request.headers.get("x-zitadel-csrf") ?? "");
+        const headers = new Headers(noStore);
+        if (result.status === 204) for (const cookie of result.headers["Set-Cookie"] ?? result.headers["set-cookie"] ?? []) headers.append("set-cookie", cookie);
+        return new Response(null, { status: result.status === 204 ? 204 : result.status === 403 ? 403 : 503, headers });
+      }
       try { return await handleFlowProxy(request, object, route.project_id, route.origin, ownerRoute); }
       catch (error) { logOverload(error, "application"); return new Response(null, { status: 503, headers: noStore }); }
     }
@@ -1494,23 +1529,12 @@ export default {
         let text;
         try { text = await readLimited(request, 4096); } catch { return new Response(null, { status: 413, headers: noStore }); }
         const csrfToken = new URLSearchParams(text).get("csrf") ?? "";
-        if (env.MAPI_HYDRA_ENABLED === "1") {
-          try {
-            const cookie = request.headers.get("cookie") ?? "";
-            const session = await object.session(cookie, "read", "", ownerRoute);
-            const csrf = await object.session(cookie, "csrf", "", ownerRoute);
-            if (session.status !== 200 || csrf.status !== 200 ||
-                !sameKey(csrfToken, csrf.data?.csrf_token)) return new Response(null, { status: 403, headers: noStore });
-            const issuer = route.origin + `/oauth/${route.project_id}`;
-            if (env.HYDRA_ISSUER !== issuer) return new Response(null, { status: 503, headers: noStore });
-            await env.HYDRA_ISSUER_WORKER.closeSession({
-              projectId: route.project_id, userId: session.data.user_id,
-              sessionId: session.data.session_id, issuer,
-            });
-          } catch { return new Response(null, { status: 503, headers: noStore }); }
-        }
         let result;
-        try { result = await object.session(request.headers.get("cookie") ?? "", "logout", csrfToken, ownerRoute); }
+        try {
+          result = env.MAPI_HYDRA_ENABLED === "1"
+            ? await revokeHydraSession(env, object, ownerRoute, request.headers.get("cookie") ?? "", csrfToken)
+            : await object.session(request.headers.get("cookie") ?? "", "logout", csrfToken, ownerRoute);
+        }
         catch (error) { logOverload(error, "application"); return new Response(null, { status: 503, headers: noStore }); }
         if (result.status !== 204) {
           const status = result.status === 429 ? 429 : Number.isInteger(result.status) && result.status >= 400 && result.status < 500 && result.status !== 408 ? result.status : 503;
