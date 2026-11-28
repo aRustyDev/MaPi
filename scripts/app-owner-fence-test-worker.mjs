@@ -71,6 +71,18 @@ export default {
       const identity = { userId: session.data.user_id, sessionId: session.data.session_id };
       if (env.MAPI_HYDRA_ENABLED === "1") {
         if (!await owner.hydraSessionValid(identity, route)) throw Error("Live Hydra session rejected");
+        const beforePreflight = JSON.stringify(await owner.testCounts());
+        const beforePreflightEffects = JSON.stringify(await owner.fenceSideEffects());
+        if (await owner.testHydraAdminPreflight("session", identity.sessionId, route) !== true ||
+            await owner.testHydraAdminPreflight("user", identity.userId, route) !== true) throw Error("Administrative preflight failed");
+        if (JSON.stringify(await owner.testCounts()) !== beforePreflight || JSON.stringify(await owner.fenceSideEffects()) !== beforePreflightEffects ||
+            !await owner.hydraSessionValid(identity, route)) throw Error("Administrative preflight changed session, user or audit state");
+        await reject(() => owner.testHydraAdminPreflight("session", identity.sessionId, { ...route, generation: 2 }));
+        await reject(() => owner.testHydraAdminPreflight("invalid", identity.sessionId, route));
+        await owner.failNextAudit();
+        await reject(() => owner.testHydraAdminPreflight("session", identity.sessionId, route));
+        if (JSON.stringify(await owner.testCounts()) !== beforePreflight || JSON.stringify(await owner.fenceSideEffects()) !== beforePreflightEffects ||
+            !await owner.hydraSessionValid(identity, route)) throw Error("Failed administrative preflight changed session, user or audit state");
         for (const path of [`/api/v1/sessions/${identity.sessionId}`, `/api/v1/users/${identity.userId}`]) {
           const result = await owner.handleRequest({ method: "DELETE", url: origin + path, headers: {}, body: "", peer: "127.0.0.1" }, route);
           if (result.status !== 503) throw Error("Private mutation bypassed Hydra session fence");

@@ -19,6 +19,10 @@ const verifier = randomBytes(48).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const authorization = "Basic " + Buffer.from(client + ":" + secret).toString("base64");
 let callbackResult, currentRefresh;
+let callbackStep = "not_reached";
+let callbackOAuthError = null;
+let callbackResponseStatus = null;
+const oauthErrors = new Set(["access_denied", "invalid_request", "unauthorized_client", "unsupported_response_type", "invalid_scope", "server_error", "temporarily_unavailable"]);
 async function token(fields) {
   return fetch(`${issuer}/oauth2/token`, { method: "POST", headers: { authorization }, body: new URLSearchParams(fields) });
 }
@@ -31,29 +35,43 @@ const rp = createServer(async (request, response) => {
       response.writeHead(302, { location: `${issuer}/oauth2/auth?${params}` }); response.end(); return;
     }
     if (url.pathname === "/favicon.ico") { response.writeHead(204); response.end(); return; }
+    callbackStep = "callback_path";
     assert.equal(url.pathname, "/callback", "relying-party callback path");
+    callbackStep = "callback_state";
     assert.equal(url.searchParams.get("state"), state, "relying-party state");
-    const code = url.searchParams.get("code"); assert(code, `authorization code missing (OAuth error ${url.searchParams.get("error") || "none"})`);
+    callbackStep = "callback_code";
+    const oauthError = url.searchParams.get("error");
+    callbackOAuthError = oauthError ? (oauthErrors.has(oauthError) ? oauthError : "other") : null;
+    const code = url.searchParams.get("code"); assert(code, "authorization code missing");
     const fields = { grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: redirect };
-    const result = await token(fields); assert.equal(result.status, 200, "authorization-code exchange");
+    callbackStep = "code_exchange";
+    const result = await token(fields); callbackResponseStatus = result.status;
+    assert.equal(result.status, 200, "authorization-code exchange");
+    callbackStep = "id_token";
     const tokens = await result.json();
     const [head, body, signature] = tokens.id_token.split(".");
     const header = JSON.parse(Buffer.from(head, "base64url")), claims = JSON.parse(Buffer.from(body, "base64url"));
-    const jwksResponse = await fetch(`${issuer}/.well-known/jwks.json`); assert.equal(jwksResponse.status, 200, `JWKS response status ${jwksResponse.status}`);
+    callbackStep = "jwks";
+    const jwksResponse = await fetch(`${issuer}/.well-known/jwks.json`); callbackResponseStatus = jwksResponse.status;
+    assert.equal(jwksResponse.status, 200, "JWKS response status");
     const jwks = await jwksResponse.json();
     const key = jwks.keys.find(candidate => candidate.kid === header.kid);
     assert(key && header.alg === "RS256", `matching RSA signing key missing (algorithm ${header.alg}, JWKS keys ${jwks.keys.length})`);
+    callbackStep = "id_token_verification";
     assert(verify("RSA-SHA256", Buffer.from(`${head}.${body}`), createPublicKey({ key, format: "jwk" }), Buffer.from(signature, "base64url")), "ID token signature verification");
     assert.equal(claims.iss, issuer, "ID token issuer"); assert.equal(claims.sub, user.userId, "ID token subject");
     assert(Array.isArray(claims.aud) ? claims.aud.includes(client) : claims.aud === client, "ID token audience");
     assert.equal(claims.nonce, nonce, "ID token nonce");
+    callbackStep = "refresh";
     const refreshed = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token });
+    callbackResponseStatus = refreshed.status;
     assert.equal(refreshed.status, 200, "refresh"); currentRefresh = (await refreshed.json()).refresh_token;
     // Hydra invalidates the whole grant on code replay; check replay after logout.
     callbackResult = { fields };
+    callbackStep = "complete";
     response.writeHead(200, { "content-type": "text/plain" }); response.end("Authenticated");
   } catch (error) {
-    callbackResult = { error: error.message.split("\n")[0] };
+    callbackResult = { error: `callback failed at ${callbackStep}` };
     response.writeHead(500); response.end("Relying party failed");
   }
 });
@@ -62,6 +80,7 @@ const browser = await chromium.launch({ headless: true });
 const observed = [];
 let page;
 let initialChallengeDigest;
+let journeyStep = "start";
 try {
   page = await browser.newPage();
   page.on("response", response => {
@@ -70,22 +89,26 @@ try {
       const challenge = url.searchParams.get("login_challenge");
       if (challenge) initialChallengeDigest = createHash("sha256").update(challenge).digest("hex");
       const continued = url.pathname.endsWith("/phase0/continue") ? url.searchParams.get("challenge") : null;
-      observed.push({ path: url.pathname, status: response.status(), ...(challenge ? { challengeLength: challenge.length, challengeFormatValid: /^[A-Za-z0-9_-]+={0,2}$/.test(challenge) } : {}), ...(continued ? { continuationLength: continued.length, challengePreserved: initialChallengeDigest === createHash("sha256").update(continued).digest("hex") } : {}) });
+      observed.push({ path: url.pathname.replace(/flow_[A-Za-z0-9_-]+/g, "flow_REDACTED"), status: response.status(), ...(challenge ? { challengeLength: challenge.length, challengeFormatValid: /^[A-Za-z0-9_-]+={0,2}$/.test(challenge) } : {}), ...(continued ? { continuationLength: continued.length, challengePreserved: initialChallengeDigest === createHash("sha256").update(continued).digest("hex") } : {}) });
     }
   });
   await page.goto("http://127.0.0.1:46346/start");
+  journeyStep = "login";
   await page.getByLabel("Email").fill(user.email, { timeout: 30000 });
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByTestId("zitadel-input-password").fill(user.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  journeyStep = "login_continuation";
   await page.waitForURL("**/phase0/continue?challenge=*", { timeout: 30000 });
   await page.waitForLoadState("domcontentloaded");
   assert.equal(await page.getByRole("button", { name: "Continue", exact: true }).count(), 1, "login continuation form");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  journeyStep = "consent";
   await page.waitForURL("**/phase0/consent?consent_challenge=*", { timeout: 30000 });
   await page.waitForLoadState("domcontentloaded");
   assert.equal(await page.getByRole("button", { name: /^Allow / }).count(), 1, "consent form");
   await page.getByRole("button", { name: /^Allow / }).click();
+  journeyStep = "callback";
   await page.waitForURL("http://127.0.0.1:46346/callback**", { timeout: 30000 });
   await page.waitForLoadState("domcontentloaded");
   assert(!callbackResult?.error, callbackResult?.error);
@@ -104,6 +127,7 @@ try {
     await writeFile(`${fixtureDirectory}/unavailable-refresh-token`, currentRefresh, { mode: 0o600, flag: "wx" });
     console.log("Hosted journey obtained a refresh token for the private session-authority failure probe.");
   } else {
+  journeyStep = "logout";
   await page.goto(`${origin}/app`);
   if (process.argv.includes("--sdk-logout")) {
     const csrf = await page.locator('input[name="csrf"]').getAttribute("value");
@@ -122,15 +146,16 @@ try {
   const revoked = await token({ grant_type: "refresh_token", refresh_token: currentRefresh });
   assert.equal(revoked.status, 400, "refresh after logout status");
   assert.equal((await revoked.json()).error, "invalid_grant", "refresh after logout error");
+  journeyStep = "replay";
   const replay = await token(callbackResult.fields);
   assert.equal(replay.status, 400, "code replay status");
   assert.equal((await replay.json()).error, "invalid_grant", "code replay error");
   console.log(`Hosted independent RP passed login, consent, S256 exchange, signed ID token, refresh, ${process.argv.includes("--sdk-logout") ? "SDK" : "form"} logout denial and code replay denial.`);
   }
 } catch (error) {
-  console.error("Hosted RP failed:", error.message.split("\n")[0], "RP:", callbackResult?.error ?? "not reached");
+  console.error("Hosted RP failed", JSON.stringify({ journeyStep, callbackStep, callbackOAuthError, callbackResponseStatus }));
   console.error("Observed issuer statuses:", JSON.stringify(observed));
-  throw error;
+  process.exitCode = 1;
 } finally {
   await browser.close(); rp.close();
 }

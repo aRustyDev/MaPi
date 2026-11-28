@@ -29,6 +29,8 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
   let socketReads = 0;
   let socketWrites = 0;
   let completed = false;
+  let phase = "instantiate";
+  let responseStatus = null;
   const sampleMemory = () => {
     peakWasmBytes = Math.max(peakWasmBytes, instance?.exports.mem?.buffer.byteLength ?? 0);
   };
@@ -93,17 +95,25 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
     };
     go.env = { MAPI_HYDRA_REQUEST: key };
     instance = await WebAssembly.instantiate(module, go.importObject);
+    phase = "run";
     await go.run(instance);
     sampleMemory();
-    if (host.failure) throw new Error(host.failure);
-    if (exitCode !== 0 || !host.response) throw new Error("Hydra Wasm stopped without a response");
+    if (host.failure) { phase = "host_failure"; throw new Error(host.failure); }
+    if (exitCode !== 0) { phase = "go_exit"; throw new Error("Hydra Wasm stopped without a response"); }
+    if (!host.response) { phase = "missing_response"; throw new Error("Hydra Wasm stopped without a response"); }
+    phase = "parse_response";
+    const response = JSON.parse(host.response);
+    if (Number.isInteger(response?.status) && response.status >= 100 && response.status <= 599) responseStatus = response.status;
     completed = true;
-    return JSON.parse(host.response);
+    phase = "complete";
+    return response;
   } finally {
     sampleMemory();
     console.log(JSON.stringify({
       event: "mapi.hydra.phase0.runtime",
       completed,
+      phase,
+      responseStatus,
       isolateId,
       isolateInvocation: invocation,
       path: input.path.split("?")[0],

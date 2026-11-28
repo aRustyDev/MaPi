@@ -858,6 +858,17 @@ export class NextgenApplication extends DurableObject {
     }
   }
 
+  // This test-only RPC exercises the rollback-only export against the real
+  // database. It does not expose administrative deletion.
+  testHydraAdminPreflight(kind, targetId, route) {
+    if (this.env.MAPI_LOCAL_TEST !== "1" || this.env.MAPI_HYDRA_ENABLED !== "1") throw new Error("Test control disabled");
+    return this.#withRoute(route, () => {
+      if (!this.#admitRoute(route)) throw new Error("Owner route unavailable");
+      this.#initialize();
+      return this.#call("mapi_hydra_admin_preflight", { projectId: route.projectId, targetId, kind });
+    });
+  }
+
   oauthRequest(request, route) {
     return this.#withRoute(route, () => this.#oauthRequest(request, route));
   }
