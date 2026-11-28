@@ -1,7 +1,20 @@
 import { NextgenApplication } from "../worker/app.js";
 import { initializeOwnerFence, freezeOwnerFence } from "../worker/owner-fence.js";
 import { ProjectRegistry as BaseProjectRegistry } from "../worker/registry.js";
+import { SessionFence } from "../experiments/hydra-phase0/session-fence.mjs";
+import { hydraFenceName } from "../worker/hydra-fence-key.js";
+export class ProjectTestFence extends SessionFence {}
 export class ProjectRegistry extends BaseProjectRegistry {
+  resolve(origin) {
+    const route = super.resolve(origin);
+    if (!this.pauseResolve) return route;
+    this.pauseResolve = false;
+    this.resolveWaiting = true;
+    return new Promise(resolve => { this.resolveRelease = () => { this.resolveWaiting = false; resolve(route); }; });
+  }
+  pauseNextResolveForTest() { this.pauseResolve = true; }
+  resolveWaitingForTest() { return this.resolveWaiting === true; }
+  releaseResolveForTest() { if (!this.resolveRelease) throw Error("no paused resolve"); this.resolveRelease(); this.resolveRelease = null; }
   testRecoveryIntent(route, recoveryId, epoch, remove = false) {
     if (this.env.MAPI_LOCAL_TEST !== "1") throw Error("test control disabled");
     if (remove) this.ctx.storage.sql.exec("DELETE FROM mapi_recovery_intents WHERE project_id = ?", route.projectId);
@@ -15,7 +28,7 @@ export class MaintenanceRegistry extends ProjectRegistry {
 export class AppOwnerFenceTest extends NextgenApplication {
   constructor(ctx, env) {
     const fence = {
-      closed: false, sessions: new Set(), history: [], fail: false,
+      closed: false, sessions: new Set(), history: [], fail: false, pageOverride: null, pageCalls: 0,
       async sessionClosed(identity) { return this.closed || this.sessions.has(identity.sessionId); },
       async closeAdministrativeSession(identity) {
         this.sessions.add(identity.sessionId);
@@ -23,6 +36,7 @@ export class AppOwnerFenceTest extends NextgenApplication {
         return 2;
       },
       async administrativeSessionNext(_identity, _jobId, cursor) { return this.history.filter(id => id > cursor).sort()[0] ?? ""; },
+      async administrativeSessionPage(_identity, _jobId, cursor) { this.pageCalls++; return this.pageOverride ?? this.history.filter(id => id > cursor).sort().slice(0, 4); },
     };
     super(ctx, { ...env, HYDRA_ISSUER_WORKER: fence, HYDRA_ISSUER: "https://owner.example/oauth/" + "placeholder" });
     this.testFence = fence;
@@ -35,12 +49,36 @@ export class AppOwnerFenceTest extends NextgenApplication {
     if (result.done && this.loseAdminAck) { this.loseAdminAck = false; throw Error("lost completion acknowledgment"); }
     return result;
   }
-  configureAdminFence(history, fail) { this.testFence.history = history; this.testFence.fail = fail; }
+  configureAdminFence(history, fail) { this.testFence.history = history; this.testFence.fail = fail; this.testFence.pageCalls = 0; }
+  overrideAdminPage(value) { this.testFence.pageOverride = value; }
+  adminPageCalls() { return this.testFence.pageCalls; }
+  failNextAdminFence() { this.testFence.fail = true; }
+  adminCursorForTest() { return this.ctx.storage.sql.exec("SELECT cursor FROM mapi_hydra_admin_job WHERE singleton = 1").one().cursor; }
   administrativeFenceClosed(session) { return this.testFence.sessions.has(session); }
+  setActiveMoveForTest(move) { this.ctx.storage.sql.exec("UPDATE mapi_owner_fence SET move_id = ? WHERE singleton = 1 AND state = 'active'", move); }
   testRecoveryEpoch(epoch) {
     this.ctx.storage.sql.exec("UPDATE mapi_recovery_epoch SET epoch = ?", epoch);
     this.env.MAPI_RECOVERY_EPOCH = epoch;
   }
+  seedRetentionForTest(project) {
+    this.ctx.storage.transactionSync(() => {
+      for (let i = 0; i < 130; i++) {
+        this.ctx.storage.sql.exec("INSERT INTO mapi_hydra_admin_completion VALUES (?, 'session', ?, ?)", project, `sess_retention_${i}`, i % 2 ? '0' : 'old-era');
+      }
+    });
+  }
+  setMalformedRetentionForTest(project, repair = false) {
+    if (repair) this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_completion SET epoch = 'old-era' WHERE project_id = ? AND target = 'sess_bad_epoch'", project);
+    else this.ctx.storage.sql.exec("INSERT INTO mapi_hydra_admin_completion VALUES (?, 'session', 'sess_bad_epoch', ?)", project, 'x'.repeat(129));
+  }
+  retentionCountsForTest() {
+    return this.ctx.storage.sql.exec("SELECT epoch, COUNT(*) AS count FROM mapi_hydra_admin_completion GROUP BY epoch ORDER BY epoch").toArray();
+  }
+  seedLegacyRetentionCursorForTest() {
+    this.ctx.storage.sql.exec("CREATE TABLE mapi_hydra_admin_retention (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), cursor INTEGER NOT NULL)");
+    this.ctx.storage.sql.exec("INSERT INTO mapi_hydra_admin_retention VALUES (1, 1000000)");
+  }
+  changeRetentionEpochForTest() { this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_retention SET cursor = 1000000, epoch = 'previous-era' WHERE singleton = 1"); }
   testLastOwner(project, user, remove = false) {
     const sql = this.ctx.storage.sql;
     if (remove) {
@@ -112,6 +150,21 @@ export default {
       if (session.status !== 200) throw Error("Authorized session read failed");
       const identity = { userId: session.data.user_id, sessionId: session.data.session_id };
       if (env.MAPI_HYDRA_ENABLED === "1") {
+        const otherOrigin = "https://other-owner.example", otherName = "other-hydra";
+        const other = env.OWNER.getByName(otherName);
+        await registry.reserve(otherOrigin, otherName);
+        const otherProject = (await other.provision("Other Hydra project", otherOrigin, { projectId: null, origin: otherOrigin, objectName: otherName, generation: 1 })).projectId;
+        await registry.activate(otherOrigin, otherName, otherProject);
+        const otherRoute = { projectId: otherProject, origin: otherOrigin, objectName: otherName, generation: 1 };
+        await other.configureHydraIssuer(`${otherOrigin}/oauth/${otherProject}`);
+        await other.addUser("other@example.com", "Password-other-123!", otherRoute);
+        const otherLogin = await other.login("other@example.com", "Password-other-123!", "192.0.2.25", otherRoute);
+        const otherIdentity = (await other.session(otherLogin.cookie, "read", "", otherRoute)).data;
+        const sameSession = "sess_shared_test";
+        const firstFence = env.TEST_HYDRA_FENCES.getByName(hydraFenceName({ projectId, sessionId: sameSession }));
+        const otherFence = env.TEST_HYDRA_FENCES.getByName(hydraFenceName({ projectId: otherProject, sessionId: sameSession }));
+        await firstFence.close(sameSession);
+        if (!(await firstFence.state()).closed || (await otherFence.state()).closed) throw Error("Session fences crossed project boundaries");
         if (!await owner.hydraSessionValid(identity, route)) throw Error("Live Hydra session rejected");
         const beforePreflight = JSON.stringify(await owner.testCounts());
         const beforePreflightEffects = JSON.stringify(await owner.fenceSideEffects());
@@ -149,7 +202,17 @@ export default {
         if (await owner.administrativeFenceClosed(first.session_id) || !await owner.hydraSessionValid({ userId: first.user_id, sessionId: first.session_id }, route)) throw Error("Last-owner refusal affected the session fence");
         await owner.testLastOwner(projectId, first.user_id, true);
         await owner.configureAdminFence([], true);
+        await owner.setActiveMoveForTest('moved-route-test');
+        await registry.pauseNextResolveForTest();
+        const stalePrune = owner.hydraAdminPrune(token, route).then(() => false, () => true);
+        for (let i = 0; i < 100 && !await registry.resolveWaitingForTest(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+        if (!await registry.resolveWaitingForTest()) throw Error("Retention route check did not pause");
         const sessionJob = await owner.hydraAdminBegin(token, "session", first.session_id, route);
+        await registry.releaseResolveForTest();
+        if (!await stalePrune) throw Error("A stale route check pruned during an active deletion");
+        await owner.setActiveMoveForTest(null);
+        await reject(() => owner.hydraAdminPrune(token, route));
+        if (!await other.hydraSessionValid({ userId: otherIdentity.user_id, sessionId: otherIdentity.session_id }, otherRoute)) throw Error("Another project's session was blocked by the deletion job");
         await reject(() => owner.hydraAdminStatus("wrong", route));
         const jobStatus = await owner.hydraAdminStatus(token, route);
         if (!jobStatus.active || jobStatus.kind !== "session" || jobStatus.id !== first.session_id || jobStatus.phase !== "sessions") throw Error("Administrative job status was not recoverable");
@@ -195,7 +258,8 @@ export default {
         await owner.testRecoveryEpoch("0");
         if (!done || await owner.hydraSessionValid({ userId: first.user_id, sessionId: first.session_id }, route) ||
             !await owner.hydraSessionValid({ userId: second.user_id, sessionId: second.session_id }, route)) throw Error("Administrative session deletion affected wrong session");
-        await owner.configureAdminFence(["sess_historical"], false);
+        const historySessions = ["sess_historical", ...Array.from({ length: 8 }, (_, index) => `sess_history_${index}`)].sort();
+        await owner.configureAdminFence(historySessions, false);
         const userJob = await owner.hydraAdminBegin(token, "user", second.user_id, route);
         const historyIdentity = { issuer: `${origin}/oauth/${projectId}`, projectId, userId: second.user_id, sessionId: second.session_id };
         if (!await owner.hydraAdminIntent(historyIdentity, userJob.jobId, false, route) ||
@@ -205,11 +269,50 @@ export default {
           owner.hydraAdminAdvance(token, "user", second.user_id, userJob.jobId, route),
         ]);
         if (concurrent.some(result => result.status !== "fulfilled")) throw Error("Concurrent deletion retries failed");
+        for (let i = 0; i < 3 && (await owner.hydraAdminStatus(token, route)).phase !== "history"; i++) await owner.hydraAdminAdvance(token, "user", second.user_id, userJob.jobId, route);
+        if ((await owner.hydraAdminStatus(token, route)).phase !== "history") throw Error("History phase not reached");
+        const cursorBeforeFailure = await owner.adminCursorForTest();
+        await owner.overrideAdminPage(["sess_z", "sess_a"]);
+        await reject(() => owner.hydraAdminAdvance(token, "user", second.user_id, userJob.jobId, route));
+        if (await owner.adminCursorForTest() !== cursorBeforeFailure) throw Error("Unsorted history page advanced the cursor");
+        await owner.overrideAdminPage(null);
+        await owner.failNextAdminFence();
+        await reject(() => owner.hydraAdminAdvance(token, "user", second.user_id, userJob.jobId, route));
+        if (await owner.adminCursorForTest() !== cursorBeforeFailure) throw Error("Partial batch advanced the durable cursor");
         done = false;
         for (let i = 0; i < 12 && !done; i++) done = (await owner.hydraAdminAdvance(token, "user", second.user_id, userJob.jobId, route)).done;
         if (!done || !await owner.administrativeFenceClosed(second.session_id) || !await owner.administrativeFenceClosed("sess_historical") ||
             await owner.hydraSessionValid({ userId: second.user_id, sessionId: second.session_id }, route) ||
             !await owner.hydraSessionValid(identity, route)) throw Error("Administrative user deletion failed or affected another user");
+        for (const sessionId of historySessions) if (!await owner.administrativeFenceClosed(sessionId)) throw Error("Administrative history batch skipped a fence");
+        if (await owner.adminPageCalls() !== 6) throw Error("Administrative history paging was not bounded or retried as expected");
+        await owner.configureAdminFence([], false);
+        const foreignJob = await owner.hydraAdminBegin(token, "user", otherIdentity.user_id, route);
+        done = false;
+        for (let i = 0; i < 8 && !done; i++) done = (await owner.hydraAdminAdvance(token, "user", otherIdentity.user_id, foreignJob.jobId, route)).done;
+        if (!done || !await other.hydraSessionValid({ userId: otherIdentity.user_id, sessionId: otherIdentity.session_id }, otherRoute)) throw Error("Foreign project target affected another owner");
+        await owner.setMalformedRetentionForTest(projectId);
+        const beforeCorruptRetention = JSON.stringify(await owner.retentionCountsForTest());
+        await reject(() => owner.hydraAdminPrune(token, route));
+        if (JSON.stringify(await owner.retentionCountsForTest()) !== beforeCorruptRetention) throw Error("Malformed retention epoch changed records");
+        await owner.setMalformedRetentionForTest(projectId, true);
+        await owner.seedRetentionForTest(projectId);
+        await owner.seedLegacyRetentionCursorForTest();
+        const beforeRetention = await owner.retentionCountsForTest();
+        const currentRecords = beforeRetention.find(row => row.epoch === '0').count;
+        await reject(() => owner.hydraAdminPrune("wrong", route));
+        let retentionDone = false, retentionCalls = 0;
+        while (!retentionDone && retentionCalls++ < 8) {
+          const page = await owner.hydraAdminPrune(token, route);
+          if (page.scanned > 64 || page.deleted > page.scanned) throw Error("Retention page exceeded its bound");
+          if (retentionCalls === 1 && page.scanned !== 64) throw Error("Legacy retention cursor was not reset");
+          if (retentionCalls === 2 && page.scanned !== 64) throw Error("Retention cursor was not reset for a changed epoch");
+          retentionDone = page.done;
+          if (retentionCalls === 1) { await owner.changeRetentionEpochForTest(); await reject(() => owner.evict()); owner = env.OWNER.getByName("application"); await owner.configureHydraIssuer(`${origin}/oauth/${projectId}`); }
+        }
+        const afterRetention = await owner.retentionCountsForTest();
+        if (!retentionDone || afterRetention.some(row => row.epoch !== '0') || afterRetention.find(row => row.epoch === '0')?.count !== currentRecords ||
+            !(await owner.hydraAdminBegin(token, "session", first.session_id, route)).done) throw Error("Retention removed current markers or failed to resume");
       } else if (await owner.hydraSessionValid(identity, route)) throw Error("Disabled Hydra session check accepted");
       const beforeStaleAuth = await owner.testCounts();
       const beforeStaleEffects = JSON.stringify(await owner.fenceSideEffects());
@@ -254,6 +357,6 @@ export default {
       await rejectRecovery(() => recovery.recover(recoveryRoute));
       await rejectRecovery(() => recovery.restore("test-bookmark", recoveryRoute));
       return Response.json({ ok: true });
-    } catch (error) { return Response.json({ error: String(error) }, { status: 500 }); }
+    } catch (error) { return Response.json({ error: String(error), stack: error?.stack }, { status: 500 }); }
   },
 };

@@ -4,6 +4,9 @@ import { ProjectRegistry } from '../worker/registry.js';
 import { assertRecoveryEnvelope, readAnchoredRecoveryScopes, readOwnerRecoveryScopes, validRecoveryStamp } from '../worker/recovery-scopes.js';
 import { recoveryEpochConfiguration } from '../worker/recovery-epochs.js';
 import { canonicalScopeVectors, noncanonicalScopeVectors } from './recovery-scope-vectors.mjs';
+import { SessionFence } from '../experiments/hydra-phase0/session-fence.mjs';
+import { hydraFenceName } from '../worker/hydra-fence-key.js';
+export class RecoveryHydraFence extends SessionFence {}
 
 export class RecoveryRegistry extends ProjectRegistry {
   constructor(ctx, env) {
@@ -47,7 +50,8 @@ export class RecoveryRegistry extends ProjectRegistry {
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       sql.exec("INSERT INTO mapi_project_recoveries (project_id,recovery_id,origin,object_name,object_id,generation,epoch,phase,clock_highwater,clock_kind) VALUES (?, ?, ?, ?, ?, 1, ?, 'anchored', '9007199254740995', 'revision')", projectId, recoveryId, 'https://' + 'x'.repeat(size), 'o'.repeat(size), objectId, epoch);
-      sql.exec("INSERT INTO mapi_recovery_scope_progress VALUES (?, ?, NULL, 1, ?, 1)", projectId, recoveryId, 'a'.repeat(64));
+      const cursor = JSON.stringify({ v: 1, kind: 'project-create', args: null });
+      sql.exec("INSERT INTO mapi_recovery_scope_progress VALUES (?, ?, ?, 1, ?, 1)", projectId, recoveryId, cursor, 'a'.repeat(64));
     });
   }
 }
@@ -118,9 +122,21 @@ export class RecoveryEpochOwner extends NextgenApplication {
       for (let i = 0; i < 3; i++) this.ctx.storage.sql.exec('DELETE FROM mapi_revision_scopes WHERE scope=?', longScope(projectId, i));
       this.ctx.storage.sql.exec("INSERT INTO mapi_revision_scopes VALUES (?, CAST('8000000000000000000' AS INTEGER))", syntheticScope(projectId, 51));
       this.ctx.storage.sql.exec("UPDATE mapi_revision_clock SET stamp=CAST('8000000000000000000' AS INTEGER)");
+      if (this.ctx.id.toString() === this.env.OWNER.idFromName('primary').toString()) {
+        const session = this.ctx.storage.sql.exec('SELECT id FROM sessions WHERE project_id = ? ORDER BY id LIMIT 1', projectId).toArray()[0]?.id ?? 'sess_restored';
+        this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_job (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), job_id TEXT NOT NULL, project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, phase TEXT NOT NULL, cursor TEXT NOT NULL)");
+        this.ctx.storage.sql.exec("INSERT OR REPLACE INTO mapi_hydra_admin_job VALUES (1, '00000000-0000-4000-8000-000000000001', ?, 'session', ?, 'sessions', '')", projectId, session);
+        this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (project_id, kind, target, epoch))");
+        this.ctx.storage.sql.exec("INSERT OR IGNORE INTO mapi_hydra_admin_completion VALUES (?, 'session', 'sess_prior_completion', 'older-era')", projectId);
+      }
     });
     await this.ctx.storage.sync();
     this.ctx.abort('simulate restored owner restart');
+  }
+  hydraRestoreStateForTest() {
+    const job = this.ctx.storage.sql.exec('SELECT project_id, kind, phase FROM mapi_hydra_admin_job WHERE singleton = 1').one();
+    const completion = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM mapi_hydra_admin_completion').one().n;
+    return { job, completion };
   }
   readScopeForTest(index) { const id = this.ctx.storage.sql.exec('SELECT project_id FROM mapi_project').one().project_id; return this.ctx.storage.sql.exec("SELECT printf('%lld', stamp) AS value FROM mapi_revision_scopes WHERE scope=?", syntheticScope(id, index)).toArray()[0]?.value ?? null; }
   readLongScopeForTest(index) { const id = this.ctx.storage.sql.exec('SELECT project_id FROM mapi_project').one().project_id; return this.ctx.storage.sql.exec("SELECT printf('%lld', stamp) AS value FROM mapi_revision_scopes WHERE scope=?", longScope(id, index)).toArray()[0]?.value ?? null; }
@@ -176,6 +192,10 @@ export default {
       await other.addUser('other@example.test', 'Other-password-123!', otherRoute);
       const session = await primary.login('primary@example.test', 'Primary-password-123!', '127.0.0.1', route);
       if (session.status !== 200) throw Error('Recovery session fixture failed');
+      const sessionIdentity = (await primary.session(session.cookie, 'read', '', route)).data;
+      const primaryFence = env.RECOVERY_HYDRA_FENCES.getByName(hydraFenceName({ projectId, sessionId: sessionIdentity.session_id }));
+      const otherFence = env.RECOVERY_HYDRA_FENCES.getByName(hydraFenceName({ projectId: otherId, sessionId: sessionIdentity.session_id }));
+      await primaryFence.close(sessionIdentity.session_id);
       await primary.seedInvalidationForTest(projectId);
       await reject(() => primary.restore('bookmark'), 'Coordinated recovery is required');
       await reject(() => primary.recover(route), 'Coordinated recovery is required');
@@ -203,7 +223,7 @@ export default {
         if (new TextEncoder().encode(JSON.stringify(sourcePage)).length > 128 * 1024 || sourcePage.rows.length > 64) throw Error('Recovery scope page exceeded bounds');
         sourceCursor = sourcePage.cursor;
       } while (!sourcePage.done);
-      await reject(() => registry.recoveryScopeSnapshot('secret', projectId, 'recovery-1'), 'Recovery scope anchor is incomplete');
+      await reject(() => registry.recoveryScopeSnapshot('secret', projectId, 'recovery-1'), 'Invalid recovery scope checkpoint');
       await reject(() => registry.captureRecoveryScopes('wrong', projectId, 'recovery-1'), 'Relocation control denied');
       const firstCapture = await registry.captureRecoveryScopes('secret', projectId, 'recovery-1');
       if (firstCapture.done || firstCapture.count < 1 || firstCapture.count > 64) throw Error('Recovery capture was not bounded');
@@ -252,6 +272,9 @@ export default {
       await reject(() => primary.login('primary@example.test', 'Primary-password-123!', '127.0.0.1', route), 'Project recovery is not reconciled');
       await reject(() => primary.simulateRestoredState());
       primary = env.OWNER.getByName('primary');
+      const restoredHydra = await primary.hydraRestoreStateForTest();
+      if (restoredHydra.job.project_id !== projectId || restoredHydra.job.kind !== 'session' || restoredHydra.job.phase !== 'sessions' || restoredHydra.completion !== 1 ||
+          !(await primaryFence.state()).closed || (await otherFence.state()).closed) throw Error('Restored administrative job or independent session fence was lost');
       await reject(() => primary.addUser('stale@example.test', 'Stale-password-123!', route), 'Project recovery is not reconciled');
       if (JSON.stringify(await primary.counts()) !== JSON.stringify(before)) throw Error('Stale route changed restored data');
       if ((await other.login('other@example.test', 'Other-password-123!', '127.0.0.1', otherRoute)).status !== 200) throw Error('Independent project was affected');
@@ -353,6 +376,7 @@ export default {
         if (step.done) { doneInvalidation = true; break; }
       }
       if (!doneInvalidation || !failedAudit || !evictedInvalidation || previousInvalidation.sessions || previousInvalidation.checks || previousInvalidation.tokens || previousInvalidation.pending || previousInvalidation.attempts || previousInvalidation.attemptChecks || previousInvalidation.recovery !== 1) throw Error('Recovery invalidation proof failed');
+      if ((await primary.hydraRestoreStateForTest()).job.phase !== 'sessions' || !(await primaryFence.state()).closed || (await otherFence.state()).closed) throw Error('Recovery invalidation bypassed a restored administrative fence');
       if (!(await primary.advanceRecoveryInvalidation('secret', projectId, 'recovery-1')).done || (await primary.invalidationStatsForTest(projectId)).recovery !== 1) throw Error('Recovery invalidation was not idempotent');
       await reject(() => primary.addUser('stale-after@example.test', 'Stale-password-123!', route), 'Project recovery is not reconciled');
       await reject(() => primary.addUser('current@example.test', 'Current-password-123!', { ...route, generation: 2 }), 'Project recovery is not reconciled');

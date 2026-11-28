@@ -36,6 +36,8 @@ MAPI_HYDRA_BOUND_PROBE=1 MAPI_HYDRA_SKIP_BASIC_PROBE=1 MAPI_HYDRA_PREWARM_SIGNIN
 
 The first compact probe uses workerd. The second drives the path-based issuer and verified grant binding in the Node host against a new disposable Postgres container. The optional key prewarm deliberately removes first-use signing-key generation from the measurement; run without it to investigate that cold-start path. See [staging evidence](../../docs/hydra-132-staging-evidence.md) for hosted fault schedules and limits.
 
+The bound probe applies `bound-schema.sql` and then `bound-history-index.sql`. Run the latter separately, outside a transaction, with the migration role on existing installations. It verifies an existing same-named index as well as a newly created one. The build also emits `hydra-build-manifest.json`; `scripts/build-hydra.sh` copies the Wasm, Go shim and manifest to `worker/generated`. Run `node scripts/check-hydra-upload.mjs <wrangler-config>` to validate those inputs and the uncompressed 55 MiB target. See the [operating guide](../../docs/hydra-132-operating-guide.md) for bounded old-epoch completion cleanup, diagnostics and measured limits.
+
 For the hosted race harness, use a dedicated synthetic staging project, client and database. Build `scripts/hydra-race-observe.go` with pgx v5 from a Go module into `<fixture-dir>/inspect-race`; provide separate private fixture files for the runtime database credentials, synthetic RP client secret, app secrets and synthetic user. Temporarily set `MAPI_HYDRA_TESTING=1` on the private Hydra Worker and deploy `scripts/hydra-race-gate.js` with a private `ENGINE` service binding and a high-entropy `GATE_SECRET` Worker secret. Set `MAPI_HYDRA_RACE_GATE` to that gate's HTTPS origin and run:
 
 ```sh

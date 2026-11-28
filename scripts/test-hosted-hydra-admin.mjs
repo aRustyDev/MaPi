@@ -20,8 +20,9 @@ const basic = 'Basic ' + Buffer.from(`mapi-hydra-132-rp:${clientSecret}`).toStri
 const projectId = JSON.parse(await readFile(`${root}/app/.mapi/test-user.json`, 'utf8')).projectId;
 const dir = await mkdtemp(join(tmpdir(), 'mapi-hydra-admin-hosted-'));
 const created = [];
-let stage = 'setup', pendingBarrier, activeTarget;
+let stage = 'setup', pendingBarrier, activeTarget, adminPosts = 0;
 async function post(path, body, auth = operator) {
+  if (path === '/_mapi/admin/hydra/delete' && auth === operator) adminPosts++;
   return fetch(origin + path, { method: 'POST', headers: { authorization: 'Bearer ' + auth, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(25000) });
 }
 async function addUser() {
@@ -83,6 +84,7 @@ async function raceDelete(fixture, kind, id) {
   await control(fixture, 'armed');
   const pending = refresh(fixture); pendingBarrier = fixture;
   await awaitBarrier(fixture, pending);
+  const started = performance.now(), beforePosts = adminPosts;
   activeTarget = { kind, id };
   assert.equal((await post('/_mapi/admin/hydra/delete', { kind, id })).status, 202, 'start administrative job');
   const statusResponse = await fetch(origin + '/_mapi/admin/hydra/delete', { headers: { authorization: 'Bearer ' + operator }, signal: AbortSignal.timeout(10000) });
@@ -92,6 +94,7 @@ async function raceDelete(fixture, kind, id) {
   const retries = await Promise.all([post('/_mapi/admin/hydra/delete', { kind, id }), post('/_mapi/admin/hydra/delete', { kind, id })]);
   assert(retries.every(r => [202, 204, 503].includes(r.status)), 'concurrent administrative retry status');
   if (!retries.some(r => r.status === 204)) await deleteTarget(kind, id);
+  const elapsedMs = Math.round(performance.now() - started), requests = adminPosts - beforePosts;
   assert.equal(await control(fixture, 'read'), 'arrived', 'race must reach deletion before barrier timeout');
   await control(fixture, 'pass'); pendingBarrier = undefined;
   denied(await pending);
@@ -100,20 +103,24 @@ async function raceDelete(fixture, kind, id) {
   assert.equal(after.status, 200, 'completed job status');
   assert.equal((await after.json()).active, false, 'completed retry must not reopen job');
   activeTarget = undefined;
+  console.log(`Hosted ${kind} deletion: ${elapsedMs} ms across ${requests} operator requests, including concurrent retries.`);
 }
 try {
   await mkdir(`${dir}/app/.mapi`, { recursive: true });
   await copyFile(`${root}/app/wrangler.json`, `${dir}/app/wrangler.json`);
   await copyFile(`${root}/client-secret`, `${dir}/client-secret`);
   stage = 'create'; const user = await addUser(), other = await addUser();
-  stage = 'prepare'; const first = await prepare(user), second = await prepare(user), unrelated = await prepare(other);
+  stage = 'prepare'; const first = await prepare(user), second = await prepare(user), third = await prepare(user), fourth = await prepare(user), unrelated = await prepare(other);
   assert.notEqual(first.identity.sessionId, second.identity.sessionId, 'distinct sessions');
+  assert.equal(new Set([first, second, third, fourth].map(value => value.identity.sessionId)).size, 4, 'four distinct sessions');
   stage = 'authorization';
   assert.equal((await post('/_mapi/admin/hydra/delete', { kind: 'session', id: first.identity.sessionId }, 'wrong')).status, 404);
   stage = 'session race'; await raceDelete(first, 'session', first.identity.sessionId);
   let stillValid = await refresh(unrelated); assert.equal(stillValid.status, 200, 'unrelated session after session deletion'); unrelated.refresh = stillValid.body.refresh_token;
   stillValid = await refresh(second); assert.equal(stillValid.status, 200, 'other session survives session deletion'); second.refresh = stillValid.body.refresh_token;
+  for (const fixture of [third, fourth]) { stillValid = await refresh(fixture); assert.equal(stillValid.status, 200, 'other session survives session deletion'); fixture.refresh = stillValid.body.refresh_token; }
   stage = 'user race'; await raceDelete(second, 'user', user.userId);
+  for (const fixture of [third, fourth]) denied(await refresh(fixture));
   stillValid = await refresh(unrelated); assert.equal(stillValid.status, 200, 'unrelated user after user deletion'); unrelated.refresh = stillValid.body.refresh_token;
   stage = 'cleanup'; await deleteTarget('user', other.userId);
   console.log('Hosted administrative session and user deletion prevented post-commit token release and preserved unrelated sessions.');

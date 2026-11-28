@@ -16,7 +16,7 @@ export function guardGoCallbacks(go) {
   };
 }
 
-export async function runHydra({ module, input, dsn, issuer, systemSecret, dial, fence, verifiedBindings = false }) {
+export async function runHydra({ module, input, dsn, issuer, systemSecret, dial, fence, verifiedBindings = false, build }) {
   isolateId ??= crypto.randomUUID();
   const invocation = ++isolateInvocation;
   const grantType = input.path.split("?")[0] === "/oauth2/token"
@@ -111,6 +111,8 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
     sampleMemory();
     console.log(JSON.stringify({
       event: "mapi.hydra.phase0.runtime",
+      wasmSha256: /^[a-f0-9]{64}$/.test(build?.wasmSha256 ?? "") ? build.wasmSha256 : null,
+      compact: typeof build?.compact === "boolean" ? build.compact : null,
       completed,
       phase,
       responseStatus,

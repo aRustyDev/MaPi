@@ -134,6 +134,7 @@ func run(host js.Value) (reply, error) {
 	case input.Method == http.MethodPost && path == "/phase0/code":
 	case input.Method == http.MethodPost && path == "/mapi/bind-code":
 	case input.Method == http.MethodPost && path == "/mapi/admin-session-next":
+	case input.Method == http.MethodPost && path == "/mapi/admin-session-page":
 	case input.Method == http.MethodPost && path == "/phase0/access":
 	case (input.Method == http.MethodGet || input.Method == http.MethodPut) && strings.HasPrefix(path, "/admin/oauth2/auth/requests/"):
 	default:
@@ -223,6 +224,9 @@ func run(host js.Value) (reply, error) {
 	}
 	if path == "/mapi/admin-session-next" {
 		return adminSessionNext(ctx, registry, input.Body, issuer)
+	}
+	if path == "/mapi/admin-session-page" {
+		return adminSessionPage(ctx, registry, input.Body, issuer)
 	}
 	if path == "/phase0/access" {
 		var accessInput struct {

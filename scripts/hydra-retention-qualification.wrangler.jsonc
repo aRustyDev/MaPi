@@ -1,0 +1,8 @@
+{
+  "name": "mapi-hydra-retention-qualification",
+  "main": "hydra-retention-qualification-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "RETENTION", "class_name": "RetentionFixture" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RetentionFixture"] }]
+}

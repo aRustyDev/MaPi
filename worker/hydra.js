@@ -2,9 +2,11 @@ import { connect } from "cloudflare:sockets";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import "./generated/hydra-wasm-exec.js";
 import module from "./generated/hydra.wasm";
+import build from "./generated/hydra-build-manifest.json";
 import { readBoundedBody } from "./request-body.js";
 import { runHydra } from "../experiments/hydra-phase0/runtime.mjs";
 import { SessionFence } from "../experiments/hydra-phase0/session-fence.mjs";
+import { hydraFenceName } from "./hydra-fence-key.js";
 
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const noStore = { "cache-control": "no-store" };
@@ -17,13 +19,13 @@ function validIdentity(identity, issuer) {
 
 function fenceFor(env, identity) {
   if (!validIdentity(identity, env.HYDRA_ISSUER)) throw new Error("invalid grant identity");
-  return env.HYDRA_FENCES.getByName(JSON.stringify([identity.projectId, identity.sessionId]));
+  return env.HYDRA_FENCES.getByName(hydraFenceName(identity));
 }
 
 async function invoke(env, input, fence) {
   if (!env.HYDRA_DATABASE || !env.HYDRA_ISSUER || !env.HYDRA_SYSTEM_SECRET) throw new Error("Hydra bindings unavailable");
   return runHydra({
-    module, input, fence, verifiedBindings: true,
+    module, input, fence, verifiedBindings: true, build,
     dsn: env.HYDRA_DATABASE.connectionString,
     issuer: env.HYDRA_ISSUER,
     systemSecret: env.HYDRA_SYSTEM_SECRET,
@@ -161,6 +163,16 @@ export class HydraIssuer extends WorkerEntrypoint {
     const result = await invoke(this.env, { method: "POST", path: "/mapi/admin-session-next", body: JSON.stringify({ projectId: identity.projectId, userId: identity.userId, cursor }) });
     if (result.status !== 200 || typeof result.body !== "string" || (result.body !== "" && !idPattern.test(result.body))) throw new Error("administrative session listing unavailable");
     return result.body;
+  }
+
+  async administrativeSessionPage(identity, jobId, cursor) {
+    if (!validIdentity(identity, this.env.HYDRA_ISSUER) || (cursor !== "" && !idPattern.test(cursor)) ||
+        await this.env.HYDRA_SESSION_AUTHORITY.administrativeJob(identity, jobId, true) !== true) throw new Error("administrative job unavailable");
+    const result = await invoke(this.env, { method: "POST", path: "/mapi/admin-session-page", body: JSON.stringify({ projectId: identity.projectId, userId: identity.userId, cursor }) });
+    if (result.status !== 200 || typeof result.body !== "string" || result.body.length > 1024) throw new Error("administrative session listing unavailable");
+    const sessions = JSON.parse(result.body);
+    if (!Array.isArray(sessions) || sessions.length > 4 || sessions.some((id, index) => typeof id !== "string" || !idPattern.test(id) || id <= (index ? sessions[index - 1] : cursor))) throw new Error("invalid administrative session page");
+    return sessions;
   }
 
   async closeAdministrativeSession(identity, jobId) {

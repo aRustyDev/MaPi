@@ -947,6 +947,41 @@ export class NextgenApplication extends DurableObject {
     });
   }
 
+  // Old recovery eras can never become current again. Preserve every marker
+  // in the current era, and bound each authorized maintenance call to one
+  // page. No user IDs or cursors leave the owner object.
+  hydraAdminPrune(secret, route) {
+    if (this.env.MAPI_HYDRA_ENABLED !== "1" || !this.env.MAPI_OPERATOR_TOKEN ||
+        !sameKey(secret, this.env.MAPI_OPERATOR_TOKEN) || this.env.HYDRA_ISSUER !== `${route?.origin}/oauth/${route?.projectId}`) throw new Error("Administrative retention denied");
+    return this.#withRoute(route, () => {
+      // Relocated routes may await the registry before entering this callback.
+      this.#detectFence();
+      if (!this.#admitRoute(route)) throw new Error("Owner route unavailable");
+      return this.ctx.storage.transactionSync(() => {
+        if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
+        const sql = this.ctx.storage.sql;
+        if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_hydra_admin_completion'").toArray().length) return { scanned: 0, deleted: 0, done: true };
+        const epoch = sql.exec("SELECT epoch FROM mapi_recovery_epoch").one().epoch;
+        if (typeof epoch !== "string" || !epoch || new TextEncoder().encode(epoch).length > 128) throw new Error("Invalid recovery epoch");
+        sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_retention (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), cursor INTEGER NOT NULL, epoch TEXT NOT NULL DEFAULT '')");
+        if (!sql.exec("PRAGMA table_info(mapi_hydra_admin_retention)").toArray().some(column => column.name === "epoch")) sql.exec("ALTER TABLE mapi_hydra_admin_retention ADD COLUMN epoch TEXT NOT NULL DEFAULT ''");
+        sql.exec("INSERT OR IGNORE INTO mapi_hydra_admin_retention (singleton, cursor, epoch) VALUES (1, 0, ?)", epoch);
+        const checkpoint = sql.exec("SELECT cursor, epoch FROM mapi_hydra_admin_retention WHERE singleton = 1").one();
+        const cursor = checkpoint.epoch === epoch ? checkpoint.cursor : 0;
+        if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error("Invalid retention cursor");
+        const rows = sql.exec("SELECT rowid AS id, CASE WHEN length(CAST(epoch AS BLOB)) <= 128 THEN epoch END AS epoch FROM mapi_hydra_admin_completion WHERE rowid > ? ORDER BY rowid LIMIT 64", cursor).toArray();
+        let deleted = 0;
+        for (const row of rows) {
+          if (!Number.isSafeInteger(row.id) || row.id < 1 || typeof row.epoch !== "string" || !row.epoch) throw new Error("Invalid completion record");
+          if (row.epoch !== epoch) { sql.exec("DELETE FROM mapi_hydra_admin_completion WHERE rowid = ? AND epoch = ?", row.id, row.epoch); deleted++; }
+        }
+        const done = rows.length < 64;
+        sql.exec("UPDATE mapi_hydra_admin_retention SET cursor = ?, epoch = ? WHERE singleton = 1", done ? 0 : rows.at(-1).id, epoch);
+        return { scanned: rows.length, deleted, done };
+      });
+    });
+  }
+
   // Only the private Hydra authority invokes this. It checks the durable job
   // on every call, including after eviction and between asynchronous steps.
   hydraAdminIntent(identity, jobId, list, route) {
@@ -968,32 +1003,33 @@ export class NextgenApplication extends DurableObject {
     const read = () => this.#withHydraAdminRoute(route, () => {
       const job = this.#hydraAdminJob();
       if (!job || job.job_id !== jobId || job.kind !== kind || job.target !== target || job.project_id !== route.projectId) throw new Error("Administrative job changed");
-      let session = null;
+      let sessions = [];
       if (job.phase === "sessions") {
-        if (kind === "session") session = job.cursor ? null : target;
-        else session = this.ctx.storage.sql.exec("SELECT id FROM sessions WHERE project_id = ? AND user_id = ? AND id > ? ORDER BY id LIMIT 1", route.projectId, target, job.cursor).toArray()[0]?.id ?? null;
+        if (kind === "session") sessions = job.cursor ? [] : [target];
+        else sessions = this.ctx.storage.sql.exec("SELECT id FROM sessions WHERE project_id = ? AND user_id = ? AND id > ? ORDER BY id LIMIT 4", route.projectId, target, job.cursor).toArray().map(row => row.id);
       }
-      return { phase: job.phase, cursor: job.cursor, session };
+      return { phase: job.phase, cursor: job.cursor, sessions };
     });
     const initial = await read();
     const issuer = `${route.origin}/oauth/${route.projectId}`;
-    const identity = { issuer, projectId: route.projectId, userId: kind === "user" ? target : "admin", sessionId: initial.session ?? "admin" };
-    let session = initial.session;
+    const identity = { issuer, projectId: route.projectId, userId: kind === "user" ? target : "admin", sessionId: "admin" };
+    let sessions = initial.sessions;
     if (initial.phase === "history") {
-      session = await this.env.HYDRA_ISSUER_WORKER.administrativeSessionNext(identity, jobId, initial.cursor);
-      if (session && (typeof session !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(session) || session <= initial.cursor)) throw new Error("Invalid administrative history cursor");
+      sessions = await this.env.HYDRA_ISSUER_WORKER.administrativeSessionPage(identity, jobId, initial.cursor);
     }
-    if (session) {
-      identity.sessionId = session;
-      const epoch = await this.env.HYDRA_ISSUER_WORKER.closeAdministrativeSession(identity, jobId);
-      if (!Number.isSafeInteger(epoch) || epoch < 1 || await this.env.HYDRA_ISSUER_WORKER.sessionClosed(identity) !== true) throw new Error("Administrative fence unavailable");
-    }
+    if (!Array.isArray(sessions) || sessions.length > 4 || sessions.some((id, index) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id) || id <= (index ? sessions[index - 1] : initial.cursor))) throw new Error("Invalid administrative session page");
+    const settled = await Promise.allSettled(sessions.map(async sessionId => {
+      const item = { ...identity, sessionId };
+      const epoch = await this.env.HYDRA_ISSUER_WORKER.closeAdministrativeSession(item, jobId);
+      if (!Number.isSafeInteger(epoch) || epoch < 1 || await this.env.HYDRA_ISSUER_WORKER.sessionClosed(item) !== true) throw new Error("Administrative fence unavailable");
+    }));
+    if (settled.some(result => result.status !== "fulfilled")) throw new Error("Administrative fence unavailable");
     return this.#withHydraAdminRoute(route, () => {
       const job = this.#hydraAdminJob();
       if (!job || job.job_id !== jobId || job.kind !== kind || job.target !== target) throw new Error("Administrative job changed");
       if (job.phase !== initial.phase || job.cursor !== initial.cursor) return { done: false };
-      if (session) {
-        this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_job SET cursor = ? WHERE singleton = 1", session);
+      if (sessions.length) {
+        this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_job SET cursor = ? WHERE singleton = 1", sessions.at(-1));
       } else if (initial.phase === "sessions") {
         this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_job SET phase = ?, cursor = '' WHERE singleton = 1", kind === "user" ? "history" : "commit");
       } else if (initial.phase === "history") {
@@ -1544,6 +1580,12 @@ export default {
       return renderLogin(route.project_id, handles[0] ?? "");
     }
     if (route.state === "active" && route.project_id !== await object.identity()) return new Response(null, { status: 503, headers: noStore });
+    if (url.pathname === "/_mapi/admin/hydra/prune") {
+      if (request.method !== "POST" || !env.MAPI_OPERATOR_TOKEN || !sameKey(request.headers.get("authorization"), `Bearer ${env.MAPI_OPERATOR_TOKEN}`)) return new Response(null, { status: 404, headers: noStore });
+      if (route.state !== "active" || env.MAPI_MAINTENANCE === "1" || env.MAPI_HYDRA_ENABLED !== "1") return new Response(null, { status: 503, headers: noStore });
+      try { return Response.json(await object.hydraAdminPrune(env.MAPI_OPERATOR_TOKEN, ownerRoute), { headers: noStore }); }
+      catch { return new Response(null, { status: 503, headers: noStore }); }
+    }
     if (url.pathname === "/_mapi/admin/hydra/delete") {
       if (!["GET", "POST"].includes(request.method) || !env.MAPI_OPERATOR_TOKEN || !sameKey(request.headers.get("authorization"), `Bearer ${env.MAPI_OPERATOR_TOKEN}`)) return new Response(null, { status: 404, headers: noStore });
       if (route.state !== "active" || env.MAPI_MAINTENANCE === "1" || env.MAPI_HYDRA_ENABLED !== "1") return new Response(null, { status: 503, headers: noStore });

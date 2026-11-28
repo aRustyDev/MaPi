@@ -95,6 +95,13 @@ assert.equal(firstSession.body, identity.sessionId, "historical session identity
 assert.equal((await listSession(identity.userId, identity.sessionId)).body, "", "historical session cursor end");
 assert.equal((await listSession("user_other")).body, "", "historical session subject isolation");
 assert.equal((await call("POST", "/mapi/admin-session-next", JSON.stringify({ projectId: "proj_other", userId: identity.userId, cursor: "" }))).body, "", "historical session project isolation");
+const listPage = (projectId, userId, cursor = "") => call("POST", "/mapi/admin-session-page", JSON.stringify({ projectId, userId, cursor }));
+const firstPage = await listPage(identity.projectId, identity.userId);
+assert.equal(firstPage.status, 200, "historical session page");
+assert.deepEqual(JSON.parse(firstPage.body), [identity.sessionId], "historical page identity");
+assert.deepEqual(JSON.parse((await listPage(identity.projectId, identity.userId, identity.sessionId)).body), [], "historical page cursor end");
+assert.deepEqual(JSON.parse((await listPage("proj_other", identity.userId)).body), [], "historical page project isolation");
+assert.deepEqual(JSON.parse((await listPage(identity.projectId, "user_other")).body), [], "historical page subject isolation");
 const authorization = "Basic " + Buffer.from(`mapi-bound-rp:${clientSecret}`).toString("base64");
 async function token(fields) {
   return call("POST", "/oauth2/token", new URLSearchParams(fields).toString(),

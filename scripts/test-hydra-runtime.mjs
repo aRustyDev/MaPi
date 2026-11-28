@@ -37,13 +37,15 @@ test("runtime diagnostics distinguish completion and failure without logging hos
       }
     };
     for (outcome of ["host_failure", "go_exit", "missing_response", "parse_response", "complete"]) {
-      const run = runHydra({ module: {}, input: { path: "/discovery", body: "" }, dsn: "postgres://example.invalid/db", issuer: "issuer", systemSecret: "secret", dial() {} });
+      const run = runHydra({ module: {}, input: { path: "/discovery", body: "" }, dsn: "postgres://example.invalid/db", issuer: "issuer", systemSecret: "secret", dial() {}, build: { wasmSha256: "a".repeat(64), compact: true } });
       if (outcome === "complete") assert.deepEqual(await run, { status: 200 });
       else await assert.rejects(run);
       const event = events.at(-1);
       assert.equal(event.phase, outcome);
       assert.equal(event.completed, outcome === "complete");
       assert.equal(event.responseStatus, outcome === "complete" ? 200 : null);
+      assert.equal(event.wasmSha256, "a".repeat(64));
+      assert.equal(event.compact, true);
       assert(!JSON.stringify(event).includes("sensitive"));
     }
   } finally {

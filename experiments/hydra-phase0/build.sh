@@ -170,4 +170,32 @@ fi
 node --input-type=module -e 'import { readFileSync } from "node:fs";
 const data = readFileSync(process.argv[1]);
 if (!WebAssembly.validate(data)) throw new Error("invalid WASM for this JavaScript runtime");' "$output/hydra-phase0.wasm"
+python3 - "$output" "$spike_dir" "$go_command" "$compact" "$pin" "${MAPI_HYDRA_GARBLE:-}" "${MAPI_HYDRA_WASM_OPT:-}" <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+output, spike = map(pathlib.Path, sys.argv[1:3])
+go, compact, pin, garble, optimizer = sys.argv[3:]
+def digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''): h.update(chunk)
+    return h.hexdigest()
+def version(command):
+    return subprocess.check_output(command, text=True).splitlines()[0]
+inputs = ['build.sh', 'main.go', 'fence.go', 'code.go', 'bound-code.go', 'routes.go.in',
+          'authorization.go.in', 'consent.go.in', 'jwks.go.in', 'runtime.mjs', 'session-fence.mjs']
+worker = spike.parent.parent / 'worker'
+worker_inputs = ['hydra.js', 'hydra-fence-key.js', 'request-body.js']
+wasm = output / 'hydra-phase0.wasm'
+manifest = {
+    'format': 1, 'hydraCommit': pin, 'goVersion': version([go, 'version']),
+    'compact': compact == '1', 'garbleVersion': version([garble, 'version']) if compact == '1' else None,
+    'binaryenVersion': version([optimizer, '--version']) if optimizer else None,
+    'optimizer': ('-Oz' if compact == '1' else '-O1') if optimizer else None,
+    'wasmBytes': wasm.stat().st_size, 'wasmSha256': digest(wasm),
+    'wasmExecSha256': digest(output / 'wasm_exec.js'),
+    'inputSha256': {name: digest(spike / name) for name in inputs},
+    'workerSha256': {name: digest(worker / name) for name in worker_inputs},
+}
+(output / 'hydra-build-manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+PY
 wc -c "$output/hydra-phase0.wasm"
