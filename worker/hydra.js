@@ -97,7 +97,7 @@ export class HydraIssuer extends WorkerEntrypoint {
           if (env.MAPI_HYDRA_TESTING !== "1") return;
           const fence = fenceFor(env, identity);
           let state = await fence.barrier(phase, "arrive");
-          const deadline = Date.now() + 9_000;
+          const deadline = Date.now() + 30_000;
           while (state === "arrived" && Date.now() < deadline) {
             await new Promise(resolve => setTimeout(resolve, 60));
             state = await fence.barrier(phase, "read");
@@ -153,6 +153,20 @@ export class HydraIssuer extends WorkerEntrypoint {
     if (!validIdentity(identity, this.env.HYDRA_ISSUER)) return false;
     try { return (await fenceFor(this.env, identity).state()).closed === 1; }
     catch { return false; }
+  }
+
+  async administrativeSessionNext(identity, jobId, cursor) {
+    if (!validIdentity(identity, this.env.HYDRA_ISSUER) || (cursor !== "" && !idPattern.test(cursor)) ||
+        await this.env.HYDRA_SESSION_AUTHORITY.administrativeJob(identity, jobId, true) !== true) throw new Error("administrative job unavailable");
+    const result = await invoke(this.env, { method: "POST", path: "/mapi/admin-session-next", body: JSON.stringify({ projectId: identity.projectId, userId: identity.userId, cursor }) });
+    if (result.status !== 200 || typeof result.body !== "string" || (result.body !== "" && !idPattern.test(result.body))) throw new Error("administrative session listing unavailable");
+    return result.body;
+  }
+
+  async closeAdministrativeSession(identity, jobId) {
+    if (!validIdentity(identity, this.env.HYDRA_ISSUER) ||
+        await this.env.HYDRA_SESSION_AUTHORITY.administrativeJob(identity, jobId, false) !== true) throw new Error("administrative job unavailable");
+    return fenceFor(this.env, identity).close(identity.sessionId);
   }
 
   // This RPC is available only through a private binding on an explicitly

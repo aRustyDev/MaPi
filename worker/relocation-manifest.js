@@ -29,6 +29,7 @@ const RUNTIME_SCHEMA = {
   mapi_revision_scopes: 'CREATE TABLE mapi_revision_scopes (scope TEXT PRIMARY KEY, stamp INTEGER NOT NULL)',
 };
 const CONTROL_TABLES = new Set([
+  'mapi_hydra_admin_job', 'mapi_hydra_admin_completion',
   'mapi_owner_fence', 'mapi_destination_reservation', 'mapi_relocation_project',
   'mapi_relocation_prepared', 'mapi_chunk_export', 'mapi_chunk_export_data',
   'mapi_chunk_import', 'mapi_chunk_import_data', 'mapi_chunk_import_fragment',

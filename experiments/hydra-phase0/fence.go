@@ -18,6 +18,34 @@ import (
 
 var opaqueID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
+// This private, bounded cursor includes historical grant identities whose
+// Nextgen session has already been removed. The Worker authenticates the job.
+func adminSessionNext(ctx context.Context, registry *hydra.RegistrySQL, body, issuer string) (reply, error) {
+	var req struct {
+		Project string `json:"projectId"`
+		User    string `json:"userId"`
+		Cursor  string `json:"cursor"`
+	}
+	if json.Unmarshal([]byte(body), &req) != nil || !opaqueID.MatchString(req.Project) || !opaqueID.MatchString(req.User) ||
+		(req.Cursor != "" && !opaqueID.MatchString(req.Cursor)) {
+		return reply{Status: http.StatusBadRequest}, nil
+	}
+	var session string
+	err := registry.BasePersister().Connection(ctx).Store.GetContext(ctx, &session,
+		`SELECT DISTINCT session_id COLLATE "C" AS session_id FROM mapi_hydra_identity WHERE project_id = $1 AND user_id = $2 AND issuer = $3 AND session_id COLLATE "C" > $4 ORDER BY session_id LIMIT 1`,
+		req.Project, req.User, issuer, req.Cursor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return reply{Status: http.StatusOK, Body: ""}, nil
+	}
+	if err != nil {
+		return reply{}, err
+	}
+	if !opaqueID.MatchString(session) {
+		return reply{}, errors.New("invalid stored session identity")
+	}
+	return reply{Status: http.StatusOK, Body: session}, nil
+}
+
 func refreshFence(registry *hydra.RegistrySQL, host js.Value) *oauth2.Phase0RefreshFence {
 	var grantID, sessionID, attemptID, credentialSignature, grantType string
 	var fenceIdentity js.Value

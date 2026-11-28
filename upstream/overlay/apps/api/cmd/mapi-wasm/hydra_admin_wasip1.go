@@ -16,7 +16,15 @@ import (
 // exposed until the Worker fences every affected session and handles retries.
 //
 //go:wasmexport mapi_hydra_admin_preflight
-func hydraAdminPreflight() uint64 {
+func hydraAdminPreflight() uint64 { return hydraAdminDeletion(false) }
+
+// This export is callable only by the private owner after it has closed all
+// affected Hydra fences. It retains the upstream transaction and audit logic.
+//
+//go:wasmexport mapi_hydra_admin_delete
+func hydraAdminDelete() uint64 { return hydraAdminDeletion(true) }
+
+func hydraAdminDeletion(commit bool) uint64 {
 	var args struct {
 		ProjectID string `json:"projectId"`
 		TargetID  string `json:"targetId"`
@@ -40,6 +48,12 @@ func hydraAdminPreflight() uint64 {
 		}
 		users := service.NewUserService(runtimePool, nil, nil, nil, service.StatementsUserRefResolver{Pool: runtimePool}, domain.BuiltinSchemaBases{})
 		return users.DeleteUser(ctx, service.DeleteUserInput{ProjectID: project, UserID: args.TargetID})
+	}
+	if commit {
+		if err := apply(); err != nil {
+			return failure(err)
+		}
+		return marshal(true)
 	}
 	rollback := errors.New("administrative preflight rollback")
 	err := cloudflarewasm.Transaction(func() error {

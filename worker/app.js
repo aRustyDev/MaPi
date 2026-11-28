@@ -98,6 +98,7 @@ export class NextgenApplication extends DurableObject {
   #recoveryObjectEpoch;
   #recoveryAuthority;
   #pendingAuthority;
+  #adminJobAccess = false;
   constructor(ctx, env) {
     super(ctx, env);
     // Match the pinned SQLite dialect on every object session, including
@@ -166,6 +167,7 @@ export class NextgenApplication extends DurableObject {
 
   #detectFence() {
     this.#assertRecoveryObjectEpoch();
+    if (!this.#adminJobAccess) this.#assertNoHydraAdminJob();
     const sql = this.ctx.storage.sql;
     const pending = sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_pending_owner'").toArray().length;
     const schema = sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_schema_version'").toArray().length;
@@ -179,6 +181,33 @@ export class NextgenApplication extends DurableObject {
       throw new Error("Owner import is not active");
     }
     if (metadata.includes("mapi_owner_fence")) this.#fenceArmed = true;
+  }
+
+  #hydraAdminJob() {
+    const sql = this.ctx.storage.sql;
+    if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_hydra_admin_job'").toArray().length) return null;
+    return sql.exec("SELECT * FROM mapi_hydra_admin_job WHERE singleton = 1").toArray()[0] ?? null;
+  }
+
+  #assertNoHydraAdminJob() {
+    if (this.#hydraAdminJob()) throw new Error("Hydra administrative deletion in progress");
+  }
+
+  // The bypass is scoped to synchronous owner work, never an awaited RPC.
+  #withHydraAdminRoute(route, callback) {
+    const wrap = () => {
+      const previous = this.#adminJobAccess;
+      this.#adminJobAccess = true;
+      try {
+        if (!this.#admitRoute(route)) throw new Error("Owner route unavailable");
+        if (this.#fenceArmed) withOwnerFence(this.ctx.storage, route, () => {});
+        return callback();
+      } finally { this.#adminJobAccess = previous; }
+    };
+    const previous = this.#adminJobAccess;
+    this.#adminJobAccess = true;
+    try { return this.#withRoute(route, wrap); }
+    finally { this.#adminJobAccess = previous; }
   }
 
   #assertPendingAuthority() {
@@ -247,6 +276,7 @@ export class NextgenApplication extends DurableObject {
         (move?.phase === "moving" && (move.move_id !== moveId || move.source_object !== route.objectName || move.generation !== route.generation)) ||
         this.ctx.id.toString() !== this.env.NEXTGEN_APPLICATION.idFromName(route.objectName).toString()) throw new Error("Source route is not active");
     this.#assertRecoveryObjectEpoch();
+    this.#assertNoHydraAdminJob();
     const sql = this.ctx.storage.sql;
     if (!sourceIdentityMatches(this.ctx.storage, 'owner', route.projectId) || !sourceIdentityMatches(this.ctx.storage, 'origin', route.origin)) throw new Error("Source identity mismatch");
     const hasFence = sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_owner_fence'").toArray().length;
@@ -273,6 +303,7 @@ export class NextgenApplication extends DurableObject {
         move.source_object !== route.objectName || move.generation !== route.generation) throw new Error("Source move is not reserved by registry");
     if (this.ctx.id.toString() !== this.env.NEXTGEN_APPLICATION.idFromName(route.objectName).toString()) throw new Error("Source object identity mismatch");
     this.#assertRecoveryObjectEpoch();
+    this.#assertNoHydraAdminJob();
     return freezeOwnerFence(this.ctx.storage, route, moveId);
   }
 
@@ -284,6 +315,7 @@ export class NextgenApplication extends DurableObject {
     const { route } = await registry.relocationStatus(secret, projectId);
     if (!route || route.project_id !== projectId || route.origin !== recovery.origin || route.object_name !== recovery.object_name || route.generation !== recovery.generation || this.env.NEXTGEN_APPLICATION.idFromName(recovery.object_name).toString() !== this.ctx.id.toString()) throw new Error("Recovery route mismatch");
     this.#assertRecoveryObjectEpoch();
+    this.#assertNoHydraAdminJob();
     const sql = this.ctx.storage.sql;
     const projects = sql.exec("SELECT project_id FROM mapi_project").toArray();
     const origins = sql.exec("SELECT origin FROM mapi_project_origin").toArray();
@@ -304,6 +336,7 @@ export class NextgenApplication extends DurableObject {
     const recovery = await this.env.PROJECT_REGISTRY.getByName("projects").recoveryStatus(secret, projectId);
     if (!recovery || recovery.phase !== "closing" || recovery.recovery_id !== recoveryId || recovery.object_id !== this.ctx.id.toString()) throw new Error("Recovery is not reserved by registry");
     this.#assertRecoveryObjectEpoch();
+    this.#assertNoHydraAdminJob();
     const epochs = this.ctx.storage.sql.exec('SELECT epoch FROM mapi_recovery_epoch').toArray();
     if (epochs.length !== 1 || epochs[0].epoch === recovery.epoch) throw new Error('Recovery epoch is not fresh');
     return freezeOwnerFence(this.ctx.storage, { projectId, origin: recovery.origin, objectName: recovery.object_name, generation: recovery.generation }, `recovery:${recoveryId}`);
@@ -869,6 +902,118 @@ export class NextgenApplication extends DurableObject {
     });
   }
 
+  #authorizeHydraAdmin(secret, kind, target, route) {
+    if (this.env.MAPI_HYDRA_ENABLED !== "1" || !this.env.MAPI_OPERATOR_TOKEN ||
+        !sameKey(secret, this.env.MAPI_OPERATOR_TOKEN) || this.env.HYDRA_ISSUER !== `${route?.origin}/oauth/${route?.projectId}` ||
+        !this.env.HYDRA_ISSUER_WORKER || !["session", "user"].includes(kind) ||
+        typeof target !== "string" || !(kind === "session" ? /^sess_[A-Za-z0-9_-]{1,123}$/ : /^user_[A-Za-z0-9_-]{1,123}$/).test(target)) throw new Error("Administrative deletion denied");
+  }
+
+  hydraAdminBegin(secret, kind, target, route) {
+    this.#authorizeHydraAdmin(secret, kind, target, route);
+    return this.#withHydraAdminRoute(route, () => {
+      const current = this.#hydraAdminJob();
+      if (current) {
+        if (current.kind !== kind || current.target !== target || current.project_id !== route.projectId) throw new Error("Another administrative deletion is in progress");
+        return { jobId: current.job_id };
+      }
+      const sql = this.ctx.storage.sql;
+      const epoch = sql.exec("SELECT epoch FROM mapi_recovery_epoch").one().epoch;
+      if (sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_hydra_admin_completion'").toArray().length &&
+          sql.exec("SELECT 1 FROM mapi_hydra_admin_completion WHERE project_id = ? AND kind = ? AND target = ? AND epoch = ?", route.projectId, kind, target, epoch).toArray().length) return { done: true };
+      this.#initialize();
+      try { this.#call("mapi_hydra_admin_preflight", { projectId: route.projectId, targetId: target, kind }); }
+      catch (error) {
+        if (error.code === "proj.last_owner") return { rejected: "last_owner" };
+        throw error;
+      }
+      const jobId = crypto.randomUUID();
+      this.ctx.storage.transactionSync(() => {
+        if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
+        this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_job (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), job_id TEXT NOT NULL, project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, phase TEXT NOT NULL, cursor TEXT NOT NULL)");
+        this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (project_id, kind, target, epoch))");
+        this.ctx.storage.sql.exec("INSERT INTO mapi_hydra_admin_job VALUES (1, ?, ?, ?, ?, 'sessions', '')", jobId, route.projectId, kind, target);
+      });
+      return { jobId };
+    });
+  }
+
+  hydraAdminStatus(secret, route) {
+    if (this.env.MAPI_HYDRA_ENABLED !== "1" || !this.env.MAPI_OPERATOR_TOKEN ||
+        !sameKey(secret, this.env.MAPI_OPERATOR_TOKEN) || this.env.HYDRA_ISSUER !== `${route?.origin}/oauth/${route?.projectId}`) throw new Error("Administrative status denied");
+    return this.#withHydraAdminRoute(route, () => {
+      const job = this.#hydraAdminJob();
+      return job ? { active: true, kind: job.kind, id: job.target, phase: job.phase } : { active: false };
+    });
+  }
+
+  // Only the private Hydra authority invokes this. It checks the durable job
+  // on every call, including after eviction and between asynchronous steps.
+  hydraAdminIntent(identity, jobId, list, route) {
+    try {
+      return this.#withHydraAdminRoute(route, () => {
+        const job = this.#hydraAdminJob();
+        if (!job || job.job_id !== jobId || job.project_id !== route.projectId || identity?.projectId !== route.projectId ||
+            identity.issuer !== `${route.origin}/oauth/${route.projectId}` || typeof identity.sessionId !== "string" ||
+            !/^[A-Za-z0-9_-]{1,128}$/.test(identity.sessionId)) return false;
+        if (list) return job.kind === "user" && job.phase === "history" && identity.userId === job.target;
+        return job.kind === "session" ? job.phase === "sessions" && identity.sessionId === job.target :
+          ["sessions", "history"].includes(job.phase) && identity.userId === job.target;
+      });
+    } catch { return false; }
+  }
+
+  async hydraAdminAdvance(secret, kind, target, jobId, route) {
+    this.#authorizeHydraAdmin(secret, kind, target, route);
+    const read = () => this.#withHydraAdminRoute(route, () => {
+      const job = this.#hydraAdminJob();
+      if (!job || job.job_id !== jobId || job.kind !== kind || job.target !== target || job.project_id !== route.projectId) throw new Error("Administrative job changed");
+      let session = null;
+      if (job.phase === "sessions") {
+        if (kind === "session") session = job.cursor ? null : target;
+        else session = this.ctx.storage.sql.exec("SELECT id FROM sessions WHERE project_id = ? AND user_id = ? AND id > ? ORDER BY id LIMIT 1", route.projectId, target, job.cursor).toArray()[0]?.id ?? null;
+      }
+      return { phase: job.phase, cursor: job.cursor, session };
+    });
+    const initial = await read();
+    const issuer = `${route.origin}/oauth/${route.projectId}`;
+    const identity = { issuer, projectId: route.projectId, userId: kind === "user" ? target : "admin", sessionId: initial.session ?? "admin" };
+    let session = initial.session;
+    if (initial.phase === "history") {
+      session = await this.env.HYDRA_ISSUER_WORKER.administrativeSessionNext(identity, jobId, initial.cursor);
+      if (session && (typeof session !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(session) || session <= initial.cursor)) throw new Error("Invalid administrative history cursor");
+    }
+    if (session) {
+      identity.sessionId = session;
+      const epoch = await this.env.HYDRA_ISSUER_WORKER.closeAdministrativeSession(identity, jobId);
+      if (!Number.isSafeInteger(epoch) || epoch < 1 || await this.env.HYDRA_ISSUER_WORKER.sessionClosed(identity) !== true) throw new Error("Administrative fence unavailable");
+    }
+    return this.#withHydraAdminRoute(route, () => {
+      const job = this.#hydraAdminJob();
+      if (!job || job.job_id !== jobId || job.kind !== kind || job.target !== target) throw new Error("Administrative job changed");
+      if (job.phase !== initial.phase || job.cursor !== initial.cursor) return { done: false };
+      if (session) {
+        this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_job SET cursor = ? WHERE singleton = 1", session);
+      } else if (initial.phase === "sessions") {
+        this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_job SET phase = ?, cursor = '' WHERE singleton = 1", kind === "user" ? "history" : "commit");
+      } else if (initial.phase === "history") {
+        this.ctx.storage.sql.exec("UPDATE mapi_hydra_admin_job SET phase = 'commit', cursor = '' WHERE singleton = 1");
+      } else if (initial.phase === "commit") {
+        this.#initialize();
+        this.#call("mapi_hydra_admin_delete", { projectId: route.projectId, targetId: target, kind });
+        this.ctx.storage.transactionSync(() => {
+          if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
+          const epoch = this.ctx.storage.sql.exec("SELECT epoch FROM mapi_recovery_epoch").one().epoch;
+          this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (project_id, kind, target, epoch))");
+          this.ctx.storage.sql.exec("INSERT OR IGNORE INTO mapi_hydra_admin_completion VALUES (?, ?, ?, ?)", route.projectId, kind, target, epoch);
+          this.ctx.storage.sql.exec("DELETE FROM mapi_hydra_admin_job WHERE singleton = 1 AND job_id = ?", jobId);
+        });
+        return { done: true };
+      } else throw new Error("Invalid administrative job phase");
+      return { done: false };
+    });
+  }
+
   oauthRequest(request, route) {
     return this.#withRoute(route, () => this.#oauthRequest(request, route));
   }
@@ -1034,6 +1179,7 @@ export class NextgenApplication extends DurableObject {
     if (!intent || intent.phase !== 'reserved' || intent.project_id !== projectId || intent.migration_id !== migrationId || intent.target_version !== 2 || intent.object_id !== this.ctx.id.toString()) throw new Error('Schema migration intent mismatch');
     const route = { projectId, origin: intent.origin, objectName: intent.object_name, generation: intent.generation };
     this.ctx.storage.transactionSync(() => {
+      this.#assertNoHydraAdminJob();
       const sql = this.ctx.storage.sql;
       const source = this.#schemaMigrationSource(route, intent.epoch);
       const matching = source.fence && source.fence.project_id === projectId && source.fence.origin === route.origin && source.fence.object_name === route.objectName && source.fence.generation === route.generation && source.fence.state === 'frozen' && source.fence.move_id === `schema:${migrationId}`;
@@ -1077,6 +1223,7 @@ export class NextgenApplication extends DurableObject {
     if (!route || typeof proposedEpoch !== "string" || !proposedEpoch || proposedEpoch === "0" || this.ctx.id.toString() !== this.env.NEXTGEN_APPLICATION.idFromName(route.objectName).toString()) throw new Error("Recovery owner identity mismatch");
     this.#assertRecoveryObjectEpoch();
     return this.ctx.storage.transactionSync(() => {
+      this.#assertNoHydraAdminJob();
       const sql = this.ctx.storage.sql;
       const metadata = sql.exec("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('mapi_pending_owner', 'mapi_destination_reservation', 'mapi_relocation_project', 'mapi_owner_fence')").toArray().map(row => row.name);
       if (metadata.includes("mapi_pending_owner") || (metadata.includes("mapi_destination_reservation") && sql.exec("SELECT 1 FROM mapi_destination_reservation WHERE singleton = 1").toArray().length) || (metadata.includes("mapi_relocation_project") && sql.exec("SELECT 1 FROM mapi_relocation_project WHERE state IN ('importing', 'staged')").toArray().length)) throw new Error("Recovery owner is not active");
@@ -1097,6 +1244,7 @@ export class NextgenApplication extends DurableObject {
     const { route: current } = await registry.relocationStatus(secret, route.projectId);
     if (!intent || intent.project_id !== route.projectId || intent.recovery_id !== recoveryId || intent.epoch !== epoch || intent.origin !== route.origin || intent.object_name !== route.objectName || intent.object_id !== this.ctx.id.toString() || intent.generation !== route.generation || !current || current.project_id !== route.projectId || current.origin !== route.origin || current.object_name !== route.objectName || current.generation !== route.generation) throw new Error("Recovery intent mismatch");
     this.#assertRecoveryObjectEpoch();
+    this.#assertNoHydraAdminJob();
     const sql = this.ctx.storage.sql;
     const projects = sql.exec("SELECT project_id FROM mapi_project").toArray(), origins = sql.exec("SELECT origin FROM mapi_project_origin").toArray(), epochs = sql.exec("SELECT epoch FROM mapi_recovery_epoch").toArray();
     if (projects.length !== 1 || projects[0].project_id !== route.projectId || origins.length !== 1 || origins[0].origin !== route.origin || epochs.length !== 1 || epochs[0].epoch === epoch) throw new Error("Recovery source identity mismatch");
@@ -1396,6 +1544,25 @@ export default {
       return renderLogin(route.project_id, handles[0] ?? "");
     }
     if (route.state === "active" && route.project_id !== await object.identity()) return new Response(null, { status: 503, headers: noStore });
+    if (url.pathname === "/_mapi/admin/hydra/delete") {
+      if (!["GET", "POST"].includes(request.method) || !env.MAPI_OPERATOR_TOKEN || !sameKey(request.headers.get("authorization"), `Bearer ${env.MAPI_OPERATOR_TOKEN}`)) return new Response(null, { status: 404, headers: noStore });
+      if (route.state !== "active" || env.MAPI_MAINTENANCE === "1" || env.MAPI_HYDRA_ENABLED !== "1") return new Response(null, { status: 503, headers: noStore });
+      if (request.method === "GET") {
+        try { return Response.json(await object.hydraAdminStatus(env.MAPI_OPERATOR_TOKEN, ownerRoute), { headers: noStore }); }
+        catch { return new Response(null, { status: 503, headers: noStore }); }
+      }
+      let args;
+      try { args = JSON.parse(await readLimited(request, 4096)); } catch { return new Response(null, { status: 400, headers: noStore }); }
+      if (!args || !["session", "user"].includes(args.kind) || typeof args.id !== "string" ||
+          !(args.kind === "session" ? /^sess_[A-Za-z0-9_-]{1,123}$/ : /^user_[A-Za-z0-9_-]{1,123}$/).test(args.id)) return new Response(null, { status: 400, headers: noStore });
+      try {
+        const { jobId, rejected, done } = await object.hydraAdminBegin(env.MAPI_OPERATOR_TOKEN, args.kind, args.id, ownerRoute);
+        if (rejected === "last_owner") return Response.json({ error: "last_owner" }, { status: 409, headers: noStore });
+        if (done) return new Response(null, { status: 204, headers: noStore });
+        const result = await object.hydraAdminAdvance(env.MAPI_OPERATOR_TOKEN, args.kind, args.id, jobId, ownerRoute);
+        return result.done ? new Response(null, { status: 204, headers: noStore }) : Response.json({ done: false }, { status: 202, headers: noStore });
+      } catch { return new Response(null, { status: 503, headers: noStore }); }
+    }
     if (url.pathname.startsWith("/_mapi/admin/oidc/")) {
       const actions = new Map([["/_mapi/admin/oidc/init", "initialize"], ["/_mapi/admin/oidc/clients", "register"], ["/_mapi/admin/oidc/rotate", "rotate"], ["/_mapi/admin/oidc/logout-uri", "register_logout"], ["/_mapi/admin/oidc/client-secret/rotate", "rotate_client_secret"], ["/_mapi/admin/oidc/client-secret/revoke", "revoke_client_secrets"], ["/_mapi/admin/oidc/flow/status", "flow_status"], ["/_mapi/admin/oidc/flow/publish", "flow_publish"], ["/_mapi/admin/oidc/flow/rollback", "flow_rollback"]]);
       const action = actions.get(url.pathname);
