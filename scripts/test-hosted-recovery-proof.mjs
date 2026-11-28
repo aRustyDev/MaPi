@@ -25,7 +25,7 @@ try {
   config.vars.MAPI_RECOVERY_TARGET_OBJECT=p.objectId; config.vars.MAPI_RECOVERY_OBJECT_EPOCHS=JSON.stringify({[p.objectId]:p.epoch});
   phase='recovery epoch deployment'; await deploy(); phase='actual PITR verification'; const result=await call('/verify');
   assert(Object.values(result).every(Boolean)); console.log('Hosted PITR and isolated project proof:',JSON.stringify(result));
-  phase='large synthetic deletion'; const large=await call('/large'); assert.equal(large.sessions,256); console.log('Hosted owner and fence deletion with simulated history:',JSON.stringify(large));
+  if (!process.argv.includes('--recovery-only')) { phase='large synthetic deletion'; const large=await call('/large'); assert.equal(large.sessions,256); console.log('Hosted owner and fence deletion with simulated history:',JSON.stringify(large)); }
 } catch(error) { console.error(`Hosted recovery proof failed during ${phase}: ${error.message}`); process.exitCode=1; }
 finally {
   if(deployed) {

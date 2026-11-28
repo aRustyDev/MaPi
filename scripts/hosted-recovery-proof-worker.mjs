@@ -22,6 +22,15 @@ export class ProofOwner extends NextgenApplication {
   async restoreProof(bookmark) { await this.ctx.storage.onNextSessionRestoreBookmark(bookmark); this.ctx.abort('restore synthetic owner'); }
   removeSessions(project) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE project_id=?', project); }
   sessionCount(project) { return this.ctx.storage.sql.exec('SELECT COUNT(*) n FROM sessions WHERE project_id=?', project).one().n; }
+  async verifyProductionGate(projectId) {
+    const prior=this.env.MAPI_LOCAL_TEST;
+    try {
+      this.env.MAPI_LOCAL_TEST='0';
+      try { await this.advanceRecoveryInvalidation(this.env.MAPI_RELOCATION_CONTROL_TOKEN,projectId,'proof-recovery'); }
+      catch (error) { if (String(error).includes('Recovery invalidation is not enabled')) return true; throw error; }
+      throw Error('production invalidation unexpectedly enabled');
+    } finally { this.env.MAPI_LOCAL_TEST=prior; }
+  }
   async cleanupProof() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
 }
 export class ProofRegistry extends ProjectRegistry {
@@ -72,10 +81,11 @@ export class ProofController extends DurableObject {
     if (!(await fa.state()).closed || (await fb.state()).closed || await fa.release('synthetic_attempt',s.admitted.epoch)) throw Error('fence isolation or release failed');
     if ((await registry.resolve(s.route.origin)).state !== 'recovering' || (await registry.resolve(s.otherRoute.origin)).state !== 'active') throw Error('registry isolation failed');
     if ((await b.login('b@example.test','Synthetic-password-123!','127.0.0.2',s.otherRoute)).status !== 200) throw Error('other project unavailable');
+    if (!await a.verifyProductionGate(s.projectId)) throw Error('production recovery gate was bypassed');
     let step; do { step = await a.stageRecoveryScopes(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery'); } while (!step.done);
     let done = false; for (let i=0;i<100;i++) { step = await a.advanceRecoveryInvalidation(this.env.MAPI_RELOCATION_CONTROL_TOKEN,s.projectId,'proof-recovery'); if(step.done) { done=true; break; } }
     if (!done || await a.sessionCount(s.projectId) !== 0 || (await registry.resolve(s.route.origin)).state !== 'recovering') throw Error('invalidation failed or route reopened');
-    return {restoredSession:true, staleRouteDenied:true, closedFencePreserved:true, heldReleaseDenied:true, otherProjectActive:true, invalidated:true, routeStillRecovering:true};
+    return {restoredSession:true, staleRouteDenied:true, closedFencePreserved:true, heldReleaseDenied:true, otherProjectActive:true, productionInvalidationBlocked:true, invalidated:true, routeStillRecovering:true};
   }
   async largeDeletion() {
     const s = await this.ctx.storage.get('state'); if (!s?.otherRoute) throw Error('proof preparation incomplete');

@@ -8,6 +8,8 @@ app = app.replace('"./generated/baseline.json"', '"./baseline.json"')
 const anchor = '  handleRequest(request) {';
 if (!app.includes(anchor)) throw Error('Application test anchor changed');
 app = app.replace(anchor, `
+  // Reproduce a legacy, unfenced owner only in the synthetic credential proof.
+  testProvisionLegacy(name, origin) { if (this.env.MAPI_LOCAL_TEST !== "1") throw Error("test only"); this.#initializeSchema(); return this.#provision(name, origin); }
   testCredentialProof(args) { if (this.env.MAPI_LOCAL_TEST !== "1") throw Error("test only"); this.#initialize(); return this.#call("mapi_recovery_token_proof", {...args, ProjectID: args.ProjectID ?? this.projectId()}); }
   testLegacyBearer(token) { if (this.env.MAPI_LOCAL_TEST !== "1") throw Error("test only"); this.#initialize(); return this.#upstream('POST', '/auth_attempts', {project_id:this.projectId()}, {authorization:'Bearer ' + token}); }
   testRecoveryBatch(recoveryId) { if (this.env.MAPI_LOCAL_TEST !== "1") throw Error("test only"); this.#initialize(); return this.#call("mapi_recover_batch", {projectId: this.projectId(), recoveryId}); }

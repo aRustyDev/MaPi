@@ -18,7 +18,7 @@ const state = randomBytes(24).toString("base64url"), nonce = randomBytes(24).toS
 const verifier = randomBytes(48).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const authorization = "Basic " + Buffer.from(client + ":" + secret).toString("base64");
-let callbackResult, currentRefresh;
+let callbackResult, currentRefresh, currentIdToken;
 let callbackStep = "not_reached";
 let callbackOAuthError = null;
 let callbackResponseStatus = null;
@@ -49,6 +49,7 @@ const rp = createServer(async (request, response) => {
     assert.equal(result.status, 200, "authorization-code exchange");
     callbackStep = "id_token";
     const tokens = await result.json();
+    if (process.argv.includes("--retain-id-token")) currentIdToken = tokens.id_token;
     const [head, body, signature] = tokens.id_token.split(".");
     const header = JSON.parse(Buffer.from(head, "base64url")), claims = JSON.parse(Buffer.from(body, "base64url"));
     callbackStep = "jwks";
@@ -121,7 +122,7 @@ try {
     const cookies = await page.context().cookies(origin);
     const cookie = cookies.map(value => `${value.name}=${value.value}`).join("; ");
     assert(cookie, "session cookie");
-    await writeFile(`${fixtureDirectory}/race-fixture.json`, JSON.stringify({ cookie, csrf, refresh: currentRefresh, projectId: user.projectId, userId: user.userId, issuer }), { mode: 0o600, flag: "wx" });
+    await writeFile(`${fixtureDirectory}/race-fixture.json`, JSON.stringify({ cookie, csrf, refresh: currentRefresh, projectId: user.projectId, userId: user.userId, issuer, ...(currentIdToken ? { idToken: currentIdToken } : {}) }), { mode: 0o600, flag: "wx" });
     console.log("Hosted journey prepared a private synthetic grant for race verification.");
   } else if (process.argv.includes("--prepare-unavailable")) {
     await writeFile(`${fixtureDirectory}/unavailable-refresh-token`, currentRefresh, { mode: 0o600, flag: "wx" });
