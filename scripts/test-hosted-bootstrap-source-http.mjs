@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostedProofResponseMetadata, hostedProofWorkerAbsent } from './hosted-proof-response.mjs';
+import { hostedProofResponseMetadata, hostedProofWorkerAbsent, observeHostedProofClockRouting } from './hosted-proof-response.mjs';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -38,7 +38,7 @@ await writeFile(targetSecrets, JSON.stringify({ PROOF_TOKEN: token, PROOF_ACCESS
   MAPI_BOOTSTRAP_RP_CONTROL_TOKEN: randomBytes(32).toString('hex'), MAPI_RP_SESSION_CONTROL_TOKEN: randomBytes(32).toString('hex'),
   MAPI_BOOTSTRAP_CLIENT_PUBLIC_JWK: pub(keys[0]), MAPI_BOOTSTRAP_REPLAY_PUBLIC_JWK: pub(keys[1]), MAPI_BOOTSTRAP_AUTHORITY_PUBLIC_JWK: pub(keys[2]), MAPI_BOOTSTRAP_RP_PUBLIC_JWK: pub(keys[3]) }), { mode: 0o600 });
 const exec = promisify(execFile), wranglerEnv = { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
-let targetDeployed = false, cleaned = true, failureContext = null, clockOffsetBoundsMs = null;
+let targetDeployed = false, cleaned = true, failureContext = null, clockOffsetBoundsMs = null, unmarkedRegistration = null;
 const registrationOutcomes = [];
 async function deploy(config, secrets) { await exec('npx', ['wrangler', 'deploy', '--config', config, '--secrets-file', secrets], { timeout: 180000, maxBuffer: 2 * 1024 * 1024, env: wranglerEnv }); }
 async function ready(origin) { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) })).headers.get('x-proof-ready') === '1') return; } catch {} await delay(1000); } throw Error('synthetic Worker unavailable'); }
@@ -80,7 +80,7 @@ try {
       await delay(1000);
     }
     lastStatus = response.status;
-    if (match) { const projectId = JSON.parse(options.body).projectId, metadata=hostedProofResponseMetadata(response); failureContext = { kind: match[1], projectId, attemptId, status: lastStatus, handlerReached: metadata.handlerMarker }; registrationOutcomes.push(failureContext); if(response.status!==200&&(response.status!==503||!metadata.handlerMarker))console.error('Registration response:',JSON.stringify({role:match[1],...metadata})); }
+    if (match) { const projectId = JSON.parse(options.body).projectId, metadata=hostedProofResponseMetadata(response); failureContext = { kind: match[1], projectId, attemptId, status: lastStatus, handlerReached: metadata.handlerMarker }; registrationOutcomes.push(failureContext); if(response.status===404&&!metadata.handlerMarker)unmarkedRegistration=response; if(response.status!==200&&(response.status!==503||!metadata.handlerMarker))console.error('Registration response:',JSON.stringify({role:match[1],...metadata})); }
     else failureContext = null;
     assert.equal(response.headers.get('x-proof-handler'), '1', 'target handler not reached');
     if (drop && response.ok && new URL(url).pathname.endsWith('/register')) { drop = false; throw Error('synthetic lost acknowledgment'); }
@@ -278,6 +278,10 @@ try {
   }
   console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, diagnosticFaultClassified:true, diagnosticFaultLogVerified:process.argv.includes('--verify-diagnostic-logs'), diagnosticLogSecretMarkersAbsent:process.argv.includes('--verify-diagnostic-logs'), concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, nearClockProbe, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
 } catch (error) {
+  if(unmarkedRegistration){
+    try{const headers={authorization:`Bearer ${token}`,'cf-access-client-id':'setup','cf-access-client-secret':accessSecret};console.error('Post-registration read-only clock routing:',JSON.stringify(await observeHostedProofClockRouting(unmarkedRegistration,`${target}/clock`,headers)));}
+    catch{console.error('Post-registration read-only clock routing unavailable.');}
+  }
   if (registrationOutcomes.some(outcome => outcome.status === 503 && outcome.handlerReached)) {
     try {
       const recent = registrationOutcomes.filter(outcome => outcome.status === 503 && outcome.handlerReached).slice(-4), diagnostics = [];

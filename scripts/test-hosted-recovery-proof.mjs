@@ -47,15 +47,15 @@ async function verifyPrepareLogs() {
   }
   throw Error('prepare start and completion logs not observed');
 }
-async function observePrepareFailure(requiredPhase) {
+async function observePrepareFailure(requiredPhases=[]) {
   let phases=[],previous='',stable=0;
   for(let i=0;i<30;i++){
     await new Promise(resolve=>setTimeout(resolve,3000));phases=await preparePhases();
     const current=[...new Set(phases)].sort().join(',');stable=current===previous?stable+1:0;previous=current;
     // Outer request logs can precede Durable Object logs by many seconds.
-    if(phases.includes('start')&&phases.includes('failure')&&(requiredPhase?phases.includes(requiredPhase):(i>=19&&stable>=2)))return phases;
+    if(phases.includes('start')&&phases.includes('failure')&&(requiredPhases.length?requiredPhases.every(phase=>phases.includes(phase)):(i>=19&&stable>=2)))return phases;
   }
-  if(requiredPhase)throw Error('expected failure checkpoint not observed');
+  if(requiredPhases.length)throw Error('expected failure checkpoint not observed');
   return phases;
 }
 try {
@@ -95,7 +95,7 @@ try {
   }
 } catch(error) {
   if(injectPrepareFailure&&phase==='prepare'&&error.message==='proof /prepare: Error: synthetic prepare fault'){
-    try{const expected=injectOwner?'owner_primary_failure':'holds',phases=await observePrepareFailure(expected);assert(!phases.includes('complete'));console.log('Injected prepare fault diagnostics:',JSON.stringify({failure:true,expectedCheckpoint:expected,completionAbsent:true}));}
+    try{const expected=injectOwner?['owner_primary_constructor_enter','owner_primary_constructor_complete','owner_primary_enter','owner_primary_failure']:['holds'],phases=await observePrepareFailure(expected);assert(!phases.includes('complete'));console.log('Injected prepare fault diagnostics:',JSON.stringify({failure:true,expectedCheckpoints:expected,completionAbsent:true}));}
     catch{console.error('Injected prepare fault diagnostics unavailable.');process.exitCode=1;}
   }else{
     console.error(`Hosted recovery proof failed during ${phase}: ${error.message}`);

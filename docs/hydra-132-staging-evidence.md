@@ -1120,3 +1120,36 @@ observations suggest a transient window, but neither prove its cause nor link
 it to the original preparation 404. The guard stopped preparation on unstable
 preflight; uncertain registration attempts were not retried. All results use
 disposable synthetic authorities and production reopening remains disabled.
+
+### Constructor-fault and routing follow-up
+
+Twenty fresh preparation fixtures used the read-only routing guard. Eleven
+passed their preflights and completed preparation with all twelve controller
+checkpoints and all eight constructor and owner-provision transitions in
+persisted logs. Nine stopped before preparation on unmarked 404 anomalies. The
+intermittent provisioning 500 did not recur, so these runs did not capture its
+constructor checkpoints. A separate deliberately injected primary-owner
+provision fault did record constructor entry and completion, owner method entry
+and failure, and no preparation completion. This validates the staging
+diagnostic on that controlled fault, not the cause of the earlier 500.
+
+The routing anomalies clustered in two concurrent sets of fixtures: four saw
+5, 14, 13 and 10 anomalous pairs out of sixteen, and four later saw 1, 3, 10
+and 16. A ninth fixture saw one anomaly; the remaining eleven had none.
+Marked and unmarked responses in the anomalous pairs shared the same coarse
+ray-suffix group within each sample. Two separate read-only observation
+fixtures each recorded 96 expected pairs across six rounds. These synthetic
+samples indicate intermittent reachability but do not identify a platform
+component, establish a common cause, or establish production reliability.
+
+Ten fresh synthetic HTTPS authority fixtures were attempted. Seven completed
+64 client and 64 replay renewals each, for 896 ordinary renewals without an
+unexpected registration 503. One additionally accepted eight zero-offset
+synthetic issue-time probes. Two other fixtures stopped on unmarked HTML 404s
+on registration; one stopped on an unmarked HTML 404 while reading a
+diagnostic. In one registration-404 case, a new read-only clock probe saw an
+unmarked 404 immediately followed by three marked 200 responses at roughly
+one-second intervals, all in the same coarse ray-suffix group. The registration
+was not retried. This is one short observation, not proof of the 404's origin
+or of the original 503's cause. No production authority clock policy or
+reopening gate was changed.

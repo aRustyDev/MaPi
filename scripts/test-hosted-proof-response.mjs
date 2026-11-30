@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertHostedProofCleanup, hostedProofResponseMetadata, hostedProofWorkerAbsent, probeHostedProofRouting, readHostedProofResponse, summarizeHostedProofRouting } from './hosted-proof-response.mjs';
+import { assertHostedProofCleanup, hostedProofResponseMetadata, hostedProofWorkerAbsent, observeHostedProofClockRouting, probeHostedProofRouting, readHostedProofResponse, summarizeHostedProofRouting } from './hosted-proof-response.mjs';
 
 assert.equal(await readHostedProofResponse(Response.json(true), '/cleanup'), true);
 assert.doesNotThrow(() => assertHostedProofCleanup(true));
@@ -24,6 +24,13 @@ let rayCall=0;
 const grouped=await probeHostedProofRouting('https://fixture.invalid','synthetic-secret',{count:2,intervalMs:0,fetcher:async url=>{const diagnostic=url.endsWith('/diagnostic-nonjson'),suffix=rayCall++<2?'ABC':'XYZ';return new Response(null,{status:diagnostic?503:404,headers:{'cf-ray':`private-${suffix}`,...(diagnostic?{'x-proof-handler':'1'}:{'x-proof-ready':'1'})}});}});
 assert.deepEqual(summarizeHostedProofRouting(grouped).groups,[{group:0,marked:2,unmarked:0},{group:1,marked:2,unmarked:0}]);
 assert(!JSON.stringify(grouped).includes('private-')&&!JSON.stringify(grouped).includes('ABC')&&!JSON.stringify(grouped).includes('XYZ'));
+const clockCalls=[];
+const observation=await observeHostedProofClockRouting(new Response(null,{status:404,headers:{'cf-ray':'private-ABC'}}),'https://fixture.invalid/clock',{'authorization':'synthetic-secret'},{count:3,wait:async()=>{},fetcher:async(url,options)=>{clockCalls.push([url,options.method]);return clockCalls.length===1?new Response(null,{status:404,headers:{'cf-ray':'different-ABC'}}):new Response(null,{status:200,headers:{'cf-ray':'different-XYZ','x-proof-clock':'1'}});}});
+assert.deepEqual(observation,{initialGroup:0,samples:[{status:404,clockMarker:false,rayPresent:true,rayGroup:0},{status:200,clockMarker:true,rayPresent:true,rayGroup:1},{status:200,clockMarker:true,rayPresent:true,rayGroup:1}]});
+assert(clockCalls.every(([url,method])=>url==='https://fixture.invalid/clock'&&method==='POST'));
+assert(!JSON.stringify(observation).includes('private')&&!JSON.stringify(observation).includes('synthetic-secret')&&!JSON.stringify(observation).includes('ABC')&&!JSON.stringify(observation).includes('XYZ'));
+assert.deepEqual(await observeHostedProofClockRouting(new Response(null),'https://fixture.invalid/clock',{}, {count:1,fetcher:async()=>{throw Error('unavailable');}}),{initialGroup:null,samples:[{unavailable:true}]});
+await assert.rejects(()=>observeHostedProofClockRouting(new Response(null),'https://fixture.invalid/clock',{}, {count:9}),/invalid clock observation count/);
 const metadata=hostedProofResponseMetadata(new Response('private-body',{status:404,headers:{'content-type':'text/html','cf-ray':'private-ray'}}));
 assert.deepEqual(metadata,{status:404,handlerMarker:false,contentType:'html',cloudflareRayPresent:true});assert(!JSON.stringify(metadata).includes('private'));
 assert.equal((await probeHostedProofRouting('https://fixture.invalid', 'synthetic-secret', { count: 4, intervalMs: 0, fetcher: async () => new Response(null, { status: 404 }) })).length, 4);

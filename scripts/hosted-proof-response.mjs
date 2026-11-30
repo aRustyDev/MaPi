@@ -3,6 +3,20 @@ export function hostedProofResponseMetadata(response) {
   return {status:response.status,handlerMarker:response.headers.get('x-proof-handler')==='1',contentType:type.startsWith('text/html')?'html':type.startsWith('text/plain')?'text':type?'other':'missing',cloudflareRayPresent:response.headers.has('cf-ray')};
 }
 
+// After an uncertain registration, sample only the fixture's read-only clock.
+// Keep ray suffixes in memory and emit only per-observation ordinal groups.
+export async function observeHostedProofClockRouting(initial, url, headers, {fetcher=fetch,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),count=4}={}) {
+  if(!Number.isInteger(count)||count<1||count>8)throw Error('invalid clock observation count');
+  const groups=new Map(),group=response=>{const match=/-([A-Z]{3})$/i.exec(response.headers.get('cf-ray')??'');if(!match)return null;const suffix=match[1].toUpperCase();if(!groups.has(suffix))groups.set(suffix,groups.size);return groups.get(suffix);};
+  const initialGroup=group(initial),samples=[];
+  for(let i=0;i<count;i++){
+    if(i)await wait(1000);
+    try{const response=await fetcher(url,{method:'POST',headers,signal:AbortSignal.timeout(5000)});samples.push({status:response.status,clockMarker:response.headers.get('x-proof-clock')==='1',rayPresent:response.headers.has('cf-ray'),rayGroup:group(response)});}
+    catch{samples.push({unavailable:true});}
+  }
+  return {initialGroup,samples};
+}
+
 export async function readHostedProofResponse(response, endpoint) {
   let body;
   try { body = await response.json(); }
