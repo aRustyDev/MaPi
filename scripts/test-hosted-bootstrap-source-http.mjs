@@ -38,7 +38,7 @@ await writeFile(targetSecrets, JSON.stringify({ PROOF_TOKEN: token, PROOF_ACCESS
   MAPI_BOOTSTRAP_RP_CONTROL_TOKEN: randomBytes(32).toString('hex'), MAPI_RP_SESSION_CONTROL_TOKEN: randomBytes(32).toString('hex'),
   MAPI_BOOTSTRAP_CLIENT_PUBLIC_JWK: pub(keys[0]), MAPI_BOOTSTRAP_REPLAY_PUBLIC_JWK: pub(keys[1]), MAPI_BOOTSTRAP_AUTHORITY_PUBLIC_JWK: pub(keys[2]), MAPI_BOOTSTRAP_RP_PUBLIC_JWK: pub(keys[3]) }), { mode: 0o600 });
 const exec = promisify(execFile), wranglerEnv = { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
-let targetDeployed = false, cleaned = true, failureContext = null, clockOffsetBoundsMs = null, unmarkedRegistration = null;
+let targetDeployed = false, deploymentAttempted = false, cleaned = true, failureContext = null, clockOffsetBoundsMs = null, unmarkedRegistration = null;
 const registrationOutcomes = [];
 async function deploy(config, secrets) { await exec('npx', ['wrangler', 'deploy', '--config', config, '--secrets-file', secrets], { timeout: 180000, maxBuffer: 2 * 1024 * 1024, env: wranglerEnv }); }
 async function ready(origin) { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) })).headers.get('x-proof-ready') === '1') return; } catch {} await delay(1000); } throw Error('synthetic Worker unavailable'); }
@@ -50,10 +50,11 @@ async function sourceEvents() {
   return (await response.json()).result?.events?.events??[];
 }
 function sourcePhases(events,attemptId) {
-  return events.flatMap(({source})=>source?.attemptId===attemptId&&['fixture_source_rpc','fixture_source_method'].includes(source.event)&&['enter','complete','failure'].includes(source.phase)?[{checkpoint:`${source.event==='fixture_source_rpc'?'rpc':'method'}_${source.phase}`,...(source.phase==='failure'&&['internal','other'].includes(source.category)?{category:source.category}:{})}]:[]);
+  const names={fixture_source_handler:'handler',fixture_source_lookup:'lookup',fixture_source_rpc:'rpc',fixture_source_method:'method'};
+  return events.flatMap(({source})=>source?.attemptId===attemptId&&Object.hasOwn(names,source.event)&&['enter','complete','failure'].includes(source.phase)?[{checkpoint:`${names[source.event]}_${source.phase}`,...(source.phase==='failure'&&['internal','other'].includes(source.category)?{category:source.category}:{})}]:[]);
 }
 try {
-  await deploy(targetPath, targetSecrets); targetDeployed = true; await ready(target);
+  deploymentAttempted=true;await deploy(targetPath, targetSecrets); targetDeployed = true; await ready(target);
   let diagnosticFault=false;
   for(let attempt=0;attempt<10&&!diagnosticFault;attempt++){
     const response=await fetch(`${target}/diagnostic-fault`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json','cf-access-client-id':'setup','cf-access-client-secret':accessSecret},body:JSON.stringify({projectId:'proof_a',kind:'client'}),signal:AbortSignal.timeout(10000)});
@@ -297,7 +298,7 @@ try {
       for(const marker of [token,accessSecret,internalSecret])assert(!encoded.includes(marker),'synthetic secret appeared in diagnostic events');
       const checkpoints=outcome=>new Set(sourcePhases(events,outcome.attemptId).map(item=>item.checkpoint));
       const ok=checkpoints(passed),failure=checkpoints(rejected);
-      observed=events.some(event=>event.source?.event==='fixture_diagnostic_failure'&&event.source?.operation==='synthetic'&&event.source?.category==='internal')&&['rpc_enter','rpc_complete','method_enter','method_complete'].every(phase=>ok.has(phase))&&['rpc_enter','rpc_failure','method_enter','method_failure'].every(phase=>failure.has(phase))&&['enter','complete'].every(phase=>events.some(event=>event.source?.event==='fixture_source_constructor'&&event.source?.phase===phase));
+      observed=events.some(event=>event.source?.event==='fixture_diagnostic_failure'&&event.source?.operation==='synthetic'&&event.source?.category==='internal')&&['handler_enter','handler_complete','lookup_enter','lookup_complete','rpc_enter','rpc_complete','method_enter','method_complete'].every(phase=>ok.has(phase))&&['handler_enter','handler_failure','lookup_enter','lookup_complete','rpc_enter','rpc_failure','method_enter','method_failure'].every(phase=>failure.has(phase))&&['enter','complete'].every(phase=>events.some(event=>event.source?.event==='fixture_source_constructor'&&event.source?.phase===phase));
       if(!observed)await delay(3000);
     }
     assert(observed,'synthetic diagnostic fault log not observed');
@@ -319,11 +320,12 @@ try {
       console.error(JSON.stringify({ recentRegistrationDiagnostics: diagnostics, clockOffsetBoundsMs }));
       const missing=recent.filter((outcome,index)=>!diagnostics[index].diagnostic);
       if(missing.length&&process.env.CLOUDFLARE_API_TOKEN){
+        console.error('Source diagnostic worker:',JSON.stringify({worker:targetName,startedAt}));
         let observations=[],prior='',stable=0;
-        for(let i=0;i<20;i++){
+        for(let i=0;i<30;i++){
           const events=await sourceEvents();observations=missing.map(outcome=>({role:outcome.kind,checkpoints:sourcePhases(events,outcome.attemptId)}));
           const current=JSON.stringify(observations);stable=current===prior?stable+1:0;prior=current;
-          if(i>=9&&stable>=2)break;await delay(3000);
+          if(i>=19&&stable>=2)break;await delay(3000);
         }
         console.error('Source registration checkpoints (potentially incomplete):',JSON.stringify(observations));
       }
@@ -331,6 +333,7 @@ try {
   }
   throw error;
 } finally {
+  if(deploymentAttempted&&!targetDeployed&&!await hostedProofWorkerAbsent({accountId:app.account_id,name:targetName,token:process.env.CLOUDFLARE_API_TOKEN})){console.error(`Synthetic deployment outcome unconfirmed; private fixture retained at ${dir}`);cleaned=false;process.exitCode=1;}
   if (targetDeployed) {
     let cleared = false;
     for (let i = 0; i < 3 && !cleared; i++) {

@@ -128,12 +128,14 @@ export default {
     const id = request.headers.get('cf-access-client-id');
     const access = ['client-register', 'client-verify', 'replay-register', 'replay-verify', 'rp-register', 'rp-advance', 'rp-status', 'rp-controls'].includes(id) ? id : 'denied';
     const fixture = { ...env, MAPI_CLIENT_SOURCE_REGISTER_ACCESS_AUD: 'client-register', MAPI_REPLAY_SOURCE_REGISTER_ACCESS_AUD: 'replay-register', MAPI_CLIENT_SOURCE_ACCESS_AUD: 'client-verify', MAPI_REPLAY_SOURCE_ACCESS_AUD: 'replay-verify', MAPI_RP_REGISTER_ACCESS_AUD: 'rp-register', MAPI_RP_ADVANCE_ACCESS_AUD: 'rp-advance', MAPI_RP_STATUS_ACCESS_AUD: 'rp-status', MAPI_RP_CONTROLS_ACCESS_AUD: 'rp-controls' };
+    let registrationTrace=null;
     if (/^\/v1\/inventory\/authority\/(client|replay)\/register$/.test(url.pathname)) {
       const attemptId = request.headers.get('x-proof-attempt'), sources = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY;
-      fixture.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY = { getByName(name) { const source = sources.getByName(name); return { async register(secret, evidence, signature) { const trace=/^[a-f0-9]{32}$/.test(attemptId),log=(phase,error)=>{if(trace)console.log(JSON.stringify({event:'fixture_source_rpc',phase,attemptId,...(error?{category:String(error).includes('internal error')?'internal':'other'}:{})}));};log('enter');try{const result=await source.register(secret,evidence,signature,attemptId);log('complete');return result;}catch(error){log('failure',error);throw error;} } }; } };
+      const trace=/^[a-f0-9]{32}$/.test(attemptId),log=(event,phase,error)=>{if(trace)console.log(JSON.stringify({event,phase,attemptId,...(error?{category:String(error).includes('internal error')?'internal':'other'}:{})}));};registrationTrace=log;
+      fixture.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY = { getByName(name) { log('fixture_source_lookup','enter');let source;try{source=sources.getByName(name);log('fixture_source_lookup','complete');}catch(error){log('fixture_source_lookup','failure',error);throw error;}return { async register(secret, evidence, signature) { log('fixture_source_rpc','enter');try{const result=await source.register(secret,evidence,signature,attemptId);log('fixture_source_rpc','complete');return result;}catch(error){log('fixture_source_rpc','failure',error);throw error;} } }; } };
     }
     let response;
-    if (url.pathname.startsWith('/v1/inventory/authority/')) response = await handleBootstrapAdmin(request, fixture, { access: { aud: access } });
+    if (url.pathname.startsWith('/v1/inventory/authority/')) {registrationTrace?.('fixture_source_handler','enter');response = await handleBootstrapAdmin(request, fixture, { access: { aud: access } });registrationTrace?.('fixture_source_handler',response.status===503?'failure':'complete');}
     if (url.pathname.startsWith('/v1/inventory/source/')) response = await handleBootstrapSourceVerification(request, fixture, { access: { aud: access } });
     if (url.pathname.startsWith('/v1/recovery/control/')) response = await handleRecoveryControl(request, fixture, { access: { aud: access } });
     if (response) { const headers = new Headers(response.headers); headers.set('x-proof-handler', '1'); return new Response(response.body, { status: response.status, headers }); }

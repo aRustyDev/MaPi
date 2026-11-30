@@ -1064,6 +1064,55 @@ rejection diagnostics and source checkpoints passed. Neither a clean preflight
 nor these synthetic results establish the cause of the 404s or production
 reliability. Production reopening remains disabled.
 
+### Live allocation profiling and valid-registration 503
+
+The disposable recovery fixture can now request a live heap-allocation profile
+for its primary owner, other owner or controller while preparation is in
+flight. It resolves the namespace against the exact disposable Worker, uses
+the synthetic object ID, bounds the profile response, and validates a retained
+capture with `go tool pprof`. The fixture preserves the profile and summary
+under a private temporary directory. A capture failure makes the profiling
+fixture fail; it never repeats preparation. Cloudflare's
+[profiling guidance](https://developers.cloudflare.com/workers/observability/profiling-in-production/)
+describes this as sampled allocation activity, not a retained-memory snapshot.
+
+Nineteen validated profiles overlapped requests for preparations that all
+completed; none overlapped a reproduced memory-limit failure. For example,
+one successful primary-owner baseline contained one approximately 512 KiB
+sample on a login-to-SQL-tokenization stack. This is not total isolate memory,
+not an allocation rate estimate, and not evidence that the stack caused the
+earlier reset. Initial capture attempts exposed an automatically decompressed
+response format and one HTTP 404; the fixture now accepts the decoded pprof
+format only after re-encoding and validating it. A separate telemetry query
+returned HTTP 500 after a successful preparation; a later query observed all
+twenty controller checkpoints, eight owner transitions and six registry
+transitions. No memory-limit failure profile has yet been captured.
+
+Two valid synthetic replay registrations returned marked 503s with empty
+attempt-specific source diagnostics. The first had no correlated RPC or method
+events in its observation window. In the second, the extended instrumentation
+recorded handler entry, namespace lookup entry and completion, RPC entry and an
+internal-category RPC failure; no authority method-entry event was observed.
+A later telemetry query returned the same sequence. This narrows that failure
+to the authority RPC boundary but does not prove whether the method was entered
+or establish the underlying cause. Neither uncertain registration was retried.
+Controlled invalid-registration tests also observed internal RPC failures in
+place of their intended rejection; they do not establish the cause of the
+valid failures.
+
+Fourteen other synthetic authority fixtures completed 64 client and 64 replay
+renewals each (1,792 ordinary renewals) without an unexpected 503. Read-only
+preflights and individual control requests again saw unmarked 404s, including
+a resume request whose subsequent status showed the source still paused; no
+uncertain write was repeated. One disposable deployment reported Cloudflare
+API internal-authentication error 10500. The fixture harness now retains its
+private configuration if a failed initial deployment cannot be confirmed
+absent, rather than assuming it created nothing. On a read-only inventory
+check, each matching disposable Worker returned on the queried page had an
+active temporary fixture. These synthetic observations do not establish the
+cause of the 404s, a relationship among the errors, or production reliability.
+Production reopening remains disabled.
+
 Seven of those authority fixtures deliberately signed a renewal with its issue
 time approximately two seconds in the future. Each returned a 503, and the
 attempt-specific diagnostic recorded an unverified record with a future issue
