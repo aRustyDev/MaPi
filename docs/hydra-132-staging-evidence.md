@@ -1289,3 +1289,44 @@ Nine other synthetic authority fixtures completed 64 client and 64 replay
 renewals each (1,152 ordinary renewals) without another unexpected 503. Eight
 of these used and verified the new source checkpoints. These fixtures use
 simulated Access and are not production reliability or recovery qualification.
+
+### Warmed profiling and routing comparison
+
+Six fresh preparation fixtures attempted live profiles without prewarming.
+Five preparations completed, but the profiling API returned HTTP 404 with
+`no-recent-executions` for their targets. The sixth returned an internal-error
+500 before profiling began. Its observed checkpoints, including a later
+telemetry recheck, ended at the primary registry-reservation call; neither a
+registry constructor nor reserve-method event was observed. Missing events do
+not prove the registry was never entered or establish the failure's cause.
+
+The disposable fixture now supports an explicitly labeled profile warmup. The
+initial three prewarmed preparations completed but again received
+`no-recent-executions`. After extending warmup to six read-only calls over
+approximately 25 seconds, eleven preparations completed with validated
+allocation profiles whose request windows overlapped preparation. None
+reproduced the memory-limit reset, so there is still no profile of that
+failure. Prewarming creates the target object before preparation and may alter
+startup behavior; its constructor events are labeled separately and are not
+counted as preparation constructors. Successful profiles remain baselines,
+not proof of recovery or of a memory fix.
+
+Two read-only routing fixtures compared 96 probe pairs with default headers
+and 96 with a `Connection: close` header, alternating the order between rounds.
+There were four anomalous pairs in the default group and three in the
+connection-close group. This small sequential experiment did not verify the
+underlying transport connection behavior, establish a cause for the unmarked
+404s, or demonstrate that any routing policy is safe.
+
+The synthetic registration RPC instrumentation now records only bounded
+error categories, the documented `retryable` and `overloaded` flags when
+present, and whether an internal reference exists; it never records error
+text or the reference. Seventeen fixtures each completed 64 client and 64
+replay renewals (2,176 ordinary renewals) without a new unexpected 503, so
+the added fields have not yet characterized the earlier valid failure. The
+additional 16-renewal-per-role fixture verified a controlled rejection's
+redacted RPC fields (`other`, with neither flag supplied and no reference).
+This control does not describe the earlier internal failure. The fixtures use
+simulated Access. Application code does not retry uncertain
+registrations or preparations; the platform may independently retry some
+calls before they reach a Durable Object. Production reopening remains disabled.

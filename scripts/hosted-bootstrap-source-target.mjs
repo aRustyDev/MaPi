@@ -4,7 +4,7 @@ import { handleBootstrapSourceVerification } from '../worker/recovery-bootstrap-
 import { RecoveryBootstrapRPAuthority } from '../worker/recovery-bootstrap-rp-authority.js';
 import { RecoveryRPSessionGate } from '../worker/recovery-rp-session-gate.js';
 import { handleRecoveryControl } from '../worker/recovery-control-http.js';
-import { classifyRegistrationFailure } from './hosted-bootstrap-diagnostics.mjs';
+import { classifyRegistrationFailure, classifySourceRPCFailure } from './hosted-bootstrap-diagnostics.mjs';
 
 export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
   constructor(ctx, env) {
@@ -131,7 +131,7 @@ export default {
     let registrationTrace=null;
     if (/^\/v1\/inventory\/authority\/(client|replay)\/register$/.test(url.pathname)) {
       const attemptId = request.headers.get('x-proof-attempt'), sources = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY;
-      const trace=/^[a-f0-9]{32}$/.test(attemptId),log=(event,phase,error)=>{if(trace)console.log(JSON.stringify({event,phase,attemptId,...(error?{category:String(error).includes('internal error')?'internal':'other'}:{})}));};registrationTrace=log;
+      const trace=/^[a-f0-9]{32}$/.test(attemptId),log=(event,phase,error)=>{if(trace)console.log(JSON.stringify({event,phase,attemptId,...(error?classifySourceRPCFailure(error):{})}));};registrationTrace=log;
       fixture.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY = { getByName(name) { log('fixture_source_lookup','enter');let source;try{source=sources.getByName(name);log('fixture_source_lookup','complete');}catch(error){log('fixture_source_lookup','failure',error);throw error;}return { async register(secret, evidence, signature) { log('fixture_source_rpc','enter');try{const result=await source.register(secret,evidence,signature,attemptId);log('fixture_source_rpc','complete');return result;}catch(error){log('fixture_source_rpc','failure',error);throw error;} } }; } };
     }
     let response;

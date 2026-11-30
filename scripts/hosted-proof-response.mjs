@@ -40,14 +40,14 @@ export function hostedPreparePhases(events) {
 }
 
 // These fixture endpoints are read-only; never repeat an uncertain prepare.
-export async function probeHostedProofRouting(base, token, { fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), count = 3, intervalMs = 1000 } = {}) {
-  if(!Number.isInteger(count)||count<1||count>64||!Number.isInteger(intervalMs)||intervalMs<0||intervalMs>3000)throw Error('invalid routing probe bounds');
+export async function probeHostedProofRouting(base, token, { fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), count = 3, intervalMs = 1000, closeConnection = false } = {}) {
+  if(!Number.isInteger(count)||count<1||count>64||!Number.isInteger(intervalMs)||intervalMs<0||intervalMs>3000||typeof closeConnection!=='boolean')throw Error('invalid routing probe bounds');
   const samples=[],rayGroups=new Map();
   const rayGroup=response=>{const match=/-([A-Z]{3})$/i.exec(response.headers.get('cf-ray')??'');if(!match)return null;const suffix=match[1].toUpperCase();if(!rayGroups.has(suffix))rayGroups.set(suffix,rayGroups.size);return rayGroups.get(suffix);};
   for(let i=0;i<count;i++){
     try{
-      const ready=await fetcher(base,{signal:AbortSignal.timeout(5000)});
-      const diagnostic=await fetcher(base+'/diagnostic-nonjson',{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
+      const ready=await fetcher(base,{...(closeConnection?{headers:{connection:'close'}}:{}),signal:AbortSignal.timeout(5000)});
+      const diagnostic=await fetcher(base+'/diagnostic-nonjson',{method:'POST',headers:{authorization:'Bearer '+token,...(closeConnection?{connection:'close'}:{})},signal:AbortSignal.timeout(5000)});
       samples.push({readyStatus:ready.status,readyMarker:ready.headers.get('x-proof-ready')==='1',readyRayPresent:ready.headers.has('cf-ray'),readyRayGroup:rayGroup(ready),diagnosticStatus:diagnostic.status,handlerMarker:diagnostic.headers.get('x-proof-handler')==='1',diagnosticRayPresent:diagnostic.headers.has('cf-ray'),diagnosticRayGroup:rayGroup(diagnostic)});
     }catch{samples.push({unavailable:true});}
     if(i<count-1&&intervalMs)await wait(intervalMs);

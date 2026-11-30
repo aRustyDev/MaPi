@@ -14,6 +14,8 @@ const injectPrepareFailure=injectHolds||injectOwner;assert(!injectPrepareFailure
 const routingObserveOnly=process.argv.includes('--observe-routing-only');assert(!routingObserveOnly||(prepareOnly&&!injectPrepareFailure),'routing observation requires an uninjected preparation-only fixture');
 const awaitStableRouting=process.argv.includes('--await-stable-routing');assert(!awaitStableRouting||(prepareOnly&&!injectPrepareFailure&&!routingObserveOnly),'stable routing requires an uninjected preparation-only fixture');
 const profileOption=process.argv.find(value=>value.startsWith('--profile-target=')),profileTarget=profileOption?.slice('--profile-target='.length);assert(profileTarget===undefined||(['primary','other','controller'].includes(profileTarget)&&prepareOnly&&!injectPrepareFailure&&!routingObserveOnly),'profiling requires an uninjected preparation-only fixture');
+const warmProfile=process.argv.includes('--profile-warm');assert(!warmProfile||profileTarget,'profile warmup requires a profile target');
+const compareRouting=process.argv.includes('--compare-routing-connections');assert(!compareRouting||(prepareOnly&&!injectPrepareFailure&&!routingObserveOnly&&!profileTarget&&!awaitStableRouting),'connection comparison requires a read-only fixture');
 const startedAt=Date.now();
 const exec=promisify(execFile), dir=await mkdtemp(resolve(tmpdir(),'mapi-hosted-pitr-'));
 const app=JSON.parse(await readFile(resolve(root,'app/wrangler.json'),'utf8'));
@@ -27,6 +29,7 @@ const config={name,account_id:app.account_id,main:resolve('scripts/hosted-recove
 config.durable_objects.bindings.push({name:'PROOF_PRIOR_AUTHORITY',class_name:'ProofPriorSnapshotAuthority'});config.migrations[0].new_sqlite_classes.push('ProofPriorSnapshotAuthority');config.vars.MAPI_RECOVERY_PRIOR_SNAPSHOT_STAGING_ENABLED='1';
 if(injectPrepareFailure)config.vars.MAPI_PROOF_INJECT_FAILURE=injectOwner?'owner_provision':'holds';
 if(profileTarget)config.vars.MAPI_PROOF_PROFILE_MODE='1';
+if(warmProfile)config.vars.MAPI_PROOF_PROFILE_WARM='1';
 await writeFile(secrets,JSON.stringify({PROOF_TOKEN:token,MAPI_BOOTSTRAP_SOURCE_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_RP_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_CLIENT_PUBLIC_JWK:JSON.stringify(clientKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_REPLAY_PUBLIC_JWK:JSON.stringify(replayKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_RP_PUBLIC_JWK:JSON.stringify(rpKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_CLIENT_TEST_PRIVATE_JWK:JSON.stringify(clientKeys.privateKey.export({format:'jwk'})),MAPI_BOOTSTRAP_REPLAY_TEST_PRIVATE_JWK:JSON.stringify(replayKeys.privateKey.export({format:'jwk'})),MAPI_BOOTSTRAP_RP_TEST_PRIVATE_JWK:JSON.stringify(rpKeys.privateKey.export({format:'jwk'})),MAPI_RP_SESSION_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_AUTHORITY_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_AUTHORITY_PUBLIC_JWK:JSON.stringify(bootstrapKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_TEST_PRIVATE_JWK:JSON.stringify(bootstrapKeys.privateKey.export({format:'jwk'})),MAPI_SECRET_POLICY_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_SECRET_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_SECRET_VAULT_KEY:randomBytes(32).toString('base64url'),MAPI_INVENTORY_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_OPERATOR_TOKEN:randomBytes(32).toString('hex'),MAPI_RELOCATION_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_MASTER_KEY:Buffer.from(JSON.stringify({id:'proof',pem:privateKey})).toString('base64')}),{mode:0o600});
 let deployed=false, deploymentAttempted=false, cleaned=false, phase='deploy',qualification={};
 const wranglerEnv={...process.env,WRANGLER_LOG_PATH:resolve(dir,'wrangler.log'),WRANGLER_SEND_METRICS:'false'};
@@ -42,7 +45,7 @@ async function preparePhases() {
 }
 async function verifyPrepareLogs() {
   const checkpoints=['reserve','reserve_primary','reserve_other','reserve_done','provision','provision_primary','provision_other','activate_primary','activate_other','login','login_add_primary','login_add_other','login_authenticate','login_session','login_done','seed','custody','holds','client_writer','recovery'];
-  const ownerTransitions=['owner_primary_enter','owner_primary_complete','owner_other_enter','owner_other_complete','owner_primary_constructor_enter','owner_primary_constructor_complete','owner_other_constructor_enter','owner_other_constructor_complete'];
+  const ownerTransitions=['owner_primary_enter','owner_primary_complete','owner_other_enter','owner_other_complete',...(warmProfile?[]:['owner_primary_constructor_enter','owner_primary_constructor_complete','owner_other_constructor_enter','owner_other_constructor_complete'])];
   const registryTransitions=['registry_constructor_enter','registry_constructor_complete','registry_reserve_primary_enter','registry_reserve_primary_complete','registry_reserve_other_enter','registry_reserve_other_complete'];
   for(let i=0;i<30;i++){
     const phases=await preparePhases();
@@ -67,7 +70,16 @@ try {
   let ready=false; for(let i=0;i<60;i++) { try { const r=await fetch(base,{signal:AbortSignal.timeout(5000)}); if(r.headers.get('x-proof-ready')==='1') { ready=true; break; } } catch {} await new Promise(resolve=>setTimeout(resolve,1000)); }
   if(!ready) throw Error('temporary Worker did not become ready');
   phase='non-JSON diagnostic';let diagnosed=false;for(let i=0;i<10&&!diagnosed;i++){try{await call('/diagnostic-nonjson')}catch(error){const message=String(error.message);diagnosed=message.includes('non-JSON HTTP 503, handler marker present: true');if(!diagnosed&&!message.includes('non-JSON HTTP 404, handler marker present: false'))throw error;}if(!diagnosed)await new Promise(r=>setTimeout(r,1000));}if(!diagnosed)throw Error('non-JSON fixture diagnostic failed');
-  if(routingObserveOnly){
+  if(compareRouting){
+    phase='read-only connection comparison';
+    for(let round=0;round<3;round++){
+      for(const closeConnection of (round%2?[true,false]:[false,true])){
+        const {expected,unexpected,unavailable}=summarizeHostedProofRouting(await probeHostedProofRouting(base,token,{count:16,intervalMs:0,closeConnection}));
+        console.log('Read-only connection sample:',JSON.stringify({round,closeConnection,expected,unexpected,unavailable}));
+      }
+      if(round<2)await new Promise(resolve=>setTimeout(resolve,5000));
+    }
+  }else if(routingObserveOnly){
     phase='read-only routing observation';const observationStart=Date.now();
     for(let round=0;round<6;round++){
       const counts=summarizeHostedProofRouting(await probeHostedProofRouting(base,token,{count:16,intervalMs:0}));
@@ -87,25 +99,32 @@ try {
   }
   let profileIdentity=null,namespaceId=null;
   if(profileTarget){phase='profiling target discovery';const ids=await call('/profile-identities');profileIdentity=ids?.[profileTarget];assert(/^[a-f0-9]{64}$/.test(profileIdentity??''),'invalid disposable profile actor');namespaceId=await hostedProfileNamespace({accountId:app.account_id,workerName:name,className:profileTarget==='controller'?'ProofController':'ProofOwner',token:process.env.CLOUDFLARE_API_TOKEN});}
+  let settled=false;
+  const collectProfile=async()=>{let profile={ok:false,reason:'preparation-ended-before-capture'};for(let attempt=0;attempt<(warmProfile?8:3)&&!settled;attempt++){
+    try{profile=await captureHostedAllocationProfile({accountId:app.account_id,workerName:name,namespaceId,actorId:profileIdentity,token:process.env.CLOUDFLARE_API_TOKEN,durationMs:warmProfile?30000:15000});}catch(error){profile={ok:false,reason:String(error.message).slice(0,100)};}
+    if(profile.ok||profile.status!==404||settled)break;await new Promise(resolve=>setTimeout(resolve,warmProfile?2500:1500));
+  }return profile;};
+  let profilePromise=null;
+  if(warmProfile){
+    phase='profiling warmup';let marked=0,unavailable=0;
+    for(let i=0;i<6;i++){try{assert.equal(await call(`/profile-warm-${profileTarget}`),true);marked++;}catch{unavailable++;}if(i<5)await new Promise(resolve=>setTimeout(resolve,5000));}
+    console.log('Profile warmup:',JSON.stringify({target:profileTarget,marked,unavailable}));assert(marked>0,'profile warmup unavailable');
+    profilePromise=collectProfile();await new Promise(resolve=>setTimeout(resolve,3000));
+  }
   phase='prepare';const prepareStarted=Date.now();let p,prepareEndedAt;
   if(profileTarget){
-    let settled=false;const preparation=call('/prepare').then(value=>{settled=true;return {value,endedAt:Date.now()};},error=>{settled=true;return {error,endedAt:Date.now()};});
-    await new Promise(resolve=>setTimeout(resolve,4000));
-    let profile={ok:false,reason:'preparation-ended-before-capture'};
-    for(let attempt=0;attempt<3&&!settled;attempt++){
-      try{profile=await captureHostedAllocationProfile({accountId:app.account_id,workerName:name,namespaceId,actorId:profileIdentity,token:process.env.CLOUDFLARE_API_TOKEN});}catch(error){profile={ok:false,reason:String(error.message).slice(0,100)};}
-      if(profile.ok||profile.status!==404||attempt===2||settled)break;
-      await new Promise(resolve=>setTimeout(resolve,1500));
-    }
+    const preparation=call('/prepare').then(value=>{settled=true;return {value,endedAt:Date.now()};},error=>{settled=true;return {error,endedAt:Date.now()};});
+    if(!warmProfile){await new Promise(resolve=>setTimeout(resolve,4000));profilePromise=collectProfile();}
+    const profile=await profilePromise;
     const outcome=await preparation,overlap=profile.ok&&profile.startedAt<outcome.endedAt&&profile.endedAt>prepareStarted;prepareEndedAt=outcome.endedAt;
-    const metadata={target:profileTarget,captured:profile.ok,requestOverlappedPreparation:!!overlap,preparation:outcome.error?'failed':'completed',...(profile.status?{status:profile.status,category:profile.category,codes:profile.codes}:{}),...(profile.format?{format:profile.format}:{}),...(profile.size?{size:profile.size}:{}),...(profile.contentType?{contentType:profile.contentType}:{}),...(profile.contentEncoding?{contentEncoding:profile.contentEncoding}:{}),...(profile.reason?{reason:profile.reason}:{}),...(profile.ok?{bytes:profile.bytes.length,profileRequestedAfterPrepareMs:profile.startedAt-prepareStarted,preparationEndedAfterRequestMs:outcome.endedAt-profile.startedAt,profileResponseAfterPrepareMs:profile.endedAt-prepareStarted}: {})};
+    const metadata={target:profileTarget,prewarmed:warmProfile,captured:profile.ok,requestOverlappedPreparation:!!overlap,preparation:outcome.error?'failed':'completed',...(profile.status?{status:profile.status,category:profile.category,codes:profile.codes}:{}),...(profile.format?{format:profile.format}:{}),...(profile.size?{size:profile.size}:{}),...(profile.contentType?{contentType:profile.contentType}:{}),...(profile.contentEncoding?{contentEncoding:profile.contentEncoding}:{}),...(profile.reason?{reason:profile.reason}:{}),...(profile.ok?{bytes:profile.bytes.length,profileRequestedAfterPrepareMs:profile.startedAt-prepareStarted,preparationEndedAfterRequestMs:outcome.endedAt-profile.startedAt,profileResponseAfterPrepareMs:profile.endedAt-prepareStarted}: {})};
     if(profile.ok){
       const profileDir=await mkdtemp('/private/tmp/mapi-hydra-132-profile-'),profilePath=resolve(profileDir,`${name}-${profileTarget}.pprof.gz`);
       await writeFile(profilePath,profile.bytes,{mode:0o600});
       try{const report=await exec('go',['tool','pprof','-top','-nodecount=10','-symbolize=none',profilePath],{timeout:30000,maxBuffer:1024*1024,env:wranglerEnv});const reportPath=resolve(profileDir,'summary.txt');await writeFile(reportPath,report.stdout,{mode:0o600});metadata.profileValidated=true;metadata.profilePath=profilePath;metadata.summaryPath=reportPath;}
       catch{metadata.profileValidated=false;await rm(profileDir,{recursive:true,force:true});}
     }
-    if(!profile.ok||metadata.profileValidated!==true)process.exitCode=1;
+    if(!profile.ok||!overlap||metadata.profileValidated!==true)process.exitCode=1;
     console.log('Hosted allocation profile:',JSON.stringify(metadata));
     if(outcome.error)throw outcome.error;p=outcome.value;
   }else {p=await call('/prepare');prepareEndedAt=Date.now();}
@@ -140,7 +159,7 @@ try {
 finally {
   if(deployed) {
     config.vars.MAPI_PROOF_CLEANUP_MODE='1';
-    try{await deploy()}catch{console.error(`Synthetic cleanup-mode deployment requires retry; private fixture retained at ${dir}.`);process.exitCode=1;}
+    try{await deploy()}catch{console.error(`Synthetic cleanup-mode deployment failed; attempting cleanup and retaining ${dir} if unconfirmed.`);process.exitCode=1;}
     for(let attempt=0;attempt<3&&!cleaned;attempt++){try{assertHostedProofCleanup(await call('/cleanup'));cleaned=true}catch{if(attempt<2)await new Promise(r=>setTimeout(r,10000));}}
     if(!cleaned){console.error(`Synthetic Durable Object cleanup requires retry; private fixture retained at ${dir}.`);process.exitCode=1;}
     if(cleaned) try { await exec('npx',['wrangler','delete','--config',path,'--force'],{timeout:120000,env:wranglerEnv}); } catch { if(!await hostedProofWorkerAbsent({accountId:app.account_id,name,token:process.env.CLOUDFLARE_API_TOKEN})){console.error(`Synthetic Worker deletion requires retry; private fixture retained at ${dir}.`); cleaned=false; process.exitCode=1;} }

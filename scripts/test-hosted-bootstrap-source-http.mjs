@@ -51,7 +51,7 @@ async function sourceEvents() {
 }
 function sourcePhases(events,attemptId) {
   const names={fixture_source_handler:'handler',fixture_source_lookup:'lookup',fixture_source_rpc:'rpc',fixture_source_method:'method'};
-  return events.flatMap(({source})=>source?.attemptId===attemptId&&Object.hasOwn(names,source.event)&&['enter','complete','failure'].includes(source.phase)?[{checkpoint:`${names[source.event]}_${source.phase}`,...(source.phase==='failure'&&['internal','other'].includes(source.category)?{category:source.category}:{})}]:[]);
+  return events.flatMap(({source})=>source?.attemptId===attemptId&&Object.hasOwn(names,source.event)&&['enter','complete','failure'].includes(source.phase)?[{checkpoint:`${names[source.event]}_${source.phase}`,...(source.phase==='failure'&&['internal','other','memory-limit','overloaded','reset','timeout'].includes(source.category)?{category:source.category,retryable:typeof source.retryable==='boolean'?source.retryable:null,overloaded:typeof source.overloaded==='boolean'?source.overloaded:null,referencePresent:source.referencePresent===true}:{})}]:[]);
 }
 try {
   deploymentAttempted=true;await deploy(targetPath, targetSecrets); targetDeployed = true; await ready(target);
@@ -291,6 +291,7 @@ try {
   finally { await setup('resume-rp', { projectId: 'proof_a' }); }
   assert(await racedStatus, 'RP status accepted changed inventory'); assert.equal(lastStatus, 503, 'RP status did not return an authority rejection'); assert(Date.now() - raceStarted < 8000, 'RP status race exceeded the evidence window');
   assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
+  let verifiedRPCFailure=null;
   if(process.argv.includes('--verify-diagnostic-logs')){
     let observed=false;const passed=registrationOutcomes.find(outcome=>outcome.status===200),rejected=registrationOutcomes.find(outcome=>outcome.status===503&&outcome.handlerReached);assert(passed&&rejected,'synthetic source checkpoint attempts missing');
     for(let i=0;i<30&&!observed;i++){
@@ -299,11 +300,12 @@ try {
       const checkpoints=outcome=>new Set(sourcePhases(events,outcome.attemptId).map(item=>item.checkpoint));
       const ok=checkpoints(passed),failure=checkpoints(rejected);
       observed=events.some(event=>event.source?.event==='fixture_diagnostic_failure'&&event.source?.operation==='synthetic'&&event.source?.category==='internal')&&['handler_enter','handler_complete','lookup_enter','lookup_complete','rpc_enter','rpc_complete','method_enter','method_complete'].every(phase=>ok.has(phase))&&['handler_enter','handler_failure','lookup_enter','lookup_complete','rpc_enter','rpc_failure','method_enter','method_failure'].every(phase=>failure.has(phase))&&['enter','complete'].every(phase=>events.some(event=>event.source?.event==='fixture_source_constructor'&&event.source?.phase===phase));
+      if(observed)verifiedRPCFailure=sourcePhases(events,rejected.attemptId).find(item=>item.checkpoint==='rpc_failure')??null;
       if(!observed)await delay(3000);
     }
     assert(observed,'synthetic diagnostic fault log not observed');
   }
-  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, diagnosticFaultClassified:true, diagnosticFaultLogVerified:process.argv.includes('--verify-diagnostic-logs'), diagnosticLogSecretMarkersAbsent:process.argv.includes('--verify-diagnostic-logs'), concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, nearClockProbe, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
+  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, diagnosticFaultClassified:true, diagnosticFaultLogVerified:process.argv.includes('--verify-diagnostic-logs'), diagnosticLogSecretMarkersAbsent:process.argv.includes('--verify-diagnostic-logs'), controlledRPCFailure:verifiedRPCFailure, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, nearClockProbe, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
 } catch (error) {
   if(unmarkedRegistration){
     try{const headers={authorization:`Bearer ${token}`,'cf-access-client-id':'setup','cf-access-client-secret':accessSecret};console.error('Post-registration read-only clock routing:',JSON.stringify(await observeHostedProofClockRouting(unmarkedRegistration,`${target}/clock`,headers)));}

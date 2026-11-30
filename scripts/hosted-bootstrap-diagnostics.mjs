@@ -13,3 +13,11 @@ export function classifyRegistrationFailure(message, evidence, now) {
   if(message==='Bootstrap source evidence conflict')return 'evidence-conflict';
   return 'unclassified';
 }
+
+// Record only fixed categories and documented runtime flags, never error text.
+export function classifySourceRPCFailure(error) {
+  const message=String(error?.message??'').toLowerCase();
+  const category=message.includes('memory limit')?'memory-limit':error?.overloaded===true?'overloaded':message.includes('internal error')?'internal':message.includes('reset')?'reset':message.includes('timeout')?'timeout':'other';
+  const flag=value=>typeof value==='boolean'?value:null;
+  return {category,retryable:flag(error?.retryable),overloaded:flag(error?.overloaded),referencePresent:/\breference\s*=/.test(message)};
+}

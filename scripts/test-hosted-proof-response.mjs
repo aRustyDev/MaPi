@@ -28,6 +28,8 @@ assert.equal(rounds,3);assert.equal(waits,2);
 assert.equal(await awaitStableHostedProofRouting({sample:async()=>[stableSample],wait:async()=>{},expectedCount:2,maxRounds:1}),false);
 await assert.rejects(()=>awaitStableHostedProofRouting({sample:async()=>[],maxRounds:9}),/invalid routing observation bounds/);
 assert(calls.every(([url, method]) => (url === 'https://fixture.invalid' && method === 'GET') || (url === 'https://fixture.invalid/diagnostic-nonjson' && method === 'POST')));
+const closeCalls=[];await probeHostedProofRouting('https://fixture.invalid','synthetic-secret',{count:1,intervalMs:0,closeConnection:true,fetcher:async(url,options)=>{closeCalls.push({url,connection:options.headers?.connection});return url.endsWith('/diagnostic-nonjson')?new Response(null,{status:503,headers:{'x-proof-handler':'1'}}):new Response(null,{status:404,headers:{'x-proof-ready':'1'}});}});assert(closeCalls.every(call=>call.connection==='close'));
+await assert.rejects(()=>probeHostedProofRouting('https://fixture.invalid','synthetic-secret',{closeConnection:'yes'}),/invalid routing probe bounds/);
 assert(routing.every(sample=>sample.diagnosticRayPresent&&!sample.readyRayPresent));
 assert(routing.every(sample=>sample.readyRayGroup===null&&sample.diagnosticRayGroup===0));
 assert(!JSON.stringify(routing).includes('synthetic-secret')&&!JSON.stringify(routing).includes('private-ray'));
