@@ -11,8 +11,8 @@ Browse the [MaPi diagram index](docs/src/diagrams/index.md).
 Use mdBook and Just to build the book or preview it from the repository root. [Book contents](docs/src/SUMMARY.md)
 
 ```sh
-just -f docs/.justfile build
-just -f docs/.justfile serve
+just docs build
+just docs serve
 ```
 
 The build writes to `docs/book/`. The preview serves it at `http://localhost:3000`.
