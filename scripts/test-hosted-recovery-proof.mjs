@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { assertHostedProofCleanup, hostedProofWorkerAbsent, readHostedProofResponse } from './hosted-proof-response.mjs';
 const root=process.argv[2]; assert(root, 'private staging fixture required');
 const prepareOnly=process.argv.includes('--prepare-only');assert(!(prepareOnly&&process.argv.includes('--authority-qualification')),'incompatible fixture options');
+const startedAt=Date.now();
 const exec=promisify(execFile), dir=await mkdtemp(resolve(tmpdir(),'mapi-hosted-pitr-'));
 const app=JSON.parse(await readFile(resolve(root,'app/wrangler.json'),'utf8'));
 const name='mapi-recovery-proof-'+randomBytes(8).toString('hex'), token=randomBytes(32).toString('hex');
@@ -24,17 +25,35 @@ const wranglerEnv={...process.env,WRANGLER_LOG_PATH:resolve(dir,'wrangler.log'),
 async function deploy() { await writeFile(path,JSON.stringify(config),{mode:0o600}); await exec('npx',['wrangler','deploy','--config',path,'--secrets-file',secrets],{timeout:180000,maxBuffer:4*1024*1024,env:wranglerEnv}); deployed=true; }
 async function call(endpoint) { const response=await fetch(base+endpoint,{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(120000)});return readHostedProofResponse(response,endpoint); }
 async function epochReady(endpoint) { let last;for(let i=0;i<60;i++){try{last=await call(endpoint);if(last.ready)return;if(i%5===4)await call('/refresh-recovery')}catch{}await new Promise(resolve=>setTimeout(resolve,1000));}throw Error(`recovery epoch deployment did not converge: ${JSON.stringify(last)}`); }
+async function preparePhases() {
+  const token=process.env.CLOUDFLARE_API_TOKEN;assert(token,'Cloudflare token required for prepare-log verification');
+  const query={queryId:'mapi-prepare-proof',timeframe:{from:startedAt-10000,to:Date.now()+10000},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:name}]},view:'events',limit:1000};
+  const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${app.account_id}/workers/observability/telemetry/query`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw Error(`prepare-log query HTTP ${response.status}`);
+  const events=(await response.json()).result?.events?.events??[],allowed=new Set(['start','complete','reserve','provision','login','seed','custody','holds','client_writer','recovery']);
+  return events.filter(event=>['proof_prepare','proof_prepare_checkpoint'].includes(event.source?.event)&&allowed.has(event.source?.phase)).map(event=>event.source.phase);
+}
+async function verifyPrepareLogs() {
+  const checkpoints=['reserve','provision','login','seed','custody','holds','client_writer','recovery'];
+  for(let i=0;i<12;i++){
+    const phases=await preparePhases();
+    if(phases.includes('start')&&phases.includes('complete')&&checkpoints.every(phase=>phases.includes(phase)))return {start:true,complete:true,checkpoints:checkpoints.length};
+    await new Promise(resolve=>setTimeout(resolve,3000));
+  }
+  throw Error('prepare start and completion logs not observed');
+}
 try {
   await deploy(); phase='readiness';
   let ready=false; for(let i=0;i<60;i++) { try { const r=await fetch(base,{signal:AbortSignal.timeout(5000)}); if(r.headers.get('x-proof-ready')==='1') { ready=true; break; } } catch {} await new Promise(resolve=>setTimeout(resolve,1000)); }
   if(!ready) throw Error('temporary Worker did not become ready');
-  phase='non-JSON diagnostic';let diagnosed=false;for(let i=0;i<10&&!diagnosed;i++){try{await call('/diagnostic-nonjson')}catch(error){const message=String(error.message);diagnosed=message.includes('non-JSON HTTP 503, handler reached: true');if(!diagnosed&&!message.includes('non-JSON HTTP 404, handler reached: false'))throw error;}if(!diagnosed)await new Promise(r=>setTimeout(r,1000));}if(!diagnosed)throw Error('non-JSON fixture diagnostic failed');
+  phase='non-JSON diagnostic';let diagnosed=false;for(let i=0;i<10&&!diagnosed;i++){try{await call('/diagnostic-nonjson')}catch(error){const message=String(error.message);diagnosed=message.includes('non-JSON HTTP 503, handler marker present: true');if(!diagnosed&&!message.includes('non-JSON HTTP 404, handler marker present: false'))throw error;}if(!diagnosed)await new Promise(r=>setTimeout(r,1000));}if(!diagnosed)throw Error('non-JSON fixture diagnostic failed');
   if(process.argv.includes('--authority-qualification')){
     phase='hosted legacy migration';let started=Date.now();assert((await call('/migration-prepare')).prepared);assert((await call('/migration-check')).verified);qualification.migrationMs=Date.now()-started;
     phase='hosted custody seeding';started=Date.now();assert.equal((await call('/custody-init')).count,custodyCount);let seed;do{seed=await call('/custody-seed')}while(!seed.done);assert.equal(seed.cursor,custodyCount);qualification.seedMs=Date.now()-started;
     phase='hosted custody audit';started=Date.now();const page=await call('/custody-advance');qualification.auditPageMs=[Date.now()-started];assert.equal(page.cursor,16);assert.equal(page.done,false);await call('/custody-evict');
   }
   phase='prepare'; const prepareStarted=Date.now(),p=await call('/prepare');assert.equal(p.independentHoldFailuresRejected,5);assert.equal(p.otherProjectUnaffected,true);console.log('Hosted independent authority proof:',JSON.stringify({holdFailuresRejected:p.independentHoldFailuresRejected,otherProjectUnaffected:p.otherProjectUnaffected,prepareMs:Date.now()-prepareStarted,prepareOnly}));
+  if(process.argv.includes('--verify-prepare-logs')){phase='prepare log verification';console.log('Hosted prepare diagnostics:',JSON.stringify(await verifyPrepareLogs()));}
   if(!prepareOnly){
   config.vars.MAPI_RECOVERY_TARGET_OBJECT=p.objectId; config.vars.MAPI_RECOVERY_OBJECT_EPOCHS=JSON.stringify({[p.objectId]:p.epoch});
   phase='recovery epoch deployment'; await deploy(); await call('/refresh-recovery'); await epochReady('/ready-first'); phase='actual PITR verification'; const result=await call('/verify');
@@ -48,7 +67,7 @@ try {
   if(process.argv.includes('--authority-qualification')){phase='verify authority state after second PITR';assert((await call('/migration-check-rollback')).verified);assert((await call('/custody-verify')).verified);console.log('Hosted authority qualification:',JSON.stringify({legacyMigration:true,legacyRollbackFailedClosed:true,custodyClients:custodyCount,checkpointRestartAndFirstOwnerRestore:true,independentStateAfterTwoOwnerRestores:true,...qualification}));}
   if (!process.argv.includes('--recovery-only')) { phase='large synthetic deletion'; const large=await call('/large'); assert.equal(large.sessions,256); console.log('Hosted owner and fence deletion with simulated history:',JSON.stringify(large)); }
   }
-} catch(error) { console.error(`Hosted recovery proof failed during ${phase}: ${error.message}`); process.exitCode=1; }
+} catch(error) { console.error(`Hosted recovery proof failed during ${phase}: ${error.message}`); if(phase==='prepare'&&process.env.CLOUDFLARE_API_TOKEN){try{let phases=[];for(let i=0;i<4;i++){await new Promise(resolve=>setTimeout(resolve,3000));phases=await preparePhases();}console.error('Observed prepare checkpoints:',JSON.stringify(phases));}catch{console.error('Prepare checkpoint telemetry unavailable.');}} process.exitCode=1; }
 finally {
   if(deployed) {
     config.vars.MAPI_PROOF_CLEANUP_MODE='1';

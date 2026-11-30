@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { copyFile,mkdir,mkdtemp,readFile,rm,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { hostedProofWorkerAbsent } from './hosted-proof-response.mjs';
 const root=process.argv[2]; assert(root,'private staging fixture required');
 const exec=promisify(execFile), dir=await mkdtemp(resolve(tmpdir(),'mapi-hydra-compact-'));
 const build=JSON.parse(await readFile('worker/generated/hydra-build-manifest.json','utf8'));
@@ -26,9 +27,10 @@ await writeFile(appSecrets,JSON.stringify({MAPI_MASTER_KEY:Buffer.from(JSON.stri
 await writeFile(engSecrets,JSON.stringify(engineSecrets),{mode:0o600}); await copyFile(resolve(root,'client-secret'),resolve(dir,'client-secret'));
 const count=Number(process.env.MAPI_PROOF_HISTORY_COUNT ?? 128);assert(Number.isInteger(count)&&count>=1&&count<=256,'invalid synthetic session count');
 const state={run,count,origin,workerName,engineName};let phase='initialization',appDeployed=false,engineDeployed=false,ready=false,seeded=false,journeyStarted=false,project,user,real;
+const wranglerEnv={...process.env,WRANGLER_LOG_PATH:resolve(dir,'wrangler.log'),WRANGLER_SEND_METRICS:'false'};
 async function save(){await writeFile(resolve(dir,'state.json'),JSON.stringify(state),{mode:0o600});}
 await save();
-async function deploy(config,path,secrets){await writeFile(path,JSON.stringify(config),{mode:0o600});await exec('npx',['wrangler','deploy','--config',path,'--secrets-file',secrets],{timeout:180000,maxBuffer:2*1024*1024});}
+async function deploy(config,path,secrets){await writeFile(path,JSON.stringify(config),{mode:0o600});await exec('npx',['wrangler','deploy','--config',path,'--secrets-file',secrets],{timeout:180000,maxBuffer:2*1024*1024,env:wranglerEnv});}
 async function call(path,body,auth=operator){return fetch(origin+path,{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});}
 async function admin(path,body){const r=await call(path,body);if(!r.ok){const detail=await r.json().catch(()=>null),category=['rpc_method','binding','timeout','capacity','internal','other'].includes(detail?.fixtureFailure)?detail.fixtureFailure:'unclassified';throw Error(`admin status ${r.status} (${category})`);}return r.status===204?null:r.json()}
 async function control(operation,identity,grant){const r=await call('/_proof/fence',{operation,identity,grant},proof);if(r.status!==200)throw Error(`fence ${operation} status ${r.status}`);return r.json()}
@@ -40,6 +42,7 @@ async function journey(base, retainID=false){await exec(process.execPath,['scrip
 async function token(issuer,refresh){const secret=(await readFile(resolve(root,'client-secret'),'utf8')).trim();return fetch(issuer+'/oauth2/token',{method:'POST',headers:{authorization:'Basic '+Buffer.from('mapi-hydra-132-rp:'+secret).toString('base64')},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:refresh}),signal:AbortSignal.timeout(45000)});}
 async function waitReady(){for(let i=0;i<60;i++){try{const r=await fetch(origin+'/_proof/cleanup',{signal:AbortSignal.timeout(5000)});if(r.headers.get('x-proof-ready')==='1')return;}catch{}await new Promise(resolve=>setTimeout(resolve,1000));}throw Error('temporary app not ready');}
 try {
+ phase='browser preflight';await exec(process.execPath,['--input-type=module','-e',"import { chromium } from 'playwright'; const browser = await chromium.launch({headless:true}); await browser.close();"],{timeout:60000});
  phase='compile scoped fixture';await exec('go',['-C',resolve(root),'build','-o',databaseHelper,resolve('scripts/hydra-large-fixture.go')],{env:{...process.env,GOTOOLCHAIN:'go1.26.9'},timeout:120000});
  phase='deploy temporary app';appDeployed=true;await deploy(app,appPath,appSecrets);await waitReady();
  phase='provision temporary project';project=(await admin('/_mapi/admin/init',{name:'Synthetic isolation project'})).projectId;assert(project);state.project=project;await save();
@@ -80,7 +83,7 @@ finally {
    await fixture('cleanup');
   } catch {cleanup=false;console.error('Synthetic fence or database cleanup requires retry.');}
  }
- if(appDeployed && cleanup){try{const r=await call('/_proof/cleanup',{},proof);if(!r.ok)throw Error();}catch{cleanup=false;console.error('Synthetic project storage cleanup requires retry.');}}
- if(cleanup){for(const [created,path] of [[engineDeployed,engPath],[appDeployed,appPath]])if(created)try{await exec('npx',['wrangler','delete','--config',path,'--force'],{timeout:120000});}catch{cleanup=false;console.error('Synthetic Worker deletion requires retry.');}}
+ if(appDeployed && cleanup){try{const r=await call('/_proof/cleanup',{},proof);if(!r.ok||(await r.json()).ok!==true)throw Error();}catch{cleanup=false;console.error('Synthetic project storage cleanup requires retry.');}}
+ if(cleanup){for(const [created,path,name] of [[engineDeployed,engPath,engineName],[appDeployed,appPath,workerName]])if(created)try{await exec('npx',['wrangler','delete','--config',path,'--force'],{timeout:120000,env:wranglerEnv});}catch{if(!await hostedProofWorkerAbsent({accountId:app.account_id,name,token:process.env.CLOUDFLARE_API_TOKEN})){cleanup=false;console.error('Synthetic Worker deletion requires retry.');}}}
  if(cleanup)await rm(dir,{recursive:true,force:true});else{console.error(`Private cleanup state retained at ${dir}.`);process.exitCode=1;}
 }

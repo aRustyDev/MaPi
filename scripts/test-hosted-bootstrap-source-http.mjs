@@ -130,6 +130,18 @@ try {
   assert(await racingSource, 'source verification accepted changed evidence'); assert.equal(lastStatus, 503); assert(Date.now() - sourceRaceStarted < 8000, 'source race exceeded the evidence window');
   assert.equal((await setup('source-verify-diagnostic', { projectId: 'proof_a', kind: 'client' })).diagnostic, 'evidence-changed');
   assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
+  // Force evidence to expire after its independent hold is checked. The 503
+  // must be classified without exposing evidence or retrying the mutation.
+  await setup('pause-source', { projectId: 'proof_b', kind: 'client' });
+  const expiring = { ...evidenceB, expiresAt: Date.now() + 5000 };
+  const expiringAttempt = admin.getByName('proof_b').register('caller-only-token', expiring, signEvidence(expiring)).then(() => false, () => true);
+  let expiryPaused = false;
+  for (let i = 0; i < 40; i++) { if ((await setup('paused-source', { projectId: 'proof_b', kind: 'client' })).paused) { expiryPaused = true; break; } await delay(100); }
+  try { assert(expiryPaused, 'expiring registration did not pause'); await delay(Math.max(0, expiring.expiresAt - Date.now() + 250)); }
+  finally { if (expiryPaused) await setup('resume-source', { projectId: 'proof_b', kind: 'client' }); }
+  assert(await expiringAttempt, 'expired registration accepted'); assert.equal(lastStatus, 503);
+  assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client' })).diagnostic.category, 'expired-after-verification');
+  assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
   for (let i = 0; i < renewals; i++) {
     const nextClient = { ...evidenceA, expiresAt: evidenceA.expiresAt + (i + 2) * 1000 }, nextReplay = { ...replayA, expiresAt: replayA.expiresAt + (i + 1) * 1000 };
     assert((await admin.getByName('proof_a').register('caller-only-token', nextClient, signEvidence(nextClient))).renewed);
@@ -178,7 +190,7 @@ try {
   finally { await setup('resume-rp', { projectId: 'proof_a' }); }
   assert(await racedStatus, 'RP status accepted changed inventory'); assert.equal(lastStatus, 503, 'RP status did not return an authority rejection'); assert(Date.now() - raceStarted < 8000, 'RP status race exceeded the evidence window');
   assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
-  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, sourceRenewalRaceDenied: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
+  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
 } catch (error) {
   if (failureContext?.status === 503 && failureContext.handlerReached) {
     try {

@@ -771,8 +771,9 @@ valid JSON booleans and deploys a cleanup-only mode limited to the disposable
 test Worker. The retained fixture was cleared, restarted, cleared again and
 removed. A fresh three-epoch recovery run then passed and cleaned up normally.
 The earlier non-JSON preparation response remains unexplained; the harness now
-reports its HTTP status and whether it reached the fixture handler without
-printing its body. No uncertain preparation or registration is automatically
+reports its HTTP status and whether the fixture's response marker is present
+without printing its body. A missing marker alone does not prove the handler
+was never entered. No uncertain preparation or registration is automatically
 retried.
 
 Two further disposable hosted HTTPS samples each completed 32 signed client
@@ -829,6 +830,49 @@ A Wrangler dry run with minification reported a 56,296.78 KiB upload and at
 least 23,772 bytes of headroom under 55 MiB. The older private staging config
 without minification reported 56,324.62 KiB and failed the size gate. The
 minified build was measured locally, not redeployed or exercised in a hosted
-Hydra journey in this run. Future staging deployments must use and qualify
+Hydra journey at the time of that measurement. Future staging deployments must use and qualify
 the minified configuration; the narrow headroom requires a fresh measurement
 after any relevant source or toolchain change.
+
+### Rebuilt artifact and additional failure diagnostics
+
+Two subsequent disposable hosted journeys deployed the minified test wrapper,
+verified the rebuilt `c256ea0c...` Wasm hash, and passed login, consent, PKCE
+code exchange, ID-token signature and claims verification, refresh, logout and
+denial of the post-logout refresh. The test wrapper's dry-run upload measured
+56,297.81 KiB with at least 22,717 bytes of headroom. Both successful fixtures
+cleared their scoped synthetic storage and database data and removed their
+Workers; the second required an explicit JSON cleanup acknowledgment. One
+earlier attempt stopped before the browser started because its local
+Playwright installation was incomplete. Its scoped data and Workers were
+cleared separately, and the harness now launches the browser in a preflight.
+These two journeys do not establish load behavior or production recovery.
+
+Immediately after the application was redeployed with its engine binding,
+the failed setup attempt received eight old-version unbound responses; the
+first successful journey received three old-version unbound responses among
+eight samples, and the second received none. The old version reported its
+initial deployment stage and absent binding; bounded read-only readiness
+eventually reached the bound version. This identifies those particular 503s
+as observed deployment propagation, not the separate unexpected registration
+503.
+
+Two further isolated HTTPS authority runs each completed 64 client and 64
+replay renewals without an unexpected registration 503. A deliberately paused
+registration whose evidence expired after its hold check returned 503 and was
+classified as `expired-after-verification`; the prior inventory stayed usable.
+The fixture now also distinguishes unavailable drain and key categories. This
+controlled reproduction does not identify the cause of the earlier 503.
+
+One preparation completed, but its telemetry verification initially failed due
+to an incorrect parser for the nested Events API result; the parser was fixed.
+A separate fresh preparation returned a JSON 500 containing a platform internal
+error. Persisted logs confirmed that the handler started and did not record
+completion; the error did not contain enough detail to identify the failing
+operation. A later preparation completed, and its start, completion and eight
+fixed, non-secret phase checkpoints were observed in persisted telemetry. The
+checkpoint events can arrive after the outer events, so the harness waits for
+all of them. No uncertain preparation was retried on the same fixture. This
+new JSON failure is not evidence of the origin of the older non-JSON response;
+both remain unresolved. All recovery fixtures remained synthetic, and
+production reopening remains disabled.
