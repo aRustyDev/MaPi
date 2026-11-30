@@ -21,7 +21,7 @@ try {
   const vars = resolve(dir, 'vars');
   await writeFile(vars, `ARGON_SPIKE_SECRET=${randomBytes(32).toString('base64url')}\nMAPI_LOCAL_TEST=1\n`, { mode: 0o600 });
   function start(config, p, inspect) {
-    return spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', config, '--env-file', vars, '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspect), '--persist-to', resolve(dir, 'state')], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(dir, `${p}.log`), WRANGLER_SEND_METRICS: 'false' } });
+    return spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', config, '--env', '', '--env-file', vars, '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspect), '--persist-to', resolve(dir, 'state')], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(dir, `${p}.log`), WRANGLER_SEND_METRICS: 'false' } });
   }
   async function ready(p, child) {
     for (let i = 0; i < 100; i++) { if (child.exitCode !== null) throw new Error('local worker exited'); try { await fetch(`http://127.0.0.1:${p}/`); return; } catch { await setTimeout(200); } }

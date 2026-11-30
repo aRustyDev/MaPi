@@ -14,7 +14,7 @@ let native; let server; let stderr = '';
 try {
   native = await startLocalZitadel({ dir: resolve(directory, 'native'), projectName: 'System parity' });
   const p = await port(), inspector = await port();
-  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', 'scripts/system-test.wrangler.jsonc', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(directory, 'state')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(directory, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' } });
+  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', resolve('scripts/system-test-worker.mjs'), '--local', '--config', 'scripts/parity-test.wrangler.jsonc', '--name', 'mapi-system-test', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(directory, 'state')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(directory, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' } });
   server.stdout.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-12000); });
   server.stderr.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-12000); });
   const worker = `http://127.0.0.1:${p}`;

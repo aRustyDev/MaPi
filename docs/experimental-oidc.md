@@ -62,8 +62,8 @@ browser tests, but per-project issuer isolation under load, session recovery and
 backup semantics, key retention, consent, profile claims, and all remaining
 Nextgen parity work are separate release gates.
 
-For the **local opt-in app**, build the tagged reactor and select the separate
-local configuration. Set `MAPI_APP_ORIGIN` to the exact browser-trusted HTTPS
+For the **local opt-in app**, build the tagged reactor and use the top-level settings
+in the OIDC configuration. Set `MAPI_APP_ORIGIN` to the exact browser-trusted HTTPS
 origin serving that app; the development default of plain HTTP is not an OIDC
 issuer. Keep the master-key backup and key ID made during app setup. The OIDC
 signing keys are encrypted under that key chain, so their database alone cannot
@@ -71,7 +71,7 @@ restore them.
 
 ```sh
 bash scripts/build-oidc.sh
-npx wrangler dev --local --config wrangler.oidc-local.jsonc --env-file .dev.vars.app
+npx wrangler dev --local --config wrangler.oidc.jsonc --env="" --env-file .dev.vars.app
 ```
 
 Set `MAPI_URL` to the exact configured HTTPS project origin and set `MAPI_OPERATOR_TOKEN`

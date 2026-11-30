@@ -33,6 +33,10 @@ can arrive later and the
 sampled maximum is not a guaranteed peak. The earlier memory-limit errors and
 the current latency failure leave the MVP runtime gate open.
 
+Select the hosted owner with `--config wrangler.oidc.jsonc --env staging` for Wrangler
+commands, including bundle checks and secret management. The secondary router
+uses `wrangler.oidc-secondary-staging.jsonc` and binds to that same owner name.
+
 The deployment-specific master key, key ID and operator token are backed up in
 the personal 1Password Developer vault item `MaPi OIDC isolated staging recovery`.
 The synthetic user and local copy of the secrets are in ignored owner-only files

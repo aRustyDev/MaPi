@@ -26,14 +26,14 @@ async function startWorker(name, defaultTTL, maxTTL, stateName = name, bindings 
   await stopWorker();
   const envFile = resolve(dir, name + '.env');
   await writeFile(envFile, `${localVars}\n${defaultTTL === undefined ? '' : `MAPI_SESSION_DEFAULT_TTL=${defaultTTL}\n`}${maxTTL === undefined ? '' : `MAPI_SESSION_MAX_TTL=${maxTTL}\n`}`, { mode: 0o600 });
-  let configPath = 'scripts/session-extra-test.wrangler.jsonc';
+  let configPath = 'scripts/parity-test.wrangler.jsonc';
   if (bindings) {
     const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.main = resolve('scripts/session-extra-test-worker.mjs'); config.vars = bindings;
+    config.vars = bindings;
     configPath = resolve(dir, name + '.json'); await writeFile(configPath, JSON.stringify(config));
   }
   const p = await port(), inspector = await port();
-  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', configPath, '--env-file', envFile, '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, stateName)], {
+  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', resolve('scripts/session-extra-test-worker.mjs'), '--local', '--config', configPath, '--name', 'mapi-session-extra-test', '--env-file', envFile, '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, stateName)], {
     stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(dir, name + '.log'), WRANGLER_SEND_METRICS: 'false' },
   });
   server.stderr.on('data', c => { diagnostic = (diagnostic + c).slice(-10000); });

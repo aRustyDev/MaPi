@@ -15,7 +15,7 @@ try{
  const [vPort,cPort,pPort,vInspector,cInspector,pInspector]=await Promise.all([port(),port(),port(),port(),port(),port()]);
  const secret=randomBytes(32).toString('base64url'),auth=randomBytes(32).toString('base64url');
  const vars=resolve(temp,'vars');await writeFile(vars,`ARGON_SPIKE_SECRET=${secret}\nARGON_SPIKE_TEST_AUTH=${auth}\n`,{mode:0o600});
- function start(config,p,inspect){return spawn(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspect),'--persist-to',resolve(temp,'state')],{stdio:['ignore','ignore','ignore'],env:{...process.env,WRANGLER_LOG_PATH:resolve(temp,`${p}.log`),WRANGLER_SEND_METRICS:'false'}});}
+ function start(config,p,inspect){return spawn(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env','','--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspect),'--persist-to',resolve(temp,'state')],{stdio:['ignore','ignore','ignore'],env:{...process.env,WRANGLER_LOG_PATH:resolve(temp,`${p}.log`),WRANGLER_SEND_METRICS:'false'}});}
  async function ready(p,child){for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('local worker exited');try{await fetch(`http://127.0.0.1:${p}/`);return;}catch{await setTimeout(200);}}throw Error('local worker not ready');}
  verifier=start('scripts/argon-spike-verifier.wrangler.jsonc',vPort,vInspector);await ready(vPort,verifier);
  caller=start('scripts/argon-spike-caller.wrangler.jsonc',cPort,cInspector);await ready(cPort,caller);
@@ -32,7 +32,7 @@ try{
  const samples=[],memory=[];const burstStart=performance.now();for(let i=0;i<5;i++)await Promise.all(Array.from({length:4},async()=>{const t=performance.now(),r=await invoke('/verify',{password:'synthetic-correct-password',hash:seed.hash});const elapsed=performance.now()-t;assert.equal(r.status,200);const v=await r.json();assert.equal(v.verified,true);samples.push(elapsed);memory.push(v.wasmBytes);}));
  samples.sort((a,b)=>a-b);const bytes=(await stat('worker/generated/argon-spike.wasm')).size;
  const measured={checks:'authenticated binding, correct/wrong password, rejected input and pinned Argon2 parameters',wasmBinaryBytes:bytes,setupWasmBytes:seed.wasmBytes,firstWasmBytes:firstResult.wasmBytes,burstMaxWasmBytes:Math.max(...memory),firstMs,burstCount:20,burstConcurrency:4,burstWallMs:performance.now()-burstStart,p95Ms:samples[18]};
- probe=start('scripts/argon-spike-hosted-probe-test.wrangler.jsonc',pPort,pInspector);await ready(pPort,probe);
+ probe=start('scripts/argon-spike-probe.wrangler.jsonc',pPort,pInspector);await ready(pPort,probe);
  assert.equal((await fetch(`http://127.0.0.1:${pPort}/probe`,{method:'POST'})).status,404);
  let probeResponse;for(let i=0;i<40;i++){probeResponse=await fetch(`http://127.0.0.1:${pPort}/probe`,{method:'POST',headers:{authorization:`Bearer ${auth}`}});if(probeResponse.status===200)break;await setTimeout(250);}
  assert.equal(probeResponse.status,200,'hosted probe failed');const probeResult=await probeResponse.json();assert.equal(probeResult.journeys,20);assert.equal(probeResult.concurrency,4);assert.ok(probeResult.burstMaxWasmBytes>0);

@@ -15,7 +15,7 @@ try {
  const wf = JSON.parse(await readFile('.mapi/fixture.json', 'utf8'));
  const fixture = { native: { ...nf.handle, user, otherProjectId: other.projectId, otherProjectSecret: other.projectSecret }, worker: wf };
  const p = await port(), inspector = await port();
- server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', 'scripts/management-test.wrangler.jsonc', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(directory, 'state')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(directory, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' } });
+ server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', resolve('scripts/management-test-worker.mjs'), '--local', '--config', 'scripts/parity-test.wrangler.jsonc', '--name', 'mapi-management-test', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(directory, 'state')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(directory, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' } });
  for (const stream of [server.stdout, server.stderr]) stream.on('data', (c) => { diagnostic = (diagnostic + c.toString()).slice(-15000); });
  const worker = `http://127.0.0.1:${p}`;
  for (let attempt = 0; ; attempt++) { if (server.exitCode !== null || attempt === 100) throw Error('Workerd not ready'); try { await fetch(worker + '/livez', { signal: AbortSignal.timeout(15000) }); break; } catch { await setTimeout(200); } }

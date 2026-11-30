@@ -19,6 +19,13 @@ The baseline starts the upstream SQLite server, provisions synthetic users and p
 
 Use `npm run dev` for an interactive local run after generating the fixture. Generated code, fixture data, and credentials live in ignored paths. The fixture uses `.dev.vars.poc`, keeping its key separate from the application key. Each fixture generation creates a new project ID and therefore a separate Durable Object.
 
+## Local parity fixtures
+
+The local parity harnesses that use the standard `NextgenProject` SQLite
+binding share `scripts/parity-test.wrangler.jsonc`. Each harness passes its
+entry point and existing Worker name to `wrangler dev` with `--local` and
+`--name`, and supplies its own local variables and persistence path.
+
 ## Cloudflare staging
 
 Select your Cloudflare account through Wrangler or `CLOUDFLARE_ACCOUNT_ID` and keep the fixture that you used for parity.
@@ -115,16 +122,13 @@ The benchmark creates a synthetic user and runs 20 journeys at concurrency four.
 
 ### Recovery and rollback
 
-The `admin bookmark` command returns the current SQLite point-in-time bookmark. To restore, first set `MAPI_MAINTENANCE` to `1` and set `MAPI_RECOVERY_EPOCH` to a newly generated unique value in the environment's Wrangler variables, then deploy that version. This blocks application traffic and operator mutations. Keep the same master key.
+Select the isolated recovery environment with `--config wrangler.app.jsonc --env recovery`.
+It uses its own Worker and Durable Object storage. The [Phase 0 hosted rehearsal](docs/phase-0-hosted-recovery.md)
+used a separately generated disposable deployment of the pinned baseline.
 
-```sh
-node scripts/mapi.mjs admin bookmark
-# After deploying maintenance mode with a new MAPI_RECOVERY_EPOCH:
-node scripts/mapi.mjs admin restore --bookmark BOOKMARK
-node scripts/mapi.mjs admin recover
-node scripts/mapi.mjs admin status
-```
-
-`restore` schedules a restore and restarts the object. Wait until the object responds before running `recover`. Recovery revokes restored sessions through Nextgen, expires outstanding handoffs, records an audit event, and records the new epoch atomically. Confirm `recoveryReady` is true, remove `MAPI_MAINTENANCE`, retain the new `MAPI_RECOVERY_EPOCH`, and deploy again. Before each later restore, choose another new epoch. The epoch guard keeps traffic closed if maintenance is removed before invalidation completes. Point-in-time recovery reverts writes made after the bookmark.
+The `admin bookmark` command returns the current SQLite point-in-time bookmark.
+Current application builds reject `admin restore` and `admin recover` until
+coordinated recovery is available. See the [Phase 1 status](docs/phase1-status.md)
+for the remaining recovery gates.
 
 Use `npx wrangler rollback VERSION_ID --config wrangler.app.jsonc --env staging` only with a Woven account version that supports the current schema and recovery epoch. Schema version 2 is an additive migration. Worker version IDs and point-in-time recovery bookmarks are scoped to their account.

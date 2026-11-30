@@ -1,7 +1,0 @@
-{
- "name": "mapi-events-test",
- "main": "events-test-worker.mjs",
- "compatibility_date": "2026-11-18",
- "durable_objects": { "bindings": [{ "name": "NEXTGEN_PROJECT", "class_name": "NextgenProject" }] },
- "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NextgenProject"] }]
-}

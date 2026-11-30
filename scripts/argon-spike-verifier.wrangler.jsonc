@@ -1,1 +1,15 @@
-{"name":"mapi-argon-spike-verifier","main":"argon-spike-verifier.mjs","compatibility_date":"2026-11-18","workers_dev":false}
+{
+  "name": "mapi-argon-spike-verifier",
+  "main": "argon-spike-verifier.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "env": {
+    "staging": {
+      "name": "mapi-argon-verifier-isolated-staging",
+      "account_id": "4d90c2d31b480584f8f878d2f62848ab",
+      "compatibility_date": "2026-11-18",
+      "workers_dev": false,
+      "preview_urls": false
+    }
+  }
+}

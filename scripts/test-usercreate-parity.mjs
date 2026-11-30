@@ -20,7 +20,7 @@ try {
  const wf=JSON.parse(await readFile('.mapi/fixture.json','utf8'));
  db=new DatabaseSync(resolve(dir,'native/.zitadel/local/nextgen-data/zitadel.db'));
  const p=await port(),inspector=await port();
- server=spawn(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config','scripts/usercreate-test.wrangler.jsonc','--env-file',resolve('.dev.vars.poc'),'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(dir,'state')],{stdio:['ignore','ignore','pipe'],env:{...process.env,WRANGLER_LOG_PATH:resolve(dir,'wrangler.log'),WRANGLER_SEND_METRICS:'false'}});
+ server=spawn(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'dev',resolve('scripts/usercreate-test-worker.mjs'),'--local','--config','scripts/parity-test.wrangler.jsonc','--name','mapi-usercreate-test','--env-file',resolve('.dev.vars.poc'),'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(dir,'state')],{stdio:['ignore','ignore','pipe'],env:{...process.env,WRANGLER_LOG_PATH:resolve(dir,'wrangler.log'),WRANGLER_SEND_METRICS:'false'}});
  server.stderr.on('data',c=>{logs=(logs+c).slice(-8000)});const worker=`http://127.0.0.1:${p}`;
  for(let n=0;;n++){if(server.exitCode!==null||n===100)throw Error('workerd not ready');try{await fetch(worker+'/livez');break;}catch{await setTimeout(200);}}
  async function run(base,f,workerSide){
