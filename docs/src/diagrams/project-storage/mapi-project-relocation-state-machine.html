@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MaPi · Project relocation and writer handoff</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      color-scheme: light;
+      --paper: #f5f5f5;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --rule: #bfc0c0;
+      --link: #2e5aa8;
+      --accent: #eb6c36;
+      --accent-ink: #883b21;
+      --accent-tint: #fceee7;
+      --sans: "Geist", system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, monospace;
+      --serif: "Instrument Serif", Georgia, serif;
+    }
+
+    body { margin: 0; padding: 28px 24px; background: var(--paper); color: var(--ink); font: 400 14px/1.5 var(--sans); }
+    main { max-width: 1328px; margin: auto; }
+    header, .status, .resume, .source-note, .scroll-hint, .text-trace { margin-inline: 20px; }
+    header { padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+    h1 { margin: 4px 0 7px; font: 400 clamp(36px, 4vw, 46px)/1.05 var(--serif); }
+    h2 { margin: 0 0 6px; font: 400 30px/1.1 var(--serif); }
+    h3 { margin: 0 0 5px; font-size: 14px; }
+    p { margin: 0; }
+    header p, .resume p, .source-note, .text-trace { color: var(--muted); }
+    .kicker { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+    .deck { max-width: 94ch; }
+    a { color: var(--link); text-underline-offset: .15em; }
+    code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+    .status { margin-block: 16px 0; padding: 8px 12px; border-left: 2px solid var(--accent); background: var(--accent-tint); }
+    .status strong { color: var(--accent-ink); }
+    figure { margin: 0; }
+    .diagram-scroll { width: 100%; overflow-x: auto; }
+    .diagram-scroll:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    svg { display: block; width: 100%; height: auto; min-width: 1280px; }
+    svg text { fill: var(--ink); font-family: var(--sans); }
+    .rail { stroke: #d7dbe3; }
+    .phase-heading { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+    .transition { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+    .proposed { stroke: var(--link); stroke-dasharray: 5 4; }
+    .gate-path { stroke: var(--accent-ink); }
+    .label-mask { fill: var(--paper); }
+    .edge-label { fill: var(--muted); font: 500 9.5px var(--mono); letter-spacing: .035em; }
+    .state rect { fill: #fff; stroke: var(--rule); }
+    .state.wait rect { fill: #eceff4; stroke: #aeb7c5; stroke-dasharray: 4 3; }
+    .state-title, .gate-title { font: 600 17px var(--sans); }
+    .state-detail { fill: var(--muted); font: 400 12px var(--sans); }
+    .writer { font: 600 12px var(--mono); }
+    .writer.paused { fill: var(--muted); }
+    .guard rect { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+    .guard text { fill: var(--accent-ink); }
+    .state:target rect, .guard:target rect { stroke: var(--link); stroke-width: 2.5; }
+    .guard-method { font: 500 10px var(--mono); }
+    .legend { fill: var(--muted); font: 400 12px var(--sans); }
+    .scroll-hint { display: none; margin-top: 6px; color: var(--muted); font-size: 12px; }
+
+    .text-trace { margin-bottom: 14px; font-size: 13px; }
+    summary { width: fit-content; cursor: pointer; color: var(--link); }
+    .text-trace ol { margin: 6px 0 0; padding-left: 22px; }
+    .text-trace li { margin-bottom: 4px; }
+
+    .resume { margin-top: 14px; padding-top: 16px; border-top: 1px solid var(--rule); }
+    .resume > p { max-width: 94ch; }
+    .resume-cases {
+      display: grid;
+      grid-template-columns: 1fr 1.05fr;
+      gap: 14px;
+      margin: 12px 0 9px;
+    }
+    .resume-cases article { padding: 12px 14px; background: #fff; border: 1px solid var(--rule); border-radius: 6px; }
+    .resume details { margin-top: 10px; }
+    .resume details p { max-width: 94ch; margin-top: 5px; }
+    .source-note { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; }
+
+    @media (max-width: 1327px) { .scroll-hint { display: block; } }
+    @media (max-width: 700px) {
+      body { padding: 18px 12px; }
+      header, .status, .resume, .source-note, .scroll-hint, .text-trace { margin-inline: 8px; }
+      .resume-cases { grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { padding: 0; }
+      .diagram-scroll { overflow-x: visible; }
+      svg { min-width: 0; }
+      .scroll-hint { display: none; }
+      figure, .resume-cases article { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">MaPi · State machine</p>
+    <h1 id="heading">Project relocation and writer handoff</h1>
+    <p class="deck">The source stops accepting project writes when its freeze commits. The destination starts accepting writes after the registry hands off the route and the destination activates at generation <code>g+1</code>.</p>
+  </header>
+
+  <p class="status"><strong>Current gate.</strong> The reviewed code blocks all new cutovers until independent archive verification is implemented. The same already-committed move can still resume.</p>
+  <p class="scroll-hint">Scroll the state machine horizontally or open the text trace below.</p>
+
+  <figure aria-labelledby="heading">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="Scrollable relocation state machine">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" role="img"
+           aria-labelledby="relocation-title relocation-desc">
+        <title id="relocation-title">MaPi relocation and write authority</title>
+        <desc id="relocation-desc">The source Durable Object owns project writes until it freezes, both objects reject project writes through the archive gate and route switch, and the destination becomes the sole writer when it activates.</desc>
+        <defs>
+          <marker id="relocation-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#4f5d75"/>
+          </marker>
+          <marker id="relocation-proposed-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#2e5aa8"/>
+          </marker>
+          <marker id="relocation-blocked-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#883b21"/>
+          </marker>
+        </defs>
+
+        <rect width="1280" height="520" fill="#f5f5f5"/>
+        <text class="phase-heading" x="24" y="36">Source and staging</text>
+        <line class="rail" x1="188" y1="32" x2="1176" y2="32"/>
+        <text class="phase-heading" x="24" y="324">After the registry decision</text>
+        <line class="rail" x1="252" y1="320" x2="708" y2="320"/>
+
+        <!-- State transitions use separate connection points for entry and retry. -->
+        <path class="transition" data-from="source-active" data-to="intent" d="M264 122H328" marker-end="url(#relocation-arrow)"/>
+        <path class="transition" data-from="intent" data-to="frozen" d="M568 122H632" marker-end="url(#relocation-arrow)"/>
+        <path class="transition" data-from="frozen" data-to="staged" d="M872 122H936" marker-end="url(#relocation-arrow)"/>
+        <path class="transition" data-from="staged" data-to="archive-gate" d="M1056 184V216" marker-end="url(#relocation-arrow)"/>
+        <path class="transition proposed" data-from="archive-gate" data-to="committed" d="M936 252H760Q752 252 752 260V348" marker-end="url(#relocation-proposed-arrow)"/>
+        <path class="transition gate-path" data-from="archive-gate" data-to="held" d="M1056 288V348" marker-end="url(#relocation-blocked-arrow)"/>
+        <path class="transition" data-from="held" data-to="archive-gate" d="M1176 410H1212Q1220 410 1220 402V260Q1220 252 1212 252H1176" marker-end="url(#relocation-arrow)"/>
+        <path class="transition" data-from="committed" data-to="destination-active" d="M632 410H568" marker-end="url(#relocation-arrow)"/>
+        <path class="transition" data-from="destination-active" data-to="complete" d="M328 410H264" marker-end="url(#relocation-arrow)"/>
+
+        <g text-anchor="middle">
+          <rect class="label-mask" x="270" y="100" width="52" height="14" rx="2"/>
+          <text class="edge-label" x="296" y="110">RESERVE</text>
+          <rect class="label-mask" x="574" y="100" width="52" height="14" rx="2"/>
+          <text class="edge-label" x="600" y="110">FREEZE</text>
+          <rect class="label-mask" x="878" y="100" width="52" height="14" rx="2"/>
+          <text class="edge-label" x="904" y="110">STAGE</text>
+          <rect class="label-mask" x="1064" y="193" width="76" height="14" rx="2"/>
+          <text class="edge-label" x="1102" y="203">COMMIT RPC</text>
+          <rect class="label-mask" x="784" y="230" width="136" height="14" rx="2"/>
+          <text class="edge-label" x="852" y="240">PROOF ACCEPTED</text>
+          <rect class="label-mask" x="1064" y="308" width="66" height="14" rx="2"/>
+          <text class="edge-label" x="1097" y="318">BLOCKED</text>
+          <rect class="label-mask" x="1228" y="320" width="48" height="14" rx="2"/>
+          <text class="edge-label" x="1252" y="330">RECHECK</text>
+          <rect class="label-mask" x="574" y="388" width="52" height="14" rx="2"/>
+          <text class="edge-label" x="600" y="398">ACTIVATE</text>
+          <rect class="label-mask" x="270" y="388" width="52" height="14" rx="2"/>
+          <text class="edge-label" x="296" y="398">RETIRE</text>
+        </g>
+
+        <g class="state" data-state="source-active" data-writer="source">
+          <rect x="24" y="60" width="240" height="124" rx="8"/>
+          <text class="state-title" x="40" y="88">Source active</text>
+          <text class="state-detail" x="40" y="113">Registry routes to source at g.</text>
+          <text class="writer" x="40" y="157">Writer · Source DO</text>
+        </g>
+        <g class="state" data-state="intent" data-writer="source">
+          <rect x="328" y="60" width="240" height="124" rx="8"/>
+          <text class="state-title" x="344" y="88">Move intent recorded</text>
+          <text class="state-detail" x="344" y="113">Move ID is reserved.</text>
+          <text class="state-detail" x="344" y="130">Source can write until freeze.</text>
+          <text class="writer" x="344" y="157">Writer · Source DO</text>
+        </g>
+        <g class="state" data-state="frozen" data-writer="none">
+          <rect x="632" y="60" width="240" height="124" rx="8"/>
+          <text class="state-title" x="648" y="88">Source frozen</text>
+          <text class="state-detail" x="648" y="113">Durable fence blocks stale writes.</text>
+          <text class="state-detail" x="648" y="130">Import resumes by checkpoint.</text>
+          <text class="writer paused" x="648" y="157">Writer · Neither DO</text>
+        </g>
+        <g class="state" data-state="staged" data-writer="none">
+          <rect x="936" y="60" width="240" height="124" rx="8"/>
+          <text class="state-title" x="952" y="88">Destination staged</text>
+          <text class="state-detail" x="952" y="113">Import and reconciliation match.</text>
+          <text class="state-detail" x="952" y="130">Source remains fenced.</text>
+          <text class="writer paused" x="952" y="157">Writer · Neither DO</text>
+        </g>
+
+        <g class="guard" id="archive-gate" data-state="archive-gate">
+          <rect x="936" y="216" width="240" height="72" rx="8"/>
+          <text class="gate-title" x="952" y="241">Archive verification gate</text>
+          <text class="guard-method" x="952" y="262">ProjectRegistry.commitRelocation</text>
+          <text class="state-detail" x="952" y="279">Independent proof required.</text>
+        </g>
+
+        <g class="state" id="route-committed" data-state="committed" data-writer="none">
+          <rect x="632" y="348" width="240" height="124" rx="8"/>
+          <text class="state-title" x="648" y="376">Route committed</text>
+          <text class="state-detail" x="648" y="401">Registry points to destination at g+1.</text>
+          <text class="state-detail" x="648" y="418">Destination is still staged.</text>
+          <text class="writer paused" x="648" y="445">Writer · Neither DO</text>
+        </g>
+        <g class="state" data-state="destination-active" data-writer="destination">
+          <rect x="328" y="348" width="240" height="124" rx="8"/>
+          <text class="state-title" x="344" y="376">Destination active</text>
+          <text class="state-detail" x="344" y="401">Destination admits generation g+1.</text>
+          <text class="state-detail" x="344" y="418">Source remains fenced.</text>
+          <text class="writer" x="344" y="445">Writer · Destination DO</text>
+        </g>
+        <g class="state" data-state="complete" data-writer="destination">
+          <rect x="24" y="348" width="240" height="124" rx="8"/>
+          <text class="state-title" x="40" y="376">Move complete</text>
+          <text class="state-detail" x="40" y="401">Source retired.</text>
+          <text class="state-detail" x="40" y="418">Registry verifies both owners.</text>
+          <text class="writer" x="40" y="445">Writer · Destination DO</text>
+        </g>
+        <g class="state wait" data-state="held" data-writer="none">
+          <rect x="936" y="348" width="240" height="124" rx="8"/>
+          <text class="state-title" x="952" y="376">Held at archive gate</text>
+          <text class="state-detail" x="952" y="401">Source fenced, destination staged.</text>
+          <text class="state-detail" x="952" y="418">Registry route stays at g.</text>
+          <text class="writer paused" x="952" y="445">Writer · Neither DO</text>
+        </g>
+
+        <path class="transition proposed" d="M24 500H58" marker-end="url(#relocation-proposed-arrow)"/>
+        <text class="legend" x="70" y="504">Proposed transition after verified archive proof</text>
+        <text class="legend" x="632" y="504">Writer = project mutations. Control records and import checkpoints still update.</text>
+      </svg>
+    </div>
+    <figcaption class="text-trace">
+      <details>
+        <summary>Read the state machine as text</summary>
+        <ol>
+          <li><strong>Source active.</strong> Only the source DO accepts project writes at generation <code>g</code>.</li>
+          <li><strong>Move intent recorded.</strong> The registry reserves the move ID. The source remains the writer until its freeze commits.</li>
+          <li><strong>Source frozen.</strong> Neither DO accepts project writes. The owner fence rejects stale requests while transfer and import advance by checkpoint.</li>
+          <li><strong>Destination staged.</strong> Neither DO accepts project writes. The registry reconciles the frozen source and staged destination before the archive gate.</li>
+          <li><strong>Held at archive gate.</strong> Missing or unverifiable proof keeps the current route at <code>g</code>. The source stays fenced and the destination stays staged.</li>
+          <li><strong>Route committed.</strong> A future approved cutover advances the route to the destination at <code>g+1</code>. Neither DO accepts project writes until activation.</li>
+          <li><strong>Destination active.</strong> Only the destination DO accepts project writes, at <code>g+1</code>. The source remains fenced.</li>
+          <li><strong>Move complete.</strong> The registry verifies destination activation and source retirement. Only the destination DO accepts writes.</li>
+        </ol>
+      </details>
+    </figcaption>
+  </figure>
+
+  <section class="resume" aria-labelledby="resume-heading">
+    <h2 id="resume-heading">Resume after a lost acknowledgement</h2>
+    <p>Retry the coordinator’s <code>advance</code> call with the same origin, project ID, and move ID. It reads the durable registry move and owner checkpoints to decide where to resume.</p>
+    <div class="resume-cases">
+      <article>
+        <h3>Route switch still pending</h3>
+        <p>Resume the same move from its durable freeze, import, or reconciliation checkpoint. A staged move returns to <code>ProjectRegistry.commitRelocation</code> and its <a href="#archive-gate">archive gate</a>.</p>
+      </article>
+      <article>
+        <h3>Same move already committed at <code>g+1</code></h3>
+        <p>Resume from <a href="#route-committed">Route committed</a>. Repeat activation and source retirement as needed, then finalize against both owner attestations. The route stays at <code>g+1</code>. A finalized move returns success again.</p>
+      </article>
+    </div>
+    <p>If the move, route, or owner records disagree, preserve the existing fences and reconcile the records before proceeding.</p>
+    <details>
+      <summary>What must the archive proof cover?</summary>
+      <p>Bind the proof to the exact project and origin, source object and generation, move ID, ordered source manifest, chunk count, and final digest. It must also cover the sealed encrypted archive, immutable key version, and independently enforced recovery retention. The registry must recheck the move and owner evidence at the route switch.</p>
+    </details>
+  </section>
+
+  <footer class="source-note">
+    <p>Reviewed MaPi revision <code>9847c7d</code>. Sources include <code>docs/relocation-archive-cutover-gate.md</code>, <code>docs/phase1-owner-fence.md</code>, and <code>worker/relocation-coordinator.js</code>.</p>
+  </footer>
+</main>
+</body>
+</html>
