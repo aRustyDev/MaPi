@@ -1153,3 +1153,45 @@ one-second intervals, all in the same coarse ray-suffix group. The registration
 was not retried. This is one short observation, not proof of the 404's origin
 or of the original 503's cause. No production authority clock policy or
 reopening gate was changed.
+
+### Preparation failures and registration follow-up
+
+In a fresh set of six preparations, two returned JSON internal-error 500s
+after passing sixteen read-only routing probe pairs. One emitted reservation,
+provisioning and primary-owner provision checkpoints before failure; the other
+emitted reservation but not the following provisioning checkpoint. Neither had
+an observed owner constructor or provision-method event before failure in the
+extended telemetry window. A later query did find owner constructor events,
+but their event timestamps were about 80 seconds after the failures, during
+cleanup. These events cannot be attributed to preparation; missing events do
+not prove the owner was not entered, and neither failure's cause is established.
+The fixture now tags constructor events with preparation or cleanup mode, and
+the checkpoint collector ignores cleanup and untagged constructors. A local
+regression checks this distinction.
+Fourteen other preparations in this investigation completed and each recorded all twelve
+controller checkpoints and eight owner transitions; ten used the new
+preparation-versus-cleanup labels. These successful samples do not explain
+the failures.
+
+The fixture can now wait through at most eight rounds of read-only routing
+probes before preparation, and proceeds only after a complete clean round of
+sixteen pairs. Several disposable fixtures saw an anomalous first round and a
+clean second round. The test does not retry an uncertain preparation, and a
+clean probe round is not proof that subsequent requests will route correctly.
+This is staging instrumentation, not a production retry policy.
+
+One separate replay registration expected to succeed returned a marked 503;
+its attempt-specific source diagnostic was null. That does not establish
+whether validation, source startup, RPC dispatch, storage, or logging failed,
+and it does not prove the cause of the earlier unexpected registration 503.
+The synthetic attempt was not retried. Fixture-only source constructor,
+RPC and method checkpoints were added, and subsequent hosted fixtures verified
+their presence for both successful and deliberately rejected registrations,
+with synthetic secret markers absent from the observed events. Further samples
+must capture an unexpected 503 with these new checkpoints. No production
+authority clock policy or reopening gate was changed.
+
+Nine other synthetic authority fixtures completed 64 client and 64 replay
+renewals each (1,152 ordinary renewals) without another unexpected 503. Eight
+of these used and verified the new source checkpoints. These fixtures use
+simulated Access and are not production reliability or recovery qualification.

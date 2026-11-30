@@ -8,14 +8,19 @@ import { classifyRegistrationFailure } from './hosted-bootstrap-diagnostics.mjs'
 
 export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
   constructor(ctx, env) {
-    super(ctx, { ...env, RECOVERY_BOOTSTRAP_SOURCE_DRAIN: { async verifyHold(request) {
+    console.log(JSON.stringify({event:'fixture_source_constructor',phase:'enter'}));
+    try { super(ctx, { ...env, RECOVERY_BOOTSTRAP_SOURCE_DRAIN: { async verifyHold(request) {
       const held = !(await ctx.storage.get('deny-hold'));
       return { ...request, writersIntegrated: held, writersDrained: held, sourceComplete: held, heldUntilRelease: held, expiresAt: Date.now() + 10000 };
-    } } });
+    } } }); } catch(error) { console.log(JSON.stringify({event:'fixture_source_constructor',phase:'failure',category:String(error).includes('internal error')?'internal':'other'})); throw error; }
+    console.log(JSON.stringify({event:'fixture_source_constructor',phase:'complete'}));
   }
   async register(secret, evidence, signature, attemptId) {
-    try { return await super.register(secret, evidence, signature); }
+    const trace=/^[a-f0-9]{32}$/.test(attemptId),log=phase=>{if(trace)console.log(JSON.stringify({event:'fixture_source_method',phase,attemptId}));};
+    log('enter');
+    try { const result=await super.register(secret, evidence, signature);log('complete');return result; }
     catch (error) {
+      log('failure');
       const now = Date.now(), message = String(error?.message ?? '');
       const category=classifyRegistrationFailure(message,evidence,now);
       if (/^[a-f0-9]{32}$/.test(attemptId)) await this.ctx.storage.put(`proof-registration-failure:${attemptId}`, { category, issuedOffsetMs: Number.isSafeInteger(evidence?.issuedAt) ? evidence.issuedAt - now : null }).catch(() => {});
@@ -125,7 +130,7 @@ export default {
     const fixture = { ...env, MAPI_CLIENT_SOURCE_REGISTER_ACCESS_AUD: 'client-register', MAPI_REPLAY_SOURCE_REGISTER_ACCESS_AUD: 'replay-register', MAPI_CLIENT_SOURCE_ACCESS_AUD: 'client-verify', MAPI_REPLAY_SOURCE_ACCESS_AUD: 'replay-verify', MAPI_RP_REGISTER_ACCESS_AUD: 'rp-register', MAPI_RP_ADVANCE_ACCESS_AUD: 'rp-advance', MAPI_RP_STATUS_ACCESS_AUD: 'rp-status', MAPI_RP_CONTROLS_ACCESS_AUD: 'rp-controls' };
     if (/^\/v1\/inventory\/authority\/(client|replay)\/register$/.test(url.pathname)) {
       const attemptId = request.headers.get('x-proof-attempt'), sources = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY;
-      fixture.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY = { getByName(name) { const source = sources.getByName(name); return { register: (secret, evidence, signature) => source.register(secret, evidence, signature, attemptId) }; } };
+      fixture.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY = { getByName(name) { const source = sources.getByName(name); return { async register(secret, evidence, signature) { const trace=/^[a-f0-9]{32}$/.test(attemptId),log=(phase,error)=>{if(trace)console.log(JSON.stringify({event:'fixture_source_rpc',phase,attemptId,...(error?{category:String(error).includes('internal error')?'internal':'other'}:{})}));};log('enter');try{const result=await source.register(secret,evidence,signature,attemptId);log('complete');return result;}catch(error){log('failure',error);throw error;} } }; } };
     }
     let response;
     if (url.pathname.startsWith('/v1/inventory/authority/')) response = await handleBootstrapAdmin(request, fixture, { access: { aud: access } });

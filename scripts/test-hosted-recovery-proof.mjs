@@ -5,12 +5,13 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { assertHostedProofCleanup, hostedProofWorkerAbsent, probeHostedProofRouting, readHostedProofResponse, summarizeHostedProofRouting } from './hosted-proof-response.mjs';
+import { assertHostedProofCleanup, awaitStableHostedProofRouting, hostedPreparePhases, hostedProofWorkerAbsent, probeHostedProofRouting, readHostedProofResponse, summarizeHostedProofRouting } from './hosted-proof-response.mjs';
 const root=process.argv[2]; assert(root, 'private staging fixture required');
 const prepareOnly=process.argv.includes('--prepare-only');assert(!(prepareOnly&&process.argv.includes('--authority-qualification')),'incompatible fixture options');
 const injectHolds=process.argv.includes('--diagnose-prepare-failure'),injectOwner=process.argv.includes('--diagnose-owner-failure');assert(!(injectHolds&&injectOwner),'choose one injected fault');
 const injectPrepareFailure=injectHolds||injectOwner;assert(!injectPrepareFailure||prepareOnly,'injected fault requires a preparation-only fixture');
 const routingObserveOnly=process.argv.includes('--observe-routing-only');assert(!routingObserveOnly||(prepareOnly&&!injectPrepareFailure),'routing observation requires an uninjected preparation-only fixture');
+const awaitStableRouting=process.argv.includes('--await-stable-routing');assert(!awaitStableRouting||(prepareOnly&&!injectPrepareFailure&&!routingObserveOnly),'stable routing requires an uninjected preparation-only fixture');
 const startedAt=Date.now();
 const exec=promisify(execFile), dir=await mkdtemp(resolve(tmpdir(),'mapi-hosted-pitr-'));
 const app=JSON.parse(await readFile(resolve(root,'app/wrangler.json'),'utf8'));
@@ -34,8 +35,7 @@ async function preparePhases() {
   const query={queryId:`mapi-prepare-${name.slice(-16)}`,timeframe:{from:startedAt-10000,to:Date.now()+10000},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:name}]},view:'events',limit:1000};
   const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${app.account_id}/workers/observability/telemetry/query`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error(`prepare-log query HTTP ${response.status}`);
-  const events=(await response.json()).result?.events?.events??[],allowed=new Set(['start','complete','reserve','provision','provision_primary','provision_other','activate_primary','activate_other','login','seed','custody','holds','client_writer','recovery']);
-  return events.flatMap(event=>event.source?.event==='proof_failure'&&event.source?.stage==='/prepare'?['failure']:['proof_prepare','proof_prepare_checkpoint'].includes(event.source?.event)&&allowed.has(event.source?.phase)?[event.source.phase]:['proof_owner_provision','proof_owner_constructor'].includes(event.source?.event)&&['primary','other','unknown'].includes(event.source?.owner)&&['enter','complete','failure'].includes(event.source?.phase)?[`owner_${event.source.owner}_${event.source.event==='proof_owner_constructor'?'constructor_':''}${event.source.phase}`]:[]);
+  return hostedPreparePhases((await response.json()).result?.events?.events??[]);
 }
 async function verifyPrepareLogs() {
   const checkpoints=['reserve','provision','provision_primary','provision_other','activate_primary','activate_other','login','seed','custody','holds','client_writer','recovery'];
@@ -71,7 +71,11 @@ try {
       if(round<5)await new Promise(resolve=>setTimeout(resolve,5000));
     }
   }else{
-  if(process.argv.includes('--sample-routing')){phase='read-only routing sample';const counts=summarizeHostedProofRouting(await probeHostedProofRouting(base,token,{count:16,intervalMs:0}));console.log('Pre-prepare routing sample:',JSON.stringify(counts));if(counts.unexpected||counts.unavailable)throw Error('read-only routing sample unstable');}
+  if(awaitStableRouting){
+    phase='read-only routing sample';
+    const stable=await awaitStableHostedProofRouting({sample:()=>probeHostedProofRouting(base,token,{count:16,intervalMs:0}),onRound:({round,expected,unexpected,unavailable,groups})=>console.log('Pre-prepare routing round:',JSON.stringify({round,expected,unexpected,unavailable,groups}))});
+    if(!stable)throw Error('read-only routing sample unstable');
+  }else if(process.argv.includes('--sample-routing')){phase='read-only routing sample';const counts=summarizeHostedProofRouting(await probeHostedProofRouting(base,token,{count:16,intervalMs:0}));console.log('Pre-prepare routing sample:',JSON.stringify(counts));if(counts.unexpected||counts.unavailable)throw Error('read-only routing sample unstable');}
   if(process.argv.includes('--authority-qualification')){
     phase='hosted legacy migration';let started=Date.now();assert((await call('/migration-prepare')).prepared);assert((await call('/migration-check')).verified);qualification.migrationMs=Date.now()-started;
     phase='hosted custody seeding';started=Date.now();assert.equal((await call('/custody-init')).count,custodyCount);let seed;do{seed=await call('/custody-seed')}while(!seed.done);assert.equal(seed.cursor,custodyCount);qualification.seedMs=Date.now()-started;

@@ -42,6 +42,16 @@ let targetDeployed = false, cleaned = true, failureContext = null, clockOffsetBo
 const registrationOutcomes = [];
 async function deploy(config, secrets) { await exec('npx', ['wrangler', 'deploy', '--config', config, '--secrets-file', secrets], { timeout: 180000, maxBuffer: 2 * 1024 * 1024, env: wranglerEnv }); }
 async function ready(origin) { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) })).headers.get('x-proof-ready') === '1') return; } catch {} await delay(1000); } throw Error('synthetic Worker unavailable'); }
+async function sourceEvents() {
+  const access=process.env.CLOUDFLARE_API_TOKEN;assert(access,'Cloudflare token required for source logs');
+  const query={queryId:`mapi-source-diagnostic-${name.slice(-16)}`,timeframe:{from:startedAt-10000,to:Date.now()+10000},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:targetName}]},view:'events',limit:1000};
+  const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${app.account_id}/workers/observability/telemetry/query`,{method:'POST',headers:{authorization:`Bearer ${access}`,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw Error(`diagnostic-log query HTTP ${response.status}`);
+  return (await response.json()).result?.events?.events??[];
+}
+function sourcePhases(events,attemptId) {
+  return events.flatMap(({source})=>source?.attemptId===attemptId&&['fixture_source_rpc','fixture_source_method'].includes(source.event)&&['enter','complete','failure'].includes(source.phase)?[{checkpoint:`${source.event==='fixture_source_rpc'?'rpc':'method'}_${source.phase}`,...(source.phase==='failure'&&['internal','other'].includes(source.category)?{category:source.category}:{})}]:[]);
+}
 try {
   await deploy(targetPath, targetSecrets); targetDeployed = true; await ready(target);
   let diagnosticFault=false;
@@ -264,14 +274,13 @@ try {
   assert(await racedStatus, 'RP status accepted changed inventory'); assert.equal(lastStatus, 503, 'RP status did not return an authority rejection'); assert(Date.now() - raceStarted < 8000, 'RP status race exceeded the evidence window');
   assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
   if(process.argv.includes('--verify-diagnostic-logs')){
-    const access=process.env.CLOUDFLARE_API_TOKEN;assert(access,'Cloudflare token required for diagnostic log verification');let observed=false;
+    let observed=false;const passed=registrationOutcomes.find(outcome=>outcome.status===200),rejected=registrationOutcomes.find(outcome=>outcome.status===503&&outcome.handlerReached);assert(passed&&rejected,'synthetic source checkpoint attempts missing');
     for(let i=0;i<30&&!observed;i++){
-      const query={queryId:`mapi-source-diagnostic-${name.slice(-16)}`,timeframe:{from:startedAt-10000,to:Date.now()+10000},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:targetName}]},view:'events',limit:1000};
-      const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${app.account_id}/workers/observability/telemetry/query`,{method:'POST',headers:{authorization:`Bearer ${access}`,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(20000)});
-      if(!response.ok)throw Error(`diagnostic-log query HTTP ${response.status}`);
-      const events=(await response.json()).result?.events?.events??[],encoded=JSON.stringify(events);
+      const events=await sourceEvents(),encoded=JSON.stringify(events);
       for(const marker of [token,accessSecret,internalSecret])assert(!encoded.includes(marker),'synthetic secret appeared in diagnostic events');
-      observed=events.some(event=>event.source?.event==='fixture_diagnostic_failure'&&event.source?.operation==='synthetic'&&event.source?.category==='internal');
+      const checkpoints=outcome=>new Set(sourcePhases(events,outcome.attemptId).map(item=>item.checkpoint));
+      const ok=checkpoints(passed),failure=checkpoints(rejected);
+      observed=events.some(event=>event.source?.event==='fixture_diagnostic_failure'&&event.source?.operation==='synthetic'&&event.source?.category==='internal')&&['rpc_enter','rpc_complete','method_enter','method_complete'].every(phase=>ok.has(phase))&&['rpc_enter','rpc_failure','method_enter','method_failure'].every(phase=>failure.has(phase))&&['enter','complete'].every(phase=>events.some(event=>event.source?.event==='fixture_source_constructor'&&event.source?.phase===phase));
       if(!observed)await delay(3000);
     }
     assert(observed,'synthetic diagnostic fault log not observed');
@@ -291,6 +300,16 @@ try {
         diagnostics.push({ role: outcome.kind, diagnostic: result?.diagnostic ?? null });
       }
       console.error(JSON.stringify({ recentRegistrationDiagnostics: diagnostics, clockOffsetBoundsMs }));
+      const missing=recent.filter((outcome,index)=>!diagnostics[index].diagnostic);
+      if(missing.length&&process.env.CLOUDFLARE_API_TOKEN){
+        let observations=[],prior='',stable=0;
+        for(let i=0;i<20;i++){
+          const events=await sourceEvents();observations=missing.map(outcome=>({role:outcome.kind,checkpoints:sourcePhases(events,outcome.attemptId)}));
+          const current=JSON.stringify(observations);stable=current===prior?stable+1:0;prior=current;
+          if(i>=9&&stable>=2)break;await delay(3000);
+        }
+        console.error('Source registration checkpoints (potentially incomplete):',JSON.stringify(observations));
+      }
     } catch { console.error(JSON.stringify({ registrationDiagnostic: 'unavailable', clockOffsetBoundsMs })); }
   }
   throw error;

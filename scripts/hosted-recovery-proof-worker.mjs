@@ -90,7 +90,8 @@ export class ProofPriorSnapshotAuthority extends DurableObject {
 export class ProofOwner extends NextgenApplication {
   constructor(ctx, env) {
     let owner='unknown';try{if(ctx.id.toString()===env.NEXTGEN_APPLICATION.idFromName('primary').toString())owner='primary';else if(ctx.id.toString()===env.NEXTGEN_APPLICATION.idFromName('other').toString())owner='other';}catch{}
-    console.log(JSON.stringify({event:'proof_owner_constructor',owner,phase:'enter'}));
+    const mode=env.MAPI_PROOF_CLEANUP_MODE==='1'?'cleanup':'prepare';
+    console.log(JSON.stringify({event:'proof_owner_constructor',owner,mode,phase:'enter'}));
     const engine = {
       async sessionClosed(identity) { return (await env.PROOF_FENCES.getByName(hydraFenceName(identity)).state()).closed === 1; },
       async closeAdministrativeSession(identity) { return env.PROOF_FENCES.getByName(hydraFenceName(identity)).close(identity.sessionId); },
@@ -110,8 +111,8 @@ export class ProofOwner extends NextgenApplication {
     };
     const restoreAuthority={storeUndo:request=>env.PROJECT_REGISTRY.getByName('projects').storeUndoProof(request)};
     try{super(ctx, {...env, MAPI_HYDRA_ENABLED:'1', HYDRA_ISSUER_WORKER:engine,RECOVERY_RESTORE_AUTHORITY:restoreAuthority});}
-    catch(error){console.log(JSON.stringify({event:'proof_owner_constructor',owner,phase:'failure',category:String(error).includes('internal error')?'internal':'other'}));throw error;}
-    console.log(JSON.stringify({event:'proof_owner_constructor',owner,phase:'complete'}));
+    catch(error){console.log(JSON.stringify({event:'proof_owner_constructor',owner,mode,phase:'failure',category:String(error).includes('internal error')?'internal':'other'}));throw error;}
+    console.log(JSON.stringify({event:'proof_owner_constructor',owner,mode,phase:'complete'}));
   }
   async provision(name,origin,route) {
     const owner=route?.objectName==='primary'?'primary':route?.objectName==='other'?'other':'unknown';

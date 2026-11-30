@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { assertHostedProofCleanup, hostedProofResponseMetadata, hostedProofWorkerAbsent, observeHostedProofClockRouting, probeHostedProofRouting, readHostedProofResponse, summarizeHostedProofRouting } from './hosted-proof-response.mjs';
+import { assertHostedProofCleanup, awaitStableHostedProofRouting, hostedPreparePhases, hostedProofResponseMetadata, hostedProofWorkerAbsent, observeHostedProofClockRouting, probeHostedProofRouting, readHostedProofResponse, summarizeHostedProofRouting } from './hosted-proof-response.mjs';
 
 assert.equal(await readHostedProofResponse(Response.json(true), '/cleanup'), true);
 assert.doesNotThrow(() => assertHostedProofCleanup(true));
+assert.deepEqual(hostedPreparePhases([{source:{event:'proof_prepare',phase:'start'}},{source:{event:'proof_owner_constructor',owner:'primary',phase:'enter',mode:'prepare'}},{source:{event:'proof_owner_constructor',owner:'primary',phase:'complete',mode:'cleanup'}},{source:{event:'proof_owner_constructor',owner:'primary',phase:'complete'}},{source:{event:'proof_failure',stage:'/prepare'}}]),['start','owner_primary_constructor_enter','failure']);
 for (const response of [false, null, {}, { cleaned: true }]) assert.throws(() => assertHostedProofCleanup(response), /cleanup was not confirmed/);
 const proof = { accountId: 'a'.repeat(32), name: 'mapi-recovery-proof-0123456789abcdef', token: 'synthetic' };
 assert.equal(await hostedProofWorkerAbsent({ ...proof, fetcher: async () => Response.json({ success: false, errors: [{ code: 10090 }] }, { status: 404 }) }), true);
@@ -16,6 +17,15 @@ const routing = await probeHostedProofRouting('https://fixture.invalid', 'synthe
 assert.equal(routing.length, 3); assert(routing.every(sample => sample.readyMarker && sample.handlerMarker && sample.diagnosticStatus === 503));
 assert.deepEqual(summarizeHostedProofRouting(routing), { expected: 3, unexpected: 0, unavailable: 0, groups:[{group:0,marked:3,unmarked:0}], anomalies: [] });
 assert.deepEqual(summarizeHostedProofRouting([{readyMarker:false,diagnosticStatus:404,handlerMarker:false}, {unavailable:true}]), { expected: 0, unexpected: 1, unavailable: 1, groups:[], anomalies: [{readyMarker:false,diagnosticStatus:404,handlerMarker:false}, {unavailable:true}] });
+const stableSample={readyMarker:true,diagnosticStatus:503,handlerMarker:true},unstableSample={readyMarker:false,diagnosticStatus:404,handlerMarker:false};
+let rounds=0,waits=0;
+assert.equal(await awaitStableHostedProofRouting({sample:async()=>++rounds===1?[unstableSample,stableSample]:[stableSample,stableSample],wait:async()=>{waits++},expectedCount:2}),true);
+assert.equal(rounds,2);assert.equal(waits,1);
+rounds=0;waits=0;
+assert.equal(await awaitStableHostedProofRouting({sample:async()=>{rounds++;return [unstableSample]},wait:async()=>{waits++},expectedCount:1,maxRounds:3}),false);
+assert.equal(rounds,3);assert.equal(waits,2);
+assert.equal(await awaitStableHostedProofRouting({sample:async()=>[stableSample],wait:async()=>{},expectedCount:2,maxRounds:1}),false);
+await assert.rejects(()=>awaitStableHostedProofRouting({sample:async()=>[],maxRounds:9}),/invalid routing observation bounds/);
 assert(calls.every(([url, method]) => (url === 'https://fixture.invalid' && method === 'GET') || (url === 'https://fixture.invalid/diagnostic-nonjson' && method === 'POST')));
 assert(routing.every(sample=>sample.diagnosticRayPresent&&!sample.readyRayPresent));
 assert(routing.every(sample=>sample.readyRayGroup===null&&sample.diagnosticRayGroup===0));

@@ -32,6 +32,13 @@ export function assertHostedProofCleanup(value) {
   if (value !== true) throw Error('synthetic cleanup was not confirmed');
 }
 
+// Cleanup can instantiate owners after a failed prepare; those constructors
+// are not evidence that the prepare reached an owner.
+export function hostedPreparePhases(events) {
+  const allowed=new Set(['start','complete','reserve','provision','provision_primary','provision_other','activate_primary','activate_other','login','seed','custody','holds','client_writer','recovery']);
+  return events.flatMap(({source})=>source?.event==='proof_failure'&&source?.stage==='/prepare'?['failure']:['proof_prepare','proof_prepare_checkpoint'].includes(source?.event)&&allowed.has(source?.phase)?[source.phase]:['proof_owner_provision','proof_owner_constructor'].includes(source?.event)&&['primary','other','unknown'].includes(source?.owner)&&['enter','complete','failure'].includes(source?.phase)&&(source.event!=='proof_owner_constructor'||source.mode==='prepare')?[`owner_${source.owner}_${source.event==='proof_owner_constructor'?'constructor_':''}${source.phase}`]:[]);
+}
+
 // These fixture endpoints are read-only; never repeat an uncertain prepare.
 export async function probeHostedProofRouting(base, token, { fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), count = 3, intervalMs = 1000 } = {}) {
   if(!Number.isInteger(count)||count<1||count>64||!Number.isInteger(intervalMs)||intervalMs<0||intervalMs>3000)throw Error('invalid routing probe bounds');
@@ -56,6 +63,18 @@ export function summarizeHostedProofRouting(samples) {
     if(sample.readyMarker&&sample.diagnosticStatus===503&&sample.handlerMarker)counts.expected++;else{counts.unexpected++;anomalies.push(sample);}
   }
   return {...counts,groups:[...groups.values()].sort((a,b)=>a.group-b.group),anomalies};
+}
+
+// This waits only on read-only probes. It never retries a preparation.
+export async function awaitStableHostedProofRouting({sample,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),onRound=()=>{},maxRounds=8,expectedCount=16}={}) {
+  if(typeof sample!=='function'||!Number.isInteger(maxRounds)||maxRounds<1||maxRounds>8||!Number.isInteger(expectedCount)||expectedCount<1||expectedCount>64)throw Error('invalid routing observation bounds');
+  for(let round=0;round<maxRounds;round++){
+    const counts=summarizeHostedProofRouting(await sample());
+    onRound({round,...counts});
+    if(counts.expected===expectedCount&&counts.unexpected===0&&counts.unavailable===0)return true;
+    if(round+1<maxRounds)await wait(5000);
+  }
+  return false;
 }
 
 // Wrangler can delete the service and then fail an unrelated KV inventory
