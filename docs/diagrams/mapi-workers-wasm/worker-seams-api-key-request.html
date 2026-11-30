@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MaPi · API-key request</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --paper: #f5f5f5;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --rule: #bfc0c0;
+      --subtle: #dde0e5;
+      --accent: #a34725;
+      --accent-border: #eb6c36;
+      --accent-tint: #fceee7;
+      --link: #2e5aa8;
+      --sans: "Geist", system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, monospace;
+      --serif: "Instrument Serif", Georgia, serif;
+    }
+    body { margin: 0; padding: 28px 24px; color: var(--ink); background: var(--paper); font: 400 14px/1.5 var(--sans); }
+    main { max-width: 1328px; margin: auto; }
+    header, .phase-heading, figcaption, footer { margin-inline: 20px; }
+    header { padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+    h1 { margin: 3px 0 8px; font: 400 42px/1.05 var(--serif); }
+    h2 { margin: 0 0 4px; font: 400 30px/1.1 var(--serif); }
+    p { margin: 0; }
+    header p, .phase-heading p, figcaption, footer { color: var(--muted); }
+    .kicker { font: 500 11px var(--mono); letter-spacing: .13em; text-transform: uppercase; }
+    a { color: var(--link); text-underline-offset: .15em; }
+    nav { display: flex; flex-wrap: wrap; gap: 5px 18px; margin-top: 9px; font-size: 13px; }
+    section { margin-top: 24px; }
+    .phase-heading p, figcaption p { max-width: 92ch; }
+    figure { margin: 0; }
+    .diagram-scroll { width: 100%; overflow-x: auto; }
+    .diagram-scroll:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    svg { display: block; width: 100%; height: auto; min-width: 1280px; }
+    svg text { fill: var(--ink); dominant-baseline: auto; }
+    .actor { fill: #fff; stroke: var(--rule); }
+    .actor-focal { fill: var(--accent-tint); stroke: var(--accent-border); }
+    .actor-name { font: 600 15px var(--sans); }
+    .actor-role { fill: var(--muted); font: 500 10px var(--mono); }
+    .lifeline { stroke: #99a3b4; stroke-width: 1; stroke-dasharray: 3 4; }
+    .active { fill: #e4e8ee; stroke: var(--muted); stroke-width: .8; }
+    .message { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+    .request { stroke: var(--link); }
+    .reply { stroke-dasharray: 5 4; }
+    .label-mask { fill: var(--paper); }
+    .message-title { font: 600 12px var(--sans); }
+    .message-fields { fill: var(--muted); font: 400 10px var(--mono); }
+    .binding-title { fill: var(--link); font: 600 11px var(--mono); }
+    .fragment { fill: #eef0f3; stroke: #aeb7c2; }
+    .fragment-tab { fill: var(--paper); stroke: #aeb7c2; }
+    .fragment-rule { stroke: #aeb7c2; stroke-dasharray: 4 3; }
+    .fragment-tag, .guard { fill: var(--muted); font: 600 10px var(--mono); }
+    .local-step { font: 500 12px var(--sans); }
+    figcaption { font-size: 13px; }
+    figcaption > p + p { margin-top: 6px; }
+    details { margin-top: 8px; }
+    summary { width: fit-content; cursor: pointer; color: var(--link); }
+    details ol { margin: 8px 0 0; padding-left: 24px; }
+    details li { max-width: 92ch; margin-bottom: 4px; }
+    footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12px; }
+    .scroll-hint { display: none; margin-top: 6px; font-size: 12px; }
+
+    @media (max-width: 1327px) { .scroll-hint { display: block; } }
+    @media (max-width: 700px) {
+      body { padding: 20px 12px; }
+      header, .phase-heading, figcaption, footer { margin-inline: 8px; }
+      h1 { font-size: 36px; }
+    }
+    @media print {
+      body { padding: 0; }
+      .diagram-scroll { overflow-x: visible; }
+      svg { min-width: 0; }
+      .scroll-hint, nav, details { display: none; }
+      figure { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">Target architecture · Request sequence</p>
+    <h1>API-key request</h1>
+    <p>The baseline request path with MaPi enforcing key scopes and route permissions.</p>
+    <nav aria-label="MaPi Worker diagrams">
+      <a href="worker-seams.html">Worker architecture</a>
+      <a href="worker-seams.html#binding-contracts">Binding contracts</a>
+      <a href="worker-seams-oidc-login.html">OIDC login</a>
+    </nav>
+    <p class="scroll-hint">Scroll the diagrams horizontally, or open the text traces below them.</p>
+  </header>
+
+  <section id="api-key-flow" aria-labelledby="api-key-flow-heading">
+    <div class="phase-heading">
+      <h2 id="api-key-flow-heading">Verify the key and authorize the action</h2>
+      <p>The machine client presents the key to MaPi ingress. The adapter resolves the requested action and resource from the tenant’s route.</p>
+    </div>
+    <figure aria-labelledby="api-key-flow-heading">
+      <div class="diagram-scroll" tabindex="0" role="region" aria-label="Verify the key and authorize the action sequence, horizontally scrollable">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="api-key-flow-title api-key-flow-desc">
+          <title id="api-key-flow-title">Verify the key and authorize the action</title>
+          <desc id="api-key-flow-desc">The machine client presents the key to MaPi ingress. The adapter resolves the requested action and resource from the tenant’s route.</desc>
+          <defs>
+            <marker id="api-key-flow-request" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#2e5aa8"/></marker>
+            <marker id="api-key-flow-reply" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+          </defs>
+          <rect width="1280" height="720" fill="#f5f5f5"/>
+          <rect class="fragment" x="616" y="316" width="560" height="256" rx="4"/>
+          <path class="lifeline" d="M124 72V700"/>
+          <path class="lifeline" d="M380 72V700"/>
+          <path class="lifeline" d="M636 72V700"/>
+          <path class="lifeline" d="M892 72V700"/>
+          <path class="lifeline" d="M1148 72V700"/>
+          <rect class="active" x="376" y="124" width="8" height="552" rx="1"/>
+          <rect class="active" x="632" y="180" width="8" height="440" rx="1"/>
+          <rect class="active" x="888" y="236" width="8" height="56" rx="1"/>
+          <rect class="active" x="1144" y="400" width="8" height="56" rx="1"/>
+          <path class="message request" data-from="machine" data-to="edge" d="M128 124H376" marker-end="url(#api-key-flow-request)"/>
+          <path class="message request" data-from="edge" data-to="api" d="M384 180H632" marker-end="url(#api-key-flow-request)"/>
+          <path class="message request" data-from="api" data-to="key" d="M640 236H888" marker-end="url(#api-key-flow-request)"/>
+          <path class="message reply" data-from="key" data-to="api" d="M888 292H640" marker-end="url(#api-key-flow-reply)"/>
+          <path class="message request" data-from="api" data-to="auth" d="M640 400H1144" marker-end="url(#api-key-flow-request)"/>
+          <path class="message reply" data-from="auth" data-to="api" d="M1144 456H640" marker-end="url(#api-key-flow-reply)"/>
+          <path class="message reply" data-from="api" data-to="edge" d="M632 620H384" marker-end="url(#api-key-flow-reply)"/>
+          <path class="message reply" data-from="edge" data-to="machine" d="M376 676H128" marker-end="url(#api-key-flow-reply)"/>
+          <rect class="fragment-tab" x="616" y="316" width="44" height="18" rx="2"/>
+          <text class="fragment-tag" x="638" y="329" text-anchor="middle">ALT</text>
+          <text class="guard" x="652" y="348">[valid key]</text>
+          <path class="fragment-rule" d="M624 508H1168"/>
+          <text class="guard" x="652" y="530">[invalid key or verifier unavailable]</text>
+          <text class="local-step" x="652" y="482">Run handler on allow and matching scope.</text>
+          <text class="local-step" x="652" y="498">Reject on other decisions.</text>
+          <text class="local-step" x="652" y="553">MaPi rejects the request.</text>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="136" y="86" width="232" height="30" rx="2"/>
+            <text class="message-title" x="252" y="101">Protected API request</text>
+            <text class="message-fields" x="252" y="113">method, target, presented apiKey</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="392" y="142" width="232" height="30" rx="2"/>
+            <text class="message-title" x="508" y="157">Dispatch · API route</text>
+            <text class="message-fields" x="508" y="169">trusted routed origin + Request</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="660" y="198" width="208" height="30" rx="2"/>
+            <text class="binding-title" x="764" y="213">API_KEY.verifyKey</text>
+            <text class="message-fields" x="764" y="225">tenantId, presented apiKey</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="656" y="242" width="216" height="42" rx="2"/>
+            <text class="message-title" x="764" y="257">Key verification result</text>
+            <text class="message-fields" x="764" y="269">valid: principalId + scopes</text>
+            <text class="message-fields" x="764" y="281">or invalid / unavailable</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="906" y="350" width="228" height="42" rx="2"/>
+            <text class="binding-title" x="1020" y="365">AUTH.check</text>
+            <text class="message-fields" x="1020" y="377">tenantId, principalId, action</text>
+            <text class="message-fields" x="1020" y="389">resource type + ID</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="912" y="418" width="216" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="433">Permission decision</text>
+            <text class="message-fields" x="1020" y="445">allow, deny, or unavailable</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="394" y="582" width="228" height="30" rx="2"/>
+            <text class="message-title" x="508" y="597">API Response</text>
+            <text class="message-fields" x="508" y="609">operation result or rejection</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="166" y="638" width="172" height="30" rx="2"/>
+            <text class="message-title" x="252" y="653">Return API Response</text>
+            <text class="message-fields" x="252" y="665">status, headers, body</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="16" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="124" y="43">Machine client</text>
+            <text class="actor-role" x="124" y="60">API caller</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="272" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="380" y="43">MaPi ingress</text>
+            <text class="actor-role" x="380" y="60">Public Worker</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor actor-focal" x="528" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="636" y="43">MaPi API adapter</text>
+            <text class="actor-role" x="636" y="60">Private Worker</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="784" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="892" y="43">Talos</text>
+            <text class="actor-role" x="892" y="60">API_KEY binding target</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="1040" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="1148" y="43">Keto</text>
+            <text class="actor-role" x="1148" y="60">AUTH binding target</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        <p>MaPi passes the Talos-verified <code>principalId</code> into the Keto check and evaluates the key’s scopes locally. The raw <code>apiKey</code> is used for Talos verification. A protected handler runs only after key verification, a matching scope, and an allow decision.</p>
+        <details>
+          <summary>Read the call trace</summary>
+          <p>MaPi calls Keto after a valid key result. It runs the handler only when Keto allows the action and the key’s scopes cover it. Invalid or unavailable key verification produces a rejection.</p>
+          <ol>
+          <li>Machine client → MaPi ingress. <strong>Protected API request</strong> · method, target, presented apiKey</li>
+          <li>MaPi ingress → MaPi API adapter. <strong>Dispatch · API route</strong> · trusted routed origin + Request</li>
+          <li>MaPi API adapter → Talos. <strong>API_KEY.verifyKey</strong> · tenantId, presented apiKey</li>
+          <li>Talos → MaPi API adapter. <strong>Key verification result</strong> · valid: principalId + scopes · or invalid / unavailable</li>
+          <li>MaPi API adapter → Keto. <strong>AUTH.check</strong> · tenantId, principalId, action · resource type + ID</li>
+          <li>Keto → MaPi API adapter. <strong>Permission decision</strong> · allow, deny, or unavailable</li>
+          <li>MaPi API adapter → MaPi ingress. <strong>API Response</strong> · operation result or rejection</li>
+          <li>MaPi ingress → Machine client. <strong>Return API Response</strong> · status, headers, body</li>
+          </ol>
+        </details>
+      </figcaption>
+    </figure>
+  </section>
+
+  <footer>
+    <p>Solid blue arrows show calls. Dashed arrows show replies.</p>
+    <p>Source · the API-key request sequence and Worker call map in MaPi at <code>9847c7d</code>.</p>
+  </footer>
+</main>
+</body>
+</html>
