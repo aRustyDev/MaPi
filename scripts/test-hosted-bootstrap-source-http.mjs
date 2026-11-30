@@ -51,7 +51,15 @@ async function sourceEvents() {
 }
 function sourcePhases(events,attemptId) {
   const names={fixture_source_handler:'handler',fixture_source_lookup:'lookup',fixture_source_rpc:'rpc',fixture_source_method:'method'};
-  return events.flatMap(({source})=>source?.attemptId===attemptId&&Object.hasOwn(names,source.event)&&['enter','complete','failure'].includes(source.phase)?[{checkpoint:`${names[source.event]}_${source.phase}`,...(source.phase==='failure'&&['internal','other','memory-limit','overloaded','reset','timeout'].includes(source.category)?{category:source.category,retryable:typeof source.retryable==='boolean'?source.retryable:null,overloaded:typeof source.overloaded==='boolean'?source.overloaded:null,referencePresent:source.referencePresent===true}:{})}]:[]);
+  return events.flatMap(({source})=>{if(source?.attemptId!==attemptId)return [];const statusFailure=source.event==='fixture_diagnostic_failure'&&source.operation==='status';if(!statusFailure&&(!Object.hasOwn(names,source.event)||!['enter','complete','failure'].includes(source.phase)))return [];const phase=statusFailure?'failure':source.phase,name=statusFailure?'status_rpc':names[source.event];return [{checkpoint:`${name}_${phase}`,...(phase==='failure'&&['internal','other','memory-limit','overloaded','reset','timeout'].includes(source.category)?{category:source.category,retryable:typeof source.retryable==='boolean'?source.retryable:null,overloaded:typeof source.overloaded==='boolean'?source.overloaded:null,referencePresent:source.referencePresent===true}:{})}];});
+}
+async function sourceStatus(outcome) {
+  try{
+    const response=await fetch(`${target}/source-status`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json','cf-access-client-id':'setup','cf-access-client-secret':accessSecret},body:JSON.stringify({projectId:outcome.projectId,kind:outcome.kind,evidence:outcome.evidence,signature:outcome.signature,...(outcome.attemptId?{attemptId:outcome.attemptId}:{})}),signal:AbortSignal.timeout(10000)});
+    if(!response.ok)return {available:false,status:response.status,handlerMarker:response.headers.get('x-proof-handler')==='1'};
+    const snapshot=(await response.json()).diagnostic;if(typeof snapshot?.present!=='boolean'||typeof snapshot?.matches!=='boolean')return {available:false,status:response.status};
+    return {available:true,present:snapshot.present,matches:snapshot.matches};
+  }catch{return {available:false};}
 }
 try {
   deploymentAttempted=true;await deploy(targetPath, targetSecrets); targetDeployed = true; await ready(target);
@@ -102,7 +110,7 @@ try {
       await delay(1000);
     }
     lastStatus = response.status;
-    if (match) { const projectId = JSON.parse(options.body).projectId, metadata=hostedProofResponseMetadata(response); failureContext = { kind: match[1], projectId, attemptId, status: lastStatus, handlerReached: metadata.handlerMarker }; registrationOutcomes.push(failureContext); if(response.status===404&&!metadata.handlerMarker)unmarkedRegistration=response; if(response.status!==200&&(response.status!==503||!metadata.handlerMarker))console.error('Registration response:',JSON.stringify({role:match[1],...metadata})); }
+    if (match) { const {projectId,evidence,signature} = JSON.parse(options.body), metadata=hostedProofResponseMetadata(response); failureContext = { kind: match[1], projectId, evidence, signature, attemptId, status: lastStatus, handlerReached: metadata.handlerMarker }; registrationOutcomes.push(failureContext); if(response.status===404&&!metadata.handlerMarker)unmarkedRegistration=response; if(response.status!==200&&(response.status!==503||!metadata.handlerMarker))console.error('Registration response:',JSON.stringify({role:match[1],...metadata})); }
     else failureContext = null;
     assert.equal(response.headers.get('x-proof-handler'), '1', 'target handler not reached');
     if (drop && response.ok && new URL(url).pathname.endsWith('/register')) { drop = false; throw Error('synthetic lost acknowledgment'); }
@@ -141,7 +149,9 @@ try {
   const replayA = replay('proof_a'), replayB = replay('proof_b'), replaySigA = signEvidence(replayA);
   await assert.rejects(() => replayVerify.verifyReplayHistory(replayChallenge('proof_b'))); assert.equal(lastStatus, 503);
   await assert.rejects(() => replayAdmin.getByName('proof_b').register('caller-only-token', replayB, replaySigA)); assert.equal(lastStatus, 503);await assertRegistrationCategory('signature-or-evidence');
+  if(process.argv.includes('--verify-source-status'))assert.deepEqual(await sourceStatus({projectId:'proof_a',kind:'replay',evidence:replayA,signature:replaySigA}),{available:true,present:false,matches:false});
   assert((await replayAdmin.getByName('proof_a').register('caller-only-token', replayA, replaySigA)).registered);
+  if(process.argv.includes('--verify-source-status'))assert.deepEqual(await sourceStatus({projectId:'proof_a',kind:'replay',evidence:replayA,signature:replaySigA}),{available:true,present:true,matches:true});
   assert((await replayAdmin.getByName('proof_b').register('caller-only-token', replayB, signEvidence(replayB))).registered);
   assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_a'))).sourceComplete);
   assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_b'))).sourceComplete);
@@ -305,8 +315,9 @@ try {
     }
     assert(observed,'synthetic diagnostic fault log not observed');
   }
-  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, diagnosticFaultClassified:true, diagnosticFaultLogVerified:process.argv.includes('--verify-diagnostic-logs'), diagnosticLogSecretMarkersAbsent:process.argv.includes('--verify-diagnostic-logs'), controlledRPCFailure:verifiedRPCFailure, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, nearClockProbe, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
+  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, diagnosticFaultClassified:true, diagnosticFaultLogVerified:process.argv.includes('--verify-diagnostic-logs'), diagnosticLogSecretMarkersAbsent:process.argv.includes('--verify-diagnostic-logs'), controlledRPCFailure:verifiedRPCFailure, sourceStatusVerified:process.argv.includes('--verify-source-status'), concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, nearClockProbe, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
 } catch (error) {
+  if(error?.message==='Bootstrap administration unavailable or operation uncertain'&&((failureContext?.status===503&&failureContext.handlerReached)||(failureContext?.status===404&&!failureContext.handlerReached)))console.error('Read-only source snapshot after uncertain registration:',JSON.stringify({role:failureContext.kind,registrationStatus:failureContext.status,...await sourceStatus(failureContext)}));
   if(unmarkedRegistration){
     try{const headers={authorization:`Bearer ${token}`,'cf-access-client-id':'setup','cf-access-client-secret':accessSecret};console.error('Post-registration read-only clock routing:',JSON.stringify(await observeHostedProofClockRouting(unmarkedRegistration,`${target}/clock`,headers)));}
     catch{console.error('Post-registration read-only clock routing unavailable.');}

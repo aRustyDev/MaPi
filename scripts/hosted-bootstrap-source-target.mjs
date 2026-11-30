@@ -4,7 +4,7 @@ import { handleBootstrapSourceVerification } from '../worker/recovery-bootstrap-
 import { RecoveryBootstrapRPAuthority } from '../worker/recovery-bootstrap-rp-authority.js';
 import { RecoveryRPSessionGate } from '../worker/recovery-rp-session-gate.js';
 import { handleRecoveryControl } from '../worker/recovery-control-http.js';
-import { classifyRegistrationFailure, classifySourceRPCFailure } from './hosted-bootstrap-diagnostics.mjs';
+import { classifyRegistrationFailure, classifySourceRPCFailure, compareSyntheticSourceRow } from './hosted-bootstrap-diagnostics.mjs';
 
 export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
   constructor(ctx, env) {
@@ -28,6 +28,7 @@ export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
     }
   }
   async registrationDiagnostic(attemptId) { if (!/^[a-f0-9]{32}$/.test(attemptId)) return null; return await this.ctx.storage.get(`proof-registration-failure:${attemptId}`) ?? null; }
+  registrationStatus(evidence,signature) { const row=this.ctx.storage.sql.exec('SELECT payload,signature FROM source_evidence WHERE singleton=1').toArray()[0];return compareSyntheticSourceRow(row,evidence,signature); }
   async verificationDiagnostic() { return await this.ctx.storage.get('proof-last-verification-failure') ?? null; }
   async verifySource(kind, request) {
     await this.ctx.storage.delete('proof-last-verification-failure');
@@ -76,17 +77,18 @@ export default {
     if (request.method === 'GET' && url.pathname === '/ready') return new Response(null, { headers: { 'x-proof-ready': '1' } });
     if (request.headers.get('authorization') !== `Bearer ${env.PROOF_TOKEN}` || request.headers.get('cf-access-client-secret') !== env.PROOF_ACCESS_SECRET) return new Response(null, { status: 403 });
     if (url.pathname === '/clock' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') return proofJSON({ serverTime: Date.now() }, { headers: { 'cache-control': 'no-store', 'x-proof-clock': '1' } });
-    if (['/source-diagnostic', '/source-verify-diagnostic', '/diagnostic-fault'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
-      if(url.pathname==='/diagnostic-fault'&&env.MAPI_LOCAL_TEST!=='1')return new Response(null,{status:404});
+    if (['/source-diagnostic', '/source-verify-diagnostic', '/diagnostic-fault', '/source-status'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
+      if(['/diagnostic-fault','/source-status'].includes(url.pathname)&&env.MAPI_LOCAL_TEST!=='1')return new Response(null,{status:404});
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId) || !['client', 'replay'].includes(body.kind)) return new Response(null, { status: 400 });
       const source = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY.getByName(JSON.stringify([body.projectId, body.kind]));
       if (url.pathname === '/source-diagnostic' && !/^[a-f0-9]{32}$/.test(body.attemptId)) return new Response(null, { status: 400 });
+      if (url.pathname === '/source-status' && (!body.evidence||typeof body.evidence!=='object'||Array.isArray(body.evidence)||body.evidence.projectId!==body.projectId||body.evidence.kind!==body.kind||typeof body.signature!=='string')) return new Response(null,{status:400});
       try {
         if(url.pathname==='/diagnostic-fault')throw Error('synthetic internal error');
-        const diagnostic = url.pathname === '/source-diagnostic' ? await source.registrationDiagnostic(body.attemptId) : await source.verificationDiagnostic();
+        const diagnostic = url.pathname === '/source-diagnostic' ? await source.registrationDiagnostic(body.attemptId) : url.pathname==='/source-status'?await source.registrationStatus(body.evidence,body.signature):await source.verificationDiagnostic();
         return proofJSON({ diagnostic }, { headers: { 'cache-control': 'no-store' } });
       } catch(error) {
-        console.error(JSON.stringify({event:'fixture_diagnostic_failure',operation:url.pathname==='/diagnostic-fault'?'synthetic':url.pathname==='/source-diagnostic'?'registration':'verification',category:String(error).includes('internal error')?'internal':'other'}));
+        console.error(JSON.stringify({event:'fixture_diagnostic_failure',operation:url.pathname==='/diagnostic-fault'?'synthetic':url.pathname==='/source-diagnostic'?'registration':url.pathname==='/source-status'?'status':'verification',...(url.pathname==='/source-status'&&/^[a-f0-9]{32}$/.test(body.attemptId)?{attemptId:body.attemptId}:{}),...classifySourceRPCFailure(error)}));
         return new Response(null,{status:500,headers:{'cache-control':'no-store','x-proof-handler':'1'}});
       }
     }

@@ -21,3 +21,9 @@ export function classifySourceRPCFailure(error) {
   const flag=value=>typeof value==='boolean'?value:null;
   return {category,retryable:flag(error?.retryable),overloaded:flag(error?.overloaded),referencePresent:/\breference\s*=/.test(message)};
 }
+
+// A snapshot is diagnostic only: it cannot prove which attempt wrote a row.
+export function compareSyntheticSourceRow(row,evidence,signature) {
+  const present=!!row;
+  return {present,matches:present&&row.payload===JSON.stringify(evidence)&&row.signature===signature};
+}

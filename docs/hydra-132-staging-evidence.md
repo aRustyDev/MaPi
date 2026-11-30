@@ -1330,3 +1330,45 @@ This control does not describe the earlier internal failure. The fixtures use
 simulated Access. Application code does not retry uncertain
 registrations or preparations; the platform may independently retry some
 calls before they reach a Durable Object. Production reopening remains disabled.
+
+### Source-state and profiling follow-up
+
+Two valid synthetic replay registrations returned marked 503s. Both recorded
+an internal RPC error with a reference present and neither exposed a boolean
+`retryable` or `overloaded` flag. No authority method-entry event was observed.
+A new staging-only, read-only source-status check returned a marked 500 after
+each failure, so neither stored outcome was established. For the second
+failure, correlated telemetry recorded an internal RPC error on the status
+read as well. This indicates that both operations encountered an internal
+failure at the authority boundary in that fixture; it does not establish the
+root cause or prove whether the registration committed. Neither uncertain
+registration was repeated.
+
+Four other synthetic fixtures verified the source-status comparison before
+and after a controlled registration. The response exposes only whether a row
+is present and matches the supplied synthetic evidence; it cannot prove which
+attempt wrote a row or make a retry safe. Fourteen successful synthetic
+fixtures completed 1,504 ordinary client and replay renewals in total. Two
+other registration attempts saw unmarked 404s, and one controlled source-state
+read returned a marked 500. All used simulated Access.
+
+Two further read-only connection-comparison fixtures observed 96 expected
+probe pairs in each header mode, with no anomalies in those samples. Other
+fixtures still observed unmarked 404s, including registration attempts after
+sixteen clean preflight responses. This does not establish the 404s' origin or
+prove connection behavior. One disposable Worker was partially created by a
+failed deployment before any preparation; its exact service was deleted and
+its absence verified.
+
+Five preparations completed while their profile requests returned
+`no-recent-executions`. Ten prewarmed preparations produced validated
+allocation profiles but completed successfully, so none captured the memory
+reset. Another preparation returned an internal-error 500 at primary registry
+reservation before profiling began. A later query included registry constructor
+logs about 90 seconds after the failure, during cleanup, despite their old
+preparation-mode label. The collector now excludes events timestamped after
+preparation completion or failure; a local regression covers this case.
+One subsequent hosted preparation verified all twenty controller checkpoints,
+eight owner transitions and six registry transitions with the new boundary.
+Timestamp ordering and missing logs still cannot prove whether a method ran.
+No production clock policy or reopening gate was changed.
