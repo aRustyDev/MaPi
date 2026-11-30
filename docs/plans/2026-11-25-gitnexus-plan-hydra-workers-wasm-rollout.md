@@ -1,6 +1,6 @@
 # MaPi Workers + Wasm implementation plan
 
-The [deployment diagram](../src/diagrams/mapi-workers-wasm/deployment.html) and [Worker call map](../src/diagrams/mapi-workers-wasm/worker-calls.html) describe the target. Start with Hydra alone on an isolated Woven staging deployment. Keep the existing Nextgen login and session authority for the first hosted journey. Use a disposable stock Kratos fixture to repeat the decisive revocation case without requiring a Kratos Worker port.
+The [deployment diagram](../src/diagrams/worker-architecture/deployment.html) and [Worker call map](../src/diagrams/worker-architecture/worker-calls.html) describe the target. Start with Hydra alone on an isolated Woven staging deployment. Keep the existing Nextgen login and session authority for the first hosted journey. Use a disposable stock Kratos fixture to repeat the decisive revocation case without requiring a Kratos Worker port.
 
 **Phase 0 is a one-engineer-week, go/no-go spike.** Both gates must pass. The pinned Hydra Wasm must execute real Postgres transactions on hosted Workers. The refresh/revocation race must pass with deterministic ordering, restart recovery, and grant-scoped cleanup. A failed or unverified gate keeps MaPi’s existing issuer on the MVP path. Phase 0 informs the port decision. The later phases have their own release gates.
 
@@ -8,7 +8,7 @@ The [deployment diagram](../src/diagrams/mapi-workers-wasm/deployment.html) and 
 
 - The existing issuer has completed browser sign-in against an independent RP, rejected authorization-code replay, and demonstrated hosted two-project isolation. The outstanding runtime and conformance work remains the comparison baseline. [Hosted staging evidence](../hosted-staging.md)
 - The current Go/Wasm host is synchronous and has no socket I/O. The earlier local async smoke demonstrated that a Go export can suspend and resume around host calls in workerd. Hosted Hydra, Hyperdrive, and Postgres still need to be exercised together. [WASI host](../../worker/wasi.js#L1)
-- Nextgen currently holds refresh rotation and its commit callback in one transaction. The Hydra split puts OAuth state in Postgres and the proposed MaPi fence in Durable Object SQLite. The spike must establish the release ordering across those stores. [Existing refresh transaction](../../upstream/overlay/apps/api/internal/mapioauth/refresh_token.go#L84) · [Refresh race design](../src/diagrams/mapi-workers-wasm/refresh-revocation-race.html)
+- Nextgen currently holds refresh rotation and its commit callback in one transaction. The Hydra split puts OAuth state in Postgres and the proposed MaPi fence in Durable Object SQLite. The spike must establish the release ordering across those stores. [Existing refresh transaction](../../upstream/overlay/apps/api/internal/mapioauth/refresh_token.go#L84) · [Refresh race design](../src/diagrams/oidc-and-sessions/refresh-revocation-race.html)
 
 ## Phase 0 · Hydra-only spike
 
@@ -27,7 +27,7 @@ The [deployment diagram](../src/diagrams/mapi-workers-wasm/deployment.html) and 
 
 ### Gate 2 · Order refresh release against session revocation
 
-Follow the [refresh race sequence](../src/diagrams/mapi-workers-wasm/refresh-revocation-race.html) and [state ownership](../src/diagrams/mapi-workers-wasm/kratos-session-revocation.html).
+Follow the [refresh race sequence](../src/diagrams/oidc-and-sessions/refresh-revocation-race.html) and [state ownership](../src/diagrams/oidc-and-sessions/kratos-session-revocation.html).
 
 1. **Admit the mint.** After Hydra validates the client and resolves the grant, MaPi verifies the bound session. The per-session Durable Object checks its open fence and registers a unique attempt at the current epoch. Derive the tenant, issuer, and session from verified grant metadata.
 2. **Mint in Postgres.** Rotate the grant and write the attempt receipt in the same transaction. A rolled-back rotation leaves no committed receipt. Buffer the complete token response and keep raw token material out of durable job state and logs.
@@ -74,13 +74,13 @@ Port Kratos behind the session interface. Adapt the official Zitadel login and t
 
 Put Keto behind the permission adapter, add scoped administration, and implement signed webhook ingress with an idempotent private Queue consumer. Preserve the adapter boundary for OpenFGA or SpiceDB.
 
-**Exit gate** includes tenant isolation, delegated authorization and revocation, CSRF protection for cookie-authenticated writes, and webhook replay/redelivery. [Worker call map](../src/diagrams/mapi-workers-wasm/worker-calls.html)
+**Exit gate** includes tenant isolation, delegated authorization and revocation, CSRF protection for cookie-authenticated writes, and webhook replay/redelivery. [Worker call map](../src/diagrams/worker-architecture/worker-calls.html)
 
 ## Phase 4 · Talos and optional Oathkeeper
 
 Add API key creation and verification using the selected Talos storage edition. Enable Oathkeeper on selected protected routes for API keys and Admin. The baseline uses zero Upstash bindings and zero Workers VPC Networks. Add scoped VPC Services when a fixed private origin is introduced.
 
-**Exit gate** is equivalent allow/deny behavior with IAP on and off. A denied or unavailable IAP decision stops dispatch on enabled routes. Keep the OAuth and webhook entrypoints on their protocol-specific verification paths. [Deployment diagram](../src/diagrams/mapi-workers-wasm/deployment.html) · [Talos storage editions](https://github.com/ory/talos)
+**Exit gate** is equivalent allow/deny behavior with IAP on and off. A denied or unavailable IAP decision stops dispatch on enabled routes. Keep the OAuth and webhook entrypoints on their protocol-specific verification paths. [Deployment diagram](../src/diagrams/worker-architecture/deployment.html) · [Talos storage editions](https://github.com/ory/talos)
 
 <details>
 <summary>Implementation context and source provenance</summary>

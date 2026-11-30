@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MaPi · API key request</title>
+  <title>MaPi · Admin API call</title>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -113,30 +113,30 @@
 <main>
   <header>
     <p class="kicker">Request sequence · target deployment</p>
-    <h1 id="diagram-heading">API key request</h1>
+    <h1 id="diagram-heading">Admin API call</h1>
     <nav class="page-nav" aria-label="MaPi deployment diagrams">
-      <a href="deployment.html">Deployment</a>
-      <a href="worker-calls.html">Worker calls</a>
-      <a href="oidc-login.html">OIDC login</a>
-      <a href="api-key-request.html" aria-current="page">API keys</a>
-      <a href="admin-api.html">Admin API</a>
+      <a href="../worker-architecture/deployment.html">Deployment</a>
+      <a href="../worker-architecture/worker-calls.html">Worker calls</a>
+      <a href="../oidc-and-sessions/oidc-login.html">OIDC login</a>
+      <a href="api-key-request.html">API keys</a>
+      <a href="admin-api.html" aria-current="page">Admin API</a>
       <a href="inbound-webhook.html">Webhooks</a>
-      <a href="token-refresh.html">Refresh</a>
-      <a href="refresh-revocation-race.html">Refresh race</a>
-      <a href="oidc-logout.html">Logout</a>
-      <a href="kratos-session-revocation.html">Session revocation</a>
-      <a href="oauth-token-revocation.html">Token revocation</a>
+      <a href="../oidc-and-sessions/token-refresh.html">Refresh</a>
+      <a href="../oidc-and-sessions/refresh-revocation-race.html">Refresh race</a>
+      <a href="../oidc-and-sessions/oidc-logout.html">Logout</a>
+      <a href="../oidc-and-sessions/kratos-session-revocation.html">Session revocation</a>
+      <a href="../oidc-and-sessions/oauth-token-revocation.html">Token revocation</a>
     </nav>
   </header>
-    <figure class="request-figure" id="mapi-flow-api-key">
-      <div class="diagram-container" tabindex="0" aria-label="API key request sequence">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 654" role="img" aria-labelledby="mapi-flow-api-key-title mapi-flow-api-key-desc">
-        <title id="mapi-flow-api-key-title">API key request</title>
-        <desc id="mapi-flow-api-key-desc">The request is authenticated by Talos and authorized by MaPi with Keto in either mode; Oathkeeper optionally makes the pre-dispatch decision using MaPi check-only APIs.</desc>
+    <figure class="request-figure" id="mapi-flow-admin">
+      <div class="diagram-container" tabindex="0" aria-label="Admin API call sequence">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 654" role="img" aria-labelledby="mapi-flow-admin-title mapi-flow-admin-desc">
+        <title id="mapi-flow-admin-title">Admin API call</title>
+        <desc id="mapi-flow-admin-desc">Kratos or Hydra verifies the operator credential; MaPi authorizes the Admin API operation with Keto, with optional Oathkeeper gating at ingress.</desc>
         <defs>
-        <marker id="mapi-flow-api-key-call" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
-        <marker id="mapi-flow-api-key-ok" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#b24a21"/></marker>
-        <marker id="mapi-flow-api-key-async" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L7 4L0 8" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
+        <marker id="mapi-flow-admin-call" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+        <marker id="mapi-flow-admin-ok" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#b24a21"/></marker>
+        <marker id="mapi-flow-admin-async" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L7 4L0 8" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
         </defs>
         <rect width="1280" height="654" fill="#f5f5f5"/>
         <rect class="seq-fragment" x="352" y="152" width="824" height="400" rx="4"/>
@@ -147,7 +147,7 @@
         <path class="seq-lifeline" d="M892 68V642"/>
         <path class="seq-lifeline" d="M1148 68V642"/>
         <rect class="seq-active" x="632" y="208" width="8" height="136" rx="1"/>
-        <rect class="seq-active" x="888" y="240" width="8" height="72" rx="1"/>
+        <rect class="seq-active" x="888" y="272" width="8" height="40" rx="1"/>
         <rect class="seq-active" x="888" y="464" width="8" height="72" rx="1"/>
         <rect class="seq-tab" x="360" y="152" width="38" height="17" rx="2"/>
         <text class="tag" x="369" y="164">ALT</text>
@@ -155,45 +155,45 @@
         <text class="seq-guard" x="367" y="181">[IAP ON · dispatch after allow]</text>
         <rect class="label-bg" x="363" y="421" width="255.0" height="15" rx="0"/>
         <text class="seq-guard" x="367" y="432">[IAP OFF · MaPi verifies and authorizes]</text>
-        <path class="seq-arrow seq-call" d="M124 112H380" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="185.5" y="91" width="133.0" height="15" rx="0"/>
-        <text class="seq-message" x="252" y="102" text-anchor="middle">API request with key</text>
-        <path class="seq-arrow seq-call" d="M380 208H636" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="435.4" y="187" width="145.1" height="15" rx="0"/>
-        <text class="seq-message" x="508" y="198" text-anchor="middle">Request route decision</text>
-        <path class="seq-arrow seq-call" d="M636 240H892" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="697.5" y="219" width="133.0" height="15" rx="0"/>
-        <text class="seq-message" x="764" y="230" text-anchor="middle">Check key and action</text>
-        <path class="seq-arrow seq-call" d="M892 272H1148" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="920.2" y="251" width="199.5" height="15" rx="0"/>
-        <text class="seq-message" x="1020" y="262" text-anchor="middle">Talos: verify key and principal</text>
-        <path class="seq-arrow seq-call" d="M892 304H1148" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="920.2" y="283" width="199.5" height="15" rx="0"/>
-        <text class="seq-message" x="1020" y="294" text-anchor="middle">Keto: check resource permission</text>
-        <path class="seq-arrow seq-return" d="M636 336H380" marker-end="url(#mapi-flow-api-key-call)"/>
+        <path class="seq-arrow seq-call" d="M124 112H380" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="158.3" y="91" width="187.4" height="15" rx="0"/>
+        <text class="seq-message" x="252" y="102" text-anchor="middle">Admin request with credential</text>
+        <path class="seq-arrow seq-call" d="M380 208H636" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="417.3" y="187" width="181.4" height="15" rx="0"/>
+        <text class="seq-message" x="508" y="198" text-anchor="middle">Request admin route decision</text>
+        <path class="seq-arrow seq-call" d="M636 240H1148" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="646.1" y="219" width="235.8" height="15" rx="0"/>
+        <text class="seq-message" x="764" y="230" text-anchor="middle">Kratos session or Hydra introspection</text>
+        <path class="seq-arrow seq-call" d="M636 272H892" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="673.3" y="251" width="181.4" height="15" rx="0"/>
+        <text class="seq-message" x="764" y="262" text-anchor="middle">Check admin action and scope</text>
+        <path class="seq-arrow seq-call" d="M892 304H1148" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="923.2" y="283" width="193.5" height="15" rx="0"/>
+        <text class="seq-message" x="1020" y="294" text-anchor="middle">Keto: check admin relationship</text>
+        <path class="seq-arrow seq-return" d="M636 336H380" marker-end="url(#mapi-flow-admin-call)"/>
         <rect class="label-bg" x="441.5" y="315" width="133.0" height="15" rx="0"/>
         <text class="seq-message" x="508" y="326" text-anchor="middle">Return allow or deny</text>
-        <path class="seq-arrow seq-call" d="M380 368H892" marker-end="url(#mapi-flow-api-key-call)"/>
+        <path class="seq-arrow seq-call" d="M380 368H892" marker-end="url(#mapi-flow-admin-call)"/>
         <rect class="label-bg" x="426.4" y="347" width="163.2" height="15" rx="0"/>
         <text class="seq-message" x="508" y="358" text-anchor="middle">Dispatch only after allow</text>
-        <path class="seq-arrow seq-call" d="M380 464H892" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="432.4" y="443" width="151.2" height="15" rx="0"/>
-        <text class="seq-message" x="508" y="454" text-anchor="middle">Dispatch to private API</text>
-        <path class="seq-arrow seq-call" d="M892 496H1148" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="920.2" y="475" width="199.5" height="15" rx="0"/>
-        <text class="seq-message" x="1020" y="486" text-anchor="middle">Talos: verify key and principal</text>
-        <path class="seq-arrow seq-call" d="M892 528H1148" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="920.2" y="507" width="199.5" height="15" rx="0"/>
-        <text class="seq-message" x="1020" y="518" text-anchor="middle">Keto: check resource permission</text>
-        <path class="seq-arrow seq-return" d="M892 592H380" marker-end="url(#mapi-flow-api-key-call)"/>
-        <rect class="label-bg" x="673.3" y="571" width="181.4" height="15" rx="0"/>
-        <text class="seq-message" x="764" y="582" text-anchor="middle">Enforce scope; return result</text>
-        <path class="seq-arrow seq-ok" d="M380 624H124" marker-end="url(#mapi-flow-api-key-ok)"/>
-        <rect class="label-bg" x="188.5" y="603" width="127.0" height="15" rx="0"/>
-        <text class="seq-message seq-message-ok" x="252" y="614" text-anchor="middle">Return API response</text>
+        <path class="seq-arrow seq-call" d="M380 464H892" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="414.3" y="443" width="187.4" height="15" rx="0"/>
+        <text class="seq-message" x="508" y="454" text-anchor="middle">Dispatch to private Admin API</text>
+        <path class="seq-arrow seq-call" d="M892 496H1148" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="902.1" y="475" width="235.8" height="15" rx="0"/>
+        <text class="seq-message" x="1020" y="486" text-anchor="middle">Kratos session or Hydra introspection</text>
+        <path class="seq-arrow seq-call" d="M892 528H1148" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="923.2" y="507" width="193.5" height="15" rx="0"/>
+        <text class="seq-message" x="1020" y="518" text-anchor="middle">Keto: check admin relationship</text>
+        <path class="seq-arrow seq-return" d="M892 592H380" marker-end="url(#mapi-flow-admin-call)"/>
+        <rect class="label-bg" x="670.3" y="571" width="187.4" height="15" rx="0"/>
+        <text class="seq-message" x="764" y="582" text-anchor="middle">Enforce scope; audit mutation</text>
+        <path class="seq-arrow seq-ok" d="M380 624H124" marker-end="url(#mapi-flow-admin-ok)"/>
+        <rect class="label-bg" x="170.4" y="603" width="163.2" height="15" rx="0"/>
+        <text class="seq-message seq-message-ok" x="252" y="614" text-anchor="middle">Return Admin API response</text>
         <rect class="box" x="20" y="16" width="208" height="52" rx="0"/>
-        <text class="name" x="124" y="38" text-anchor="middle">Machine client</text>
-        <text class="detail" x="124" y="56" text-anchor="middle">Presents API key</text>
+        <text class="name" x="124" y="38" text-anchor="middle">Operator</text>
+        <text class="detail" x="124" y="56" text-anchor="middle">Console session or operator token</text>
         <rect class="box" x="276" y="16" width="208" height="52" rx="0"/>
         <text class="name" x="380" y="38" text-anchor="middle">MaPi ingress</text>
         <text class="detail" x="380" y="56" text-anchor="middle">Public Worker</text>
@@ -201,15 +201,15 @@
         <text class="name" x="636" y="38" text-anchor="middle">Oathkeeper</text>
         <text class="detail" x="636" y="56" text-anchor="middle">Private Decision API</text>
         <rect class="box" x="788" y="16" width="208" height="52" rx="0"/>
-        <text class="name" x="892" y="38" text-anchor="middle">MaPi API</text>
+        <text class="name" x="892" y="38" text-anchor="middle">MaPi Admin API</text>
         <text class="detail" x="892" y="56" text-anchor="middle">Check and dispatch entrypoints</text>
         <rect class="box" x="1044" y="16" width="208" height="52" rx="0"/>
-        <text class="name" x="1148" y="38" text-anchor="middle">Talos / Keto</text>
-        <text class="detail" x="1148" y="56" text-anchor="middle">Separate API key and policy Workers</text>
+        <text class="name" x="1148" y="38" text-anchor="middle">Kratos / Hydra / Keto</text>
+        <text class="detail" x="1148" y="56" text-anchor="middle">Identity, token and policy Workers</text>
         </svg>
       </div>
       <figcaption>
-        <p>MaPi checks key scope and tenant scope in either mode. A failed credential or policy decision ends the request before the operation runs. Replies from the credential and policy Workers are implicit.</p>
+        <p>The private Admin API checks operation and tenant scope in both modes. Cookie-authenticated writes also require CSRF protection. MaPi performs the session-bound token check even when Oathkeeper provides the first decision.</p>
       </figcaption>
     </figure>
     <p class="journey-note">On protected routes, MaPi accepts IAP decisions only through a private binding and only for the original tenant, credential, action and resource. Denial or an unavailable decision blocks dispatch.</p>
