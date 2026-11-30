@@ -12,10 +12,11 @@ Use mdBook and Just to build the book or preview it from the repository root. [B
 
 ```sh
 just docs build
+just docs check
 just docs serve
 ```
 
-The build writes to `docs/book/`. The preview serves it at `http://localhost:3000`.
+The build writes to `docs/book/`. The link check uses Python 3 to verify paths and anchors in the rendered book. The preview serves it at `http://localhost:3000`.
 
 ## Run locally
 
