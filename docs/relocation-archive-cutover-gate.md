@@ -1,5 +1,7 @@
 # Relocation cutover: new commits blocked pending archive authority
 
+[Project relocation and writer handoff state machine](src/diagrams/project-storage/mapi-project-relocation-state-machine.html) shows write authority, the archive gate, and retry after a lost acknowledgement.
+
 Status: **real cutover is not authorized or safe to perform on the current code**. The direct registry RPC now rejects every new cutover until an independent archive authority is implemented. Already-committed moves can still resume forward recovery. This is a local code change, not a hosted test or an independent recovery proof. It does not change any existing Woven deployment or establish that one is protected.
 
 `RelocationCoordinator.advance` in `worker/relocation-coordinator.js` proceeds from completed `verifyRelocationHistory` and `reconcileRelocation` to `ProjectRegistry.commitRelocation`, which now rejects new cutovers unconditionally. Its private RPC is gated by `MAPI_RELOCATION_ENABLED` and `MAPI_RELOCATION_CONTROL_TOKEN`; source fencing additionally requires the operator assertion `MAPI_FENCE_WRITERS_DRAINED`. These settings are not proof of an archive or independent custody. Starting a move can still freeze a source and interrupt project traffic; do not enable these controls on the real singleton.

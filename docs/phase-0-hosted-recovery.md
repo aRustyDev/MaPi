@@ -1,5 +1,7 @@
 # Isolated hosted recovery rehearsal
 
+[Point-in-time recovery swimlane](src/diagrams/project-storage/mapi-point-in-time-recovery-swimlane.html) shows the hosted rehearsal and labels the local proofs and planned per-project steps.
+
 Source archive: MaPi `12555ef02d60d5ee76f328319dc988db75fc6833`, pinned Nextgen `b0b74cd4a198428ea9b82910c217259ffc62b65c`. Scripts in `scripts/phase0-{config,instrument,hosted-recovery}.mjs` and `scripts/phase0-timed-recovery.sh` are test-only; `phase0-instrument.patch` records the deployed temporary diff. The instrumentation adds an operator-authenticated endpoint that mints/exchanges a synthetic handoff and counts users and events; it is neither part of the clean baseline nor suitable for normal deployment. It is gated by the operator secret and a dedicated variable. Use a new Worker name and isolated namespaces only. Never run this against existing deployments. Its local state file contains credentials, cookies and a bookmark; do not publish it.
 
 In a clean checkout, after `npm ci`, `npm run build`, `npm run baseline`, copying the Phase 0 scripts as described in the [baseline](phase-0-baseline.md), and selecting an authenticated account, choose two new Worker names. Use the account's workers.dev subdomain. Check each name before deploying; an API error `10007` saying that Worker does not exist establishes absence for the selected account. An authentication, network or other error does not. If either exists, choose another name.

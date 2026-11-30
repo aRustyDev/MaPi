@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MaPi · Point-in-time recovery</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      --paper: #f5f5f5;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --rule: #bfc0c0;
+      --link: #2e5aa8;
+      --accent: #eb6c36;
+      --accent-ink: #883b21;
+      --accent-tint: #fceee7;
+      --sans: "Geist", system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, monospace;
+      --serif: "Instrument Serif", Georgia, serif;
+    }
+    body { margin: 0; padding: 28px 24px; background: var(--paper); color: var(--ink); font: 400 14px/1.5 var(--sans); }
+    main { max-width: 1328px; margin: auto; }
+    header, .section-heading, figcaption, footer, .scroll-hint { margin-inline: 20px; }
+    header { padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+    h1 { margin: 4px 0 7px; font: 400 clamp(36px, 4vw, 46px)/1.05 var(--serif); }
+    h2 { margin: 0 0 6px; font: 400 30px/1.1 var(--serif); }
+    p { margin: 0; }
+    header p, .section-heading p, figcaption, footer { color: var(--muted); }
+    .deck, .section-heading p, figcaption p { max-width: 96ch; }
+    .kicker { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+    section { margin-top: 24px; }
+    #target-diagram { padding-top: 16px; border-top: 1px solid var(--rule); }
+    a, summary { color: var(--link); text-underline-offset: .15em; }
+    nav { display: flex; flex-wrap: wrap; gap: 5px 18px; margin-top: 9px; font-size: 13px; }
+    code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+    figure { margin: 0; }
+    .diagram-scroll { width: 100%; overflow-x: auto; }
+    .diagram-scroll:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    svg { display: block; width: 100%; height: auto; min-width: 1280px; }
+    svg text { fill: var(--ink); font-family: var(--sans); }
+    .lane-background { fill: #eceff4; }
+    .lane-divider { stroke: #cbd0da; stroke-width: 1; }
+    .lane-label { fill: var(--muted); font: 500 11px var(--mono); letter-spacing: .025em; }
+    .stage-label { font: 600 14px var(--sans); }
+    .edge { fill: none; stroke: var(--muted); stroke-width: 1.45; }
+    .edge.proposed { stroke-dasharray: 5 4; }
+    .step rect { fill: #fff; stroke: var(--rule); }
+    .step.planned rect { fill: #edf0f5; stroke: #aeb7c5; stroke-dasharray: 4 3; }
+    .step.focal rect { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+    .step-title { font: 600 13px var(--sans); }
+    .step-detail { fill: var(--muted); font: 400 11px var(--sans); }
+    .evidence { fill: var(--link); font: 600 9.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; }
+    .planned .evidence { fill: var(--muted); }
+    .focal .evidence { fill: var(--accent-ink); }
+    .scroll-hint { display: none; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    figcaption { font-size: 13px; }
+    figcaption p + p { margin-top: 6px; }
+    details { margin-top: 8px; }
+    summary { width: fit-content; cursor: pointer; }
+    details ol { margin: 6px 0 0; padding-left: 23px; }
+    details li { margin-bottom: 4px; }
+    footer { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; }
+    @media (max-width: 1327px) { .scroll-hint { display: block; } }
+    @media (max-width: 700px) {
+      body { padding: 18px 12px; }
+      header, .section-heading, figcaption, footer, .scroll-hint { margin-inline: 8px; }
+    }
+    @media print {
+      body { padding: 0; }
+      .diagram-scroll { overflow-x: visible; }
+      svg { min-width: 0; }
+      nav, .scroll-hint, details { display: none; }
+      figure { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">MaPi · Operations swimlanes</p>
+    <h1>Point-in-time recovery</h1>
+    <p class="deck">Follow who holds traffic, restores the bookmark, reconciles the recovery epoch, invalidates restored credentials, and authorizes reopening.</p>
+    <nav aria-label="Recovery swimlanes">
+      <a href="#hosted-diagram">Hosted rehearsal</a>
+      <a href="#target-diagram">Per-project recovery</a>
+    </nav>
+  </header>
+  <p class="scroll-hint">Scroll the swimlanes horizontally or open their text traces.</p>
+
+  <section id="hosted-diagram" aria-labelledby="hosted-diagram-heading">
+    <div class="section-heading">
+      <h2 id="hosted-diagram-heading">Hosted rehearsal · one synthetic project</h2>
+      <p>Every step shown here ran on a dedicated Cloudflare Worker with an isolated Durable Object namespace.</p>
+    </div>
+    <figure aria-labelledby="hosted-diagram-heading">
+      <div class="diagram-scroll" tabindex="0" role="region" aria-label="Isolated hosted rehearsal swimlane">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 476" role="img" aria-labelledby="hosted-title hosted-desc">
+          <title id="hosted-title">Isolated hosted rehearsal</title>
+          <desc id="hosted-desc">The operator closes traffic and requests a Cloudflare bookmark restore, the project owner atomically invalidates restored credentials and records the new epoch, then the operator verifies readiness and reopens traffic.</desc>
+          <defs>
+            <marker id="hosted-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+          </defs>
+          <rect width="1280" height="476" fill="#f5f5f5"/>
+          <rect class="lane-background" x="20" y="64" width="160" height="400"/>
+          <path class="lane-divider" d="M180 44V464"/>
+          <path class="lane-divider" d="M20 64H1264"/>
+          <text class="lane-label" x="36" y="117">Operator</text>
+          <path class="lane-divider" d="M20 164H1264"/>
+          <text class="lane-label" x="36" y="217">Worker ingress</text>
+          <path class="lane-divider" d="M20 264H1264"/>
+          <text class="lane-label" x="36" y="317">Project owner DO</text>
+          <path class="lane-divider" d="M20 364H1264"/>
+          <text class="lane-label" x="36" y="417">Cloudflare storage</text>
+          <path class="lane-divider" d="M20 464H1264"/>
+          <text class="stage-label" text-anchor="middle" x="292" y="42">Maintenance</text>
+          <text class="stage-label" text-anchor="middle" x="508" y="42">Restore</text>
+          <text class="stage-label" text-anchor="middle" x="724" y="42">Epoch reconciliation</text>
+          <text class="stage-label" text-anchor="middle" x="940" y="42">Invalidation</text>
+          <text class="stage-label" text-anchor="middle" x="1156" y="42">Reopen</text>
+          <path class="edge" data-from="maintenance" data-to="hold" d="M292 152V172" marker-end="url(#hosted-arrow)"/>
+          <path class="edge" data-from="hold" data-to="request-restore" d="M388 212H392Q400 212 400 204V120Q400 112 408 112H412" marker-end="url(#hosted-arrow)"/>
+          <path class="edge" data-from="request-restore" data-to="schedule" d="M508 152V272" marker-end="url(#hosted-arrow)"/>
+          <path class="edge" data-from="schedule" data-to="restore" d="M508 352V372" marker-end="url(#hosted-arrow)"/>
+          <path class="edge" data-from="restore" data-to="recover" d="M604 412H608Q616 412 616 404V120Q616 112 624 112H628" marker-end="url(#hosted-arrow)"/>
+          <path class="edge" data-from="recover" data-to="commit" d="M724 152V272" marker-end="url(#hosted-arrow)"/>
+          <path class="edge" data-from="commit" data-to="confirm" d="M1036 312H1040Q1048 312 1048 304V120Q1048 112 1056 112H1060" marker-end="url(#hosted-arrow)"/>
+          <path class="edge" data-from="confirm" data-to="reopen" d="M1156 152V172" marker-end="url(#hosted-arrow)"/>
+          <g class="step" data-step="maintenance" data-actor="Operator" data-evidence="Hosted rehearsal">
+            <rect x="196" y="72" width="192" height="80" rx="6"/>
+            <text class="step-title" x="208" y="96">Enter maintenance</text>
+            <text class="step-detail" x="208" y="117">Deploy a fresh recovery epoch.</text>
+          </g>
+          <g class="step" data-step="hold" data-actor="Worker ingress" data-evidence="Hosted rehearsal">
+            <rect x="196" y="172" width="192" height="80" rx="6"/>
+            <text class="step-title" x="208" y="196">Hold application traffic</text>
+            <text class="step-detail" x="208" y="217">Keep maintenance enabled.</text>
+          </g>
+          <g class="step" data-step="request-restore" data-actor="Operator" data-evidence="Hosted rehearsal">
+            <rect x="412" y="72" width="192" height="80" rx="6"/>
+            <text class="step-title" x="424" y="96">Request restore</text>
+            <text class="step-detail" x="424" y="117">Submit the saved bookmark.</text>
+          </g>
+          <g class="step" data-step="schedule" data-actor="Project owner DO" data-evidence="Hosted rehearsal">
+            <rect x="412" y="272" width="192" height="80" rx="6"/>
+            <text class="step-title" x="424" y="296">Schedule restore</text>
+            <text class="step-detail" x="424" y="317">Restart the Durable Object.</text>
+          </g>
+          <g class="step" data-step="restore" data-actor="Cloudflare storage" data-evidence="Hosted rehearsal">
+            <rect x="412" y="372" width="192" height="80" rx="6"/>
+            <text class="step-title" x="424" y="396">Apply bookmark</text>
+            <text class="step-detail" x="424" y="417">Restore storage on restart.</text>
+          </g>
+          <g class="step" data-step="recover" data-actor="Operator" data-evidence="Hosted rehearsal">
+            <rect x="628" y="72" width="192" height="80" rx="6"/>
+            <text class="step-title" x="640" y="96">Run recover</text>
+            <text class="step-detail" x="640" y="117">Wait for the owner to respond.</text>
+          </g>
+          <g class="step focal" data-step="commit" data-actor="Project owner DO" data-evidence="Hosted rehearsal">
+            <rect x="628" y="272" width="408" height="80" rx="6"/>
+            <text class="step-title" x="640" y="296">Recover in one Go transaction</text>
+            <text class="step-detail" x="640" y="317">Revoke restored sessions and expire pending handoffs.</text>
+            <text class="step-detail" x="640" y="331">Record the fresh epoch and recovery audit.</text>
+          </g>
+          <g class="step" data-step="confirm" data-actor="Operator" data-evidence="Hosted rehearsal">
+            <rect x="1060" y="72" width="192" height="80" rx="6"/>
+            <text class="step-title" x="1072" y="96">Verify readiness</text>
+            <text class="step-detail" x="1072" y="117">Check recoveryReady.</text>
+            <text class="step-detail" x="1072" y="131">Lift maintenance, keep epoch.</text>
+          </g>
+          <g class="step" data-step="reopen" data-actor="Worker ingress" data-evidence="Hosted rehearsal">
+            <rect x="1060" y="172" width="192" height="80" rx="6"/>
+            <text class="step-title" x="1072" y="196">Reopen traffic</text>
+            <text class="step-detail" x="1072" y="217">Require matching saved epoch.</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        <p>The Phase 0 run restored the bookmark, recorded the fresh epoch and one <code>mapi.recovery.completed</code> audit event, and then reopened traffic.</p>
+        <p>After reopening, both the previously active and already revoked cookies were rejected. The pending handoff returned HTTP 400 about 31 seconds after mint, inside its one-minute lifetime.</p>
+        <details>
+          <summary>Read the swimlane as text</summary>
+          <ol>
+          <li><strong>Operator.</strong> Enter maintenance. Deploy a fresh recovery epoch.</li>
+          <li><strong>Worker ingress.</strong> Hold application traffic. Keep maintenance enabled.</li>
+          <li><strong>Operator.</strong> Request restore. Submit the saved bookmark.</li>
+          <li><strong>Project owner DO.</strong> Schedule restore. Restart the Durable Object.</li>
+          <li><strong>Cloudflare storage.</strong> Apply bookmark. Restore storage on restart.</li>
+          <li><strong>Operator.</strong> Run recover. Wait for the owner to respond.</li>
+          <li><strong>Project owner DO.</strong> Recover in one Go transaction. Revoke restored sessions and expire pending handoffs. Record the fresh epoch and recovery audit.</li>
+          <li><strong>Operator.</strong> Verify readiness. Check recoveryReady. Lift maintenance, keep epoch.</li>
+          <li><strong>Worker ingress.</strong> Reopen traffic. Require matching saved epoch.</li>
+          </ol>
+        </details>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section id="target-diagram" aria-labelledby="target-diagram-heading">
+    <div class="section-heading">
+      <h2 id="target-diagram-heading">Per-project recovery · local proofs and planned steps</h2>
+      <p>Local proof marks a component or simulated-restore test. Dashed steps and arrows mark the planned coordination for a real per-project restore.</p>
+    </div>
+    <figure aria-labelledby="target-diagram-heading">
+      <div class="diagram-scroll" tabindex="0" role="region" aria-label="Per-project fenced recovery swimlane">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 576" role="img" aria-labelledby="per-project-title per-project-desc">
+          <title id="per-project-title">Per-project fenced recovery</title>
+          <desc id="per-project-desc">Local proofs cover route fencing, restored scope staging, and selected credential invalidation. Actual coordinated point-in-time restore and registry-controlled reopening are planned.</desc>
+          <defs>
+            <marker id="per-project-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+          </defs>
+          <rect width="1280" height="576" fill="#f5f5f5"/>
+          <rect class="lane-background" x="20" y="64" width="160" height="500"/>
+          <path class="lane-divider" d="M180 44V564"/>
+          <path class="lane-divider" d="M20 64H1264"/>
+          <text class="lane-label" x="36" y="117">Operator</text>
+          <path class="lane-divider" d="M20 164H1264"/>
+          <text class="lane-label" x="36" y="217">ProjectRegistry DO</text>
+          <path class="lane-divider" d="M20 264H1264"/>
+          <text class="lane-label" x="36" y="317">Worker ingress</text>
+          <path class="lane-divider" d="M20 364H1264"/>
+          <text class="lane-label" x="36" y="417">Project owner DO</text>
+          <path class="lane-divider" d="M20 464H1264"/>
+          <text class="lane-label" x="36" y="517">Cloudflare storage</text>
+          <path class="lane-divider" d="M20 564H1264"/>
+          <text class="stage-label" text-anchor="middle" x="292" y="42">Maintenance</text>
+          <text class="stage-label" text-anchor="middle" x="508" y="42">Restore</text>
+          <text class="stage-label" text-anchor="middle" x="724" y="42">Epoch reconciliation</text>
+          <text class="stage-label" text-anchor="middle" x="940" y="42">Invalidation</text>
+          <text class="stage-label" text-anchor="middle" x="1156" y="42">Reopen</text>
+          <path class="edge proposed" data-from="prepare" data-to="reserve" d="M292 152V172" marker-end="url(#per-project-arrow)"/>
+          <path class="edge" data-from="reserve" data-to="hold" d="M292 252V272" marker-end="url(#per-project-arrow)"/>
+          <path class="edge" data-from="reserve" data-to="freeze" d="M388 212H392Q400 212 400 220V404Q400 412 392 412H388" marker-end="url(#per-project-arrow)"/>
+          <path class="edge proposed" data-from="freeze" data-to="restore" d="M388 432H500Q508 432 508 440V472" marker-end="url(#per-project-arrow)"/>
+          <path class="edge proposed" data-from="restore" data-to="stage" d="M604 512H608Q616 512 616 504V420Q616 412 624 412H628" marker-end="url(#per-project-arrow)"/>
+          <path class="edge" data-from="stage" data-to="invalidate" d="M820 412H844" marker-end="url(#per-project-arrow)"/>
+          <path class="edge proposed" data-from="invalidate" data-to="verify" d="M1036 412H1040Q1048 412 1048 404V220Q1048 212 1056 212H1060" marker-end="url(#per-project-arrow)"/>
+          <path class="edge proposed" data-from="verify" data-to="reopen" d="M1156 252V272" marker-end="url(#per-project-arrow)"/>
+          <g class="step planned" data-step="prepare" data-actor="Operator" data-evidence="Planned">
+            <rect x="196" y="72" width="192" height="80" rx="6"/>
+            <text class="step-title" x="208" y="92">Prepare a fresh epoch</text>
+            <text class="step-detail" x="208" y="112">Deploy the per-object map.</text>
+            <text class="step-detail" x="208" y="126">Verify old writers drained.</text>
+            <text class="evidence" x="208" y="142">Planned</text>
+          </g>
+          <g class="step local" data-step="reserve" data-actor="ProjectRegistry DO" data-evidence="Local proof">
+            <rect x="196" y="172" width="192" height="80" rx="6"/>
+            <text class="step-title" x="208" y="192">Reserve and close route</text>
+            <text class="step-detail" x="208" y="212">Mark target recovering.</text>
+            <text class="step-detail" x="208" y="226">Anchor floors from frozen owner.</text>
+            <text class="evidence" x="208" y="242">Local proof</text>
+          </g>
+          <g class="step local" data-step="hold" data-actor="Worker ingress" data-evidence="Local proof">
+            <rect x="196" y="272" width="192" height="80" rx="6"/>
+            <text class="step-title" x="208" y="292">Hold target traffic</text>
+            <text class="step-detail" x="208" y="312">Reject the recovering route.</text>
+            <text class="step-detail" x="208" y="326">Other projects keep serving.</text>
+            <text class="evidence" x="208" y="342">Local proof</text>
+          </g>
+          <g class="step local" data-step="freeze" data-actor="Project owner DO" data-evidence="Local proof">
+            <rect x="196" y="372" width="192" height="80" rx="6"/>
+            <text class="step-title" x="208" y="392">Freeze project owner</text>
+            <text class="step-detail" x="208" y="412">Reject stale generations.</text>
+            <text class="step-detail" x="208" y="426">Report revision floors.</text>
+            <text class="evidence" x="208" y="442">Local proof</text>
+          </g>
+          <g class="step planned" data-step="restore" data-actor="Cloudflare storage" data-evidence="Planned">
+            <rect x="412" y="472" width="192" height="80" rx="6"/>
+            <text class="step-title" x="424" y="492">Apply real PITR</text>
+            <text class="step-detail" x="424" y="512">Apply bookmark on restart.</text>
+            <text class="step-detail" x="424" y="526">Project stays fenced.</text>
+            <text class="evidence" x="424" y="542">Planned</text>
+          </g>
+          <g class="step local" data-step="stage" data-actor="Project owner DO" data-evidence="Local proof">
+            <rect x="628" y="372" width="192" height="80" rx="6"/>
+            <text class="step-title" x="640" y="392">Stage restored owner</text>
+            <text class="step-detail" x="640" y="412">Stage the next generation.</text>
+            <text class="step-detail" x="640" y="426">Merge anchored scope floors.</text>
+            <text class="evidence" x="640" y="442">Local proof</text>
+          </g>
+          <g class="step local" data-step="invalidate" data-actor="Project owner DO" data-evidence="Local proof">
+            <rect x="844" y="372" width="192" height="80" rx="6"/>
+            <text class="step-title" x="856" y="392">Invalidate old authority</text>
+            <text class="step-detail" x="856" y="412">Revoke restored sessions.</text>
+            <text class="step-detail" x="856" y="426">Expire handoffs and attempts.</text>
+            <text class="evidence" x="856" y="442">Local proof</text>
+          </g>
+          <g class="step planned focal" data-step="verify" data-actor="ProjectRegistry DO" data-evidence="Planned">
+            <rect x="1060" y="172" width="192" height="80" rx="6"/>
+            <text class="step-title" x="1072" y="192">Authorize project reopen</text>
+            <text class="step-detail" x="1072" y="212">Verify owner, generation, epoch</text>
+            <text class="step-detail" x="1072" y="226">and completed invalidation.</text>
+            <text class="evidence" x="1072" y="242">Planned</text>
+          </g>
+          <g class="step planned" data-step="reopen" data-actor="Worker ingress" data-evidence="Planned">
+            <rect x="1060" y="272" width="192" height="80" rx="6"/>
+            <text class="step-title" x="1072" y="292">Reopen target traffic</text>
+            <text class="step-detail" x="1072" y="312">Admit the verified active route.</text>
+            <text class="evidence" x="1072" y="342">Planned</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        <p>The local proof simulated restored rows and exercised stale-route rejection, rollback on audit failure, idempotent epoch reconciliation after restart, and restored session and handoff rejection. Scoped staging also has focused local proof. During scoped staging, the owner stays fenced and retains its restored local epoch.</p>
+        <p>The integrated path still needs real PITR scheduling and restart, production writer-drain evidence, complete credential and owner reconciliation, and a registry-controlled reopen. The owner must persist the fresh epoch before the registry can verify it and reopen the target. Reopen only after owner identity, generation, epoch, invalidation audit, and credential checks agree.</p>
+        <details>
+          <summary>Read the swimlane as text</summary>
+          <ol>
+          <li><strong>Operator (Planned).</strong> Prepare a fresh epoch. Deploy the per-object map. Verify old writers drained.</li>
+          <li><strong>ProjectRegistry DO (Local proof).</strong> Reserve and close route. Mark target recovering. Anchor floors from frozen owner.</li>
+          <li><strong>Worker ingress (Local proof).</strong> Hold target traffic. Reject the recovering route. Other projects keep serving.</li>
+          <li><strong>Project owner DO (Local proof).</strong> Freeze project owner. Reject stale generations. Report revision floors.</li>
+          <li><strong>Cloudflare storage (Planned).</strong> Apply real PITR. Apply bookmark on restart. Project stays fenced.</li>
+          <li><strong>Project owner DO (Local proof).</strong> Stage restored owner. Stage the next generation. Merge anchored scope floors.</li>
+          <li><strong>Project owner DO (Local proof).</strong> Invalidate old authority. Revoke restored sessions. Expire handoffs and attempts.</li>
+          <li><strong>ProjectRegistry DO (Planned).</strong> Authorize project reopen. Verify owner, generation, epoch and completed invalidation.</li>
+          <li><strong>Worker ingress (Planned).</strong> Reopen target traffic. Admit the verified active route.</li>
+          </ol>
+        </details>
+      </figcaption>
+    </figure>
+  </section>
+
+  <footer>
+    <p>Evidence in MaPi at <code>17e2e15</code>. Hosted: <code>docs/phase-0-baseline.md</code> and <code>docs/phase-0-hosted-recovery.md</code>. Local and planned: <code>docs/real-project-recovery-proof.md</code> and <code>docs/phase1-owner-fence.md</code>.</p>
+  </footer>
+</main>
+</body>
+</html>
