@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MaPi · Nextgen-to-Hydra issuer transition</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      --paper: #f5f5f5;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --rule: #bfc0c0;
+      --link: #2e5aa8;
+      --accent: #eb6c36;
+      --accent-ink: #883b21;
+      --accent-tint: #fceee7;
+      --sans: "Geist", system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, monospace;
+      --serif: "Instrument Serif", Georgia, serif;
+    }
+    body { margin: 0; padding: 28px 24px; background: var(--paper); color: var(--ink); font: 400 14px/1.5 var(--sans); }
+    main { max-width: 1328px; margin: auto; }
+    header, .evidence, figcaption, .checks, footer, .scroll-hint { margin-inline: 20px; }
+    header { padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+    h1 { margin: 4px 0 7px; font: 400 clamp(36px, 4vw, 46px)/1.05 var(--serif); }
+    h2 { margin: 0 0 6px; font: 400 30px/1.1 var(--serif); }
+    p { margin: 0; }
+    header p, figcaption, .checks > p, footer { color: var(--muted); }
+    .deck, figcaption p, .checks > p { max-width: 94ch; }
+    .kicker { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+    code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+    summary { width: fit-content; cursor: pointer; color: var(--link); text-underline-offset: .15em; }
+    .evidence { margin-block: 15px 0; padding: 8px 12px; border-left: 2px solid var(--accent); background: var(--accent-tint); }
+    .evidence strong { color: var(--accent-ink); }
+
+    figure { margin: 0; }
+    .diagram-scroll, .checks-scroll { width: 100%; overflow-x: auto; }
+    .diagram-scroll:focus-visible, .checks-scroll:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    svg { display: block; width: 100%; height: auto; min-width: 1280px; }
+    svg text { fill: var(--ink); font-family: var(--sans); }
+    .panel-title { font: 400 25px var(--serif); }
+    .panel-note { fill: var(--muted); font: 400 12px var(--sans); }
+    .divider { stroke: #cbd1db; }
+    .ledger-heading { fill: var(--muted); font: 600 11px var(--mono); letter-spacing: .08em; }
+    .ledger { fill: var(--muted); font: 400 12px var(--sans); }
+    .ledger-key { fill: var(--ink); font: 600 10px var(--mono); letter-spacing: .025em; }
+    .ledger-rule { stroke: #dde1e8; }
+    .node { fill: #fff; stroke: var(--rule); }
+    .node.added { fill: #ecf0f6; stroke: #afbac9; }
+    .node.focal { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+    .node-key { fill: var(--muted); font: 500 10px var(--mono); letter-spacing: .06em; }
+    .node-key .mark { fill: var(--accent-ink); font-weight: 600; }
+    .node-title { font: 600 16px var(--sans); }
+    .node-detail { fill: var(--muted); font: 400 12px var(--sans); }
+    .node-rule { stroke: #dce1e8; }
+    .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+    .edge.rewired { stroke: var(--link); stroke-dasharray: 5 4; }
+    .label-mask { fill: var(--paper); }
+    .edge-label { fill: var(--muted); font: 500 9.5px var(--mono); letter-spacing: .03em; }
+    .edge-label.issuer { fill: var(--link); }
+    .scroll-hint { display: none; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    figcaption { font-size: 13px; }
+    figcaption details { margin-top: 8px; }
+    figcaption ul { margin: 6px 0 0; padding-left: 22px; }
+    figcaption li { margin-bottom: 4px; }
+
+    .checks { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--rule); }
+    .checks-scroll { margin: 10px 0 9px; }
+    table { width: 100%; min-width: 740px; border-collapse: collapse; background: #fff; }
+    th, td { padding: 9px 13px; text-align: left; vertical-align: top; border: 1px solid #d7dce4; }
+    thead th { background: #e9edf3; }
+    tbody th { width: 19%; font-weight: 600; }
+    tbody td { width: 40.5%; color: var(--muted); }
+    footer { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; }
+
+    @media (max-width: 1327px) { .scroll-hint { display: block; } }
+    @media (max-width: 700px) {
+      body { padding: 18px 12px; }
+      header, .evidence, figcaption, .checks, footer, .scroll-hint { margin-inline: 8px; }
+      th, td { padding: 8px 10px; }
+    }
+    @media print {
+      body { padding: 0; }
+      .diagram-scroll, .checks-scroll { overflow-x: visible; }
+      svg, table { min-width: 0; }
+      .scroll-hint { display: none; }
+      figure, tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">MaPi · Architecture delta</p>
+    <h1 id="transition-heading">Nextgen-to-Hydra issuer transition</h1>
+    <p class="deck">The proposed first rollout routes issuer requests to Hydra and stores OAuth state in Postgres. Nextgen continues to own login, user data, and browser sessions in its project Durable Object.</p>
+  </header>
+
+  <p class="evidence"><strong>Evidence to date.</strong> The isolated hosted spike exercised Hydra code exchange, refresh, and revocation ordering with Nextgen sessions. Credential-aware cutover and rollback remain rollout gates.</p>
+  <p class="scroll-hint">Scroll the two snapshots and their change ledger horizontally or open the text view below.</p>
+
+  <figure aria-labelledby="transition-heading">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="Scrollable issuer transition diagram">
+      <svg data-diagram="architecture-delta" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 556" role="img"
+           aria-labelledby="issuer-transition-title issuer-transition-desc">
+        <title id="issuer-transition-title">Nextgen-to-Hydra issuer transition</title>
+        <desc id="issuer-transition-desc">In current MaPi the project Durable Object owns both sessions and the embedded issuer, while the proposed first rollout routes OAuth to Hydra with Postgres and a session fence while Nextgen keeps authoritative login and session data.</desc>
+        <defs>
+          <marker id="issuer-transition-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#4f5d75"/>
+          </marker>
+          <marker id="issuer-transition-rewired" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+        <rect width="1280" height="556" fill="#f5f5f5"/>
+
+        <text class="panel-title" x="24" y="38">Existing MaPi issuer</text>
+        <text class="panel-note" x="24" y="58">Embedded in the Nextgen project owner</text>
+        <text class="ledger-heading" x="514" y="38">CHANGES AT THE ISSUER BOUNDARY</text>
+        <text class="panel-title" x="792" y="38">First Hydra rollout · proposed</text>
+        <text class="panel-note" x="792" y="58">Private issuer Worker with Nextgen sessions</text>
+        <line class="divider" x1="24" y1="68" x2="1256" y2="68"/>
+        <line class="divider" x1="500" y1="84" x2="500" y2="536"/>
+        <line class="divider" x1="780" y1="84" x2="780" y2="536"/>
+
+        <g data-snapshot="before" data-grid="464 456 4" transform="translate(24 84)">
+          <path class="edge" data-kind="relationship" data-object-id="login-dispatch" data-status="unchanged"
+                data-signature="operation=nextgen-login"
+                data-from="ingress" data-to="nextgen" d="M132 76V144" marker-end="url(#issuer-transition-arrow)"/>
+          <path class="edge rewired" data-kind="relationship" data-object-id="oauth-dispatch" data-status="rewired"
+                data-signature="operation=issuer-protocol"
+                data-from="ingress" data-to="nextgen" d="M304 76V92Q304 100 296 100H192Q184 100 184 108V144" marker-end="url(#issuer-transition-rewired)"/>
+
+          <rect class="label-mask" x="34" y="113" width="90" height="14" rx="2"/>
+          <text class="edge-label" x="79" y="123" text-anchor="middle">LOGIN</text>
+          <rect class="label-mask" x="200" y="80" width="88" height="12" rx="2"/>
+          <text class="edge-label issuer" x="244" y="89" text-anchor="middle">ISSUER RPC</text>
+
+          <g data-kind="component" data-object-id="ingress" data-status="unchanged"
+             data-signature="service=mapi-ingress;contract=public-project-issuer">
+            <rect class="node" data-role="bounds" x="64" y="0" width="336" height="76" rx="8"/>
+            <text class="node-key" x="80" y="18">INGRESS</text>
+            <text class="node-title" x="80" y="41">MaPi public ingress</text>
+            <text class="node-detail" x="80" y="60">Project issuer URL, discovery and JWKS</text>
+          </g>
+          <g data-kind="component" data-object-id="nextgen" data-status="changed"
+             data-signature="service=nextgen-owner;role=login-sessions-issuer;store=sqlite">
+            <rect class="node" data-role="bounds" x="0" y="144" width="216" height="164" rx="8"/>
+            <text class="node-key" x="14" y="163"><tspan class="mark">Δ</tspan> NEXTGEN</text>
+            <text class="node-title" x="14" y="186">Nextgen owner DO</text>
+            <text class="node-detail" x="14" y="207">Nextgen login and sessions</text>
+            <text class="node-detail" x="14" y="225">Embedded MaPi OAuth issuer</text>
+            <line class="node-rule" x1="14" y1="237" x2="202" y2="237"/>
+            <text class="node-detail" x="14" y="256">DO SQLite holds users, sessions,</text>
+            <text class="node-detail" x="14" y="274">OAuth clients, grants, codes,</text>
+            <text class="node-detail" x="14" y="292">and issuer signing keys.</text>
+          </g>
+        </g>
+
+        <text class="ledger" data-change="REWIRED" data-target="oauth-dispatch" x="514" y="102">
+          <tspan class="ledger-key">REWIRED · ISSUER RPC</tspan>
+          <tspan x="514" dy="19">Issuer requests switch from</tspan>
+          <tspan x="514" dy="15">the project DO to Hydra.</tspan>
+        </text>
+        <line class="ledger-rule" x1="514" y1="144" x2="763" y2="144"/>
+        <text class="ledger" data-change="CHANGED" data-target="nextgen" x="514" y="159">
+          <tspan class="ledger-key">CHANGED · NEXTGEN</tspan>
+          <tspan x="514" dy="19">The issuer role moves out.</tspan>
+          <tspan x="514" dy="15">Login and sessions stay here.</tspan>
+        </text>
+        <line class="ledger-rule" x1="514" y1="201" x2="763" y2="201"/>
+        <text class="ledger" data-change="ADDED" data-target="hydra" x="514" y="216">
+          <tspan class="ledger-key">ADDED · HYDRA</tspan>
+          <tspan x="514" dy="19">Private OAuth/OIDC issuer</tspan>
+          <tspan x="514" dy="15">and token signing.</tspan>
+        </text>
+        <line class="ledger-rule" x1="514" y1="258" x2="763" y2="258"/>
+        <text class="ledger" data-change="ADDED" data-target="postgres" x="514" y="273">
+          <tspan class="ledger-key">ADDED · POSTGRES</tspan>
+          <tspan x="514" dy="19">Durable OAuth state and</tspan>
+          <tspan x="514" dy="15">transactional mint receipts.</tspan>
+        </text>
+        <line class="ledger-rule" x1="514" y1="315" x2="763" y2="315"/>
+        <text class="ledger" data-change="ADDED" data-target="oauth-store" x="514" y="330">
+          <tspan class="ledger-key">ADDED · HYPERDRIVE</tspan>
+          <tspan x="514" dy="19">Hydra connects to its</tspan>
+          <tspan x="514" dy="15">Postgres store.</tspan>
+        </text>
+        <line class="ledger-rule" x1="514" y1="372" x2="763" y2="372"/>
+        <text class="ledger" data-change="ADDED" data-target="fence" x="514" y="387">
+          <tspan class="ledger-key">ADDED · FENCE</tspan>
+          <tspan x="514" dy="19">Per-session Durable Object</tspan>
+          <tspan x="514" dy="15">orders release and revocation.</tspan>
+        </text>
+        <line class="ledger-rule" x1="514" y1="429" x2="763" y2="429"/>
+        <text class="ledger" data-change="ADDED" data-target="release-check" x="514" y="444">
+          <tspan class="ledger-key">ADDED · TOKEN FENCE</tspan>
+          <tspan x="514" dy="19">Hydra registers attempts</tspan>
+          <tspan x="514" dy="15">and checks release.</tspan>
+        </text>
+        <line class="ledger-rule" x1="514" y1="486" x2="763" y2="486"/>
+        <text class="ledger" data-change="ADDED" data-target="session-check" x="514" y="501">
+          <tspan class="ledger-key">ADDED · LIVE SESSION</tspan>
+          <tspan x="514" dy="19">The lifecycle path checks</tspan>
+          <tspan x="514" dy="15">the linked Nextgen session.</tspan>
+        </text>
+
+        <g data-snapshot="after" data-grid="464 456 4" transform="translate(792 84)">
+          <path class="edge" data-kind="relationship" data-object-id="login-dispatch" data-status="unchanged"
+                data-signature="operation=nextgen-login"
+                data-from="ingress" data-to="nextgen" d="M132 76V144" marker-end="url(#issuer-transition-arrow)"/>
+          <path class="edge rewired" data-kind="relationship" data-object-id="oauth-dispatch" data-status="rewired"
+                data-signature="operation=issuer-protocol"
+                data-from="ingress" data-to="hydra" d="M304 76V144" marker-end="url(#issuer-transition-rewired)"/>
+          <path class="edge" data-kind="relationship" data-object-id="oauth-store" data-status="added"
+                data-signature="transport=hyperdrive;operation=oauth-transactions"
+                data-from="hydra" data-to="postgres" d="M360 284V360" marker-end="url(#issuer-transition-arrow)"/>
+          <path class="edge" data-kind="relationship" data-object-id="release-check" data-status="added"
+                data-signature="operation=admit-and-release"
+                data-from="hydra" data-to="fence" d="M248 244H240Q232 244 232 252V392Q232 400 224 400H216" marker-end="url(#issuer-transition-arrow)"/>
+          <path class="edge" data-kind="relationship" data-object-id="session-check" data-status="added"
+                data-signature="operation=verify-linked-session"
+                data-from="fence" data-to="nextgen" d="M108 360V308" marker-end="url(#issuer-transition-arrow)"/>
+
+          <rect class="label-mask" x="34" y="113" width="90" height="14" rx="2"/>
+          <text class="edge-label" x="79" y="123" text-anchor="middle">LOGIN</text>
+          <rect class="label-mask" x="312" y="107" width="88" height="14" rx="2"/>
+          <text class="edge-label issuer" x="356" y="117" text-anchor="middle">ISSUER RPC</text>
+          <rect class="label-mask" x="368" y="313" width="80" height="14" rx="2"/>
+          <text class="edge-label" x="408" y="323" text-anchor="middle">HYPERDRIVE</text>
+          <rect class="label-mask" x="240" y="313" width="92" height="14" rx="2"/>
+          <text class="edge-label" x="286" y="323" text-anchor="middle">TOKEN FENCE</text>
+          <rect class="label-mask" x="116" y="328" width="96" height="14" rx="2"/>
+          <text class="edge-label" x="164" y="338" text-anchor="middle">LIVE SESSION</text>
+
+          <g data-kind="component" data-object-id="ingress" data-status="unchanged"
+             data-signature="service=mapi-ingress;contract=public-project-issuer">
+            <rect class="node" data-role="bounds" x="64" y="0" width="336" height="76" rx="8"/>
+            <text class="node-key" x="80" y="18">INGRESS</text>
+            <text class="node-title" x="80" y="41">MaPi public ingress</text>
+            <text class="node-detail" x="80" y="60">Project issuer URL, discovery and JWKS</text>
+          </g>
+          <g data-kind="component" data-object-id="nextgen" data-status="changed"
+             data-signature="service=nextgen-owner;role=login-sessions;store=sqlite">
+            <rect class="node" data-role="bounds" x="0" y="144" width="216" height="164" rx="8"/>
+            <text class="node-key" x="14" y="163"><tspan class="mark">Δ</tspan> NEXTGEN</text>
+            <text class="node-title" x="14" y="186">Nextgen owner DO</text>
+            <text class="node-detail" x="14" y="207">Nextgen login and sessions</text>
+            <text class="node-detail" x="14" y="225">Authoritative session validation</text>
+            <line class="node-rule" x1="14" y1="237" x2="202" y2="237"/>
+            <text class="node-detail" x="14" y="256">Project and user records and</text>
+            <text class="node-detail" x="14" y="274">browser sessions stay in</text>
+            <text class="node-detail" x="14" y="292">the project’s DO SQLite.</text>
+          </g>
+          <g data-kind="component" data-object-id="hydra" data-status="added"
+             data-signature="service=hydra-worker;role=oauth-oidc-issuer">
+            <rect class="node added focal" data-role="bounds" x="248" y="144" width="216" height="140" rx="8"/>
+            <text class="node-key" x="262" y="163"><tspan class="mark">+</tspan> HYDRA</text>
+            <text class="node-title" x="262" y="186">Hydra issuer Worker</text>
+            <text class="node-detail" x="262" y="207">Authorization and token exchange</text>
+            <text class="node-detail" x="262" y="225">Token signing and JWKS</text>
+            <text class="node-detail" x="262" y="243">Refresh and revocation</text>
+          </g>
+          <g data-kind="component" data-object-id="fence" data-status="added"
+             data-signature="service=mapi-session-fence;store=sqlite;scope=session">
+            <rect class="node added" data-role="bounds" x="0" y="360" width="216" height="92" rx="8"/>
+            <text class="node-key" x="14" y="379"><tspan class="mark">+</tspan> FENCE</text>
+            <text class="node-title" x="14" y="402">MaPi session fence DO</text>
+            <text class="node-detail" x="14" y="422">Attempt and release epoch</text>
+            <text class="node-detail" x="14" y="440">Scoped revocation cleanup</text>
+          </g>
+          <g data-kind="component" data-object-id="postgres" data-status="added"
+             data-signature="service=postgres;role=oauth-state-mint-receipts">
+            <rect class="node added" data-role="bounds" x="248" y="360" width="216" height="92" rx="8"/>
+            <text class="node-key" x="262" y="379"><tspan class="mark">+</tspan> POSTGRES</text>
+            <text class="node-title" x="262" y="402">Hydra Postgres store</text>
+            <text class="node-detail" x="262" y="422">Clients, grants and token state</text>
+            <text class="node-detail" x="262" y="440">Codes and mint receipts</text>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <figcaption>
+      <p>MaPi handles Hydra’s login and consent callbacks and validates the linked Nextgen session. The fence coordinates release and revocation using that session link. The diagram shows where new issuer work runs in the first rollout.</p>
+      <details>
+        <summary>Read the architecture change as text</summary>
+        <ul>
+          <li>Existing MaPi serves issuer requests inside the Nextgen owner, which keeps login, session, and OAuth state in SQLite.</li>
+          <li>In the proposed first rollout, MaPi ingress sends issuer requests to the Hydra Worker. Hydra uses Hyperdrive to reach Postgres for client, grant, code, and token state.</li>
+          <li>Nextgen continues to own user authentication and browser sessions. Hydra uses the MaPi fence for token release and the lifecycle checks consult Nextgen’s live session state.</li>
+        </ul>
+      </details>
+    </figcaption>
+  </figure>
+
+  <section class="checks" aria-labelledby="continuity-title">
+    <h2 id="continuity-title">Cutover and rollback checks</h2>
+    <p>Rehearse both directions with still-valid credentials from the implementation that was serving traffic before the switch.</p>
+    <div class="checks-scroll" tabindex="0" role="region" aria-label="Scrollable cutover and rollback checklist">
+      <table>
+        <thead><tr><th scope="col">Contract</th><th scope="col">Cutover to Hydra</th><th scope="col">Rollback to the Nextgen owner</th></tr></thead>
+        <tbody>
+          <tr>
+            <th scope="row">Issuer and discovery</th>
+            <td>Preserve the exact issuer URL (<code>iss</code>), discovery URL, and advertised <code>jwks_uri</code>. Exercise the existing public OAuth endpoints.</td>
+            <td>Restore the issuer handler behind the same public URLs. Recheck issuer identity and metadata with existing relying parties.</td>
+          </tr>
+          <tr>
+            <th scope="row">JWKS and issued tokens</th>
+            <td>Keep Nextgen’s public verification keys and original <code>kid</code> values available for still-valid tokens. Publish Hydra’s public keys before signing with them.</td>
+            <td>Keep Hydra’s public verification keys available for still-valid Hydra tokens. Test verification of both sets of tokens against the stable issuer and expected audiences.</td>
+          </tr>
+          <tr>
+            <th scope="row">OAuth client credentials</th>
+            <td>Confirm existing client IDs, authentication methods, and credentials still work. Preserve redirect URIs and scopes, and rehearse any required credential rotation.</td>
+            <td>Verify current clients can still authenticate and reconcile client changes made during the Hydra rollout.</td>
+          </tr>
+          <tr>
+            <th scope="row">Codes, refresh grants, and sessions</th>
+            <td>Prove how still-valid Nextgen codes and refresh grants are handled. Preserve their session links, replay protections, and revocation behavior.</td>
+            <td>Account for Hydra-issued codes and refresh grants as well. Keep the authoritative Nextgen sessions and scoped revocations effective for tokens from both implementations.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Handling in-flight codes and refresh grants is an open rollout decision. Prove compatibility or rehearse a controlled drain and reissue before either switch.</p>
+  </section>
+
+  <footer>
+    <p>Reviewed MaPi revision <code>6a005d6</code>. Sources include <code>docs/hydra-adoption-decision.md</code>, <code>docs/hydra-phase-0-evidence.md</code>, and the Hydra Workers and Wasm rollout plan. Protocol references are OpenID Connect Discovery 1.0 and OpenID Connect Core §10.1.1.</p>
+  </footer>
+</main>
+</body>
+</html>
