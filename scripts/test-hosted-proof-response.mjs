@@ -14,11 +14,16 @@ assert.equal(await hostedProofWorkerAbsent({ ...proof, name: 'production', fetch
 const calls = [];
 const routing = await probeHostedProofRouting('https://fixture.invalid', 'synthetic-secret', { wait: async () => {}, fetcher: async (url, options = {}) => { calls.push([url, options.method ?? 'GET']); return url.endsWith('/diagnostic-nonjson') ? new Response('fixture', { status: 503, headers: { 'x-proof-handler': '1', 'cf-ray':'private-ray' } }) : new Response(null, { status: 404, headers: { 'x-proof-ready': '1' } }); } });
 assert.equal(routing.length, 3); assert(routing.every(sample => sample.readyMarker && sample.handlerMarker && sample.diagnosticStatus === 503));
-assert.deepEqual(summarizeHostedProofRouting(routing), { expected: 3, unexpected: 0, unavailable: 0, anomalies: [] });
-assert.deepEqual(summarizeHostedProofRouting([{readyMarker:false,diagnosticStatus:404,handlerMarker:false}, {unavailable:true}]), { expected: 0, unexpected: 1, unavailable: 1, anomalies: [{readyMarker:false,diagnosticStatus:404,handlerMarker:false}, {unavailable:true}] });
+assert.deepEqual(summarizeHostedProofRouting(routing), { expected: 3, unexpected: 0, unavailable: 0, groups:[{group:0,marked:3,unmarked:0}], anomalies: [] });
+assert.deepEqual(summarizeHostedProofRouting([{readyMarker:false,diagnosticStatus:404,handlerMarker:false}, {unavailable:true}]), { expected: 0, unexpected: 1, unavailable: 1, groups:[], anomalies: [{readyMarker:false,diagnosticStatus:404,handlerMarker:false}, {unavailable:true}] });
 assert(calls.every(([url, method]) => (url === 'https://fixture.invalid' && method === 'GET') || (url === 'https://fixture.invalid/diagnostic-nonjson' && method === 'POST')));
 assert(routing.every(sample=>sample.diagnosticRayPresent&&!sample.readyRayPresent));
+assert(routing.every(sample=>sample.readyRayGroup===null&&sample.diagnosticRayGroup===0));
 assert(!JSON.stringify(routing).includes('synthetic-secret')&&!JSON.stringify(routing).includes('private-ray'));
+let rayCall=0;
+const grouped=await probeHostedProofRouting('https://fixture.invalid','synthetic-secret',{count:2,intervalMs:0,fetcher:async url=>{const diagnostic=url.endsWith('/diagnostic-nonjson'),suffix=rayCall++<2?'ABC':'XYZ';return new Response(null,{status:diagnostic?503:404,headers:{'cf-ray':`private-${suffix}`,...(diagnostic?{'x-proof-handler':'1'}:{'x-proof-ready':'1'})}});}});
+assert.deepEqual(summarizeHostedProofRouting(grouped).groups,[{group:0,marked:2,unmarked:0},{group:1,marked:2,unmarked:0}]);
+assert(!JSON.stringify(grouped).includes('private-')&&!JSON.stringify(grouped).includes('ABC')&&!JSON.stringify(grouped).includes('XYZ'));
 const metadata=hostedProofResponseMetadata(new Response('private-body',{status:404,headers:{'content-type':'text/html','cf-ray':'private-ray'}}));
 assert.deepEqual(metadata,{status:404,handlerMarker:false,contentType:'html',cloudflareRayPresent:true});assert(!JSON.stringify(metadata).includes('private'));
 assert.equal((await probeHostedProofRouting('https://fixture.invalid', 'synthetic-secret', { count: 4, intervalMs: 0, fetcher: async () => new Response(null, { status: 404 }) })).length, 4);

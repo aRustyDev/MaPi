@@ -18,9 +18,9 @@ const renewals = renewalOption ? Number(renewalOption.slice('--renewals='.length
 assert(Number.isInteger(renewals) && renewals >= 0 && renewals <= 64, 'invalid synthetic renewal count');
 const clockOffsetOption = process.argv.find(value => value.startsWith('--clock-offset-ms='));
 const clockOffsetValue = clockOffsetOption?.slice('--clock-offset-ms='.length);
-assert(clockOffsetValue===undefined||/^\d{1,4}$/.test(clockOffsetValue),'invalid synthetic clock offset');
+assert(clockOffsetValue===undefined||/^-?\d{1,4}$/.test(clockOffsetValue),'invalid synthetic clock offset');
 const syntheticClockOffset = clockOffsetValue===undefined?null:Number(clockOffsetValue);
-assert(syntheticClockOffset===null||(Number.isInteger(syntheticClockOffset)&&syntheticClockOffset>=0&&syntheticClockOffset<=1000),'invalid synthetic clock offset');
+assert(syntheticClockOffset===null||(Number.isInteger(syntheticClockOffset)&&syntheticClockOffset>=-1000&&syntheticClockOffset<=1000),'invalid synthetic clock offset');
 const app = JSON.parse(await readFile(resolve(root, 'app/wrangler.json'), 'utf8'));
 const dir = await mkdtemp(resolve(tmpdir(), 'mapi-hosted-bootstrap-http-'));
 const name = `mapi-bootstrap-http-proof-${randomBytes(8).toString('hex')}`, targetName = `${name}-target`;
@@ -159,13 +159,15 @@ try {
   assert((await admin.getByName('proof_b').register('caller-only-token', slightlyFuture, slightlyFutureSignature)).renewed);
   let nearClockProbe=null;
   if(syntheticClockOffset!==null){
-    nearClockProbe={requestedAheadMs:syntheticClockOffset,attempts:8,accepted:0,rejected:0,rejectedOffsetsMs:[]};
+    nearClockProbe={requestedOffsetMs:syntheticClockOffset,attempts:8,accepted:0,rejected:0,monotonicFloors:0,rejectedOffsetsMs:[]};
     let priorIssuedAt=slightlyFuture.issuedAt;
     for(let i=0;i<nearClockProbe.attempts;i++){
       const clock=await fetch(`${target}/clock`,{method:'POST',headers:{authorization:`Bearer ${token}`,'cf-access-client-id':'setup','cf-access-client-secret':accessSecret},signal:AbortSignal.timeout(10000)});
       assert.equal(clock.status,200,'synthetic clock probe');assert.equal(clock.headers.get('x-proof-clock'),'1');
       const sampled=(await clock.json()).serverTime;assert(Number.isSafeInteger(sampled));
-      const candidate={...evidenceB,issuedAt:Math.max(priorIssuedAt,sampled+syntheticClockOffset),expiresAt:slightlyFuture.expiresAt+(i+1)*1000};priorIssuedAt=candidate.issuedAt;
+      const requestedIssuedAt=sampled+syntheticClockOffset,candidate={...evidenceB,issuedAt:Math.max(priorIssuedAt,requestedIssuedAt),expiresAt:slightlyFuture.expiresAt+(i+1)*1000};
+      if(candidate.issuedAt!==requestedIssuedAt)nearClockProbe.monotonicFloors++;
+      assert(candidate.issuedAt>=candidate.replayThrough,'synthetic issuance precedes replay coverage');priorIssuedAt=candidate.issuedAt;
       try{assert((await admin.getByName('proof_b').register('caller-only-token',candidate,signEvidence(candidate))).renewed);nearClockProbe.accepted++;}
       catch(error){
         if(lastStatus!==503||!failureContext?.handlerReached)throw error;

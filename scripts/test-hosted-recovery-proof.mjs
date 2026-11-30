@@ -10,6 +10,7 @@ const root=process.argv[2]; assert(root, 'private staging fixture required');
 const prepareOnly=process.argv.includes('--prepare-only');assert(!(prepareOnly&&process.argv.includes('--authority-qualification')),'incompatible fixture options');
 const injectHolds=process.argv.includes('--diagnose-prepare-failure'),injectOwner=process.argv.includes('--diagnose-owner-failure');assert(!(injectHolds&&injectOwner),'choose one injected fault');
 const injectPrepareFailure=injectHolds||injectOwner;assert(!injectPrepareFailure||prepareOnly,'injected fault requires a preparation-only fixture');
+const routingObserveOnly=process.argv.includes('--observe-routing-only');assert(!routingObserveOnly||(prepareOnly&&!injectPrepareFailure),'routing observation requires an uninjected preparation-only fixture');
 const startedAt=Date.now();
 const exec=promisify(execFile), dir=await mkdtemp(resolve(tmpdir(),'mapi-hosted-pitr-'));
 const app=JSON.parse(await readFile(resolve(root,'app/wrangler.json'),'utf8'));
@@ -34,11 +35,11 @@ async function preparePhases() {
   const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${app.account_id}/workers/observability/telemetry/query`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error(`prepare-log query HTTP ${response.status}`);
   const events=(await response.json()).result?.events?.events??[],allowed=new Set(['start','complete','reserve','provision','provision_primary','provision_other','activate_primary','activate_other','login','seed','custody','holds','client_writer','recovery']);
-  return events.flatMap(event=>event.source?.event==='proof_failure'&&event.source?.stage==='/prepare'?['failure']:['proof_prepare','proof_prepare_checkpoint'].includes(event.source?.event)&&allowed.has(event.source?.phase)?[event.source.phase]:event.source?.event==='proof_owner_provision'&&['primary','other'].includes(event.source?.owner)&&['enter','complete','failure'].includes(event.source?.phase)?[`owner_${event.source.owner}_${event.source.phase}`]:[]);
+  return events.flatMap(event=>event.source?.event==='proof_failure'&&event.source?.stage==='/prepare'?['failure']:['proof_prepare','proof_prepare_checkpoint'].includes(event.source?.event)&&allowed.has(event.source?.phase)?[event.source.phase]:['proof_owner_provision','proof_owner_constructor'].includes(event.source?.event)&&['primary','other','unknown'].includes(event.source?.owner)&&['enter','complete','failure'].includes(event.source?.phase)?[`owner_${event.source.owner}_${event.source.event==='proof_owner_constructor'?'constructor_':''}${event.source.phase}`]:[]);
 }
 async function verifyPrepareLogs() {
   const checkpoints=['reserve','provision','provision_primary','provision_other','activate_primary','activate_other','login','seed','custody','holds','client_writer','recovery'];
-  const ownerTransitions=['owner_primary_enter','owner_primary_complete','owner_other_enter','owner_other_complete'];
+  const ownerTransitions=['owner_primary_enter','owner_primary_complete','owner_other_enter','owner_other_complete','owner_primary_constructor_enter','owner_primary_constructor_complete','owner_other_constructor_enter','owner_other_constructor_complete'];
   for(let i=0;i<30;i++){
     const phases=await preparePhases();
     if(phases.includes('start')&&phases.includes('complete')&&checkpoints.every(phase=>phases.includes(phase))&&ownerTransitions.every(phase=>phases.includes(phase)))return {start:true,complete:true,checkpoints:checkpoints.length,ownerTransitions:ownerTransitions.length};
@@ -62,6 +63,14 @@ try {
   let ready=false; for(let i=0;i<60;i++) { try { const r=await fetch(base,{signal:AbortSignal.timeout(5000)}); if(r.headers.get('x-proof-ready')==='1') { ready=true; break; } } catch {} await new Promise(resolve=>setTimeout(resolve,1000)); }
   if(!ready) throw Error('temporary Worker did not become ready');
   phase='non-JSON diagnostic';let diagnosed=false;for(let i=0;i<10&&!diagnosed;i++){try{await call('/diagnostic-nonjson')}catch(error){const message=String(error.message);diagnosed=message.includes('non-JSON HTTP 503, handler marker present: true');if(!diagnosed&&!message.includes('non-JSON HTTP 404, handler marker present: false'))throw error;}if(!diagnosed)await new Promise(r=>setTimeout(r,1000));}if(!diagnosed)throw Error('non-JSON fixture diagnostic failed');
+  if(routingObserveOnly){
+    phase='read-only routing observation';const observationStart=Date.now();
+    for(let round=0;round<6;round++){
+      const counts=summarizeHostedProofRouting(await probeHostedProofRouting(base,token,{count:16,intervalMs:0}));
+      console.log('Read-only routing observation:',JSON.stringify({round,elapsedMs:Date.now()-observationStart,...counts}));
+      if(round<5)await new Promise(resolve=>setTimeout(resolve,5000));
+    }
+  }else{
   if(process.argv.includes('--sample-routing')){phase='read-only routing sample';const counts=summarizeHostedProofRouting(await probeHostedProofRouting(base,token,{count:16,intervalMs:0}));console.log('Pre-prepare routing sample:',JSON.stringify(counts));if(counts.unexpected||counts.unavailable)throw Error('read-only routing sample unstable');}
   if(process.argv.includes('--authority-qualification')){
     phase='hosted legacy migration';let started=Date.now();assert((await call('/migration-prepare')).prepared);assert((await call('/migration-check')).verified);qualification.migrationMs=Date.now()-started;
@@ -82,6 +91,7 @@ try {
   if(process.argv.includes('--older-recovery-snapshot')){phase='prepare older snapshot recovery';const third=await call('/prepare-third-older');config.vars.MAPI_RECOVERY_TARGET_OBJECT=third.objectId;config.vars.MAPI_RECOVERY_OBJECT_EPOCHS=JSON.stringify({[third.objectId]:third.epoch});phase='third recovery epoch deployment';await deploy();await call('/refresh-recovery');await epochReady('/ready-third');phase='older snapshot hosted PITR verification';const result3=await call('/verify-third-older');assert(Object.values(result3).every(Boolean));console.log('Hosted older snapshot recovery proof:',JSON.stringify(result3));}
   if(process.argv.includes('--authority-qualification')){phase='verify authority state after second PITR';assert((await call('/migration-check-rollback')).verified);assert((await call('/custody-verify')).verified);console.log('Hosted authority qualification:',JSON.stringify({legacyMigration:true,legacyRollbackFailedClosed:true,custodyClients:custodyCount,checkpointRestartAndFirstOwnerRestore:true,independentStateAfterTwoOwnerRestores:true,...qualification}));}
   if (!process.argv.includes('--recovery-only')) { phase='large synthetic deletion'; const large=await call('/large'); assert.equal(large.sessions,256); console.log('Hosted owner and fence deletion with simulated history:',JSON.stringify(large)); }
+  }
   }
 } catch(error) {
   if(injectPrepareFailure&&phase==='prepare'&&error.message==='proof /prepare: Error: synthetic prepare fault'){

@@ -21,12 +21,13 @@ export function assertHostedProofCleanup(value) {
 // These fixture endpoints are read-only; never repeat an uncertain prepare.
 export async function probeHostedProofRouting(base, token, { fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), count = 3, intervalMs = 1000 } = {}) {
   if(!Number.isInteger(count)||count<1||count>64||!Number.isInteger(intervalMs)||intervalMs<0||intervalMs>3000)throw Error('invalid routing probe bounds');
-  const samples=[];
+  const samples=[],rayGroups=new Map();
+  const rayGroup=response=>{const match=/-([A-Z]{3})$/i.exec(response.headers.get('cf-ray')??'');if(!match)return null;const suffix=match[1].toUpperCase();if(!rayGroups.has(suffix))rayGroups.set(suffix,rayGroups.size);return rayGroups.get(suffix);};
   for(let i=0;i<count;i++){
     try{
       const ready=await fetcher(base,{signal:AbortSignal.timeout(5000)});
       const diagnostic=await fetcher(base+'/diagnostic-nonjson',{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
-      samples.push({readyStatus:ready.status,readyMarker:ready.headers.get('x-proof-ready')==='1',readyRayPresent:ready.headers.has('cf-ray'),diagnosticStatus:diagnostic.status,handlerMarker:diagnostic.headers.get('x-proof-handler')==='1',diagnosticRayPresent:diagnostic.headers.has('cf-ray')});
+      samples.push({readyStatus:ready.status,readyMarker:ready.headers.get('x-proof-ready')==='1',readyRayPresent:ready.headers.has('cf-ray'),readyRayGroup:rayGroup(ready),diagnosticStatus:diagnostic.status,handlerMarker:diagnostic.headers.get('x-proof-handler')==='1',diagnosticRayPresent:diagnostic.headers.has('cf-ray'),diagnosticRayGroup:rayGroup(diagnostic)});
     }catch{samples.push({unavailable:true});}
     if(i<count-1&&intervalMs)await wait(intervalMs);
   }
@@ -34,9 +35,13 @@ export async function probeHostedProofRouting(base, token, { fetcher = fetch, wa
 }
 
 export function summarizeHostedProofRouting(samples) {
-  const counts={expected:0,unexpected:0,unavailable:0},anomalies=[];
-  for(const sample of samples){if(sample.unavailable){counts.unavailable++;anomalies.push(sample);}else if(sample.readyMarker&&sample.diagnosticStatus===503&&sample.handlerMarker)counts.expected++;else{counts.unexpected++;anomalies.push(sample);}}
-  return {...counts,anomalies};
+  const counts={expected:0,unexpected:0,unavailable:0},anomalies=[],groups=new Map();
+  for(const sample of samples){
+    if(sample.unavailable){counts.unavailable++;anomalies.push(sample);continue;}
+    for(const [group,marked] of [[sample.readyRayGroup,sample.readyMarker],[sample.diagnosticRayGroup,sample.handlerMarker]])if(Number.isInteger(group)&&group>=0){const row=groups.get(group)??{group,marked:0,unmarked:0};row[marked?'marked':'unmarked']++;groups.set(group,row);}
+    if(sample.readyMarker&&sample.diagnosticStatus===503&&sample.handlerMarker)counts.expected++;else{counts.unexpected++;anomalies.push(sample);}
+  }
+  return {...counts,groups:[...groups.values()].sort((a,b)=>a.group-b.group),anomalies};
 }
 
 // Wrangler can delete the service and then fail an unrelated KV inventory

@@ -89,6 +89,8 @@ export class ProofPriorSnapshotAuthority extends DurableObject {
 // Dedicated, disposable namespace only. Never deploy as an application Worker.
 export class ProofOwner extends NextgenApplication {
   constructor(ctx, env) {
+    let owner='unknown';try{if(ctx.id.toString()===env.NEXTGEN_APPLICATION.idFromName('primary').toString())owner='primary';else if(ctx.id.toString()===env.NEXTGEN_APPLICATION.idFromName('other').toString())owner='other';}catch{}
+    console.log(JSON.stringify({event:'proof_owner_constructor',owner,phase:'enter'}));
     const engine = {
       async sessionClosed(identity) { return (await env.PROOF_FENCES.getByName(hydraFenceName(identity)).state()).closed === 1; },
       async closeAdministrativeSession(identity) { return env.PROOF_FENCES.getByName(hydraFenceName(identity)).close(identity.sessionId); },
@@ -107,7 +109,9 @@ export class ProofOwner extends NextgenApplication {
       async recordAndApplyClient(project,event,client,prior,version){const inv=env.RECOVERY_CREDENTIAL_INVENTORY.getByName(project),token=env.MAPI_INVENTORY_CONTROL_TOKEN,policy=env.RECOVERY_SECRET_POLICY_OBJECT.getByName('global'),issuer=`https://proof-a.invalid/oauth/${project}`;await inv.recordClient(token,project,event,client,prior,version,'active');const row=await inv.pendingClient(token,project,event);if(row.applied===1)return {applied:true,alreadyApplied:true};await policy.beginWriter(env.MAPI_SECRET_POLICY_CONTROL_TOKEN,project,event,issuer);const request={version:1,nonce:crypto.randomUUID(),projectId:project,issuer,eventId:event,clientId:client,credentialVersion:version,sequence:row.sequence};const proof=await env.RECOVERY_CLIENT_SECRET_AUTHORITY.getByName(project).getWriterSecret(request);if(!proof.secret||!await inv.claimClient(token,project,event))throw Error('synthetic client write unavailable');await inv.confirmClient(token,project,event,version,'active');await policy.finishWriter(env.MAPI_SECRET_POLICY_CONTROL_TOKEN,project,event);return {applied:true,alreadyApplied:false};},
     };
     const restoreAuthority={storeUndo:request=>env.PROJECT_REGISTRY.getByName('projects').storeUndoProof(request)};
-    super(ctx, {...env, MAPI_HYDRA_ENABLED:'1', HYDRA_ISSUER_WORKER:engine,RECOVERY_RESTORE_AUTHORITY:restoreAuthority});
+    try{super(ctx, {...env, MAPI_HYDRA_ENABLED:'1', HYDRA_ISSUER_WORKER:engine,RECOVERY_RESTORE_AUTHORITY:restoreAuthority});}
+    catch(error){console.log(JSON.stringify({event:'proof_owner_constructor',owner,phase:'failure',category:String(error).includes('internal error')?'internal':'other'}));throw error;}
+    console.log(JSON.stringify({event:'proof_owner_constructor',owner,phase:'complete'}));
   }
   async provision(name,origin,route) {
     const owner=route?.objectName==='primary'?'primary':route?.objectName==='other'?'other':'unknown';

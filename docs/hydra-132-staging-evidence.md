@@ -1082,3 +1082,41 @@ fixtures; one captured-event check found none of the synthetic authorization,
 Access or control-secret markers. This is a narrow redaction check, not a
 complete account-wide privacy qualification. All fixtures were synthetic and
 production reopening remained disabled.
+
+### Clock boundary and startup observations
+
+Two fresh synthetic HTTPS authority fixtures applied negative offsets to their
+sampled fixture Worker clock: all eight renewals at -25 ms and all eight at
+-100 ms were accepted. The monotonic issue-time floor did not change any of
+these sixteen requested timestamps; each also satisfied the fixture's
+`issuedAt >= replayThrough` assertion. The earlier +25 ms experiment rejected
+31 of 32 attempts. These samples demonstrate an issue-time boundary under the
+fixture's timing conditions; they do not measure clock skew between independent
+production authorities or prove the cause of the original 503. Backdating is
+not a qualified production remedy: source coverage, monotonicity, expiry and
+independent clock agreement must all be preserved and verified. No production
+clock policy was changed. Both fixtures also verified their synthetic
+diagnostic log markers were redacted.
+
+A further disposable preparation passed sixteen read-only preflight pairs but
+returned an internal-error 500. Later persisted logs contained the preparation
+start, reservation, provisioning, primary-owner provision checkpoint and
+failure, but no primary-owner method-entry event. This narrows the observed
+failure to the primary-owner provision call; missing logs cannot establish
+whether constructor startup, RPC dispatch, logging or another component was
+responsible. Staging-only constructor checkpoints were added to distinguish
+these possibilities in future captures. Two subsequent fresh preparations
+completed in 15,944 and 17,727 milliseconds, each with all twelve controller
+checkpoints and all eight constructor and owner-provision transitions in
+persisted logs. Neither reproduced the 500.
+
+Fresh routing preflights and source fixtures again observed unmarked HTML 404s
+with a Cloudflare ray header. One read-only observation found two anomalous
+pairs immediately after startup, followed by 80 expected pairs in five rounds
+over approximately 40 seconds. Another preflight saw marked and unmarked
+responses in the same coarse ray-suffix group. That group is local to the
+sample and does not identify a machine or prove a common failure origin. These
+observations suggest a transient window, but neither prove its cause nor link
+it to the original preparation 404. The guard stopped preparation on unstable
+preflight; uncertain registration attempts were not retried. All results use
+disposable synthetic authorities and production reopening remains disabled.
