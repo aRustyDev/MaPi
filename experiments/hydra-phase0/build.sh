@@ -184,7 +184,7 @@ def version(command):
 inputs = ['build.sh', 'main.go', 'fence.go', 'code.go', 'bound-code.go', 'routes.go.in',
           'authorization.go.in', 'consent.go.in', 'jwks.go.in', 'runtime.mjs', 'session-fence.mjs']
 worker = spike.parent.parent / 'worker'
-worker_inputs = ['hydra.js', 'hydra-fence-key.js', 'request-body.js']
+worker_inputs = ['hydra.js', 'hydra-client-recovery.js', 'hydra-client-writer.js', 'hydra-fence-key.js', 'request-body.js']
 wasm = output / 'hydra-phase0.wasm'
 manifest = {
     'format': 1, 'hydraCommit': pin, 'goVersion': version([go, 'version']),

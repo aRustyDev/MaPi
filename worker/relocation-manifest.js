@@ -30,7 +30,7 @@ const RUNTIME_SCHEMA = {
 };
 const CONTROL_TABLES = new Set([
   'mapi_hydra_admin_job', 'mapi_hydra_admin_completion', 'mapi_hydra_admin_completion_age', 'mapi_hydra_admin_retention',
-  'mapi_recovery_invalidation', 'mapi_recovery_activation', 'mapi_recovery_scope_stage',
+  'mapi_recovery_invalidation', 'mapi_recovery_activation', 'mapi_recovery_scope_stage', 'mapi_recovery_replay_stage', 'mapi_recovery_hydra_stage', 'mapi_recovery_hydra_client_stage',
   'mapi_owner_fence', 'mapi_destination_reservation', 'mapi_relocation_project',
   'mapi_relocation_prepared', 'mapi_chunk_export', 'mapi_chunk_export_data',
   'mapi_chunk_import', 'mapi_chunk_import_data', 'mapi_chunk_import_fragment',

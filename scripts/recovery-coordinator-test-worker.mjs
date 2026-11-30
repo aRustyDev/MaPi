@@ -1,6 +1,7 @@
 import { NextgenApplication } from '../worker/app.js';
 import { ProjectRegistry as BaseRegistry } from '../worker/registry.js';
 import { RecoveryCoordinator } from '../worker/recovery-coordinator.js';
+import { recoveryControlHTTPAuthority, handleRecoveryControl } from '../worker/recovery-control-http.js';
 export { NextgenApplication };
 export class ProjectRegistry extends BaseRegistry {
   constructor(ctx,env){
@@ -16,12 +17,17 @@ export class ProjectRegistry extends BaseRegistry {
 export class CoordinatorFixture extends RecoveryCoordinator {
   constructor(ctx,env) {
     const state={mode:'deny'};
-    super(ctx,{...env,RECOVERY_PRECONDITION_AUTHORITY:{async verifyPreparation(request){
+    const preparation={async verifyPreparation(request){
       if(state.mode==='unavailable') throw Error('independent authority unavailable');
       if(state.mode==='route_change') await env.PROJECT_REGISTRY.getByName('projects').setGenerationForTest(request.projectId,2);
       const acceptable=['good','mismatch','expired','route_change'].includes(state.mode);
       return {...request,nonce:state.mode==='mismatch'?'wrong':request.nonce,writersDrained:acceptable,inventoryLocked:acceptable,backupVerified:acceptable,expiresAt:state.mode==='expired'?Date.now()-1:Date.now()+30000};
-    }}});this.fixture=state;
+    }};
+    const transport=recoveryControlHTTPAuthority({origin:'https://authority.example',clientId:'prepare',clientSecret:'secret',operation:'recovery-preparation',fetcher:async(url,options)=>{
+      const request=new Request(url,options);if(request.headers.get('cf-access-client-id')!=='prepare'||request.headers.get('cf-access-client-secret')!=='secret')return new Response(null,{status:403});
+      return handleRecoveryControl(request,{MAPI_PREPARATION_ACCESS_AUD:'prepare',RECOVERY_PRECONDITION_AUTHORITY:{getByName:()=>preparation}},{access:{aud:'prepare'}});
+    }});
+    super(ctx,{...env,RECOVERY_PRECONDITION_AUTHORITY:transport});this.fixture=state;
   }
   mode(value){this.fixture.mode=value;}
   evict(){this.ctx.abort('synthetic coordinator restart');}

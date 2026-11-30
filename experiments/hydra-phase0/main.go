@@ -135,10 +135,15 @@ func run(host js.Value) (reply, error) {
 	case input.Method == http.MethodPost && path == "/mapi/bind-code":
 	case input.Method == http.MethodPost && path == "/mapi/admin-session-next":
 	case input.Method == http.MethodPost && path == "/mapi/admin-session-page":
+	case input.Method == http.MethodPost && path == "/mapi/recovery-session-page":
+	case input.Method == http.MethodPost && (path == "/mapi/recovery-client-secret" || path == "/mapi/staging-client-create" || path == "/mapi/staging-client-revoke" || path == "/mapi/recovery-client-active" || path == "/mapi/recovery-client-revoked"):
 	case input.Method == http.MethodPost && path == "/phase0/access":
 	case (input.Method == http.MethodGet || input.Method == http.MethodPut) && strings.HasPrefix(path, "/admin/oauth2/auth/requests/"):
 	default:
 		return reply{Status: http.StatusNotFound, Body: "route outside Phase 0 probe"}, nil
+	}
+	if (path == "/mapi/recovery-client-secret" || path == "/mapi/staging-client-create" || path == "/mapi/staging-client-revoke" || path == "/mapi/recovery-client-active" || path == "/mapi/recovery-client-revoked") && (host.Get("recoveryStaging").Type() != js.TypeBoolean || !host.Get("recoveryStaging").Bool()) {
+		return reply{Status: http.StatusNotFound}, nil
 	}
 
 	dsn := host.Get("dsn").String()
@@ -227,6 +232,24 @@ func run(host js.Value) (reply, error) {
 	}
 	if path == "/mapi/admin-session-page" {
 		return adminSessionPage(ctx, registry, input.Body, issuer)
+	}
+	if path == "/mapi/recovery-session-page" {
+		return recoverySessionPage(ctx, registry, input.Body, issuer)
+	}
+	if path == "/mapi/recovery-client-secret" {
+		return reconcileClientSecret(ctx, registry, input.Body)
+	}
+	if path == "/mapi/recovery-client-active" {
+		return reconcileStagingClient(ctx, registry, input.Body)
+	}
+	if path == "/mapi/recovery-client-revoked" {
+		return reconcileRevokedClient(ctx, registry, input.Body)
+	}
+	if path == "/mapi/staging-client-create" {
+		return createStagingClient(ctx, registry, input.Body)
+	}
+	if path == "/mapi/staging-client-revoke" {
+		return revokeStagingClient(ctx, registry, input.Body)
 	}
 	if path == "/phase0/access" {
 		var accessInput struct {

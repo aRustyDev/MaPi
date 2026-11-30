@@ -3,7 +3,7 @@ let isolateId;
 let isolateInvocation = 0;
 const diagnosticPaths = new Set([
   "/.well-known/openid-configuration", "/.well-known/jwks.json", "/oauth2/auth", "/oauth2/token",
-  "/phase0/fence", "/mapi/bind-code", "/mapi/admin-session-next", "/mapi/admin-session-page",
+  "/phase0/fence", "/mapi/bind-code", "/mapi/admin-session-next", "/mapi/admin-session-page", "/mapi/recovery-session-page", "/mapi/recovery-client-secret", "/mapi/staging-client-create", "/mapi/staging-client-revoke", "/mapi/recovery-client-active", "/mapi/recovery-client-revoked",
   "/admin/oauth2/auth/requests/login", "/admin/oauth2/auth/requests/login/accept",
   "/admin/oauth2/auth/requests/consent", "/admin/oauth2/auth/requests/consent/accept",
 ]);
@@ -22,7 +22,7 @@ export function guardGoCallbacks(go) {
   };
 }
 
-export async function runHydra({ module, input, dsn, issuer, systemSecret, dial, fence, verifiedBindings = false, build }) {
+export async function runHydra({ module, input, dsn, issuer, systemSecret, dial, fence, verifiedBindings = false, recoveryStaging = false, build }) {
   isolateId ??= crypto.randomUUID();
   const invocation = ++isolateInvocation;
   const grantType = input.path.split("?")[0] === "/oauth2/token"
@@ -54,6 +54,7 @@ export async function runHydra({ module, input, dsn, issuer, systemSecret, dial,
     issuer,
     systemSecret,
     verifiedBindings,
+    recoveryStaging,
     sqlOperations: 0,
     pgConnections: 0,
     pgSync: 0,

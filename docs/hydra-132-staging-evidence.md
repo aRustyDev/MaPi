@@ -54,8 +54,781 @@ Local workerd tests exercised invalid operator credentials, target and project s
 
 ## Credential handling and remaining gates
 
-The later staging recovery prototype exercised a real hosted PITR through an independent restore journal: the undo bookmark was held outside the restored owner, retry did not schedule a second restore, and synthetic authority verification allowed bounded invalidation and an independently archived checkpoint. A synthetic credential authority then attested reconciliation. With synthetic signed RP evidence and release authorization, owner activation stayed inaccessible while the registry route was recovering; an unavailable release authority and a registry trigger prevented cutover, concurrent finalization converged, and the completed route survived registry eviction. The old session remained invalid, a new session worked and a second project remained available. Test-only recovery and reopening were rejected with the production gate disabled, and the disposable Worker and object state were removed. These are synthetic authority claims, not actual client-secret, Hydra replay-state or production RP reconciliation. The separately tested staging RP reference gate drains sessions in bounded batches and checks an independent epoch, but real applications must also coordinate any operation already in flight at the fence. Later recovery eras and arbitrary restored checkpoints have not been qualified. See the [independent-authorities contract](recovery-independent-authorities.md).
+The later staging recovery prototype exercised a real hosted PITR through an independent restore journal: the undo bookmark was held outside the restored owner, retry did not schedule a second restore, and synthetic authority verification allowed bounded invalidation and an independently archived checkpoint. A synthetic credential authority then attested reconciliation. With synthetic signed RP evidence and release authorization, owner activation stayed inaccessible while the registry route was recovering; an unavailable release authority and a registry trigger prevented cutover, concurrent finalization converged, and the completed route survived registry eviction. The old session remained invalid, a new session worked and a second project remained available. A second successive real PITR restored a bookmark taken after that first reopening, retained both independently archived checkpoints and advanced to generation three; the second-era session was invalidated and the other project remained active. Test-only recovery and reopening were rejected with the production gate disabled, and the disposable Worker and object state were removed. These are synthetic authority claims, not actual client-secret, Hydra replay-state or production RP reconciliation. The separately tested staging RP reference gate drains sessions and registered operations, survives a restart with an operation outstanding, rejects admissions racing a fence, and exercises two epochs. Its callers must coordinate their own downstream effects and unknown outcomes; it cannot detect unregistered work. Later bounded staging tests covered snapshots taken during earlier recovery across three epochs; arbitrary snapshots and production recovery remain unqualified. See the [independent-authorities contract](recovery-independent-authorities.md).
+
+A later hosted two-era run used a separate staging inventory with one synthetic client version, one assertion claim and 65 DPoP claims. The coordinator merged the claims in bounded pages and swept five synthetic Hydra session fences before credential attestation; the same history was resealed for the next epoch. The inventory and Hydra session provider were test doubles, and no real client-secret mutation or live Hydra grant cleanup was performed in that run. Separately, a rebuilt Wasm adapter completed a real local Hydra/PostgreSQL bound authorization and refresh journey, exercised the project recovery listing, and changed a synthetic client's secret under a row lock. The old secret was rejected, the new secret worked and an identical retry matched without returning secret material. A disposable PostgreSQL test covered multiple pages, duplicate identities, isolation and index validation. The updated compact candidate's complete Worker upload was 56,294.89 KiB, at least 25,707 bytes below 55 MiB. Its Wasm SHA-256 was `4ba7205ac7273dbfbc79efa431aebbcbf1fb10233a0e3f7e6bbbfd41d12c8d38`. This is a local build and upload-size check, not a deployment or broader runtime qualification.
+
+The local FAPI browser prototype subsequently completed its authorization journey with assertion and DPoP inserts journaled independently before response release. A simulated lost acknowledgment left an independent pending claim and a local outbox, withheld the response, and blocked the owner after eviction; synthetic independent authorization then resolved the outbox without returning the old response. The prototype also rejected a missing replay trigger. The encrypted staging vault and durable policy were tested locally for client ownership, writer locks, ciphertext tampering and concurrent secret reuse. A hosted fixture exercised the staged operator route, inventory, vault and policy with a synthetic Hydra writer, synthetic ownership and drain attestations. These tests do not establish independently administered production services or complete historical coverage.
 
 The browser session cookie is passed transiently to the existing Nextgen session API; the adapter does not persist the raw cookie. Custom grant identity and fence state contain project, subject, session and grant references, issuer, attempt outcomes and cleanup status. Hydra's own OAuth tables still contain the protocol state it needs. Application-emitted diagnostics in the integration contain status and stage rather than credentials. The staging example enables query-string redaction and disables invocation logs and automatic traces. Application runtime diagnostics allowlist paths and emit fixed transport-failure categories. An explicitly authorized live-tail check sent three synthetic discovery requests containing separate random query, authorization and cookie markers. Both Worker tails captured the three discovery requests, and the engine also captured three runtime events; none of the three markers appeared in either captured stream. The private captures were deleted after inspection. This is a narrow live-tail sample, not proof about persisted logs, account-level exports, other request paths or retention; those remain unverified before release.
 
 The `/logout` and SDK self-service session-deletion paths close the fence before revoking the Nextgen session. The owner rejects direct session deletion unless it can confirm that fence is closed, and its private generic and flow adapters reject mutation paths that could bypass it. Hosted transaction rollback, cancellation and the recorded races passed, but broader recovery and revocation schedules, broader independent multi-project OAuth schedules, discovery and protocol profile, platform logging and runtime qualification remain open. Do not enable this integration for production or close #132 on the basis of this staging evidence alone.
+
+### Client lifecycle and replay staging follow-up
+
+The local Hydra Wasm/PostgreSQL probe creates a narrow-profile client, starts an
+authorization request, deletes it, and observes `invalid_client` on token
+request; disabled routes return 404 and duplicate effects are rejected. The
+Durable Object fixture separately exercises journaled creation and revocation,
+metadata substitution, unowned clients, concurrent creation, missing drain
+attestation and lost acknowledgments. Its ownership, metadata, revocation and
+bootstrap proofs are synthetic: the two tests do not demonstrate a complete
+hosted or production lifecycle. The browser FAPI harness exercises the actual
+private Go reactor through the staging replay outbox wrapper, including an
+ambiguous acknowledgment and a modified trigger. Production FAPI is unmounted.
+
+The earlier client recovery prototype refused metadata-bearing clients and
+revoked tombstones. The subsequent staging implementation reconciles both, as
+described below. No independent production inventory, metadata authority,
+secret custody, grant drain or RP session revocation authority has been
+established by these tests. Production reopening remains disabled.
+
+The compact artifact rebuilt for this revision measured 57,599,335 Wasm bytes.
+Wrangler's dry-run upload estimate is 56,315.76 KiB, with only 4,336 bytes of
+conservative headroom under the 55 MiB target. This exact result is fragile:
+any source, build, dependency or Wrangler change requires a new measurement;
+that earlier compact artifact had not been qualified in a hosted Hydra journey.
+
+The disposable hosted two-epoch recovery fixture also checked that the new
+operator lifecycle route rejects production mode, bad operator credentials and
+secret-bearing request bodies, and dispatches create/revoke arguments to its
+synthetic engine. It does not run the actual Hydra lifecycle writer or provide
+real authority attestations. The fixture reported cleanup on exit.
+
+### Restored client profiles and compact hosted journey
+
+The staged reconciler now requires sealed metadata commitments for active
+clients. A metadata authority supplies matching redirect URIs, and the secret
+vault supplies the current credential under the recovery lock. A private Hydra
+operation restores the entire fixed staging profile and secret atomically, or
+creates a client absent from restored PostgreSQL. Revoked inventory entries
+require separate synthetic evidence of grant fencing, downstream-session
+revocation and in-flight drain before an idempotent private delete. Clients
+without a usable metadata commitment and unsupported profiles remain blocked.
+
+The local workerd fixture exercised metadata substitution, missing or denied
+revocation evidence, ownership and recovery locks, wrong epochs, production-mode
+denial, and retries. A disposable PostgreSQL probe ran the actual Wasm against
+changed metadata and secret, stale redirects and credentials, an absent active
+client and a resurrected revoked client, including repeated reconciliation. A
+separate hosted two-epoch owner PITR test used the actual reconciliation
+orchestrator with synthetic metadata, ownership, drain, vault and Hydra effects;
+it did not restore a live hosted Hydra database. These are staging tests, not
+proof of production authority or RP coverage.
+
+The subsequent compact artifact was 57,605,725 Wasm bytes, SHA-256
+`8246710abe68c2aa1febc43b8272a27f84a98ec2db3394b4b9b414ee6ed1d6e3`.
+Without wrapper minification its complete dry-run upload was 56,324.22 KiB,
+above the 55 MiB target. With Wrangler `minify: true`, the normal Hydra Worker
+upload measured 56,296.61 KiB, with at least 23,946 bytes of conservative
+headroom. The disposable hosted test wrapper measured 56,297.64 KiB, with at
+least 22,891 bytes of headroom. The deployed test engine reported the same
+manifest hash; a hosted independent RP completed login, consent, PKCE exchange,
+ID-token verification, refresh and logout denial. The test removed its scoped
+synthetic data and disposable Workers. One earlier attempt failed with HTTP 500
+while initializing the disposable project, before the Hydra journey; its cause
+was not established. This single passing run is not load, reliability, or
+production recovery qualification. Minification must be part of the measured
+and deployed configuration, and any artifact or bundle change requires another
+size and runtime check.
+
+One intermediate hosted recovery run passed its first epoch but rejected the
+revoked-client authority proof in the second. A subsequent two-epoch run passed
+with the synthetic attestations shortened from 30 seconds to 10 seconds, leaving
+margin below the consumer's 30-second maximum. The precise cause of the first
+rejection was not captured, so this is not a demonstrated root cause. One
+compact test run also received 503 while checking the newly deployed private
+service binding; the harness now retries that read-only readiness check for a
+bounded interval. These failures remain relevant to staging reliability.
+
+### Signed staging bootstrap and hosted proof freshness
+
+A separate staging bootstrap object now stores signed, immutable inventory
+commitments with evidence digests, checks synthetic drain, custody and RP-control
+services on registration and use, retains renewed signatures, and has no
+implicit hold release. The local workerd test rejected tampering, absent holds,
+individual unavailable dependencies, production mode and changed cutoffs; it
+also tested signed renewal, restart and denial of an imported replay. A hosted
+fixture bootstrapped synthetic clients, a vault secret and replay markers using
+the signed object, then completed two PITR epochs. Signing and dependency
+attestations in that fixture are synthetic and are not production coverage.
+
+A hosted run with the old 30,000 ms forwarded revocation proof reproduced the
+intermittent rejection: sanitized diagnostic data reported no mismatched fields
+or flags and 30,005 ms remaining at a verifier limited to 30,000 ms. The
+separately running objects' clock observations made a proof issued exactly at
+the limit exceed the receiving check. The policy now caps forwarded writer and
+recovery revocation proofs to the earlier of the upstream expiry and ten seconds
+from the policy's clock; it never extends an upstream proof. Local tests verify
+both bounds, and the hosted two-epoch test passed with the original 30-second
+synthetic source proof after the change. This demonstrates the reproduced
+failure and fix; it does not identify the cause of other earlier failures.
+
+The compact hosted readiness probe reproduced one transient HTTP 503 while the
+synthetic app reported that its Hydra service binding was absent. A subsequent
+read-only readiness request succeeded and the OAuth journey passed. A later run
+with deployment-stage tagging passed without reproducing the failure, so the
+specific source of the absent binding—such as an earlier deployment still
+serving traffic—remains unverified. A separate earlier HTTP 500 during synthetic
+project initialization also remains unexplained. The harness now reports only
+bounded failure categories and binding-presence booleans, and does not retry
+mutating initialization blindly.
+
+### Replay bootstrap commitment follow-up
+
+The replay snapshot digest now includes each operation ID. A local signed
+bootstrap test rejected an otherwise identical replay row with a substituted
+operation ID. A legacy-format fixture retained its previous state and was
+rejected pending explicit migration. The local FAPI browser journey continued
+to pass with format 3, including lost-acknowledgment and missing-trigger checks.
+
+The staging bootstrap can now use an actual encrypted-vault custody audit. The
+local fixture rejected absent or corrupted secrets, changed version lists,
+manifest changes during the audit, production-mode use, and inventories above
+its 16-client bound; it verified that the receipt contains no plaintext. The
+hosted fixture uses a real synthetic vault record and audit, but its inventory,
+version-currentness, drain and RP-control services remain synthetic.
+
+The local signed-bootstrap fixture now uses both the encrypted-vault audit and
+an RP reference gate with a durable bootstrap hold. The gate test rejected
+bootstrap while an operation was running, unverified coverage, altered evidence
+and context, production-mode use, and release before and after restart. The RP
+inventory and all-path coverage claims in the fixture are synthetic; this is not
+evidence that production relying parties use the gate.
+
+A later disposable hosted signed bootstrap used the staged RP gate and encrypted
+vault audit together before completing two test-only PITR epochs. The source
+client list, RP membership, coverage and drains were still synthetic; the RP
+hold had no release path and did not represent a production RP. Another hosted
+compact fixture confirmed that its deliberately unbound initial deployment
+returns the same missing-binding category seen in the earlier 503; three
+sequential journeys passed without reproducing the spontaneous failure. A
+separate immediate batch of eight read-only probes all reached the bound
+version. These observations do not prove which version served the original 503
+or explain the earlier project-initialization 500.
+
+### Custody paging, migration and source authorities
+
+The custody audit now supports the inventory prototype's full 256-client bound
+with pages of at most 16 decryptions. Local workerd exercised 256 synthetic
+clients, concurrent page advances, restart, and invalidation after vault
+mutation. This does not establish hosted performance or production capacity.
+
+The staging `migrateLegacy` RPC was tested locally with open format-1 and
+format-2 stores and a sealed format-2 store. Tests covered denied authority,
+concurrent changes, preserved old bootstrap and seal records, new format-3
+sealing after release, retry and reconstruction. An active format-1 seal is
+still refused until it is released under its original implementation. The
+migration evidence authority and backup/drain claims in these tests are
+synthetic, and no production store was migrated.
+
+Client and replay sources now use distinct signed staging attestations, and a
+separately signed RP inventory collects gate holds in pages of four. Local tests
+covered nine synthetic RP gates, restart, missing independent hold evidence and
+key reuse. A disposable hosted two-epoch fixture exercised all four signing
+keys, the vault and RP gate with synthetic inventory, coverage and drain
+services. It cleaned up its resources. None of this establishes a real
+independent production administrator, RP coverage or historical source.
+
+### Hosted migration and custody recovery qualification
+
+A disposable hosted fixture migrated synthetic open format-1 and format-2
+inventories and a sealed format-2 inventory, and confirmed that an active
+format-1 seal remained blocked. It retained the original bootstrap and historic
+seal digests. The fixture evicted those objects and verified their migration
+records after a real owner PITR. It then restored each inventory object itself
+to a bookmark from before migration and verified that the restored legacy state
+was rejected rather than treated as format 3. The legacy objects remained
+blocked after a second owner PITR. Migration proof, backup, drain and source
+attestations were synthetic; this does not establish a production migration
+authority or independent migration journal.
+
+In the same disposable environment, a 65-client synthetic vault audit stopped
+after its first 16-entry page, evicted the vault, and resumed after the first
+owner PITR. Its completed checkpoint remained valid after a second owner PITR.
+One observed run reported 2,688 ms for the four migration scenarios, 7,100 ms to
+seed 65 clients, and 132, 1,351, 114, 153 and 152 ms for the audit page calls.
+These include network and fixture overhead and are not CPU measurements or
+capacity guarantees. The vault itself was evicted, not restored by PITR; its
+contents and custody completeness/currentness attestations were synthetic. All
+fixture resources were removed after the run.
+
+A subsequent run exercised the full **256-client staging bound** under the same
+interrupted schedule. After the first 16-client page, the vault was evicted and
+the primary owner was restored from a real hosted bookmark; the audit resumed
+from its checkpoint and completed in 16 pages. Four synthetic legacy inventories
+were then restored from actual pre-migration bookmarks and all refused current
+inventory access. Their blocked states and the completed custody checkpoint
+survived the second owner restore. The fixture cleaned up its Workers and
+synthetic Durable Objects.
+
+That run observed 2,556 ms for the four migration scenarios, 19,100 ms to seed
+256 synthetic credentials, and page-call times of 149, 1,276, 124, 117, 73,
+110, 76, 118, 121, 80, 109, 109, 106, 79, 70 and 105 ms. These are one
+network-inclusive sample, not Worker CPU measurements or a production capacity
+claim. The restored owner, restored inventory objects, vault and controller were
+separate Durable Objects in one disposable account and Worker; the fixture did
+not establish separate administration or restore the vault itself. Client,
+replay, RP, migration and drain attestations remained synthetic. Production
+reopening was explicitly rejected in the fixture.
+
+### Hosted authority routes and custody telemetry
+
+On 2026-11-29, a disposable two-Worker staging fixture exercised 15 recovery,
+restore, metadata, revocation, drain and FAPI authority HTTP routes. Each route
+rejected an incorrect simulated Access audience and returned the matching
+project-scoped challenge with an accepted audience. The authorities and Access
+context were synthetic. The staging custody probe used a service binding between
+the two Workers, stored and retrieved a randomly generated client secret, and
+completed a custody audit against the encrypted vault. The Workers and their
+fixture configuration were deleted after the run.
+
+The live tail captured the custody completion event without the synthetic
+custody secret, authorization token, Access-secret header or query marker. A
+subsequent Workers Observability query returned 47 events, including six from
+the custody Worker, and 28 trace summaries. None contained those markers. The
+query returned trace summaries, so individual span attributes remain
+unverified. A separate disposable OpenTelemetry destination and receiver were
+then configured and left running through a six-minute export window. The
+receiver accepted one span but no custody span, so that run did not establish
+custody span redaction. That initial span was the destination's validation
+span. Delivery diagnostics subsequently showed that the exporter sent gzip
+requests, while the test receiver initially parsed their compressed bodies as
+JSON. The receiver returned HTTP 400 for a synthetic gzip export before it was
+fixed to decompress gzip. After the fix, an export-only hosted run received 241
+spans, including 39 matching custody-related names or fields. Across the full
+received OTLP payloads, it found none of the distinct synthetic custody secret,
+authorization token, Access-secret header or query markers. The same run
+observed 59 persisted events, including six from the custody Worker, and
+captured the live completion event without those markers. Its trace persistence
+was disabled; it tested exported OTLP payloads rather than persisted trace
+summaries. The receiver stores aggregate counts and marker hits, not raw spans.
+Local tests also cover gzip and uncompressed input, injected-marker detection,
+malformed gzip and unauthorized requests. A separate repeat configured an
+explicit `mapi-custody-probe` span and received 98 spans, 13 matching
+custody-related names or fields, with no marker hits. Its explicitly named
+span did not arrive within the six-minute export window, so that repeat failed
+its stronger assertion; the reason remains unresolved. One destination
+creation attempt returned HTTP 400 and a subsequent attempt succeeded. The
+fixtures and destinations were removed, and account listings showed no matching
+disposable Workers or destinations. An earlier probe deliberately placed the same synthetic custody
+marker in a custom `x-synthetic-canary` request header; the invocation log
+recorded that header. Custom headers must therefore be treated as observable.
+The successful probe used distinct markers and did not put the custody secret in
+that header. The test does not establish production Access policies, independent
+administration, real client inventory or real cross-account HTTPS behavior.
+Production reopening remains disabled.
+
+### Correlated custody journey trace
+
+A follow-up disposable staging run added a control span and correlated
+the custody journey, store, read and audit spans, and the vault's put, read,
+advance-audit and verify calls by both trace ID and span ID. The receiver
+records only trace and span IDs, allowlisted names, counts and marker-hit flags;
+it does not retain raw OTLP spans. Local tests verify that a wrong span ID or
+name does not satisfy coverage, and that all four synthetic markers are
+detected when injected.
+
+With trace persistence disabled, the control, journey and four vault calls
+reported `span.isTraced` as true. That value does not prove the head-sampling
+decision; see the correction below. The receiver obtained 57 spans correlated to the
+journey trace and found no synthetic marker hits, but none of the named journey
+spans or the separate control trace arrived in the six-minute window. That run
+did not establish full journey coverage. Cloudflare subsequently rate-limited
+the account; cleanup was retried after the indicated interval and verified.
+
+In a separate run with trace persistence enabled, the control, journey, all
+three stages and all four vault operations reported `span.isTraced` as true. The
+receiver confirmed each of their exact trace ID, span ID and name combinations.
+It received 254 spans in total, including 220 associated with the journey trace,
+and detected none of the distinct synthetic custody-secret, authorization,
+Access-secret or query markers in the received payloads. It also inspected 59
+persisted events and 33 trace summaries without marker hits. The live tail did
+not capture the completion event in this run, so it is not additional live-tail
+evidence. An early batch contained 123 journey spans but none of the custom
+span IDs; a later batch contained the missing control and journey spans. The
+results show that span delivery can be split across batches, but do not explain
+why the export-only run failed to receive them within its window or establish
+that enabling persistence caused the difference. The receiver and test Workers
+and destination were deleted; account listings showed no matching leftovers.
+
+This is one synthetic, same-account service-binding journey and checks the
+payloads received in that window. It does not prove that every possible span or
+later export is redacted, nor does it verify real Access policies, independent
+administration or production recovery. Production reopening remains disabled.
+
+### Export-only delivery and later custody exports
+
+An export-only follow-up ran two separate custody journeys, using
+distinct synthetic project and client IDs, and correlated each journey's eight
+named spans by trace and span ID. It continued inspecting all received OTLP
+batches for the same four synthetic markers. After roughly ten minutes, the
+receiver had accepted 258 spans in four batches with no marker hits. The second
+journey accounted for 238 spans and all eight exact named custody spans. The
+first journey had 16 spans, but none of its eight custom span IDs arrived; the
+separate control trace also did not arrive. The second journey was started
+approximately two minutes after capture began, before the first journey's
+coverage was complete. This run therefore verifies the received later journey
+but failed its complete-coverage assertion; it does not establish why the
+earlier spans were missing or guarantee the redaction of later unreceived
+exports. An earlier attempt failed during the second journey's setup because
+the fixture reused a globally owned client ID; it was corrected to use a
+distinct client for each project.
+
+A separate export-only run waited 150 seconds after the Workers were reachable
+before issuing the control and first journey. It received the control and all
+eight exact first-journey spans before starting a second, distinct journey;
+that journey's eight exact spans also arrived. Each journey trace accounted for
+238 received spans. Across eight batches and 513 spans, including three batches
+received after the later journey began, no synthetic custody-secret,
+authorization, Access-secret or query markers appeared. The receiver remained
+open for 229 seconds after the later journey and 91 seconds after the last batch.
+The first-journey live tail and 43 persisted events also had no marker hits;
+this check did not re-query logs or tail for the second journey. The test used
+`persist: false` for traces and therefore did not check persisted trace
+summaries.
+
+The warm-up comparison and the earlier incomplete run are consistent with a
+startup or propagation delay, but they do not establish its cause or guarantee
+that a 150-second wait is sufficient. Cloudflare documents export-only tracing
+as supported. The synthetic same-account setup, bounded capture window and
+marker checks do not prove redaction of all future telemetry or production
+recovery readiness. Production reopening remains disabled.
+
+### Both-journey logs and trace delivery timing
+
+A subsequent disposable hosted test used distinct non-secret journey IDs and
+checked the journey Worker and vault Worker separately. The first attempt
+received both journey completion events in persisted logs but captured only one
+in the live journey tail; it therefore failed its live-tail assertion. The
+trace check in that attempt received all 17 expected spans, with no synthetic
+marker hits. The cause of the missed tail event was not established.
+
+The rerun established each live tail by observing a readiness message before
+starting either journey. It filtered those tails to custody invocations. Both
+journey completion messages and all eight vault-operation completion messages
+(store, read, audit advance and audit verification for each journey) appeared
+in the corresponding live tails and persisted Worker events. Across the two
+tails and 116 persisted events, including 22 from the vault Worker, none of
+the distinct synthetic custody-secret, authorization, Access-secret or query
+markers appeared. The persisted-event query ran after both journeys and
+returned fewer than its 1,000-event limit.
+
+The same rerun matched all 17 expected control and custody spans by trace ID,
+span ID and name. It received 518 spans in seven batches, four of them after
+the later journey began, without any of the four synthetic markers. The first
+journey's trace and custom spans were observed approximately 97 seconds after
+the journey started. The later journey's trace was first observed after about
+130 seconds, and all its custom spans after about 139 seconds. The receiver
+remained open for 231 seconds after the later journey and at least 92 seconds
+after its last observed batch. Five sampled destination-status checks reported
+a completion and no delivery error; the receiver reported no denied or invalid
+exports. These observations show delayed, split delivery without identifying
+its cause, and do not establish a delivery deadline.
+
+The logs and traces were synthetic, used same-account service bindings and
+were inspected within a bounded window. The filtered live tails cover the
+selected custody invocations rather than every possible invocation, and the
+test does not establish real Access policies, independent administration or
+production recovery readiness. Production reopening remains disabled.
+
+### Repeated export-only runs
+
+The receiver now reads trace coverage and marker flags in one Durable Object
+snapshot so that an export arriving between separate reads cannot satisfy
+coverage without its marker flags being checked. On a further no-warm-up run,
+Cloudflare's deployed settings for both Workers reported tracing enabled,
+100% head sampling, the configured destination and `persist: false`. The
+control and all first-journey custom spans arrived 114 seconds after that
+journey started; all later-journey custom spans arrived 165 seconds after the
+later journey started. The receiver inspected 432 spans in five batches,
+including three after the later journey began, with zero synthetic marker hits
+or rejected receiver requests. It remained open 256 seconds after the later
+journey and 91 seconds after the last batch. The first and second traces had
+160 and 238 received spans respectively. The live tail did not capture a
+completion event in this run, and persisted logs were checked only for the
+first journey.
+
+This successful no-warm-up repeat shows that an initial wait is not strictly
+necessary in every run. It does not explain the earlier incomplete export or
+establish a delivery deadline. Production reopening remains disabled.
+
+A further warmed repeat verified the initial journey but ended when a receiver
+snapshot request timed out; it did not complete the later-export check. The
+fixture now retries transient, read-only snapshot failures within a bounded
+limit. The receiver also records each export batch in a single SQLite
+transaction. A local malformed-batch test confirmed that partial coverage is
+rolled back and cannot be mistaken for a complete accepted export.
+
+The subsequent warmed hosted repeat used the updated receiver. Both deployed
+Workers reported `persist: false`, full head sampling and the intended
+destination. The control and first-journey spans arrived 141 seconds after
+the first journey started; the later journey's eight spans arrived 120 seconds
+after it started. All 17 exact trace-ID, span-ID and name matches were present.
+The receiver accepted 511 spans in five batches, including two batches after
+the later journey began, without synthetic custody-secret, authorization,
+Access-secret or query marker hits. It observed no invalid or denied exports
+and required no snapshot retries. It remained open 220 seconds after the later
+journey and 91 seconds after the final batch. The first-journey persisted
+events had no marker hits; the live tail did not capture the completion event,
+and logs were not re-queried for the later journey. These bounded synthetic
+observations do not establish an export delivery deadline or production
+recovery readiness. Production reopening remains disabled.
+
+The trace receiver now also records the first delivery-batch number for each
+allowlisted span, without retaining raw span payloads. Its local test checks
+that repeat delivery cannot overwrite the first batch. In a new warmed hosted
+attempt, a direct synthetic gzip request reached the receiver in 81 ms, but a
+Workers Observability query timed out before the second journey began, so that
+attempt did not measure batching or complete the redaction check. The fixture
+now retries transient read-only query failures. A further hosted retry could
+not obtain the 1Password token because CLI authorization did not complete;
+the new batch instrumentation was not qualified in hosted exports by that
+attempt. The cause of the export delay remains unconfirmed.
+
+A subsequent warmed export-only run qualified that instrumentation in the
+same-account synthetic fixture. Both Workers reported tracing enabled, full
+head sampling, the configured destination and trace persistence disabled. The
+direct gzip receiver control took 96 ms. All eight named spans from the first
+journey and the separate control span arrived in batch 4; all eight named
+spans from the later journey arrived in batch 7. Approximate span-end-to-receiver
+lags were 117.5–117.9 seconds for the first journey and 122.1–122.6 seconds for
+the later one. This grouping is consistent with batch delivery in this run; it
+does not identify where or why the delay occurs, or establish a delivery
+deadline. The receiver accepted 518 spans in seven batches, with no invalid or
+denied exports, and observed 222 seconds after the later journey and 92 seconds
+after the last batch. All 17 exact name, trace-ID and span-ID matches arrived.
+No synthetic custody, authorization, Access-secret or query markers appeared
+in received spans, both journeys' selected live-tail completion events, or 116
+persisted events including the eight vault completions. Trace persistence was
+disabled. The fixture and markers do not establish comprehensive redaction,
+independent production administration or production recovery readiness.
+Production reopening remains disabled.
+
+Cloudflare's [OTLP destination guidance](https://developers.cloudflare.com/observability/export/opentelemetry/grafana-cloud/)
+notes that data can take several minutes to appear at a provider. That is not
+a delivery guarantee and does not localize the delay measured at this custom
+receiver.
+
+### Independent hold failures and prior-recovery snapshot
+
+A disposable hosted recovery fixture registered synthetic signed bootstrap
+evidence, then withdrew each of five distinct synthetic holds in turn: client
+inventory, replay history, custody source, RP hold and the bootstrap writer
+drain. Bootstrap verification rejected each missing hold and succeeded again
+after it was restored. The unrelated project's route remained active. The
+fixture uses separate Durable Objects and synthetic attestations in one
+account; it does not establish independently administered production
+authorities, complete source data or production RP coverage.
+
+A second hosted run required the specific missing-hold rejection for each
+dependency rather than accepting any error as a successful negative test. It
+then completed the normal two-epoch staged recovery, retained both archived
+checkpoints, denied the old session and kept the other project active. All
+authority claims and the reopening in that run remained synthetic and staging
+only.
+
+The same fixture captured an owner bookmark while its first recovery's scope
+checkpoint existed, completed that staged recovery, and then performed a real
+hosted restore to that old bookmark under a second recovery epoch. The
+coordinator rejected the previous recovery's checkpoint as a mismatch, and
+the rejection survived owner eviction and restart. The route remained
+recovering, reopening was rejected, the unrelated project stayed active and
+the earlier independent checkpoint archive remained present. The production
+reopen gate explicitly rejected the second recovery. This qualifies one
+fail-closed snapshot scenario. The staging-only reconciliation added later is
+described below; it does not cover arbitrary prior-recovery states.
+
+### Sampling interpretation correction
+
+Cloudflare's [custom-span limitations](https://developers.cloudflare.com/workers/observability/traces/custom-spans/#limitations)
+state that `span.isTraced` and `traceFlags` do not expose the head-sampling
+decision. Earlier `isTraced` results therefore show only the value the runtime
+returned; they cannot establish that a particular request was sampled. The
+staging Workers' deployed settings reported a head-sampling rate of 1. Exact
+exported trace and span ID matches establish receipt of the specific spans that
+arrived; a missing span remains unverified and cannot be diagnosed as a
+sampling or transport failure from `isTraced` alone.
+
+### Trace delivery-lag measurement
+
+A later warmed export-only staging run compared the OTLP end timestamp of
+each allowlisted synthetic custody span with the time the receiver recorded
+its batch. All eight first-journey spans showed approximately 129.2–129.7
+seconds between span end and receiver ingestion; the eight later-journey spans
+showed approximately 127.2–127.7 seconds. These are approximate cross-clock
+measurements, subject to clock skew and runtime timing behavior; they include
+export, delivery and receiver processing and do not isolate a provider
+component or establish a delivery deadline. Polling observed complete span
+coverage 133 and 130 seconds after the respective journey starts. Destination
+status checks showed no reported error, and the receiver rejected no exports.
+
+Both live tails passed readiness checks. The run observed the completion and
+four vault-operation markers for each journey in the corresponding filtered
+tails and in 114 persisted events. None of the four synthetic secret markers
+appeared in those logs or in the 515 received trace spans. The later observation
+lasted 222 seconds, with 92 seconds after the last observed batch. One earlier
+destination-creation attempt returned HTTP 400 and a fresh disposable retry
+succeeded; its cause was not established. This evidence is bounded to the
+synthetic same-account fixture and does not qualify production recovery.
+Production reopening remains disabled.
+
+In a follow-up, the same receiver accepted a directly submitted synthetic
+gzip OTLP request in 107 ms round-trip. Cloudflare-exported custody spans in
+that run reached it approximately 117.8–118.3 seconds after span end for the
+first journey and 124.6–125.4 seconds for the second, subject to cross-clock
+skew. This shows that a direct client could reach and use the receiver quickly;
+it does not rule out differences in the exporter-to-receiver network path or
+identify the export component responsible for the delay. The run received all
+17 expected custom spans, checked both custody tails and 120 persisted events,
+and found none of the four synthetic secret markers in 520 received spans or
+the checked logs. The new prior-snapshot authority control route also rejected
+the wrong simulated audience and accepted the matching synthetic challenge.
+
+### Staging reconciliation of prior-recovery snapshots
+
+The owner initially gained a separately gated staging path for a snapshot
+containing a checkpoint from the immediately preceding completed recovery. The independent
+registry checks the prior completion and archived checkpoint, requests a fresh
+prior-snapshot attestation bound to the current verified restore and restored
+state digest, and journals that decision. Only then can the owner atomically
+remove the old checkpoint and re-arm the current recovery's frozen fence. It
+then stages scopes and reruns invalidation; the prior checkpoint is not treated
+as completion of the new recovery. See the [authority contract](recovery-independent-authorities.md#staging-reconciliation-of-a-prior-recovery-snapshot)
+for the trust and operating requirements.
+
+Disposable hosted tests restored real bookmarks captured after prior scope
+staging and during prior partial invalidation. For each, missing, mismatched and
+expired synthetic authority evidence was rejected. The tests also rejected a
+different archived scope, a disabled feature flag, a missing authority and the
+production-mode gates. In the partial-invalidation case, changing the restored
+checkpoint while the authority was responding caused the owner to reject the
+transition; restoring the unchanged checkpoint allowed concurrent retries to
+converge on one independent journal entry. The staged recovery reran
+invalidation, retained both archived checkpoints, denied old sessions and kept
+the unrelated project active. Staging reopening used synthetic release and RP
+authorities. Those claims do not establish real independent administration,
+production RP controls or a production reopening decision.
+
+### Older recovery lineage
+
+The staging path now verifies a contiguous lineage of up to 16 independently
+archived recoveries between the restored checkpoint and the current recovery.
+The independent authority challenge binds a digest of the entire lineage and
+requires separate attestations for the intervening history, grant holds and RP
+session holds. The registry journals the lineage with the prior-snapshot
+decision and rechecks the records after the authority responds. Missing or
+mismatched intermediate records, changed lineage, unavailable or expired
+evidence, and histories beyond the bound fail closed.
+
+In a disposable hosted three-epoch test, a real bookmark taken during the
+first recovery's partial invalidation was restored for the third recovery,
+after the second had completed. The test verified a two-entry archived
+lineage, rejected an altered intermediate archive, a mismatched lineage digest,
+an unverified history and expired evidence, and rejected a change to an
+intervening archive during the authority call. Concurrent retries converged,
+staged invalidation ran again, old sessions remained denied, all three
+checkpoints were retained and the unrelated project remained active. The
+production reconciliation and reopening gates rejected the request. The
+authority, RP and reopening evidence were synthetic and stayed in one
+disposable account; the test does not establish real cross-account authority
+administration or production recovery readiness.
+
+The three-epoch fixture passed again after the prior-snapshot HTTP bridge was
+updated to reject malformed scope and lineage challenges at both ends. Local
+bridge tests also covered the one- and 16-record boundaries, unauthorized
+audiences, mismatched returned lineage and invalid requests that must not reach
+the authority. The hosted bridge still uses a synthetic authority and simulated
+Access, not a separately administered production account.
+
+### Authority entry point and Access context
+
+A staging-only authority entry point routes the existing bootstrap, source,
+control, inventory, custody and policy handlers. In the local Workers runtime,
+Wrangler's simulated Access context allowed the expected audiences; missing
+context, forged request headers, a different audience, a disabled staging flag
+and production mode were denied. A disposable hosted Worker with no Access
+application also denied forged headers on all six route families. The Worker
+was removed after the test. This negative test does not establish a working live
+Access policy, authorized cross-account calls, real authority ownership or
+production recovery. Production reopening remains disabled.
+
+A two-Worker local runtime test subsequently invoked the authority over an
+HTTP service binding from a Worker with a simulated Access audience. The
+downstream Worker had no propagated Access context and rejected the request,
+including forged Access headers. This is a local simulation of the documented
+boundary, not a live Access policy or cross-account test.
+
+### Signed evidence registration bridge
+
+The staging bootstrap administration bridge now registers signed client,
+replay, RP and bootstrap evidence and advances the RP audit through separate
+audience-scoped HTTP operations. In the local Workers runtime, the real staging
+authority objects verified synthetic signatures and holds after receiving those
+requests. Tests rejected incorrect source kind, signature, project, audience,
+token, altered response and production mode; a deliberately lost response
+converged on an identical replay-source registration retry. Internal control
+tokens were checked absent from HTTP bodies. The local Access context was
+simulated.
+
+A disposable hosted three-epoch recovery fixture also registered synthetic
+evidence through the bridge, then verified its five hold failures, project
+isolation and older-snapshot reconciliation. Its HTTP transport and Access
+audiences were simulated within the same account. These tests do not establish
+independently administered authorities, live Access policies, real inventory
+completeness or production recovery. Production reopening remains disabled.
+
+A further disposable hosted source authority accepted synthetic signed client
+evidence over a real HTTPS request from a local test process. Two project
+sources verified independently; an unregistered project, a signature from the
+other project, and a different simulated Access audience were rejected. A lost
+registration response was resolved by retrying the identical signed evidence.
+The target used a real staging Durable Object with a synthetic writer-drain
+authority and simulated Access; it did not verify real inventory completeness,
+a live Access policy, cross-account routing or production recovery. The first
+cleanup request failed transiently, then a retry cleared the synthetic state;
+the fixture was updated to retry cleanup and a complete repeat passed. All
+temporary Workers were subsequently confirmed removed.
+
+An initial attempt to call the target from another staging Worker returned 404
+before reaching the target. Both used the same `workers.dev` zone. Cloudflare
+[documents a same-zone Worker-to-Worker fetch limitation](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/#worker-to-worker-communication)
+for routes and `workers.dev`; the staging fixture has no isolated custom domain
+to qualify that path. This observation is consistent with that limitation, but
+does not establish the outcome of the future cross-account deployment. A service
+binding is not a substitute for live Access verification because it does not
+propagate the Access context. Production reopening remains disabled.
+
+The hosted HTTPS fixture was extended to signed replay-source and RP inventory
+authorities for two synthetic projects. A local test process registered and
+verified both replay sources and exercised real staging RP authority and gate
+objects across five RPs per project. It rejected cross-project signatures,
+expired and mismatched RP evidence, wrong simulated audiences, an incomplete
+audit, and withdrawn replay or RP holds while the other project remained
+available. A deliberately lost RP audit response was followed by the next
+checkpointed page, and both audits completed. The successful run made 33
+authority requests. The source drains, inventory and RP coverage authorities,
+Access context and project data were synthetic; this does not qualify live
+Access, cross-account calls or production RP coverage.
+
+One earlier repeat saw an initial routing 404 before reaching the target;
+read-only source verification now retries that condition within a bound. A
+separate repeat returned an unexplained 503 from the target during synthetic
+registration and stopped rather than automatically repeating an uncertain
+mutation. A fresh isolated repeat passed, so the cause is not established.
+All temporary fixtures were removed.
+
+Separately, the hosted multi-epoch recovery and authority-qualification fixture
+passed its older-snapshot reconciliation, legacy inventory migration and
+rollback denial, and 65-client custody audit across two owner restores. The
+HTTPS and recovery fixtures are separate and do not prove an end-to-end
+cross-account recovery. Production reopening remains disabled.
+
+### Registration diagnostics and RP audit status
+
+Five subsequent disposable hosted HTTPS runs completed with fixture-only,
+redacted source-registration diagnostics enabled. A deliberately future-dated
+synthetic attestation was rejected and correctly classified as such. The best
+of three clock probes in those runs gave server-minus-caller offset bounds of
+[-6, 48], [-4, 53], [-3, 49], [-5, 14] and [-5, 11] milliseconds. Those
+request-time bounds are not measurements of the earlier failed registration,
+and the earlier 503 did not recur; its cause remains unconfirmed. One new
+read-only clock probe initially received a 404 before reaching the fixture;
+the probe now retries that routing condition within a bound. Mutating
+registration is not automatically retried after an uncertain response.
+
+The staging RP authority now exposes a separately audience-scoped audit-status
+request. Local and hosted tests observed cursor 0 before work, cursor 4 after
+a deliberately lost page response and cursor 5 after completion, without
+status advancing the audit. The hosted test also showed that status can remain
+complete while a separate RP hold is withdrawn, and that `verifyControls`
+rejects the withdrawn hold. Status is therefore a checkpoint observation, not
+an RP hold attestation. Both fixtures use synthetic dependencies and simulated
+Access; neither establishes production recovery or real cross-account access.
+
+A later multi-epoch recovery repeat initially stopped during fixture
+preparation on a non-JSON response, whose HTTP status was not captured by that
+version of the harness. The harness now reports the status without printing
+the response body and does not automatically retry the uncertain operation.
+A fresh disposable fixture passed the three-epoch prior-snapshot, concurrency,
+session and project-isolation checks, including denial of production
+reconciliation and reopening. The cause of the earlier preparation response is
+not established.
+
+Five further instrumented HTTPS runs passed registration; the prior 503 did not
+recur. Their best clock-probe offset bounds were [-7, 51], [-8, 10], [-6, 9],
+[-7, 75] and [-5, 49] milliseconds. These bounds do not identify the cause of the prior
+failure. A deterministic local and hosted race renewed the signed RP inventory
+after an audit-status request had checked its evidence; the stale status request
+was rejected, and a fresh request returned the completed checkpoint. Access,
+inventory sources and RP holds remained synthetic.
+
+A hosted recovery repeat passed the three-epoch checks but initially failed
+cleanup. The first cleanup had returned a valid JSON `true`, which the harness
+incorrectly treated as a non-JSON response; later retries restarted a registry
+whose synthetic epoch anchor had already been erased. The harness now accepts
+valid JSON booleans and deploys a cleanup-only mode limited to the disposable
+test Worker. The retained fixture was cleared, restarted, cleared again and
+removed. A fresh three-epoch recovery run then passed and cleaned up normally.
+The earlier non-JSON preparation response remains unexplained; the harness now
+reports its HTTP status and whether it reached the fixture handler without
+printing its body. No uncertain preparation or registration is automatically
+retried.
+
+Two further disposable hosted HTTPS samples each completed 32 signed client
+source renewals and 32 signed replay source renewals, with no unexpected 503.
+In a controlled race, the client source evidence was renewed while verification
+waited on its synthetic drain; verification rejected the changed evidence, and
+the fixture-only diagnostic confirmed that specific reason before a fresh
+verification succeeded. The measured server-minus-caller clock-offset bounds
+were [-6, 50] and [-6, 52] milliseconds. These results do not identify the
+earlier registration 503 or establish a production delivery guarantee.
+
+The recovery fixture now exercises a controlled non-JSON 503 from its own
+handler. Its response parser reported the status and handler marker without
+printing the body; local checks also covered an unmarked non-JSON 404 and the
+valid JSON boolean used for cleanup. Two subsequent hosted multi-epoch recovery
+fixtures passed and cleaned up. The prior non-JSON preparation response did not
+recur, so its origin and cause remain unknown. Production reopening remains
+disabled.
+
+### Further registration and preparation sampling
+
+Two additional hosted HTTPS samples completed 64 and 32 signed renewals per
+source role respectively, for 192 renewals in total, without an unexpected
+registration 503. A local and hosted concurrent-renewal test retained the
+newer signed client evidence; a subsequent deliberate retry of the older
+evidence was rejected and the fixture-only diagnostic classified it as an
+evidence conflict. That expected conflict does not establish the cause of the
+earlier unexpected 503. The hosted sample also rechecked the source and RP
+renewal races, independent hold failures and project isolation using synthetic
+authorities and simulated Access.
+
+Four fresh hosted fixture preparations succeeded in 14,810, 14,997, 15,317
+and 14,815 milliseconds. The controlled non-JSON diagnostic passed in each;
+one fixture continued through three-epoch recovery with production reopening
+and reconciliation denied. No original non-JSON preparation response recurred,
+so its status, origin and cause remain unknown. Each fixture is isolated and
+does not establish live cross-account access, real source completeness or
+production recovery readiness. Production reopening remains disabled.
+
+A further three-epoch recovery and 65-client custody run passed, as did an
+HTTPS sample with 16 renewals per source role. Both cleared their synthetic
+storage, but Wrangler reported deletion failures after the Worker service
+deletions succeeded because its subsequent KV namespace query was denied.
+Authenticated service lookups confirmed both Workers absent. The harness now
+accepts a failed Wrangler deletion only after a specific authenticated
+service-not-found response; an unconfirmed deletion retains the fixture.
+This does not diagnose the earlier registration 503 or non-JSON preparation
+response, and it does not qualify real cross-account recovery.
+
+The current source was rebuilt with the pinned Hydra commit, Go 1.26.9,
+garble 0.17.0 and Binaryen 133. The Wasm is 57,605,782 bytes with SHA-256
+`c256ea0c9665f468770414f6d30c383876a31f65495c3970c08cdf6369a846f1`.
+A Wrangler dry run with minification reported a 56,296.78 KiB upload and at
+least 23,772 bytes of headroom under 55 MiB. The older private staging config
+without minification reported 56,324.62 KiB and failed the size gate. The
+minified build was measured locally, not redeployed or exercised in a hosted
+Hydra journey in this run. Future staging deployments must use and qualify
+the minified configuration; the narrow headroom requires a fresh measurement
+after any relevant source or toolchain change.

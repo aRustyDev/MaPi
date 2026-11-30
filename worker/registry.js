@@ -6,6 +6,7 @@ import { recoveryEpochConfiguration } from "./recovery-epochs.js";
 import { recoveryInventoryAuthorityDigest, verifyRecoveryRelyingParties } from "./recovery-rp-evidence.js";
 import { isRelocationRealTag, RELOCATION_CHUNK_VERSION, RELOCATION_RECONCILIATION_VERSION } from "./relocation-values.js";
 import { authorizeSchemaMigration } from "./schema-migration.js";
+import { readPriorRecoveryLineage, priorRecoveryLineageDigest } from "./recovery-prior-lineage.js";
 
 // Control rows can survive restores and corruption. Bound every text value
 // before it crosses the SQLite-to-JavaScript boundary.
@@ -234,6 +235,8 @@ export class ProjectRegistry extends DurableObject {
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_backup_context (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_restore_journal (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, bookmark_digest TEXT NOT NULL, undo_digest TEXT, verification_digest TEXT, phase TEXT NOT NULL CHECK (phase IN ('reserved','claimed','scheduled','verified')))");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_checkpoint_archive (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, epoch TEXT NOT NULL UNIQUE, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, bookmark_digest TEXT NOT NULL, undo_digest TEXT NOT NULL, verification_digest TEXT NOT NULL, scope_digest TEXT NOT NULL, sessions INTEGER NOT NULL, attempts INTEGER NOT NULL, handoffs INTEGER NOT NULL, credentials INTEGER NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_prior_snapshot_journal (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, bookmark_digest TEXT NOT NULL, restore_digest TEXT NOT NULL, prior_recovery_id TEXT NOT NULL, prior_epoch TEXT NOT NULL, prior_generation INTEGER NOT NULL, prior_scope_digest TEXT NOT NULL, state_digest TEXT NOT NULL, evidence_digest TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_prior_snapshot_lineage (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, lineage_digest TEXT NOT NULL, lineage_length INTEGER NOT NULL, evidence_digest TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_credential_evidence (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, restore_digest TEXT NOT NULL, scope_digest TEXT NOT NULL, inventory_digest TEXT NOT NULL, evidence_digest TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_reopen_intent (project_id TEXT PRIMARY KEY, recovery_id TEXT NOT NULL UNIQUE, epoch TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, backup_digest TEXT NOT NULL, rp_digest TEXT NOT NULL, credential_digest TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_completion (recovery_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, origin TEXT NOT NULL, object_name TEXT NOT NULL, object_id TEXT NOT NULL, generation INTEGER NOT NULL, epoch TEXT NOT NULL UNIQUE, clock_highwater TEXT NOT NULL, clock_kind TEXT NOT NULL, scope_digest TEXT NOT NULL, backup_digest TEXT NOT NULL, rp_digest TEXT NOT NULL, rp_authority_digest TEXT NOT NULL, rp_valid_until INTEGER NOT NULL, credential_digest TEXT NOT NULL)");
@@ -565,6 +568,32 @@ export class ProjectRegistry extends DurableObject {
       this.ctx.storage.sql.exec("UPDATE mapi_recovery_restore_journal SET phase='verified',undo_digest=?,verification_digest=? WHERE project_id=? AND recovery_id=? AND phase IN ('claimed','scheduled')",proof.undoDigest,proof.evidenceDigest,projectId,recoveryId);
       if(this.ctx.storage.sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Recovery restore verification did not commit');
       return {verified:true,evidenceDigest:proof.evidenceDigest};
+    });
+  }
+
+  async verifyStagingPriorRecoverySnapshot(secret,projectId,recoveryId,prior){
+    authorizeRelocation(this.env,secret);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_PRIOR_SNAPSHOT_STAGING_ENABLED!=='1')throw Error('Prior recovery snapshot reconciliation is not enabled');
+    const keys=['recoveryId','epoch','generation','scopeDigest','stateDigest'];
+    if(!prior||typeof prior!=='object'||Array.isArray(prior)||Object.keys(prior).length!==keys.length||keys.some(k=>!Object.hasOwn(prior,k))||!['recoveryId','epoch'].every(k=>typeof prior[k]==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(prior[k]))||!Number.isSafeInteger(prior.generation)||prior.generation<2||!['scopeDigest','stateDigest'].every(k=>typeof prior[k]==='string'&&/^[a-f0-9]{64}$/.test(prior[k])))throw Error('Invalid prior recovery snapshot');
+    const status=this.recoveryRestoreStatus(secret,projectId,recoveryId),rec=status.recovery,journal=status.journal,sql=this.ctx.storage.sql;
+    if(!journal||journal.phase!=='verified'||prior.recoveryId===recoveryId||prior.epoch===rec.epoch)throw Error('Prior recovery archive mismatch');
+    const lineage=readPriorRecoveryLineage(sql,projectId,rec,prior),lineageSerialized=JSON.stringify(lineage),lineageDigest=await priorRecoveryLineageDigest(lineage);
+    const authority=this.env.RECOVERY_PRIOR_SNAPSHOT_AUTHORITY;if(!authority||typeof authority.verifyPriorSnapshot!=='function')throw Error('Independent prior snapshot authority unavailable');
+    const request={version:1,nonce:crypto.randomUUID(),projectId,recoveryId,epoch:rec.epoch,objectId:rec.object_id,generation:rec.generation,backupDigest:status.backupDigest,bookmarkDigest:journal.bookmark_digest,restoreDigest:journal.verification_digest,priorRecoveryId:prior.recoveryId,priorEpoch:prior.epoch,priorGeneration:prior.generation,priorScopeDigest:prior.scopeDigest,stateDigest:prior.stateDigest,lineageDigest,lineageLength:lineage.length};
+    const proof=await authority.verifyPriorSnapshot(request),now=Date.now();
+    if(!proof||Object.keys(request).some(k=>proof[k]!==request[k])||['snapshotStateVerified','priorRecoveryCompleted','checkpointArchived','lineageArchived','interveningHistoryVerified','interveningGrantsHeld','interveningRPSessionsHeld','writersDrained','heldUntilRelease','invalidationWillRerun'].some(k=>proof[k]!==true)||typeof proof.evidenceDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.evidenceDigest)||!Number.isSafeInteger(proof.expiresAt)||proof.expiresAt<=now||proof.expiresAt-now>30000)throw Error('Prior recovery snapshot not independently verified');
+    return this.ctx.storage.transactionSync(()=>{const current=this.recoveryRestoreStatus(secret,projectId,recoveryId),j=current.journal;
+      if(!j||j.phase!=='verified'||current.recovery.object_id!==rec.object_id||current.recovery.epoch!==rec.epoch||current.recovery.generation!==rec.generation||current.backupDigest!==status.backupDigest||j.bookmark_digest!==journal.bookmark_digest||j.verification_digest!==journal.verification_digest||JSON.stringify(readPriorRecoveryLineage(sql,projectId,rec,prior))!==lineageSerialized||Date.now()>=proof.expiresAt)throw Error('Prior recovery evidence changed');
+      if(sql.exec("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('mapi_recovery_prior_snapshot_journal','mapi_recovery_prior_snapshot_lineage') LIMIT 1").toArray().length)throw Error('Prior recovery journal trigger denied');
+      const args=[recoveryId,projectId,rec.epoch,rec.object_id,rec.generation,status.backupDigest,journal.bookmark_digest,journal.verification_digest,prior.recoveryId,prior.epoch,prior.generation,prior.scopeDigest,prior.stateDigest,proof.evidenceDigest];
+      const existing=sql.exec('SELECT 1 FROM mapi_recovery_prior_snapshot_journal WHERE recovery_id=?',recoveryId).toArray().length;
+      if(existing){if(!sql.exec('SELECT 1 FROM mapi_recovery_prior_snapshot_journal WHERE recovery_id=? AND project_id=? AND epoch=? AND object_id=? AND generation=? AND backup_digest=? AND bookmark_digest=? AND restore_digest=? AND prior_recovery_id=? AND prior_epoch=? AND prior_generation=? AND prior_scope_digest=? AND state_digest=? AND evidence_digest=?',...args).toArray().length)throw Error('Prior recovery journal conflict');}
+      else sql.exec('INSERT INTO mapi_recovery_prior_snapshot_journal VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',...args);
+      const lineageArgs=[recoveryId,projectId,lineageDigest,lineage.length,proof.evidenceDigest],lineageExists=sql.exec('SELECT 1 FROM mapi_recovery_prior_snapshot_lineage WHERE recovery_id=?',recoveryId).toArray().length;
+      if(lineageExists){if(!sql.exec('SELECT 1 FROM mapi_recovery_prior_snapshot_lineage WHERE recovery_id=? AND project_id=? AND lineage_digest=? AND lineage_length=? AND evidence_digest=?',...lineageArgs).toArray().length)throw Error('Prior recovery lineage journal conflict');}
+      else sql.exec('INSERT INTO mapi_recovery_prior_snapshot_lineage VALUES (?,?,?,?,?)',...lineageArgs);
+      return {...request,evidenceDigest:proof.evidenceDigest,expiresAt:proof.expiresAt};
     });
   }
 

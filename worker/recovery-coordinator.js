@@ -90,6 +90,11 @@ export class RecoveryCoordinator extends DurableObject {
     if(!staged.done)return {done:false,phase:'scopes'};
     const invalidated=await owner.advanceRecoveryInvalidation(secret,projectId,recoveryId);
     if(!invalidated.done)return {done:false,phase:'invalidating'};
+    if(this.env.MAPI_RECOVERY_REPLAY_STAGING_ENABLED==='1'){
+      for(const kind of ['assertions','dpop']){const replay=await owner.reconcileStagingReplay(secret,projectId,recoveryId,kind);if(!replay.done)return {done:false,phase:`replay-${kind}`};}
+    }
+    if(this.env.MAPI_HYDRA_RECOVERY_STAGING_ENABLED==='1'){const hydra=await owner.reconcileStagingHydraSessions(secret,projectId,recoveryId);if(!hydra.done)return {done:false,phase:'hydra-sessions'};}
+    if(this.env.MAPI_HYDRA_CLIENT_RECOVERY_STAGING_ENABLED==='1'){const clients=await owner.reconcileStagingHydraClients(secret,projectId,recoveryId);if(!clients.done)return {done:false,phase:'hydra-clients'};}
     await registry.archiveStagingRecoveryCheckpoint(secret,projectId,recoveryId);
     await registry.reconcileStagingCredentials(secret,projectId,recoveryId);
     // RP verification and atomic reopening are intentionally separate gates.

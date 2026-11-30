@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { hostedProofWorkerAbsent } from './hosted-proof-response.mjs';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { bootstrapAdminHTTPNamespace } from '../worker/recovery-bootstrap-admin-http.js';
+import { bootstrapSourceHTTPAuthority } from '../worker/recovery-bootstrap-http.js';
+import { recoveryControlHTTPAuthority } from '../worker/recovery-control-http.js';
+
+const root = process.argv[2]; assert(root, 'private staging fixture required');
+const renewalOption = process.argv.find(value => value.startsWith('--renewals='));
+const renewals = renewalOption ? Number(renewalOption.slice('--renewals='.length)) : 0;
+assert(Number.isInteger(renewals) && renewals >= 0 && renewals <= 64, 'invalid synthetic renewal count');
+const app = JSON.parse(await readFile(resolve(root, 'app/wrangler.json'), 'utf8'));
+const dir = await mkdtemp(resolve(tmpdir(), 'mapi-hosted-bootstrap-http-'));
+const name = `mapi-bootstrap-http-proof-${randomBytes(8).toString('hex')}`, targetName = `${name}-target`;
+const host = new URL(app.vars.MAPI_APP_ORIGIN).hostname.split('.').slice(1).join('.');
+const target = `https://${targetName}.${host}`;
+const token = randomBytes(32).toString('hex'), accessSecret = randomBytes(32).toString('hex'), internalSecret = randomBytes(32).toString('hex');
+const keys = Array.from({ length: 4 }, () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' }));
+const pub = pair => JSON.stringify(pair.publicKey.export({ format: 'jwk' }));
+const targetConfig = { name: targetName, account_id: app.account_id, main: resolve('scripts/hosted-bootstrap-source-target.mjs'), compatibility_date: '2026-11-25', workers_dev: true, preview_urls: false,
+  vars: { MAPI_LOCAL_TEST: '1', MAPI_RECOVERY_AUTHORITY_HTTP_STAGING_ENABLED: '1', MAPI_BOOTSTRAP_SOURCE_STAGING_ENABLED: '1', MAPI_BOOTSTRAP_RP_AUTHORITY_STAGING_ENABLED: '1', MAPI_RP_RECOVERY_TESTING: '1', MAPI_RP_BOOTSTRAP_STAGING_ENABLED: '1' },
+  durable_objects: { bindings: [{ name: 'RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY', class_name: 'HostedBootstrapSource' }, { name: 'RECOVERY_BOOTSTRAP_RP_AUTHORITY', class_name: 'HostedRPAuthority' }, { name: 'PROOF_RP_GATE', class_name: 'HostedRPGate' }] }, migrations: [{ tag: 'v1', new_sqlite_classes: ['HostedBootstrapSource', 'HostedRPAuthority', 'HostedRPGate'] }] };
+const targetPath = resolve(dir, 'target.json'), targetSecrets = resolve(dir, 'target-secrets.json');
+await writeFile(targetPath, JSON.stringify(targetConfig), { mode: 0o600 });
+await writeFile(targetSecrets, JSON.stringify({ PROOF_TOKEN: token, PROOF_ACCESS_SECRET: accessSecret, MAPI_BOOTSTRAP_SOURCE_CONTROL_TOKEN: internalSecret,
+  MAPI_BOOTSTRAP_RP_CONTROL_TOKEN: randomBytes(32).toString('hex'), MAPI_RP_SESSION_CONTROL_TOKEN: randomBytes(32).toString('hex'),
+  MAPI_BOOTSTRAP_CLIENT_PUBLIC_JWK: pub(keys[0]), MAPI_BOOTSTRAP_REPLAY_PUBLIC_JWK: pub(keys[1]), MAPI_BOOTSTRAP_AUTHORITY_PUBLIC_JWK: pub(keys[2]), MAPI_BOOTSTRAP_RP_PUBLIC_JWK: pub(keys[3]) }), { mode: 0o600 });
+const exec = promisify(execFile), wranglerEnv = { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
+let targetDeployed = false, cleaned = true, failureContext = null, clockOffsetBoundsMs = null;
+async function deploy(config, secrets) { await exec('npx', ['wrangler', 'deploy', '--config', config, '--secrets-file', secrets], { timeout: 180000, maxBuffer: 2 * 1024 * 1024, env: wranglerEnv }); }
+async function ready(origin) { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) })).headers.get('x-proof-ready') === '1') return; } catch {} await delay(1000); } throw Error('synthetic Worker unavailable'); }
+try {
+  await deploy(targetPath, targetSecrets); targetDeployed = true; await ready(target);
+  const clockSamples = [];
+  for (let i = 0; i < 3; i++) {
+    let sampled = false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const start = Date.now(), response = await fetch(`${target}/clock`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, signal: AbortSignal.timeout(10000) }), end = Date.now();
+      if (response.status === 404 && response.headers.get('x-proof-clock') !== '1') { await delay(1000); continue; }
+      assert.equal(response.status, 200, 'fixture clock probe'); assert.equal(response.headers.get('x-proof-clock'), '1'); const body = await response.json(); assert(Number.isSafeInteger(body.serverTime));
+      clockSamples.push({ lower: body.serverTime - end, upper: body.serverTime - start, rtt: end - start }); sampled = true; break;
+    }
+    assert(sampled, 'fixture clock probe unavailable');
+  }
+  const bestClock = clockSamples.reduce((a, b) => a.rtt <= b.rtt ? a : b); clockOffsetBoundsMs = [bestClock.lower, bestClock.upper];
+  const now = Date.now(), digest = 'a'.repeat(64), clientEvidence = 'b'.repeat(64);
+  const source = projectId => ({ version: 1, kind: 'client', projectId, snapshotDigest: digest, sourceDigest: clientEvidence, count: 1, replayThrough: now - 1000, holdId: 'proof_hold', issuedAt: now, expiresAt: now + 300000 });
+  const challenge = projectId => ({ version: 1, nonce: 'proof_nonce', projectId, snapshotDigest: digest, clients: 1, replays: 0, replayThrough: now - 1000, holdId: 'proof_hold', clientEvidence, custodyEvidence: 'c'.repeat(64), replayEvidence: 'd'.repeat(64), rpEvidence: 'e'.repeat(64) });
+  const signEvidence = evidence => sign('sha256', Buffer.from(JSON.stringify(['mapi.recovery.bootstrap-source', 1, evidence.kind, evidence.projectId, evidence.snapshotDigest, evidence.sourceDigest, evidence.count, evidence.replayThrough, evidence.holdId, evidence.issuedAt, evidence.expiresAt])), { key: keys[evidence.kind === 'client' ? 0 : 1].privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  let networkCalls = 0, drop = true, dropAdvance = false, lastStatus = null;
+  const transport = async (url, options) => {
+    const headers = new Headers(options.headers); headers.set('authorization', `Bearer ${token}`);
+    let response;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      networkCalls++; response = await fetch(url, { ...options, headers });
+      if (!(response.status === 404 && response.headers.get('x-proof-handler') !== '1' && /^\/v1\/inventory\/source\/(client|replay)\/verify$/.test(new URL(url).pathname))) break;
+      await delay(1000);
+    }
+    lastStatus = response.status;
+    const match = /^\/v1\/inventory\/authority\/(client|replay)\/register$/.exec(new URL(url).pathname);
+    if (match) { const projectId = JSON.parse(options.body).projectId; failureContext = { kind: match[1], projectId, status: lastStatus, handlerReached: response.headers.get('x-proof-handler') === '1' }; }
+    else failureContext = null;
+    assert.equal(response.headers.get('x-proof-handler'), '1', 'target handler not reached');
+    if (drop && response.ok && new URL(url).pathname.endsWith('/register')) { drop = false; throw Error('synthetic lost acknowledgment'); }
+    if (dropAdvance && response.ok && new URL(url).pathname.endsWith('/advance')) { dropAdvance = false; throw Error('synthetic lost acknowledgment'); }
+    return response;
+  };
+  const admin = bootstrapAdminHTTPNamespace({ origin: target, clientId: 'client-register', clientSecret: accessSecret, controlToken: 'caller-only-token', role: 'client', fetcher: transport });
+  const verify = bootstrapSourceHTTPAuthority({ origin: target, clientId: 'client-verify', clientSecret: accessSecret, kind: 'client', fetcher: transport });
+  const evidenceA = source('proof_a'), signatureA = signEvidence(evidenceA);
+  await assert.rejects(() => verify.verifyClientInventory(challenge('proof_b'))); assert.equal(lastStatus, 503);
+  const future = { ...evidenceA, issuedAt: now + 60000, expiresAt: now + 300000 };
+  await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', future, signEvidence(future))); assert.equal(lastStatus, 503);
+  const diagnosticResponse = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: 'proof_a', kind: 'client' }), signal: AbortSignal.timeout(10000) });
+  assert.equal(diagnosticResponse.status, 200); const diagnostic = (await diagnosticResponse.json()).diagnostic;
+  assert.equal(diagnostic.category, 'future-issued-at'); assert(diagnostic.issuedOffsetMs > 0);
+  await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', evidenceA, signatureA)); assert.equal(lastStatus, 200);
+  assert((await admin.getByName('proof_a').register('caller-only-token', evidenceA, signatureA)).alreadyRegistered);
+  assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
+  const evidenceB = source('proof_b');
+  await assert.rejects(() => admin.getByName('proof_b').register('caller-only-token', evidenceB, signatureA)); assert.equal(lastStatus, 503);
+  assert((await admin.getByName('proof_b').register('caller-only-token', evidenceB, signEvidence(evidenceB))).registered);
+  assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
+  const wrong = await fetch(`${target}/v1/inventory/authority/replay/register`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'client-register', 'cf-access-client-secret': accessSecret }, body: '{}' });
+  assert.equal(wrong.status, 403); assert.equal(wrong.headers.get('x-proof-handler'), '1');
+  const replayAdmin = bootstrapAdminHTTPNamespace({ origin: target, clientId: 'replay-register', clientSecret: accessSecret, controlToken: 'caller-only-token', role: 'replay', fetcher: transport });
+  const replayVerify = bootstrapSourceHTTPAuthority({ origin: target, clientId: 'replay-verify', clientSecret: accessSecret, kind: 'replay', fetcher: transport });
+  const replay = projectId => ({ ...source(projectId), kind: 'replay', sourceDigest: 'd'.repeat(64) });
+  const replayChallenge = projectId => ({ ...challenge(projectId), replays: 1 });
+  const replayA = replay('proof_a'), replayB = replay('proof_b'), replaySigA = signEvidence(replayA);
+  await assert.rejects(() => replayVerify.verifyReplayHistory(replayChallenge('proof_b'))); assert.equal(lastStatus, 503);
+  await assert.rejects(() => replayAdmin.getByName('proof_b').register('caller-only-token', replayB, replaySigA)); assert.equal(lastStatus, 503);
+  assert((await replayAdmin.getByName('proof_a').register('caller-only-token', replayA, replaySigA)).registered);
+  assert((await replayAdmin.getByName('proof_b').register('caller-only-token', replayB, signEvidence(replayB))).registered);
+  assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_a'))).sourceComplete);
+  assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_b'))).sourceComplete);
+  const rpIds = ['rp_1', 'rp_2', 'rp_3', 'rp_4', 'rp_5'];
+  const rpDigest = projectId => createHash('sha256').update(JSON.stringify(['mapi.recovery.bootstrap-rp-inventory', 1, projectId, digest, 'proof_hold', rpIds])).digest('hex');
+  const rpEvidence = projectId => ({ version: 1, projectId, snapshotDigest: digest, holdId: 'proof_hold', rpIds, issuedAt: now, expiresAt: now + 300000 });
+  const rpSign = evidence => sign('sha256', Buffer.from(JSON.stringify(['mapi.recovery.bootstrap-rp-source', 1, evidence.projectId, evidence.snapshotDigest, evidence.holdId, evidence.rpIds, evidence.issuedAt, evidence.expiresAt])), { key: keys[3].privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  const rpRequest = projectId => { const { replays, ...value } = challenge(projectId); return { ...value, rpEvidence: rpDigest(projectId) }; };
+  const rpAdmin = bootstrapAdminHTTPNamespace({ origin: target, clientId: 'rp-register', clientSecret: accessSecret, controlToken: 'caller-only-token', role: 'rp', fetcher: transport });
+  const rpAdvance = bootstrapAdminHTTPNamespace({ origin: target, clientId: 'rp-advance', clientSecret: accessSecret, controlToken: 'caller-only-token', role: 'rp', action: 'advance', fetcher: transport });
+  const rpStatus = bootstrapAdminHTTPNamespace({ origin: target, clientId: 'rp-status', clientSecret: accessSecret, controlToken: 'caller-only-token', role: 'rp', action: 'status', fetcher: transport });
+  const rpControl = recoveryControlHTTPAuthority({ origin: target, clientId: 'rp-controls', clientSecret: accessSecret, operation: 'rp-controls', fetcher: transport });
+  const wrongRP = await fetch(`${target}/v1/inventory/authority/rp/advance`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'rp-register', 'cf-access-client-secret': accessSecret }, body: '{}' });
+  assert.equal(wrongRP.status, 403); assert.equal(wrongRP.headers.get('x-proof-handler'), '1');
+  const setup = async (path, body) => { const response = await fetch(`${target}/${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }); assert.equal(response.status, 200, `fixture ${path}`); return response.json(); };
+  const renewalLow = { ...evidenceB, expiresAt: evidenceB.expiresAt + 1000 }, renewalHigh = { ...evidenceB, expiresAt: evidenceB.expiresAt + 2000 };
+  const lowSignature = signEvidence(renewalLow), highSignature = signEvidence(renewalHigh);
+  const renewalRace = await Promise.allSettled([admin.getByName('proof_b').register('caller-only-token', renewalLow, lowSignature), admin.getByName('proof_b').register('caller-only-token', renewalHigh, highSignature)]);
+  assert(renewalRace[1].status === 'fulfilled' && renewalRace[1].value.renewed, 'newest concurrent renewal did not commit');
+  assert((await admin.getByName('proof_b').register('caller-only-token', renewalHigh, highSignature)).alreadyRegistered);
+  await assert.rejects(() => admin.getByName('proof_b').register('caller-only-token', renewalLow, lowSignature)); assert.equal(lastStatus, 503);
+  assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client' })).diagnostic.category, 'evidence-conflict');
+  assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
+  await setup('pause-source', { projectId: 'proof_a', kind: 'client' });
+  const sourceRaceStarted = Date.now(), racingSource = verify.verifyClientInventory(challenge('proof_a')).then(() => false, () => true);
+  let sourcePaused = false; for (let i = 0; i < 40; i++) { if ((await setup('paused-source', { projectId: 'proof_a', kind: 'client' })).paused) { sourcePaused = true; break; } await delay(100); }
+  assert(sourcePaused, 'source verification did not pause');
+  const renewedClient = { ...evidenceA, expiresAt: evidenceA.expiresAt + 1000 };
+  try { assert((await admin.getByName('proof_a').register('caller-only-token', renewedClient, signEvidence(renewedClient))).renewed); }
+  finally { await setup('resume-source', { projectId: 'proof_a', kind: 'client' }); }
+  assert(await racingSource, 'source verification accepted changed evidence'); assert.equal(lastStatus, 503); assert(Date.now() - sourceRaceStarted < 8000, 'source race exceeded the evidence window');
+  assert.equal((await setup('source-verify-diagnostic', { projectId: 'proof_a', kind: 'client' })).diagnostic, 'evidence-changed');
+  assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
+  for (let i = 0; i < renewals; i++) {
+    const nextClient = { ...evidenceA, expiresAt: evidenceA.expiresAt + (i + 2) * 1000 }, nextReplay = { ...replayA, expiresAt: replayA.expiresAt + (i + 1) * 1000 };
+    assert((await admin.getByName('proof_a').register('caller-only-token', nextClient, signEvidence(nextClient))).renewed);
+    assert((await replayAdmin.getByName('proof_a').register('caller-only-token', nextReplay, signEvidence(nextReplay))).renewed);
+  }
+  assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
+  assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_a'))).sourceComplete);
+  await setup('hold-source', { projectId: 'proof_a', kind: 'replay', deny: true });
+  await assert.rejects(() => replayVerify.verifyReplayHistory(replayChallenge('proof_a'))); assert.equal(lastStatus, 503);
+  assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_b'))).sourceComplete);
+  assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
+  await setup('hold-source', { projectId: 'proof_a', kind: 'replay', deny: false });
+  assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_a'))).sourceComplete);
+  for (const project of ['proof_a', 'proof_b']) await setup('setup-rp', { projectId: project });
+  await assert.rejects(() => rpControl.verifyControls(rpRequest('proof_b'))); assert.equal(lastStatus, 503);
+  const rpA = rpEvidence('proof_a'), rpB = rpEvidence('proof_b'), rpSigA = rpSign(rpA);
+  const expiredRP = { ...rpA, issuedAt: now - 2000, expiresAt: now - 1000 };
+  await assert.rejects(() => rpAdmin.getByName('proof_a').register('caller-only-token', expiredRP, rpSign(expiredRP))); assert.equal(lastStatus, 503);
+  await assert.rejects(() => rpAdmin.getByName('proof_b').register('caller-only-token', rpB, rpSigA)); assert.equal(lastStatus, 503);
+  assert((await rpAdmin.getByName('proof_a').register('caller-only-token', rpA, rpSigA)).registered);
+  assert((await rpAdmin.getByName('proof_b').register('caller-only-token', rpB, rpSign(rpB))).registered);
+  assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 0, done: false });
+  await assert.rejects(() => rpControl.verifyControls(rpRequest('proof_a'))); assert.equal(lastStatus, 503);
+  dropAdvance = true;
+  await assert.rejects(() => rpAdvance.getByName('proof_a').advance('caller-only-token', rpRequest('proof_a'))); assert.equal(lastStatus, 200);
+  assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 4, done: false });
+  assert.deepEqual(await rpAdvance.getByName('proof_a').advance('caller-only-token', rpRequest('proof_a')), { done: true, cursor: 5 });
+  assert.deepEqual(await rpAdvance.getByName('proof_b').advance('caller-only-token', rpRequest('proof_b')), { done: false, cursor: 4 });
+  assert.deepEqual(await rpAdvance.getByName('proof_b').advance('caller-only-token', rpRequest('proof_b')), { done: true, cursor: 5 });
+  assert((await rpControl.verifyControls(rpRequest('proof_a'))).controlsInstalled);
+  assert((await rpControl.verifyControls(rpRequest('proof_b'))).controlsInstalled);
+  await assert.rejects(() => rpControl.verifyControls({ ...rpRequest('proof_a'), rpEvidence: 'f'.repeat(64) })); assert.equal(lastStatus, 503);
+  await setup('hold-rp', { projectId: 'proof_a', deny: true });
+  assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
+  await assert.rejects(() => rpControl.verifyControls(rpRequest('proof_a'))); assert.equal(lastStatus, 503);
+  assert((await rpControl.verifyControls(rpRequest('proof_b'))).controlsInstalled);
+  await setup('hold-rp', { projectId: 'proof_a', deny: false });
+  assert((await rpControl.verifyControls(rpRequest('proof_a'))).controlsInstalled);
+  const renewedRP = { ...rpA, expiresAt: rpA.expiresAt + 1000 };
+  await setup('pause-rp', { projectId: 'proof_a' });
+  const raceStarted = Date.now();
+  const racedStatus = rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')).then(() => false, () => true);
+  let paused = false; for (let i = 0; i < 40; i++) { if ((await setup('paused-rp', { projectId: 'proof_a' })).paused) { paused = true; break; } await delay(100); }
+  assert(paused, 'RP audit status did not pause');
+  try { assert((await rpAdmin.getByName('proof_a').register('caller-only-token', renewedRP, rpSign(renewedRP))).renewed); }
+  finally { await setup('resume-rp', { projectId: 'proof_a' }); }
+  assert(await racedStatus, 'RP status accepted changed inventory'); assert.equal(lastStatus, 503, 'RP status did not return an authority rejection'); assert(Date.now() - raceStarted < 8000, 'RP status race exceeded the evidence window');
+  assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
+  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, sourceRenewalRaceDenied: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
+} catch (error) {
+  if (failureContext?.status === 503 && failureContext.handlerReached) {
+    try {
+      const response = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: failureContext.projectId, kind: failureContext.kind }), signal: AbortSignal.timeout(10000) });
+      const result = response.ok ? await response.json() : null;
+      console.error(JSON.stringify({ registrationDiagnostic: result?.diagnostic ?? null, clockOffsetBoundsMs, role: failureContext.kind }));
+    } catch { console.error(JSON.stringify({ registrationDiagnostic: 'unavailable', clockOffsetBoundsMs, role: failureContext.kind })); }
+  }
+  throw error;
+} finally {
+  if (targetDeployed) {
+    let cleared = false;
+    for (let i = 0; i < 3 && !cleared; i++) {
+      try { const response = await fetch(`${target}/cleanup`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'cf-access-client-id': 'cleanup', 'cf-access-client-secret': accessSecret }, signal: AbortSignal.timeout(30000) }); if (!response.ok || !(await response.json()).cleaned) throw Error('cleanup failed'); cleared = true; }
+      catch { if (i < 2) await delay(10000); }
+    }
+    if (!cleared) { console.error(`Synthetic source cleanup requires retry; fixture retained at ${dir}`); cleaned = false; process.exitCode = 1; }
+  }
+  if (cleaned) for (const [deployed, config] of [[targetDeployed, targetPath]]) if (deployed) {
+    let deleted = false;
+    for (let i = 0; i < 3 && !deleted; i++) { try { await exec('npx', ['wrangler', 'delete', '--config', config, '--force'], { timeout: 120000, env: wranglerEnv }); deleted = true; } catch { deleted = await hostedProofWorkerAbsent({ accountId: app.account_id, name: targetName, token: process.env.CLOUDFLARE_API_TOKEN }); if (!deleted && i < 2) await delay(10000); } }
+    if (!deleted) { console.error(`Synthetic Worker cleanup requires retry using ${config}`); cleaned = false; process.exitCode = 1; }
+  }
+  if (cleaned) await rm(dir, { recursive: true, force: true });
+}

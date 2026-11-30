@@ -8,15 +8,175 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"syscall/js"
 
+	"github.com/ory/hydra/v2/client"
 	hydra "github.com/ory/hydra/v2/driver"
 	"github.com/ory/hydra/v2/oauth2"
 )
 
 var opaqueID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var recoverySecret = regexp.MustCompile(`^[A-Za-z0-9_-]{43,256}$`)
+
+// Called only by the staging-gated host after independent ownership and
+// secret-version checks. The plaintext is transient and never returned.
+func reconcileClientSecret(ctx context.Context, registry *hydra.RegistrySQL, body string) (reply, error) {
+	var req struct {
+		ClientID string `json:"clientId"`
+		Secret   string `json:"secret"`
+	}
+	if json.Unmarshal([]byte(body), &req) != nil || !opaqueID.MatchString(req.ClientID) || !recoverySecret.MatchString(req.Secret) {
+		return reply{Status: http.StatusBadRequest}, nil
+	}
+	changed := false
+	err := registry.Transaction(ctx, func(ctx context.Context) error {
+		store := registry.BasePersister().Connection(ctx).Store
+		var row struct {
+			Secret string `db:"client_secret"`
+			Method string `db:"token_endpoint_auth_method"`
+		}
+		if err := store.GetContext(ctx, &row, `SELECT client_secret, token_endpoint_auth_method FROM hydra_client WHERE id=$1 AND nid=$2 FOR UPDATE`, req.ClientID, registry.BasePersister().NetworkID(ctx)); err != nil {
+			return err
+		}
+		if row.Secret == "" || (row.Method != "client_secret_basic" && row.Method != "client_secret_post") {
+			return errors.New("unsupported client authentication")
+		}
+		if registry.ClientHasher().Compare(ctx, []byte(row.Secret), []byte(req.Secret)) == nil {
+			return nil
+		}
+		hash, err := registry.ClientHasher().Hash(ctx, []byte(req.Secret))
+		if err != nil {
+			return err
+		}
+		if err := registry.ClientHasher().Compare(ctx, hash, []byte(req.Secret)); err != nil {
+			return err
+		}
+		result, err := store.ExecContext(ctx, `UPDATE hydra_client SET client_secret=$1 WHERE id=$2 AND nid=$3 AND client_secret=$4`, string(hash), req.ClientID, registry.BasePersister().NetworkID(ctx), row.Secret)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil || count != 1 {
+			return errors.New("client secret update did not commit")
+		}
+		changed = true
+		return nil
+	})
+	if err != nil {
+		return reply{}, errors.New("reconcile Hydra client secret")
+	}
+	if changed {
+		return reply{Status: http.StatusOK, Body: "updated"}, nil
+	}
+	return reply{Status: http.StatusOK, Body: "matched"}, nil
+}
+
+// These operations are exposed only through the staging host. The caller
+// must journal first and hold independently verified ownership and drains.
+type stagingClientInput struct {
+	ClientID     string   `json:"clientId"`
+	Secret       string   `json:"secret"`
+	RedirectURIs []string `json:"redirectUris"`
+}
+
+func parseStagingClient(ctx context.Context, registry *hydra.RegistrySQL, body string) (*client.Client, error) {
+	var req stagingClientInput
+	if json.Unmarshal([]byte(body), &req) != nil || !opaqueID.MatchString(req.ClientID) || !recoverySecret.MatchString(req.Secret) || len(req.RedirectURIs) < 1 || len(req.RedirectURIs) > 8 {
+		return nil, errors.New("invalid client")
+	}
+	previous := ""
+	for _, raw := range req.RedirectURIs {
+		u, err := url.Parse(raw)
+		if err != nil || len(raw) > 2048 || raw <= previous || !strings.HasPrefix(raw, "https://") || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || strings.Contains(raw, "#") || strings.ContainsAny(raw, "\x00\t\r\n ") {
+			return nil, errors.New("invalid redirect")
+		}
+		previous = raw
+	}
+	c := &client.Client{ID: req.ClientID, Name: req.ClientID, Secret: req.Secret, Scope: "openid offline_access", TokenEndpointAuthMethod: "client_secret_basic"}
+	c.RedirectURIs = append(c.RedirectURIs, req.RedirectURIs...)
+	c.GrantTypes = append(c.GrantTypes, "authorization_code", "refresh_token")
+	c.ResponseTypes = append(c.ResponseTypes, "code")
+	if err := registry.ClientValidator().Validate(ctx, c); err != nil {
+		return nil, errors.New("invalid staging Hydra client")
+	}
+	return c, nil
+}
+func createStagingClient(ctx context.Context, registry *hydra.RegistrySQL, body string) (reply, error) {
+	c, err := parseStagingClient(ctx, registry, body)
+	if err != nil {
+		return reply{Status: http.StatusBadRequest}, nil
+	}
+	if err := registry.ClientManager().CreateClient(ctx, c); err != nil {
+		return reply{}, errors.New("create staging Hydra client")
+	}
+	return reply{Status: http.StatusOK, Body: "created"}, nil
+}
+
+// Restore the complete fixed staging profile and secret under a single row
+// lock, or create the client if the database was restored before creation.
+// The host must hold the external recovery drain for the entire operation.
+func reconcileStagingClient(ctx context.Context, registry *hydra.RegistrySQL, body string) (reply, error) {
+	c, err := parseStagingClient(ctx, registry, body)
+	if err != nil {
+		return reply{Status: http.StatusBadRequest}, nil
+	}
+	err = registry.Transaction(ctx, func(ctx context.Context) error {
+		var existing string
+		e := registry.BasePersister().Connection(ctx).Store.GetContext(ctx, &existing, `SELECT id FROM hydra_client WHERE id=$1 AND nid=$2 FOR UPDATE`, c.ID, registry.BasePersister().NetworkID(ctx))
+		if errors.Is(e, sql.ErrNoRows) {
+			return registry.ClientManager().CreateClient(ctx, c)
+		}
+		if e != nil {
+			return e
+		}
+		prior, e := registry.ClientManager().GetConcreteClient(ctx, c.ID)
+		if e != nil {
+			return e
+		}
+		c.CreatedAt = prior.CreatedAt
+		return registry.ClientManager().UpdateClient(ctx, c)
+	})
+	if err != nil {
+		return reply{}, errors.New("reconcile staging Hydra client")
+	}
+	return reply{Status: http.StatusOK, Body: "reconciled"}, nil
+}
+
+func reconcileRevokedClient(ctx context.Context, registry *hydra.RegistrySQL, body string) (reply, error) {
+	var req struct {
+		ClientID string `json:"clientId"`
+	}
+	if json.Unmarshal([]byte(body), &req) != nil || !opaqueID.MatchString(req.ClientID) {
+		return reply{Status: http.StatusBadRequest}, nil
+	}
+	result, err := registry.BasePersister().Connection(ctx).Store.ExecContext(ctx, `DELETE FROM hydra_client WHERE id=$1 AND nid=$2`, req.ClientID, registry.BasePersister().NetworkID(ctx))
+	if err != nil {
+		return reply{}, errors.New("reconcile revoked Hydra client")
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n > 1 {
+		return reply{}, errors.New("invalid revoked client deletion")
+	}
+	return reply{Status: http.StatusOK, Body: "absent"}, nil
+}
+
+func revokeStagingClient(ctx context.Context, registry *hydra.RegistrySQL, body string) (reply, error) {
+	var req struct {
+		ClientID string `json:"clientId"`
+	}
+	if json.Unmarshal([]byte(body), &req) != nil || !opaqueID.MatchString(req.ClientID) {
+		return reply{Status: http.StatusBadRequest}, nil
+	}
+	// Exactly one deletion is required. An absent row is an ambiguous outcome,
+	// resolved by the independent authority rather than a blind retry.
+	if err := registry.ClientManager().DeleteClient(ctx, req.ClientID); err != nil {
+		return reply{}, errors.New("delete staging Hydra client")
+	}
+	return reply{Status: http.StatusOK, Body: "deleted"}, nil
+}
 
 // This private, bounded cursor includes historical grant identities whose
 // Nextgen session has already been removed. The Worker authenticates the job.
@@ -71,6 +231,42 @@ func adminSessionPage(ctx context.Context, registry *hydra.RegistrySQL, body, is
 		}
 	}
 	encoded, err := json.Marshal(sessions)
+	if err != nil {
+		return reply{}, err
+	}
+	return reply{Status: http.StatusOK, Body: string(encoded)}, nil
+}
+
+// Staging recovery enumerates the whole project, including historical users
+// and sessions no longer present in the restored owner. Writers must remain
+// independently drained for the duration of this cursor.
+func recoverySessionPage(ctx context.Context, registry *hydra.RegistrySQL, body, issuer string) (reply, error) {
+	var req struct {
+		Project string `json:"projectId"`
+		User    string `json:"userCursor"`
+		Session string `json:"sessionCursor"`
+	}
+	if json.Unmarshal([]byte(body), &req) != nil || !opaqueID.MatchString(req.Project) ||
+		(req.User != "" && !opaqueID.MatchString(req.User)) || (req.Session != "" && !opaqueID.MatchString(req.Session)) || ((req.User == "") != (req.Session == "")) {
+		return reply{Status: http.StatusBadRequest}, nil
+	}
+	type identity struct {
+		User    string `db:"user_id" json:"userId"`
+		Session string `db:"session_id" json:"sessionId"`
+	}
+	items := make([]identity, 0, 4)
+	err := registry.BasePersister().Connection(ctx).Store.SelectContext(ctx, &items, `SELECT DISTINCT user_id COLLATE "C" AS user_id, session_id COLLATE "C" AS session_id
+		FROM mapi_hydra_identity WHERE project_id = $1 AND issuer = $2 AND (user_id COLLATE "C", session_id COLLATE "C") > ($3, $4)
+		ORDER BY user_id, session_id LIMIT 4`, req.Project, issuer, req.User, req.Session)
+	if err != nil {
+		return reply{}, err
+	}
+	for _, item := range items {
+		if !opaqueID.MatchString(item.User) || !opaqueID.MatchString(item.Session) {
+			return reply{}, errors.New("invalid stored recovery identity")
+		}
+	}
+	encoded, err := json.Marshal(items)
 	if err != nil {
 		return reply{}, err
 	}

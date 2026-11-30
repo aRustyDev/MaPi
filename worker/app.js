@@ -20,6 +20,8 @@ import { destinationTransferHistory, sourceTransferHistory, transferHistoryStatu
 import { assertRecoveryEnvelope, readOwnerRecoveryScopes, recoveryPageDigest, validRecoveryStamp, validateRecoveryScope } from "./recovery-scopes.js";
 import { recoveryEpochConfiguration } from "./recovery-epochs.js";
 import { recoveryBookmarkDigest } from "./recovery-restore.js";
+import { readPriorRecoverySnapshot, priorRecoverySnapshotDigest } from "./recovery-prior-snapshot.js";
+import { mergeRecoveryReplayPage } from "./recovery-replay.js";
 import { authorizeSchemaMigration } from "./schema-migration.js";
 import { admitLogin } from "./login-throttle.js";
 import { readBoundedText as readLimited } from "./request-body.js";
@@ -385,6 +387,28 @@ export class NextgenApplication extends DurableObject {
 
   // Rehydrates only clock metadata. It never updates the recovery epoch or
   // reopens the route; a separate coordinated recovery protocol is required.
+  async #reconcileStagingPriorRecoverySnapshot(secret,projectId,recoveryId,recovery){
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_PRIOR_SNAPSHOT_STAGING_ENABLED!=='1'||this.env.MAPI_RELOCATION_ENABLED!=='1'||this.env.MAPI_FENCE_WRITERS_DRAINED!=='1'||!this.env.MAPI_RELOCATION_CONTROL_TOKEN||!sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN))throw Error('Prior recovery snapshot reconciliation is not enabled');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'),sql=this.ctx.storage.sql;
+    const state=readPriorRecoverySnapshot(sql,projectId,recovery),serialized=JSON.stringify(state),stateDigest=await priorRecoverySnapshotDigest(state);
+    const prior={recoveryId:state.stage.recovery_id,epoch:state.stage.epoch,generation:state.stage.generation,scopeDigest:state.stage.digest,stateDigest};
+    const proof=await registry.verifyStagingPriorRecoverySnapshot(secret,projectId,recoveryId,prior);
+    if(!proof||proof.projectId!==projectId||proof.recoveryId!==recoveryId||proof.epoch!==recovery.epoch||proof.objectId!==this.ctx.id.toString()||proof.generation!==recovery.generation)throw Error('Prior recovery snapshot proof identity mismatch');
+    if(proof.priorRecoveryId!==prior.recoveryId||proof.priorEpoch!==prior.epoch||proof.priorGeneration!==prior.generation||proof.priorScopeDigest!==prior.scopeDigest||proof.stateDigest!==stateDigest||typeof proof.lineageDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.lineageDigest)||!Number.isSafeInteger(proof.lineageLength)||proof.lineageLength!==recovery.generation-prior.generation+1)throw Error('Prior recovery snapshot proof state mismatch');
+    if(typeof proof.evidenceDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.evidenceDigest)||!Number.isSafeInteger(proof.expiresAt)||Date.now()>=proof.expiresAt)throw Error('Prior recovery snapshot proof expired or invalid');
+    const current=await registry.recoveryRestoreStatus(secret,projectId,recoveryId);
+    if(!current.journal||current.journal.phase!=='verified'||current.recovery.epoch!==recovery.epoch||current.recovery.object_id!==recovery.object_id||current.recovery.generation!==recovery.generation||current.backupDigest!==proof.backupDigest||current.journal.bookmark_digest!==proof.bookmarkDigest||current.journal.verification_digest!==proof.restoreDigest||Date.now()>=proof.expiresAt)throw Error('Prior recovery restore changed');
+    const result=this.ctx.storage.transactionSync(()=>{
+      if(JSON.stringify(readPriorRecoverySnapshot(sql,projectId,recovery))!==serialized||Date.now()>=proof.expiresAt)throw Error('Prior recovery snapshot changed');
+      if(state.invalidation){sql.exec('DELETE FROM mapi_recovery_invalidation WHERE singleton=1 AND project_id=? AND recovery_id=?',projectId,prior.recoveryId);if(sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Prior invalidation checkpoint changed');}
+      sql.exec('DROP TABLE mapi_recovery_scope_stage');
+      sql.exec("UPDATE mapi_owner_fence SET generation=?,state='frozen',move_id=?,digest=NULL WHERE singleton=1 AND project_id=? AND generation=? AND state='frozen' AND move_id=?",recovery.generation,`recovery:${recoveryId}`,projectId,prior.generation,`recovery:${prior.recoveryId}`);
+      if(sql.exec('SELECT changes() AS n').one().n!==1)throw Error('Prior recovery fence changed');
+      return {done:false,phase:'prior-checkpoint-reconciled'};
+    });
+    this.#fenceArmed=true;return result;
+  }
+
   async stageRecoveryScopes(secret, projectId, recoveryId) {
     if (this.env.MAPI_RELOCATION_ENABLED !== '1' || this.env.MAPI_RECOVERY_STAGING_ENABLED !== '1' || this.env.MAPI_FENCE_WRITERS_DRAINED !== '1' || !this.env.MAPI_RELOCATION_CONTROL_TOKEN || !sameKey(secret, this.env.MAPI_RELOCATION_CONTROL_TOKEN)) throw new Error('Recovery staging is not enabled');
     const registry = this.env.PROJECT_REGISTRY.getByName('projects');
@@ -392,6 +416,9 @@ export class NextgenApplication extends DurableObject {
     if (!recovery || recovery.recovery_id !== recoveryId || recovery.phase !== 'anchored' || recovery.clock_kind !== 'revision' || recovery.object_id !== this.ctx.id.toString() || this.#recoveryObjectEpoch !== recovery.epoch || !Number.isSafeInteger(recovery.generation) || recovery.generation < 1 || recovery.generation === Number.MAX_SAFE_INTEGER) throw new Error('Recovery staging authority mismatch');
     const sql = this.ctx.storage.sql;
     const hasStage = sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_recovery_scope_stage'").toArray().length;
+    const priorIdentity=hasStage?sql.exec("SELECT CASE WHEN typeof(recovery_id)='text' AND length(CAST(recovery_id AS BLOB))<=128 THEN recovery_id END AS recovery_id FROM mapi_recovery_scope_stage WHERE singleton=1").toArray()[0]:null;
+    if(hasStage&&(!priorIdentity||typeof priorIdentity.recovery_id!=='string'))throw Error('Recovery staging marker is invalid');
+    if(priorIdentity&&priorIdentity.recovery_id!==recoveryId){if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_PRIOR_SNAPSHOT_STAGING_ENABLED!=='1')throw Error('Recovery staging checkpoint mismatch');return this.#reconcileStagingPriorRecoverySnapshot(secret,projectId,recoveryId,recovery);}
     const prior = hasStage ? sql.exec('SELECT * FROM mapi_recovery_scope_stage WHERE singleton = 1').toArray()[0] : null;
     if (hasStage && !prior) throw new Error('Recovery staging marker is invalid');
     const snapshot = await registry.recoveryScopeSnapshot(secret, projectId, recoveryId, prior?.cursor ?? null);
@@ -637,6 +664,79 @@ export class NextgenApplication extends DurableObject {
     this.#recoveryAuthority = { projectId, recoveryId, origin: rec.origin, objectName: rec.object_name, generation: rec.generation + 1, epoch: rec.epoch, digest: status.digest, count: status.count };
     try { this.#initialize(); return this.#call('mapi_recover_batch', { projectId, recoveryId }); }
     finally { this.#recoveryAuthority = undefined; }
+  }
+
+  async reconcileStagingReplay(secret, projectId, recoveryId, kind) {
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_RECOVERY_REPLAY_STAGING_ENABLED!=='1'||this.env.MAPI_RELOCATION_ENABLED!=='1'||this.env.MAPI_FENCE_WRITERS_DRAINED!=='1'||!this.env.MAPI_RELOCATION_CONTROL_TOKEN||!sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN)||!['assertions','dpop'].includes(kind))throw Error('Recovery replay reconciliation is not enabled');
+    const inventory=this.env.RECOVERY_CREDENTIAL_INVENTORY,inventoryToken=this.env.MAPI_INVENTORY_CONTROL_TOKEN;
+    if(!inventory||typeof inventory.getByName!=='function'||typeof inventoryToken!=='string'||!inventoryToken)throw Error('Independent replay inventory unavailable');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'),restore=await registry.recoveryRestoreStatus(secret,projectId,recoveryId),scope=await registry.recoveryScopeStatus(secret,projectId,recoveryId),rec=scope.recovery;
+    if(!restore.journal||restore.journal.phase!=='verified'||rec.object_id!==this.ctx.id.toString()||this.#recoveryObjectEpoch!==rec.epoch||rec.generation===Number.MAX_SAFE_INTEGER)throw Error('Recovery replay authority mismatch');
+    const sql=this.ctx.storage.sql,has=sql.exec("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='mapi_recovery_replay_stage'").toArray().length;
+    const prior=has?sql.exec('SELECT * FROM mapi_recovery_replay_stage WHERE project_id=? AND recovery_id=? AND kind=?',projectId,recoveryId,kind).toArray()[0]:null;
+    const source=inventory.getByName(projectId),sealed=await source.status(inventoryToken,projectId);
+    if(!sealed||sealed.state!=='sealed'||sealed.recovery_id!==recoveryId||sealed.epoch!==rec.epoch||typeof sealed.snapshot_digest!=='string'||!/^[a-f0-9]{64}$/.test(sealed.snapshot_digest)||!Number.isSafeInteger(sealed.sequence)||sealed.sequence<0)throw Error('Replay inventory is not sealed');
+    if(prior?.done){if(prior.epoch!==rec.epoch||prior.snapshot_digest!==sealed.snapshot_digest||prior.sequence!==sealed.sequence)throw Error('Replay checkpoint changed');return {done:true,cursor:prior.cursor,count:0,snapshotDigest:prior.snapshot_digest};}
+    const cursor=prior?.cursor??'',page=await source.page(inventoryToken,projectId,recoveryId,rec.epoch,kind,cursor);
+    if(!page||page.snapshotDigest!==sealed.snapshot_digest||page.sequence!==sealed.sequence)throw Error('Replay inventory changed');
+    this.#recoveryAuthority={projectId,recoveryId,origin:rec.origin,objectName:rec.object_name,generation:rec.generation+1,epoch:rec.epoch,digest:scope.digest,count:scope.count};
+    try{return mergeRecoveryReplayPage(this.ctx.storage,projectId,recoveryId,rec.epoch,kind,cursor,page,()=>this.#assertRecoveryInvalidation());}
+    finally{this.#recoveryAuthority=undefined;}
+  }
+
+  async reconcileStagingHydraSessions(secret,projectId,recoveryId) {
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_HYDRA_RECOVERY_STAGING_ENABLED!=='1'||this.env.MAPI_RELOCATION_ENABLED!=='1'||this.env.MAPI_FENCE_WRITERS_DRAINED!=='1'||!this.env.MAPI_RELOCATION_CONTROL_TOKEN||!sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN)||!this.env.HYDRA_ISSUER_WORKER)throw Error('Hydra recovery is not enabled');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'),restore=await registry.recoveryRestoreStatus(secret,projectId,recoveryId),scope=await registry.recoveryScopeStatus(secret,projectId,recoveryId),rec=scope.recovery;
+    if(!restore.journal||restore.journal.phase!=='verified'||rec.object_id!==this.ctx.id.toString()||this.#recoveryObjectEpoch!==rec.epoch||!Number.isSafeInteger(rec.generation)||rec.generation===Number.MAX_SAFE_INTEGER||this.env.HYDRA_ISSUER!==`${rec.origin}/oauth/${projectId}`)throw Error('Hydra recovery authority mismatch');
+    const sql=this.ctx.storage.sql,auth={projectId,recoveryId,origin:rec.origin,objectName:rec.object_name,generation:rec.generation+1,epoch:rec.epoch,digest:scope.digest,count:scope.count};
+    this.#recoveryAuthority=auth;
+    let checkpoint;
+    try { checkpoint=this.ctx.storage.transactionSync(()=>{this.#assertRecoveryInvalidation();
+      if(sql.exec("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name='mapi_recovery_hydra_stage' LIMIT 1").toArray().length)throw Error('Hydra recovery trigger denied');
+      sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_hydra_stage (project_id TEXT NOT NULL,recovery_id TEXT NOT NULL,epoch TEXT NOT NULL,user_cursor TEXT NOT NULL,session_cursor TEXT NOT NULL,done INTEGER NOT NULL CHECK(done IN (0,1)),PRIMARY KEY(project_id,recovery_id))");
+      const columns=sql.exec('PRAGMA table_info(mapi_recovery_hydra_stage)').toArray(),expected=[['project_id','TEXT',1],['recovery_id','TEXT',2],['epoch','TEXT',0],['user_cursor','TEXT',0],['session_cursor','TEXT',0],['done','INTEGER',0]];
+      if(columns.length!==expected.length||columns.some((c,i)=>c.name!==expected[i][0]||c.type.toUpperCase()!==expected[i][1]||c.notnull!==1||c.pk!==expected[i][2]))throw Error('Hydra recovery checkpoint schema mismatch');
+      sql.exec("INSERT OR IGNORE INTO mapi_recovery_hydra_stage VALUES (?, ?, ?, '', '', 0)",projectId,recoveryId,rec.epoch);
+      const row=sql.exec('SELECT * FROM mapi_recovery_hydra_stage WHERE project_id=? AND recovery_id=?',projectId,recoveryId).one();if(row.epoch!==rec.epoch||![0,1].includes(row.done))throw Error('Hydra recovery checkpoint mismatch');return row;});
+    } finally {this.#recoveryAuthority=undefined;}
+    if(checkpoint.done)return {done:true,count:0};
+    const rows=await this.env.HYDRA_ISSUER_WORKER.recoverySessionPage(projectId,recoveryId,checkpoint.user_cursor,checkpoint.session_cursor);
+    if(!Array.isArray(rows)||rows.length>4)throw Error('Invalid Hydra recovery page');
+    let user=checkpoint.user_cursor,session=checkpoint.session_cursor;
+    for(const item of rows){if(!item||typeof item.userId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.userId)||typeof item.sessionId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.sessionId)||item.userId<user||(item.userId===user&&item.sessionId<=session))throw Error('Invalid Hydra recovery identity');user=item.userId;session=item.sessionId;}
+    for(const item of rows){const identity={projectId,userId:item.userId,sessionId:item.sessionId,issuer:this.env.HYDRA_ISSUER};if(await this.env.HYDRA_ISSUER_WORKER.closeRecoverySession(identity,recoveryId)!==true)return {done:false,count:0};}
+    this.#recoveryAuthority=auth;
+    try {return this.ctx.storage.transactionSync(()=>{this.#assertRecoveryInvalidation();const current=sql.exec('SELECT * FROM mapi_recovery_hydra_stage WHERE project_id=? AND recovery_id=?',projectId,recoveryId).one();
+      if(current.epoch!==rec.epoch||current.done!==0||current.user_cursor!==checkpoint.user_cursor||current.session_cursor!==checkpoint.session_cursor)throw Error('Hydra recovery checkpoint changed');
+      sql.exec('UPDATE mapi_recovery_hydra_stage SET user_cursor=?,session_cursor=?,done=? WHERE project_id=? AND recovery_id=?',user,session,rows.length<4?1:0,projectId,recoveryId);return {done:rows.length<4,count:rows.length};});
+    } finally {this.#recoveryAuthority=undefined;}
+  }
+
+  async reconcileStagingHydraClients(secret,projectId,recoveryId) {
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_HYDRA_CLIENT_RECOVERY_STAGING_ENABLED!=='1'||this.env.MAPI_HYDRA_RECOVERY_STAGING_ENABLED!=='1'||this.env.MAPI_RELOCATION_ENABLED!=='1'||this.env.MAPI_FENCE_WRITERS_DRAINED!=='1'||!this.env.MAPI_RELOCATION_CONTROL_TOKEN||!sameKey(secret,this.env.MAPI_RELOCATION_CONTROL_TOKEN)||!this.env.HYDRA_ISSUER_WORKER||!this.env.RECOVERY_CREDENTIAL_INVENTORY||!this.env.MAPI_INVENTORY_CONTROL_TOKEN)throw Error('Hydra client recovery is not enabled');
+    const registry=this.env.PROJECT_REGISTRY.getByName('projects'),restore=await registry.recoveryRestoreStatus(secret,projectId,recoveryId),scope=await registry.recoveryScopeStatus(secret,projectId,recoveryId),rec=scope.recovery;
+    if(!restore.journal||restore.journal.phase!=='verified'||rec.object_id!==this.ctx.id.toString()||this.#recoveryObjectEpoch!==rec.epoch||!Number.isSafeInteger(rec.generation)||rec.generation===Number.MAX_SAFE_INTEGER||this.env.HYDRA_ISSUER!==`${rec.origin}/oauth/${projectId}`)throw Error('Hydra client recovery authority mismatch');
+    const source=this.env.RECOVERY_CREDENTIAL_INVENTORY.getByName(projectId),sealed=await source.status(this.env.MAPI_INVENTORY_CONTROL_TOKEN,projectId);
+    if(!sealed||sealed.state!=='sealed'||sealed.recovery_id!==recoveryId||sealed.epoch!==rec.epoch||typeof sealed.snapshot_digest!=='string'||!/^[a-f0-9]{64}$/.test(sealed.snapshot_digest)||!Number.isSafeInteger(sealed.sequence))throw Error('Hydra client inventory not sealed');
+    const sql=this.ctx.storage.sql,auth={projectId,recoveryId,origin:rec.origin,objectName:rec.object_name,generation:rec.generation+1,epoch:rec.epoch,digest:scope.digest,count:scope.count};this.#recoveryAuthority=auth;
+    let checkpoint;
+    try{checkpoint=this.ctx.storage.transactionSync(()=>{this.#assertRecoveryInvalidation();
+      if(sql.exec("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name='mapi_recovery_hydra_client_stage' LIMIT 1").toArray().length)throw Error('Hydra client recovery trigger denied');
+      sql.exec("CREATE TABLE IF NOT EXISTS mapi_recovery_hydra_client_stage (project_id TEXT NOT NULL,recovery_id TEXT NOT NULL,epoch TEXT NOT NULL,snapshot_digest TEXT NOT NULL,sequence INTEGER NOT NULL,cursor TEXT NOT NULL,done INTEGER NOT NULL CHECK(done IN (0,1)),PRIMARY KEY(project_id,recovery_id))");
+      const columns=sql.exec('PRAGMA table_info(mapi_recovery_hydra_client_stage)').toArray(),expected=[['project_id','TEXT',1],['recovery_id','TEXT',2],['epoch','TEXT',0],['snapshot_digest','TEXT',0],['sequence','INTEGER',0],['cursor','TEXT',0],['done','INTEGER',0]];
+      if(columns.length!==expected.length||columns.some((c,i)=>c.name!==expected[i][0]||c.type.toUpperCase()!==expected[i][1]||c.notnull!==1||c.pk!==expected[i][2]))throw Error('Hydra client checkpoint schema mismatch');
+      sql.exec("INSERT OR IGNORE INTO mapi_recovery_hydra_client_stage VALUES (?, ?, ?, ?, ?, '', 0)",projectId,recoveryId,rec.epoch,sealed.snapshot_digest,sealed.sequence);
+      const row=sql.exec('SELECT * FROM mapi_recovery_hydra_client_stage WHERE project_id=? AND recovery_id=?',projectId,recoveryId).one();if(row.epoch!==rec.epoch||row.snapshot_digest!==sealed.snapshot_digest||row.sequence!==sealed.sequence||![0,1].includes(row.done))throw Error('Hydra client recovery checkpoint mismatch');return row;});}
+    finally{this.#recoveryAuthority=undefined;}
+    if(checkpoint.done)return {done:true,count:0};
+    const page=await source.page(this.env.MAPI_INVENTORY_CONTROL_TOKEN,projectId,recoveryId,rec.epoch,'clients',checkpoint.cursor);
+    if(!page||page.snapshotDigest!==sealed.snapshot_digest||page.sequence!==sealed.sequence||!Array.isArray(page.rows)||page.rows.length>64)throw Error('Hydra client inventory changed');
+    const rows=page.rows.slice(0,4);let cursor=checkpoint.cursor;
+    for(const item of rows){if(!item||typeof item.client_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.client_id)||item.client_id<=cursor||typeof item.version!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.version)||!['active','revoked'].includes(item.state)||typeof item.metadata_digest!=='string'||(item.state==='active'&&!/^[a-f0-9]{64}$/.test(item.metadata_digest))||(item.state==='revoked'&&item.metadata_digest!==''&&!/^[a-f0-9]{64}$/.test(item.metadata_digest)))throw Error('Hydra client inventory requires reconciliation');cursor=item.client_id;
+      const result=await this.env.HYDRA_ISSUER_WORKER.reconcileRecoveryClient(projectId,recoveryId,rec.epoch,item.client_id);if(!result||result.reconciled!==true||result.version!==item.version||result.state!==item.state||result.metadataDigest!==item.metadata_digest||result.inventoryDigest!==sealed.snapshot_digest)throw Error('Hydra client secret was not reconciled');}
+    const done=page.rows.length<=4&&page.next===null;this.#recoveryAuthority=auth;
+    try{return this.ctx.storage.transactionSync(()=>{this.#assertRecoveryInvalidation();const current=sql.exec('SELECT * FROM mapi_recovery_hydra_client_stage WHERE project_id=? AND recovery_id=?',projectId,recoveryId).one();if(current.epoch!==rec.epoch||current.snapshot_digest!==sealed.snapshot_digest||current.sequence!==sealed.sequence||current.done!==0||current.cursor!==checkpoint.cursor)throw Error('Hydra client checkpoint changed');sql.exec('UPDATE mapi_recovery_hydra_client_stage SET cursor=?,done=? WHERE project_id=? AND recovery_id=?',cursor,done?1:0,projectId,recoveryId);return {done,count:rows.length};});}
+    finally{this.#recoveryAuthority=undefined;}
   }
 
   // A claimed restore must never be repeated after an ambiguous failure. The
@@ -1029,6 +1129,25 @@ export class NextgenApplication extends DurableObject {
         !sameKey(secret, this.env.MAPI_OPERATOR_TOKEN) || this.env.HYDRA_ISSUER !== `${route?.origin}/oauth/${route?.projectId}` ||
         !this.env.HYDRA_ISSUER_WORKER || !["session", "user"].includes(kind) ||
         typeof target !== "string" || !(kind === "session" ? /^sess_[A-Za-z0-9_-]{1,123}$/ : /^user_[A-Za-z0-9_-]{1,123}$/).test(target)) throw new Error("Administrative deletion denied");
+  }
+
+  async hydraAdminClientSecret(secret, eventId, clientId, priorVersion, version, route) {
+    const valid=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_HYDRA_WRITER_STAGING_ENABLED!=='1'||this.env.MAPI_HYDRA_ENABLED!=='1'||!this.env.MAPI_OPERATOR_TOKEN||!sameKey(secret,this.env.MAPI_OPERATOR_TOKEN)||!valid(eventId)||!valid(clientId)||!valid(priorVersion)||!valid(version)||this.env.HYDRA_ISSUER!==`${route?.origin}/oauth/${route?.projectId}`||!this.env.HYDRA_ISSUER_WORKER||typeof this.env.HYDRA_ISSUER_WORKER.recordAndApplyClient!=='function')throw Error('Hydra client administration denied');
+    const admitted=await this.#withRoute(route,()=>{if(this.#fenceArmed)withOwnerFence(this.ctx.storage,route,()=>{});return this.#admitRoute(route)});
+    if(!admitted)throw Error('Hydra client owner unavailable');
+    return this.env.HYDRA_ISSUER_WORKER.recordAndApplyClient(route.projectId,eventId,clientId,priorVersion,version);
+  }
+
+  async hydraAdminClientLifecycle(secret,args,route) {
+    const valid=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
+    if(this.env.MAPI_LOCAL_TEST!=='1'||this.env.MAPI_HYDRA_WRITER_STAGING_ENABLED!=='1'||this.env.MAPI_HYDRA_CLIENT_LIFECYCLE_STAGING_ENABLED!=='1'||this.env.MAPI_HYDRA_ENABLED!=='1'||!this.env.MAPI_OPERATOR_TOKEN||!sameKey(secret,this.env.MAPI_OPERATOR_TOKEN)||!valid(args?.eventId)||!valid(args?.clientId)||!valid(args?.version)||!['create','revoke'].includes(args?.action)||this.env.HYDRA_ISSUER!==`${route?.origin}/oauth/${route?.projectId}`||!this.env.HYDRA_ISSUER_WORKER)throw Error('Hydra client lifecycle denied');
+    if(args.action==='create'&&(typeof args.metadataDigest!=='string'||!/^[a-f0-9]{64}$/.test(args.metadataDigest)))throw Error('Client metadata required');
+    if(args.action==='revoke'&&!valid(args.priorVersion))throw Error('Prior version required');
+    const admitted=await this.#withRoute(route,()=>{if(this.#fenceArmed)withOwnerFence(this.ctx.storage,route,()=>{});return this.#admitRoute(route)});
+    if(!admitted)throw Error('Hydra client owner unavailable');
+    if(args.action==='create')return this.env.HYDRA_ISSUER_WORKER.recordAndCreateClient(route.projectId,args.eventId,args.clientId,args.version,args.metadataDigest);
+    return this.env.HYDRA_ISSUER_WORKER.recordAndRevokeClient(route.projectId,args.eventId,args.clientId,args.priorVersion,args.version);
   }
 
   hydraAdminBegin(secret, kind, target, route) {
@@ -1725,6 +1844,22 @@ export default {
       return renderLogin(route.project_id, handles[0] ?? "");
     }
     if (route.state === "active" && route.project_id !== await object.identity()) return new Response(null, { status: 503, headers: noStore });
+    if (url.pathname === "/_mapi/admin/hydra/client-secret") {
+      if(env.MAPI_LOCAL_TEST!=='1'||env.MAPI_HYDRA_WRITER_STAGING_ENABLED!=='1'||request.method!=='POST'||!env.MAPI_OPERATOR_TOKEN||!sameKey(request.headers.get('authorization'),`Bearer ${env.MAPI_OPERATOR_TOKEN}`))return new Response(null,{status:404,headers:noStore});
+      if(route.state!=='active'||env.MAPI_MAINTENANCE==='1'||env.MAPI_HYDRA_ENABLED!=='1')return new Response(null,{status:503,headers:noStore});
+      let args;try{args=JSON.parse(await readLimited(request,4096))}catch{return new Response(null,{status:400,headers:noStore});}
+      const valid=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
+      if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(k=>!['eventId','clientId','priorVersion','version'].includes(k))||!valid(args.eventId)||!valid(args.clientId)||!valid(args.priorVersion)||!valid(args.version))return new Response(null,{status:400,headers:noStore});
+      try{const result=await object.hydraAdminClientSecret(env.MAPI_OPERATOR_TOKEN,args.eventId,args.clientId,args.priorVersion,args.version,ownerRoute);return Response.json(result,{headers:noStore});}catch{return new Response(null,{status:503,headers:noStore});}
+    }
+    if (url.pathname === "/_mapi/admin/hydra/clients") {
+      if(env.MAPI_LOCAL_TEST!=='1'||env.MAPI_HYDRA_WRITER_STAGING_ENABLED!=='1'||env.MAPI_HYDRA_CLIENT_LIFECYCLE_STAGING_ENABLED!=='1'||request.method!=='POST'||!env.MAPI_OPERATOR_TOKEN||!sameKey(request.headers.get('authorization'),`Bearer ${env.MAPI_OPERATOR_TOKEN}`))return new Response(null,{status:404,headers:noStore});
+      if(route.state!=='active'||env.MAPI_MAINTENANCE==='1'||env.MAPI_HYDRA_ENABLED!=='1')return new Response(null,{status:503,headers:noStore});
+      let args;try{args=JSON.parse(await readLimited(request,4096))}catch{return new Response(null,{status:400,headers:noStore});}
+      const valid=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
+      if(!args||typeof args!=='object'||Array.isArray(args)||!['create','revoke'].includes(args.action)||!valid(args.eventId)||!valid(args.clientId)||!valid(args.version)||Object.keys(args).some(k=>!(args.action==='create'?['action','eventId','clientId','version','metadataDigest']:['action','eventId','clientId','version','priorVersion']).includes(k))||(args.action==='create'?(typeof args.metadataDigest!=='string'||!/^[a-f0-9]{64}$/.test(args.metadataDigest)):!valid(args.priorVersion)))return new Response(null,{status:400,headers:noStore});
+      try{return Response.json(await object.hydraAdminClientLifecycle(env.MAPI_OPERATOR_TOKEN,args,ownerRoute),{headers:noStore});}catch{return new Response(null,{status:503,headers:noStore});}
+    }
     if (url.pathname === "/_mapi/admin/hydra/prune") {
       if (request.method !== "POST" || !env.MAPI_OPERATOR_TOKEN || !sameKey(request.headers.get("authorization"), `Bearer ${env.MAPI_OPERATOR_TOKEN}`)) return new Response(null, { status: 404, headers: noStore });
       if (route.state !== "active" || env.MAPI_MAINTENANCE === "1" || env.MAPI_HYDRA_ENABLED !== "1") return new Response(null, { status: 503, headers: noStore });

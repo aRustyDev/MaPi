@@ -5,5 +5,5 @@
   "workers_dev":false,
   "durable_objects":{"bindings":[{"name":"RP_GATE","class_name":"GateFixture"},{"name":"AUTHORITY","class_name":"IndependentRPAuthority"}]},
   "migrations":[{"tag":"v1","new_sqlite_classes":["GateFixture","IndependentRPAuthority"]}],
-  "vars":{"MAPI_LOCAL_TEST":"1","MAPI_RP_RECOVERY_TESTING":"1","MAPI_RP_SESSION_CONTROL_TOKEN":"secret"}
+  "vars":{"MAPI_LOCAL_TEST":"1","MAPI_RP_RECOVERY_TESTING":"1","MAPI_RP_BOOTSTRAP_STAGING_ENABLED":"1","MAPI_RP_SESSION_CONTROL_TOKEN":"secret"}
 }
