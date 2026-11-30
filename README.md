@@ -6,6 +6,8 @@ The build fetches [Nextgen v0.7.0](https://github.com/zitadel/nextgen/releases/t
 
 ## Documentation
 
+Browse the [MaPi diagram index](docs/src/diagrams/index.md).
+
 Use mdBook and Just to build the book or preview it from the repository root. [Book contents](docs/src/SUMMARY.md)
 
 ```sh
