@@ -56,7 +56,7 @@ try {
   const envPath = resolve(dir, 'vars');
   await writeFile(envPath, `MAPI_MASTER_KEY=${Buffer.from(JSON.stringify(key)).toString('base64')}\nMAPI_LOCAL_TEST=1\n`, { mode: 0o600 });
   const p = await port(), inspector = await port();
-  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', 'scripts/sdk-api-test.wrangler.jsonc', '--env-file', envPath, '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, 'state')],
+  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', resolve('scripts/sdk-api-test-worker.mjs'), '--local', '--config', 'scripts/parity-test.wrangler.jsonc', '--name', 'mapi-sdk-api-test', '--env-file', envPath, '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, 'state')],
     { stdio: ['ignore', 'ignore', 'ignore'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' } });
   const worker = `http://127.0.0.1:${p}`;
   for (let i = 0; ; i++) { if (server.exitCode !== null || i === 100) throw Error('workerd unavailable'); try { await fetch(worker + '/livez'); break; } catch { await setTimeout(200); } }

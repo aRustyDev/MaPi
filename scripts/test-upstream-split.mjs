@@ -17,7 +17,7 @@ const dir=await mkdtemp(resolve(tmpdir(),'mapi-upstream-split-'));let verifier,c
 try {
  const [vp,cp,vi,ci]=await Promise.all([port(),port(),port(),port()]);const secret=randomBytes(32).toString('base64url');
  const vars=resolve(dir,'vars');await writeFile(vars,`ARGON_SPIKE_SECRET=${secret}\nMAPI_LOCAL_TEST=1\n`,{mode:0o600});
- function start(config,p,inspect){return spawn(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspect),'--persist-to',resolve(dir,'state')],{stdio:['ignore','ignore','pipe'],env:{...process.env,WRANGLER_LOG_PATH:resolve(dir,`${p}.log`),WRANGLER_SEND_METRICS:'false'}});}
+ function start(config,p,inspect){return spawn(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env','','--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspect),'--persist-to',resolve(dir,'state')],{stdio:['ignore','ignore','pipe'],env:{...process.env,WRANGLER_LOG_PATH:resolve(dir,`${p}.log`),WRANGLER_SEND_METRICS:'false'}});}
  async function ready(p,child){for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('local worker exited');try{await fetch(`http://127.0.0.1:${p}/`);return;}catch{await setTimeout(200);}}throw Error('local worker not ready');}
  verifier=start('scripts/argon-spike-verifier.wrangler.jsonc',vp,vi);await ready(vp,verifier);
  caller=start('scripts/upstream-split-test.wrangler.jsonc',cp,ci);await ready(cp,caller);

@@ -25,7 +25,7 @@ try {
   nativeDB = new DatabaseSync(resolve(dir, 'native/.zitadel/local/nextgen-data/zitadel.db'));
   const wf = JSON.parse(await readFile('.mapi/fixture.json', 'utf8'));
   const p = await port(), inspector = await port();
-  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', 'scripts/account-test.wrangler.jsonc', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, 'state')],
+  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', resolve('scripts/account-test-worker.mjs'), '--local', '--config', 'scripts/parity-test.wrangler.jsonc', '--name', 'mapi-account-test', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, 'state')],
     { stdio: ['ignore', 'ignore', 'ignore'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' } });
   const worker = `http://127.0.0.1:${p}`;
   for (let i = 0; ; i++) { if (server.exitCode !== null || i === 100) throw Error('workerd unavailable'); try { await originalFetch(worker + '/livez'); break; } catch { await setTimeout(200); } }

@@ -24,7 +24,7 @@ try {
   const workerFixture = JSON.parse(await readFile('.mapi/fixture.json', 'utf8'));
   nativeDB = new DatabaseSync(resolve(dir, 'native/.zitadel/local/nextgen-data/zitadel.db'), { readOnly: true });
   const p = await port(), inspector = await port();
-  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', 'scripts/session-extra-test.wrangler.jsonc', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, 'state')], {
+  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', resolve('scripts/session-extra-test-worker.mjs'), '--local', '--config', 'scripts/parity-test.wrangler.jsonc', '--name', 'mapi-session-extra-test', '--env-file', resolve('.dev.vars.poc'), '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(dir, 'state')], {
     stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' },
   });
   server.stderr.on('data', c => { diagnostic = (diagnostic + c).slice(-10000); });

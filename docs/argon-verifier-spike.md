@@ -26,11 +26,11 @@ umask 077
 mapi_argon_secrets=$(mktemp -d)
 openssl rand -base64 48 | tr -d '\n' > "$mapi_argon_secrets/service"
 openssl rand -base64 48 | tr -d '\n' > "$mapi_argon_secrets/probe"
-npx wrangler deploy --config scripts/argon-spike-hosted-verifier.wrangler.jsonc
-npx wrangler secret put ARGON_SPIKE_SECRET --config scripts/argon-spike-hosted-verifier.wrangler.jsonc < "$mapi_argon_secrets/service"
-npx wrangler deploy --config scripts/argon-spike-hosted-probe.wrangler.jsonc
-npx wrangler secret put ARGON_SPIKE_SECRET --config scripts/argon-spike-hosted-probe.wrangler.jsonc < "$mapi_argon_secrets/service"
-npx wrangler secret put ARGON_SPIKE_TEST_AUTH --config scripts/argon-spike-hosted-probe.wrangler.jsonc < "$mapi_argon_secrets/probe"
+npx wrangler deploy --config scripts/argon-spike-verifier.wrangler.jsonc --env staging
+npx wrangler secret put ARGON_SPIKE_SECRET --config scripts/argon-spike-verifier.wrangler.jsonc --env staging < "$mapi_argon_secrets/service"
+npx wrangler deploy --config scripts/argon-spike-probe.wrangler.jsonc --env staging
+npx wrangler secret put ARGON_SPIKE_SECRET --config scripts/argon-spike-probe.wrangler.jsonc --env staging < "$mapi_argon_secrets/service"
+npx wrangler secret put ARGON_SPIKE_TEST_AUTH --config scripts/argon-spike-probe.wrangler.jsonc --env staging < "$mapi_argon_secrets/probe"
 ```
 
 Set `MAPI_ARGON_PROBE_ORIGIN` to the exact deployed probe HTTPS origin and run the synthetic probe without printing its token:
