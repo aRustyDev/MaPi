@@ -16,3 +16,5 @@ Build the real Go flow, issuer, and management dependency graphs and measure the
 ### Exit gate
 
 Two projects stay isolated during concurrent requests, and the migrated project retains its ID, users, and audit history. Run a 20-journey burst at concurrency four per project, then repeat with concurrent management activity. Initial release budgets are **55 MiB uncompressed per Worker**, **750 ms startup validation**, and **3.5 s warm sign-in p95**, with unchanged Argon2 settings and zero CPU, memory, or overload errors. Profile allocation and report Wasm pages and total isolate memory separately when measurable. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/) · [Project data boundary](https://github.com/zitadel/nextgen/blob/b0b74cd4a198428ea9b82910c217259ffc62b65c/docs/adrs/068-project-is-the-data-boundary.md)
+
+The [Wrangler config inventory](../../../docs/src/reports/wrangler-config-inventory.md) records the Phase 1 Worker bindings, consolidation candidates, and recovery environment decision for the runtime and storage review.
