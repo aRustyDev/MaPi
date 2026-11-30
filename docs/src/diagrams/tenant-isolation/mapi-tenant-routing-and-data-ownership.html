@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MaPi · Tenant routing and data ownership</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      --paper: #f5f5f5;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --rule: #bfc0c0;
+      --link: #2e5aa8;
+      --accent: #eb6c36;
+      --accent-ink: #883b21;
+      --accent-tint: #fceee7;
+      --sans: "Geist", system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, monospace;
+      --serif: "Instrument Serif", Georgia, serif;
+    }
+    body { margin: 0; padding: 28px 24px; background: var(--paper); color: var(--ink); font: 400 14px/1.5 var(--sans); }
+    main { max-width: 1328px; margin: auto; }
+    header, figcaption, .replay, footer, .scroll-hint { margin-inline: 20px; }
+    header { padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+    h1 { margin: 4px 0 7px; font: 400 clamp(36px, 4vw, 46px)/1.05 var(--serif); }
+    h2 { margin: 0 0 6px; font: 400 30px/1.1 var(--serif); }
+    p { margin: 0; }
+    header p, figcaption, .replay > p, footer { color: var(--muted); }
+    .deck, figcaption p { max-width: 92ch; }
+    .kicker { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+    a, summary { color: var(--link); text-underline-offset: .15em; }
+    code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+    figure { margin: 0; }
+    .diagram-scroll { width: 100%; overflow-x: auto; }
+    .diagram-scroll:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    svg { display: block; width: 100%; height: auto; min-width: 1280px; }
+    svg text { fill: var(--ink); font-family: var(--sans); }
+    .zone { fill: #eef0f3; stroke: #b5bfcd; stroke-dasharray: 5 4; }
+    .box { fill: #fff; stroke: var(--rule); }
+    .registry { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+    .store { fill: #f8f9fb; stroke: #d7dce4; }
+    .store-rule { stroke: #d7dce4; }
+    .area-label { fill: var(--muted); font: 600 11px var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+    .node-title { font: 600 16px var(--sans); }
+    .store-title { font: 600 14px var(--sans); }
+    .field-title { font: 600 12px var(--sans); }
+    .detail { fill: var(--muted); font: 400 12px var(--sans); }
+    .technical { fill: var(--muted); font: 500 11px var(--mono); }
+    .edge { fill: none; stroke: var(--link); stroke-width: 1.55; }
+    .edge.reply { stroke: var(--muted); stroke-dasharray: 4 3; }
+    .label-mask { fill: var(--paper); }
+    .edge-label { fill: var(--link); font: 500 9.5px var(--mono); letter-spacing: .03em; }
+    .reply-label { fill: var(--muted); }
+    #owner-b:target > rect { stroke: var(--link); stroke-width: 2.5; }
+    figcaption { font-size: 13px; }
+    figcaption p + p { margin-top: 6px; }
+    details { margin-top: 8px; }
+    summary { width: fit-content; cursor: pointer; }
+    details ol { margin: 6px 0 0; padding-left: 23px; }
+    details li { margin-bottom: 4px; }
+    .scroll-hint { display: none; margin-top: 8px; color: var(--muted); font-size: 12px; }
+
+    .replay { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--rule); }
+    .case-flow {
+      display: grid;
+      grid-template-columns: 1fr 1.05fr 1fr 1fr;
+      gap: 18px;
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .case-flow li { position: relative; padding: 10px 12px; background: #fff; border: 1px solid var(--rule); border-radius: 6px; }
+    .case-flow li + li::before {
+      position: absolute;
+      top: 46%;
+      left: -17px;
+      content: "→";
+      color: var(--muted);
+    }
+    .case-flow .denied { background: var(--accent-tint); border-color: var(--accent); }
+    .case-flow .denied strong { color: var(--accent-ink); }
+    .case-flow strong { display: block; margin-bottom: 3px; }
+    footer { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--muted); }
+    @media (max-width: 1327px) { .scroll-hint { display: block; } }
+    @media (max-width: 700px) {
+      body { padding: 18px 12px; }
+      header, figcaption, .replay, footer, .scroll-hint { margin-inline: 8px; }
+      .case-flow { grid-template-columns: 1fr; }
+      .case-flow li + li::before { top: -20px; left: 50%; content: "↓"; }
+    }
+    @media print {
+      body { padding: 0; }
+      .diagram-scroll { overflow-x: visible; }
+      svg { min-width: 0; }
+      .scroll-hint { display: none; }
+      figure, .replay { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">MaPi · Tenant isolation</p>
+    <h1 id="diagram-heading">Tenant routing and data ownership</h1>
+    <p class="deck">Two example origins share MaPi ingress. <code>ProjectRegistry</code> resolves each origin to its own project Durable Object. Each object owns its SQLite data, issuer signing keys, and sessions.</p>
+  </header>
+  <p class="scroll-hint">Scroll the diagram horizontally or open the routing trace below.</p>
+
+  <figure aria-labelledby="diagram-heading">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="Scrollable tenant routing diagram">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 552" role="img"
+           aria-labelledby="tenant-routing-title tenant-routing-desc">
+        <title id="tenant-routing-title">Tenant routing and data ownership</title>
+        <desc id="tenant-routing-desc">MaPi ingress resolves each exact origin through ProjectRegistry and calls the separate owning Durable Object, where project records, encrypted issuer signing keys, and sessions reside in its SQLite database.</desc>
+        <defs>
+          <marker id="tenant-call-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#2e5aa8"/>
+          </marker>
+          <marker id="tenant-reply-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <path d="M0 0L8 3L0 6Z" fill="#4f5d75"/>
+          </marker>
+        </defs>
+
+        <rect width="1280" height="552" fill="#f5f5f5"/>
+        <text class="area-label" x="24" y="44">Public origins</text>
+        <text class="area-label" x="350" y="44">Shared routing</text>
+        <text class="area-label" x="796" y="44">Project-owned storage</text>
+        <rect class="zone" x="796" y="60" width="460" height="216" rx="8"/>
+        <rect class="zone" x="796" y="316" width="460" height="216" rx="8"/>
+
+        <path class="edge" data-from="origin-a" data-to="ingress" d="M244 162H276Q284 162 284 170V320Q284 328 292 328H350" marker-end="url(#tenant-call-arrow)"/>
+        <path class="edge" data-from="origin-b" data-to="ingress" d="M244 422H276Q284 422 284 414V386Q284 378 292 378H350" marker-end="url(#tenant-call-arrow)"/>
+        <path class="edge" data-from="ingress" data-to="registry" d="M418 286V224" marker-end="url(#tenant-call-arrow)"/>
+        <path class="edge reply" data-from="registry" data-to="ingress" d="M554 224V286" marker-end="url(#tenant-reply-arrow)"/>
+        <path class="edge" data-from="ingress" data-to="owner-a" d="M622 318H704Q712 318 712 310V182Q712 174 720 174H820" marker-end="url(#tenant-call-arrow)"/>
+        <path class="edge" data-from="ingress" data-to="owner-b" d="M622 374H704Q712 374 712 382V422Q712 430 720 430H820" marker-end="url(#tenant-call-arrow)"/>
+
+        <g text-anchor="middle">
+          <rect class="label-mask" x="246" y="140" width="36" height="14" rx="2"/>
+          <text class="edge-label" x="264" y="150">HTTPS</text>
+          <rect class="label-mask" x="246" y="400" width="36" height="14" rx="2"/>
+          <text class="edge-label" x="264" y="410">HTTPS</text>
+          <rect class="label-mask" x="426" y="247" width="104" height="14" rx="2"/>
+          <text class="edge-label" x="478" y="257">RESOLVE ORIGIN</text>
+          <rect class="label-mask" x="562" y="247" width="86" height="14" rx="2"/>
+          <text class="edge-label reply-label" x="605" y="257">ROUTE TUPLE</text>
+          <rect class="label-mask" x="726" y="152" width="84" height="14" rx="2"/>
+          <text class="edge-label" x="768" y="162">OWNER A RPC</text>
+          <rect class="label-mask" x="726" y="408" width="84" height="14" rx="2"/>
+          <text class="edge-label" x="768" y="418">OWNER B RPC</text>
+        </g>
+
+        <g data-node="origin-a">
+          <rect class="box" x="24" y="118" width="220" height="88" rx="8"/>
+          <text class="node-title" x="42" y="150">Origin A</text>
+          <text class="technical" x="42" y="177">https://alpha.example</text>
+        </g>
+        <g data-node="origin-b">
+          <rect class="box" x="24" y="378" width="220" height="88" rx="8"/>
+          <text class="node-title" x="42" y="410">Origin B</text>
+          <text class="technical" x="42" y="437">https://bravo.example</text>
+        </g>
+        <g data-node="registry">
+          <rect class="registry" x="350" y="76" width="272" height="148" rx="8"/>
+          <text class="node-title" x="368" y="106">ProjectRegistry DO</text>
+          <text class="detail" x="368" y="128">Exact request origin → active route</text>
+          <line class="store-rule" x1="368" y1="141" x2="604" y2="141"/>
+          <text class="technical" x="368" y="161">alpha.example → Project A / Owner A</text>
+          <text class="technical" x="368" y="181">bravo.example → Project B / Owner B</text>
+          <text class="detail" x="368" y="203">Each route also carries its generation.</text>
+        </g>
+        <g data-node="ingress">
+          <rect class="box" x="350" y="286" width="272" height="124" rx="8"/>
+          <text class="node-title" x="368" y="319">MaPi application Worker</text>
+          <text class="detail" x="368" y="344">Read origin from the request URL.</text>
+          <text class="detail" x="368" y="366">Resolve route, then call its owner.</text>
+          <text class="technical" x="368" y="388">Forward request + route tuple</text>
+        </g>
+
+        <g data-node="owner-a">
+          <rect class="box" x="820" y="84" width="412" height="172" rx="8"/>
+          <text class="node-title" x="836" y="112">Owner A · Project A Durable Object</text>
+          <text class="technical" x="836" y="132">NextgenApplication</text>
+          <rect class="store" x="836" y="146" width="380" height="94" rx="6"/>
+          <text class="store-title" x="852" y="171">SQLite database A</text>
+          <text class="detail" x="1040" y="171">Project and user records</text>
+          <line class="store-rule" x1="852" y1="183" x2="1200" y2="183"/>
+          <text class="field-title" x="852" y="205">Issuer signing keys A</text>
+          <text class="detail" x="852" y="224">Encrypted private keys</text>
+          <text class="field-title" x="1040" y="205">Sessions A</text>
+          <text class="detail" x="1040" y="224">Project session records</text>
+        </g>
+        <g id="owner-b" data-node="owner-b">
+          <rect class="box" x="820" y="340" width="412" height="172" rx="8"/>
+          <text class="node-title" x="836" y="368">Owner B · Project B Durable Object</text>
+          <text class="technical" x="836" y="388">NextgenApplication</text>
+          <rect class="store" x="836" y="402" width="380" height="94" rx="6"/>
+          <text class="store-title" x="852" y="427">SQLite database B</text>
+          <text class="detail" x="1040" y="427">Project and user records</text>
+          <line class="store-rule" x1="852" y1="439" x2="1200" y2="439"/>
+          <text class="field-title" x="852" y="461">Issuer signing keys B</text>
+          <text class="detail" x="852" y="480">Encrypted private keys</text>
+          <text class="field-title" x="1040" y="461">Sessions B</text>
+          <text class="detail" x="1040" y="480">Project session records</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>
+      <p>The Worker uses the returned project ID, origin, object name, and generation when dispatching to <code>NEXTGEN_APPLICATION.getByName(objectName)</code>. The two projects also have separate issuer URLs and JWKS.</p>
+      <p>In the hosted isolation test, a thin router forwarded the second origin to the same application Worker and preserved the original request URL.</p>
+      <details>
+        <summary>Read the routing and ownership trace</summary>
+        <ol>
+          <li>The application Worker takes the exact origin from the request URL and looks it up in <code>ProjectRegistry</code>.</li>
+          <li>Origin A resolves to Project A and Owner A. Owner A holds SQLite A, including Project A’s issuer signing keys and session records.</li>
+          <li>Origin B resolves to Project B and Owner B. Owner B holds SQLite B, including Project B’s issuer signing keys and session records.</li>
+        </ol>
+      </details>
+    </figcaption>
+  </figure>
+
+  <section class="replay" aria-labelledby="replay-heading">
+    <h2 id="replay-heading">One rejected cross-project request</h2>
+    <p>The isolation test deliberately presents a session cookie issued by Project A at Origin B.</p>
+    <ol class="case-flow" role="list">
+      <li><strong>Request to Origin B</strong><code>GET /app</code> carries A’s session cookie.</li>
+      <li><strong>Resolve the B route</strong>The request URL selects <a href="#owner-b">Owner B</a>.</li>
+      <li class="denied"><strong>Reject the foreign session</strong>Owner B validates the cookie in Project B’s session context.</li>
+      <li><strong>Return to sign-in</strong>The Worker redirects to <code>/login</code> at Origin B.</li>
+    </ol>
+  </section>
+
+  <footer>
+    <p>Reviewed MaPi revision <code>6a005d6</code>. Evidence includes <code>docs/hosted-staging.md</code>, <code>docs/experimental-oidc.md</code>, <code>docs/project-key-rotation-proof.md</code>, and <code>scripts/test-oidc-project-isolation.mjs</code>.</p>
+  </footer>
+</main>
+</body>
+</html>

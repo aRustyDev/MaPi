@@ -60,6 +60,8 @@ Publish a redacted evidence report with the Hydra pin and edition, upstream patc
 
 Complete discovery, claims, userinfo, JWKS and rollover, logout, and token revocation. Add a second project with an independent issuer, keys, data, and clients. Verify the signed access-token requirement in the pinned edition. Set up an issuer cutover and rollback that preserves existing issuer URLs and accounts for already-issued credentials.
 
+[Nextgen-to-Hydra issuer transition](../src/diagrams/issuer-transition/mapi-nextgen-to-hydra-issuer-transition.html) shows the first rollout and the issuer, JWKS, and credential continuity checks in both directions.
+
 **Exit gate** is a deployed two-project independent-RP run, correct issuer and audience isolation, live session revocation, agreed OIDC conformance, and hosted performance and recovery. Resolve the existing mandatory-S256 profile mismatch before advertising Basic OP certification. Offline JWT validation can continue until expiry; MaPi-managed resources use the live session check for immediate revocation. [MVP roadmap](../../.agents/plans/02-mvp/roadmap.md#exit-gate) · [Conformance findings](../oidf-conformance.md) · [Ory access token behavior](https://www.ory.com/docs/oauth2-oidc/jwt-access-token)
 
 ## Phase 2 · Kratos and Zitadel login

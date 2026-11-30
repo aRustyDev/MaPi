@@ -79,6 +79,8 @@ signature checks, foreign bearer and cookie rejection, distinct and same-ID
 foreign client-secret rejection, and independent logout. The test provisions
 synthetic users and clients that remain in the isolated project databases.
 
+[Tenant routing and data ownership](src/diagrams/tenant-isolation/mapi-tenant-routing-and-data-ownership.html) shows the two origin routes, their project-owned state, and the rejected foreign session.
+
 The owner-side RPC optimization in version `3a097ad0-815b-4fba-8360-07beb55127c1`
 preserved active and revoked sessions in both projects across deployment. A
 subsequent simultaneous 20-journey burst per project measured sign-in p95 of
