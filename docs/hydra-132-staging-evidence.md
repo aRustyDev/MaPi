@@ -990,3 +990,21 @@ the probe bounds, response classification and that it calls only the two
 read-only fixture endpoints. The prior unmarked 404 and provisioning 500 did
 not recur, so these observations do not establish their causes. Production
 reopening remains disabled.
+
+### Extended-observation investigation
+
+Five further disposable preparations completed in 12,967, 13,905, 13,390,
+14,670 and 13,403 milliseconds. Each passed sixteen read-only routing probe
+pairs and recorded all twelve controller checkpoints and four owner
+transitions. Two synthetic authority fixtures completed 64 client and 64
+replay renewals each, for 256 renewals, without an unexpected registration
+503. The 500 and unmarked 404 did not recur. These small staging samples use
+simulated Access and do not establish production reliability or recovery.
+
+A later query of trace-linked events for the two earlier provisioning 500s
+still returned only the start, reservation, coarse provisioning and failure
+events. The finer checkpoints were introduced afterward, so neither failed
+call can be identified from those traces. The earlier unmarked 404 likewise
+had no preparation events in a later query; absence of events is not proof that
+the handler was never entered. The causes of all three original failures remain
+unresolved. Production reopening remains disabled.
