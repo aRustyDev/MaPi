@@ -69,19 +69,20 @@ export class HostedRPAuthority extends RecoveryBootstrapRPAuthority {
 }
 
 const rpIds = ['rp_1', 'rp_2', 'rp_3', 'rp_4', 'rp_5'];
+const proofJSON = (value, options = {}) => { const headers = new Headers(options.headers); headers.set('x-proof-handler', '1'); return Response.json(value, { ...options, headers }); };
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/ready') return new Response(null, { headers: { 'x-proof-ready': '1' } });
     if (request.headers.get('authorization') !== `Bearer ${env.PROOF_TOKEN}` || request.headers.get('cf-access-client-secret') !== env.PROOF_ACCESS_SECRET) return new Response(null, { status: 403 });
-    if (url.pathname === '/clock' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') return Response.json({ serverTime: Date.now() }, { headers: { 'cache-control': 'no-store', 'x-proof-clock': '1' } });
+    if (url.pathname === '/clock' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') return proofJSON({ serverTime: Date.now() }, { headers: { 'cache-control': 'no-store', 'x-proof-clock': '1' } });
     if (['/source-diagnostic', '/source-verify-diagnostic'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId) || !['client', 'replay'].includes(body.kind)) return new Response(null, { status: 400 });
       const source = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY.getByName(JSON.stringify([body.projectId, body.kind]));
       if (url.pathname === '/source-diagnostic' && !/^[a-f0-9]{32}$/.test(body.attemptId)) return new Response(null, { status: 400 });
       const diagnostic = url.pathname === '/source-diagnostic' ? await source.registrationDiagnostic(body.attemptId) : await source.verificationDiagnostic();
-      return Response.json({ diagnostic }, { headers: { 'cache-control': 'no-store' } });
+      return proofJSON({ diagnostic }, { headers: { 'cache-control': 'no-store' } });
     }
     if (url.pathname === '/cleanup' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'cleanup') {
       for (const project of ['proof_a', 'proof_b']) {
@@ -89,34 +90,34 @@ export default {
         await env.RECOVERY_BOOTSTRAP_RP_AUTHORITY.getByName(project).cleanup();
         for (const rpId of rpIds) await env.PROOF_RP_GATE.getByName(JSON.stringify([project, rpId])).cleanup();
       }
-      return Response.json({ cleaned: true });
+      return proofJSON({ cleaned: true });
     }
     if (url.pathname === '/setup-rp' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
       const { projectId } = await request.json(); if (!['proof_a', 'proof_b'].includes(projectId)) return new Response(null, { status: 400 });
       for (const rpId of rpIds) { const gate = env.PROOF_RP_GATE.getByName(JSON.stringify([projectId, rpId])); await gate.initialize(env.MAPI_RP_SESSION_CONTROL_TOKEN, projectId, '0'); await gate.begin(env.MAPI_RP_SESSION_CONTROL_TOKEN, projectId, 'proof_hold', 'proof_epoch'); if (!(await gate.advance(env.MAPI_RP_SESSION_CONTROL_TOKEN, projectId, 'proof_hold', 'proof_epoch')).done) throw Error('synthetic RP gate not frozen'); }
-      return Response.json({ ready: true });
+      return proofJSON({ ready: true });
     }
     if (url.pathname === '/hold-rp' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId) || typeof body.deny !== 'boolean') return new Response(null, { status: 400 });
-      await env.RECOVERY_BOOTSTRAP_RP_AUTHORITY.getByName(body.projectId).denyHold(body.deny); return Response.json({ ok: true });
+      await env.RECOVERY_BOOTSTRAP_RP_AUTHORITY.getByName(body.projectId).denyHold(body.deny); return proofJSON({ ok: true });
     }
     if (url.pathname === '/hold-source' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId) || !['client', 'replay'].includes(body.kind) || typeof body.deny !== 'boolean') return new Response(null, { status: 400 });
-      await env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY.getByName(JSON.stringify([body.projectId, body.kind])).denyHold(body.deny); return Response.json({ ok: true });
+      await env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY.getByName(JSON.stringify([body.projectId, body.kind])).denyHold(body.deny); return proofJSON({ ok: true });
     }
     if (['/pause-source', '/paused-source', '/resume-source'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId) || !['client', 'replay'].includes(body.kind)) return new Response(null, { status: 400 });
       const source = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY.getByName(JSON.stringify([body.projectId, body.kind]));
       if (url.pathname === '/pause-source') await source.pauseNextHold();
       if (url.pathname === '/resume-source') await source.resumeHold();
-      return Response.json({ paused: url.pathname === '/paused-source' ? await source.holdPaused() : false });
+      return proofJSON({ paused: url.pathname === '/paused-source' ? await source.holdPaused() : false });
     }
     if (['/pause-rp', '/paused-rp', '/resume-rp'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId)) return new Response(null, { status: 400 });
       const authority = env.RECOVERY_BOOTSTRAP_RP_AUTHORITY.getByName(body.projectId);
       if (url.pathname === '/pause-rp') await authority.pauseNextEvidence();
       if (url.pathname === '/resume-rp') await authority.resumeEvidence();
-      return Response.json({ paused: url.pathname === '/paused-rp' ? await authority.evidencePaused() : false });
+      return proofJSON({ paused: url.pathname === '/paused-rp' ? await authority.evidencePaused() : false });
     }
     const id = request.headers.get('cf-access-client-id');
     const access = ['client-register', 'client-verify', 'replay-register', 'replay-verify', 'rp-register', 'rp-advance', 'rp-status', 'rp-controls'].includes(id) ? id : 'denied';

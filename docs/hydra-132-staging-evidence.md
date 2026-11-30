@@ -909,3 +909,39 @@ future recurrence without changing the authority's production contract. It
 does not establish the cause of the earlier 503 or qualify real Access and
 independent authorities. All fixtures used synthetic state and production
 reopening remained disabled.
+
+### Additional preparation and registration sampling
+
+Eleven fresh normal preparation fixtures produced eight successes, two JSON
+500s reporting a platform internal error, and one non-JSON 404 without the
+fixture response marker. The two 500s recorded `reserve` and `provision` but
+no `login` checkpoint within the observation window, narrowing those failures
+to the provisioning or activation calls; the events do not identify which
+call failed or establish why. The 404 fixture produced no preparation events
+in the bounded observation window. That is consistent with a request failing
+before the handler, but delayed or missing telemetry prevents that conclusion.
+The original non-JSON response did not retain its status, so it cannot be
+identified as the same failure.
+
+The disposable recovery fixture now emits separate markers for each owner
+provision and route activation, as well as owner provision entry, completion
+and failure. Seven subsequent successful preparations observed all twelve
+controller checkpoints; five of those also required all four owner entry and
+completion events. A controlled synthetic owner failure produced the primary
+owner failure marker and no observed completion. The finer markers were added
+after the two 500s and cannot identify their exact failing call retroactively.
+Non-JSON diagnostics now report only a bounded content-type category, HTTP
+status, handler-marker presence and whether a Cloudflare ray header exists;
+they do not log its value or the response body. On a non-JSON preparation
+response, the harness samples only separate, read-only fixture endpoints and
+does not retry the uncertain preparation.
+
+Four HTTPS authority fixtures each completed 64 client and 64 replay renewals
+without the unexpected registration 503. A fifth stopped before its renewal
+loop when a synthetic `resume-source` control request returned 404. That was
+not a registration response; the earlier control endpoint did not emit a
+handler marker, so its origin is unknown. The fixture now marks control
+responses and, if a resume response is uncertain, observes the separate
+read-only pause status without repeating the resume. The earlier registration
+503 remains unexplained. These samples use synthetic authorities and simulated
+Access; production reopening remains disabled.

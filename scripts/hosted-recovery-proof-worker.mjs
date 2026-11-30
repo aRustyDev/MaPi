@@ -109,6 +109,12 @@ export class ProofOwner extends NextgenApplication {
     const restoreAuthority={storeUndo:request=>env.PROJECT_REGISTRY.getByName('projects').storeUndoProof(request)};
     super(ctx, {...env, MAPI_HYDRA_ENABLED:'1', HYDRA_ISSUER_WORKER:engine,RECOVERY_RESTORE_AUTHORITY:restoreAuthority});
   }
+  async provision(name,origin,route) {
+    const owner=route?.objectName==='primary'?'primary':route?.objectName==='other'?'other':'unknown';
+    console.log(JSON.stringify({event:'proof_owner_provision',owner,phase:'enter'}));
+    try { if(this.env.MAPI_LOCAL_TEST==='1'&&this.env.MAPI_PROOF_INJECT_FAILURE==='owner_provision'&&owner==='primary')throw Error('synthetic prepare fault');const result=await super.provision(name,origin,route);console.log(JSON.stringify({event:'proof_owner_provision',owner,phase:'complete'}));return result; }
+    catch(error) { console.log(JSON.stringify({event:'proof_owner_provision',owner,phase:'failure',category:String(error).includes('internal error')?'internal':'other'}));throw error; }
+  }
   configureLarge(route) { this.env.HYDRA_ISSUER = `${route.origin}/oauth/${route.projectId}`; }
   async bookmark() { await this.ctx.storage.sync(); return this.ctx.storage.getCurrentBookmark(); }
   async restoreProof(bookmark) { await this.ctx.storage.onNextSessionRestoreBookmark(bookmark); this.ctx.abort('restore synthetic owner'); }
@@ -174,10 +180,13 @@ export class ProofController extends DurableObject {
     console.log(JSON.stringify({event:'proof_prepare_checkpoint',phase:'reserve'}));
     await registry.reserve(origin, 'primary'); await registry.reserve(otherOrigin, 'other');
     console.log(JSON.stringify({event:'proof_prepare_checkpoint',phase:'provision'}));
+    console.log(JSON.stringify({event:'proof_prepare_checkpoint',phase:'provision_primary'}));
     const projectId = (await a.provision('Proof A', origin, { projectId: null, origin, objectName: 'primary', generation: 1 })).projectId;
+    console.log(JSON.stringify({event:'proof_prepare_checkpoint',phase:'provision_other'}));
     const otherId = (await b.provision('Proof B', otherOrigin, { projectId: null, origin: otherOrigin, objectName: 'other', generation: 1 })).projectId;
     const route = {projectId, origin, objectName:'primary', generation:1}, otherRoute = {projectId:otherId, origin:otherOrigin, objectName:'other', generation:1};
-    await registry.activate(origin, 'primary', projectId); await registry.activate(otherOrigin, 'other', otherId);
+    console.log(JSON.stringify({event:'proof_prepare_checkpoint',phase:'activate_primary'}));await registry.activate(origin, 'primary', projectId);
+    console.log(JSON.stringify({event:'proof_prepare_checkpoint',phase:'activate_other'}));await registry.activate(otherOrigin, 'other', otherId);
     console.log(JSON.stringify({event:'proof_prepare_checkpoint',phase:'login'}));
     await a.addUser('a@example.test', 'Synthetic-password-123!', route); await b.addUser('b@example.test', 'Synthetic-password-123!', otherRoute);
     const session = await a.login('a@example.test', 'Synthetic-password-123!', '127.0.0.1', route);

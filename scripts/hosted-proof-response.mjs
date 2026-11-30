@@ -1,13 +1,31 @@
 export async function readHostedProofResponse(response, endpoint) {
   let body;
   try { body = await response.json(); }
-  catch { throw Error(`proof ${endpoint}: non-JSON HTTP ${response.status}, handler marker present: ${response.headers.get('x-proof-handler') === '1'}`); }
+  catch {
+    const type = (response.headers.get('content-type') ?? '').toLowerCase();
+    const contentType = type.startsWith('text/html') ? 'html' : type.startsWith('text/plain') ? 'text' : type ? 'other' : 'missing';
+    throw Error(`proof ${endpoint}: non-JSON HTTP ${response.status}, handler marker present: ${response.headers.get('x-proof-handler') === '1'}, content type: ${contentType}, Cloudflare ray present: ${response.headers.has('cf-ray')}`);
+  }
   if (!response.ok) throw Error(`proof ${endpoint}: ${body?.error ?? response.status}`);
   return body;
 }
 
 export function assertHostedProofCleanup(value) {
   if (value !== true) throw Error('synthetic cleanup was not confirmed');
+}
+
+// These fixture endpoints are read-only; never repeat an uncertain prepare.
+export async function probeHostedProofRouting(base, token, { fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+  const samples=[];
+  for(let i=0;i<3;i++){
+    try{
+      const ready=await fetcher(base,{signal:AbortSignal.timeout(5000)});
+      const diagnostic=await fetcher(base+'/diagnostic-nonjson',{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
+      samples.push({readyStatus:ready.status,readyMarker:ready.headers.get('x-proof-ready')==='1',diagnosticStatus:diagnostic.status,handlerMarker:diagnostic.headers.get('x-proof-handler')==='1'});
+    }catch{samples.push({unavailable:true});}
+    if(i<2)await wait(1000);
+  }
+  return samples;
 }
 
 // Wrangler can delete the service and then fail an unrelated KV inventory

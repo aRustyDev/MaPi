@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertHostedProofCleanup, hostedProofWorkerAbsent, readHostedProofResponse } from './hosted-proof-response.mjs';
+import { assertHostedProofCleanup, hostedProofWorkerAbsent, probeHostedProofRouting, readHostedProofResponse } from './hosted-proof-response.mjs';
 
 assert.equal(await readHostedProofResponse(Response.json(true), '/cleanup'), true);
 assert.doesNotThrow(() => assertHostedProofCleanup(true));
@@ -11,7 +11,13 @@ for (const response of [Response.json({ success: false, errors: [{ code: 10000 }
   assert.equal(await hostedProofWorkerAbsent({ ...proof, fetcher: async () => response }), false);
 }
 assert.equal(await hostedProofWorkerAbsent({ ...proof, name: 'production', fetcher: async () => { throw Error('must not query'); } }), false);
+const calls = [];
+const routing = await probeHostedProofRouting('https://fixture.invalid', 'synthetic-secret', { wait: async () => {}, fetcher: async (url, options = {}) => { calls.push([url, options.method ?? 'GET']); return url.endsWith('/diagnostic-nonjson') ? new Response('fixture', { status: 503, headers: { 'x-proof-handler': '1' } }) : new Response(null, { status: 404, headers: { 'x-proof-ready': '1' } }); } });
+assert.equal(routing.length, 3); assert(routing.every(sample => sample.readyMarker && sample.handlerMarker && sample.diagnosticStatus === 503));
+assert(calls.every(([url, method]) => (url === 'https://fixture.invalid' && method === 'GET') || (url === 'https://fixture.invalid/diagnostic-nonjson' && method === 'POST')));
+assert(!JSON.stringify(routing).includes('synthetic-secret'));
 await assert.rejects(() => readHostedProofResponse(new Response('<synthetic body>', { status: 404 }), '/prepare'), /non-JSON HTTP 404, handler marker present: false/);
+await assert.rejects(() => readHostedProofResponse(new Response('<synthetic body>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cf-ray': 'sensitive-ray' } }), '/prepare'), error => error.message.includes('content type: html, Cloudflare ray present: true') && !error.message.includes('sensitive-ray') && !error.message.includes('synthetic body'));
 await assert.rejects(() => readHostedProofResponse(new Response('<synthetic body>', { status: 503, headers: { 'x-proof-handler': '1' } }), '/prepare'), /non-JSON HTTP 503, handler marker present: true/);
 await assert.rejects(() => readHostedProofResponse(Response.json({ error: 'synthetic failure' }, { status: 500 }), '/prepare'), /synthetic failure/);
 console.log('Hosted proof response handling recognizes JSON booleans and classifies non-JSON origins without exposing bodies.');

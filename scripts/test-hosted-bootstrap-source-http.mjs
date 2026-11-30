@@ -113,7 +113,16 @@ try {
   const rpControl = recoveryControlHTTPAuthority({ origin: target, clientId: 'rp-controls', clientSecret: accessSecret, operation: 'rp-controls', fetcher: transport });
   const wrongRP = await fetch(`${target}/v1/inventory/authority/rp/advance`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'rp-register', 'cf-access-client-secret': accessSecret }, body: '{}' });
   assert.equal(wrongRP.status, 403); assert.equal(wrongRP.headers.get('x-proof-handler'), '1');
-  const setup = async (path, body) => { const response = await fetch(`${target}/${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }); assert.equal(response.status, 200, `fixture ${path}`); return response.json(); };
+  const setup = async (path, body) => { const response = await fetch(`${target}/${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }); if(response.status!==200)throw Error(`fixture ${path}: HTTP ${response.status}, handler marker present: ${response.headers.get('x-proof-handler')==='1'}, Cloudflare ray present: ${response.headers.has('cf-ray')}`); return response.json(); };
+  const resumeSource = async (projectId, kind) => {
+    try { return await setup('resume-source', { projectId, kind }); }
+    catch (error) {
+      let observation='unavailable';
+      try { const status=await setup('paused-source', { projectId, kind }); observation=status.paused===true?'still-paused':status.paused===false?'not-paused':'invalid'; } catch {}
+      console.error(JSON.stringify({resumeSourceObservation:observation}));
+      throw error;
+    }
+  };
   const renewalLow = { ...evidenceB, expiresAt: evidenceB.expiresAt + 1000 }, renewalHigh = { ...evidenceB, expiresAt: evidenceB.expiresAt + 2000 };
   const lowSignature = signEvidence(renewalLow), highSignature = signEvidence(renewalHigh);
   const renewalRace = await Promise.allSettled([admin.getByName('proof_b').register('caller-only-token', renewalLow, lowSignature), admin.getByName('proof_b').register('caller-only-token', renewalHigh, highSignature)]);
@@ -142,7 +151,7 @@ try {
   assert(sourcePaused, 'source verification did not pause');
   const renewedClient = { ...evidenceA, expiresAt: evidenceA.expiresAt + 1000 };
   try { assert((await admin.getByName('proof_a').register('caller-only-token', renewedClient, signEvidence(renewedClient))).renewed); }
-  finally { await setup('resume-source', { projectId: 'proof_a', kind: 'client' }); }
+  finally { await resumeSource('proof_a', 'client'); }
   assert(await racingSource, 'source verification accepted changed evidence'); assert.equal(lastStatus, 503); assert(Date.now() - sourceRaceStarted < 8000, 'source race exceeded the evidence window');
   assert.equal((await setup('source-verify-diagnostic', { projectId: 'proof_a', kind: 'client' })).diagnostic, 'evidence-changed');
   assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
@@ -154,7 +163,7 @@ try {
   let expiryPaused = false;
   for (let i = 0; i < 40; i++) { if ((await setup('paused-source', { projectId: 'proof_b', kind: 'client' })).paused) { expiryPaused = true; break; } await delay(100); }
   try { assert(expiryPaused, 'expiring registration did not pause'); await delay(Math.max(0, expiring.expiresAt - Date.now() + 250)); }
-  finally { if (expiryPaused) await setup('resume-source', { projectId: 'proof_b', kind: 'client' }); }
+  finally { if (expiryPaused) await resumeSource('proof_b', 'client'); }
   assert(await expiringAttempt, 'expired registration accepted'); assert.equal(lastStatus, 503);
   assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client', attemptId: failureContext.attemptId })).diagnostic.category, 'expired-after-verification');
   assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
@@ -217,7 +226,7 @@ try {
         diagnostics.push({ role: outcome.kind, diagnostic: result?.diagnostic ?? null });
       }
       console.error(JSON.stringify({ recentRegistrationDiagnostics: diagnostics, clockOffsetBoundsMs }));
-    } catch { console.error(JSON.stringify({ registrationDiagnostic: 'unavailable', clockOffsetBoundsMs, role: failureContext.kind })); }
+    } catch { console.error(JSON.stringify({ registrationDiagnostic: 'unavailable', clockOffsetBoundsMs })); }
   }
   throw error;
 } finally {
