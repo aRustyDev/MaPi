@@ -15,17 +15,24 @@ export function assertHostedProofCleanup(value) {
 }
 
 // These fixture endpoints are read-only; never repeat an uncertain prepare.
-export async function probeHostedProofRouting(base, token, { fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+export async function probeHostedProofRouting(base, token, { fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), count = 3, intervalMs = 1000 } = {}) {
+  if(!Number.isInteger(count)||count<1||count>64||!Number.isInteger(intervalMs)||intervalMs<0||intervalMs>3000)throw Error('invalid routing probe bounds');
   const samples=[];
-  for(let i=0;i<3;i++){
+  for(let i=0;i<count;i++){
     try{
       const ready=await fetcher(base,{signal:AbortSignal.timeout(5000)});
       const diagnostic=await fetcher(base+'/diagnostic-nonjson',{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
       samples.push({readyStatus:ready.status,readyMarker:ready.headers.get('x-proof-ready')==='1',diagnosticStatus:diagnostic.status,handlerMarker:diagnostic.headers.get('x-proof-handler')==='1'});
     }catch{samples.push({unavailable:true});}
-    if(i<2)await wait(1000);
+    if(i<count-1&&intervalMs)await wait(intervalMs);
   }
   return samples;
+}
+
+export function summarizeHostedProofRouting(samples) {
+  const counts={expected:0,unexpected:0,unavailable:0},anomalies=[];
+  for(const sample of samples){if(sample.unavailable){counts.unavailable++;anomalies.push(sample);}else if(sample.readyMarker&&sample.diagnosticStatus===503&&sample.handlerMarker)counts.expected++;else{counts.unexpected++;anomalies.push(sample);}}
+  return {...counts,anomalies};
 }
 
 // Wrangler can delete the service and then fail an unrelated KV inventory

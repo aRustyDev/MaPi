@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { assertHostedProofCleanup, hostedProofWorkerAbsent, probeHostedProofRouting, readHostedProofResponse } from './hosted-proof-response.mjs';
+import { assertHostedProofCleanup, hostedProofWorkerAbsent, probeHostedProofRouting, readHostedProofResponse, summarizeHostedProofRouting } from './hosted-proof-response.mjs';
 const root=process.argv[2]; assert(root, 'private staging fixture required');
 const prepareOnly=process.argv.includes('--prepare-only');assert(!(prepareOnly&&process.argv.includes('--authority-qualification')),'incompatible fixture options');
 const injectHolds=process.argv.includes('--diagnose-prepare-failure'),injectOwner=process.argv.includes('--diagnose-owner-failure');assert(!(injectHolds&&injectOwner),'choose one injected fault');
@@ -62,6 +62,7 @@ try {
   let ready=false; for(let i=0;i<60;i++) { try { const r=await fetch(base,{signal:AbortSignal.timeout(5000)}); if(r.headers.get('x-proof-ready')==='1') { ready=true; break; } } catch {} await new Promise(resolve=>setTimeout(resolve,1000)); }
   if(!ready) throw Error('temporary Worker did not become ready');
   phase='non-JSON diagnostic';let diagnosed=false;for(let i=0;i<10&&!diagnosed;i++){try{await call('/diagnostic-nonjson')}catch(error){const message=String(error.message);diagnosed=message.includes('non-JSON HTTP 503, handler marker present: true');if(!diagnosed&&!message.includes('non-JSON HTTP 404, handler marker present: false'))throw error;}if(!diagnosed)await new Promise(r=>setTimeout(r,1000));}if(!diagnosed)throw Error('non-JSON fixture diagnostic failed');
+  if(process.argv.includes('--sample-routing')){phase='read-only routing sample';const counts=summarizeHostedProofRouting(await probeHostedProofRouting(base,token,{count:16,intervalMs:0}));console.log('Pre-prepare routing sample:',JSON.stringify(counts));if(counts.unexpected||counts.unavailable)throw Error('read-only routing sample unstable');}
   if(process.argv.includes('--authority-qualification')){
     phase='hosted legacy migration';let started=Date.now();assert((await call('/migration-prepare')).prepared);assert((await call('/migration-check')).verified);qualification.migrationMs=Date.now()-started;
     phase='hosted custody seeding';started=Date.now();assert.equal((await call('/custody-init')).count,custodyCount);let seed;do{seed=await call('/custody-seed')}while(!seed.done);assert.equal(seed.cursor,custodyCount);qualification.seedMs=Date.now()-started;

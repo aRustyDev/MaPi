@@ -971,3 +971,22 @@ disposable Worker name and test start time so delayed events can be checked
 after cleanup. It still labels the returned checkpoint list potentially
 incomplete and never retries an uncertain preparation. Production reopening
 remains disabled.
+
+### Read-only routing preflight
+
+Six further disposable preparations completed in 13,767, 13,459, 13,668,
+13,842, 14,330 and 13,269 milliseconds. All six observed twelve controller
+checkpoints and four owner provision transitions. Two independent HTTPS authority fixtures
+completed 64 client and 64 replay renewals each, for 256 renewals without an
+unexpected registration 503. These are small staging samples, not reliability
+or production recovery guarantees.
+
+Three of the preparation fixtures sampled the existing read-only readiness and
+controlled diagnostic endpoints 16 times each before preparation. All 48 pairs
+returned the expected fixture markers and diagnostic status. The optional
+preflight now stops before issuing preparation if a routing sample is anomalous
+or unavailable; it does not retry an uncertain preparation. Local tests cover
+the probe bounds, response classification and that it calls only the two
+read-only fixture endpoints. The prior unmarked 404 and provisioning 500 did
+not recur, so these observations do not establish their causes. Production
+reopening remains disabled.
