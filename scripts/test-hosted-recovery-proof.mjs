@@ -38,11 +38,12 @@ async function preparePhases() {
   return hostedPreparePhases((await response.json()).result?.events?.events??[]);
 }
 async function verifyPrepareLogs() {
-  const checkpoints=['reserve','provision','provision_primary','provision_other','activate_primary','activate_other','login','seed','custody','holds','client_writer','recovery'];
+  const checkpoints=['reserve','reserve_primary','reserve_other','reserve_done','provision','provision_primary','provision_other','activate_primary','activate_other','login','login_add_primary','login_add_other','login_authenticate','login_session','login_done','seed','custody','holds','client_writer','recovery'];
   const ownerTransitions=['owner_primary_enter','owner_primary_complete','owner_other_enter','owner_other_complete','owner_primary_constructor_enter','owner_primary_constructor_complete','owner_other_constructor_enter','owner_other_constructor_complete'];
+  const registryTransitions=['registry_constructor_enter','registry_constructor_complete','registry_reserve_primary_enter','registry_reserve_primary_complete','registry_reserve_other_enter','registry_reserve_other_complete'];
   for(let i=0;i<30;i++){
     const phases=await preparePhases();
-    if(phases.includes('start')&&phases.includes('complete')&&checkpoints.every(phase=>phases.includes(phase))&&ownerTransitions.every(phase=>phases.includes(phase)))return {start:true,complete:true,checkpoints:checkpoints.length,ownerTransitions:ownerTransitions.length};
+    if(phases.includes('start')&&phases.includes('complete')&&checkpoints.every(phase=>phases.includes(phase))&&ownerTransitions.every(phase=>phases.includes(phase))&&registryTransitions.every(phase=>phases.includes(phase)))return {start:true,complete:true,checkpoints:checkpoints.length,ownerTransitions:ownerTransitions.length,registryTransitions:registryTransitions.length};
     await new Promise(resolve=>setTimeout(resolve,3000));
   }
   throw Error('prepare start and completion logs not observed');

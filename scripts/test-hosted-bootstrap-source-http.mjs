@@ -62,6 +62,17 @@ try {
     else throw Error(`synthetic diagnostic fault: ${JSON.stringify(hostedProofResponseMetadata(response))}`);
   }
   assert(diagnosticFault,'synthetic diagnostic fault unavailable');
+  if(process.argv.includes('--await-stable-routing')){
+    let stable=false;
+    for(let round=0;round<8&&!stable;round++){
+      let marked=0,unmarked=0,unavailable=0;
+      for(let i=0;i<16;i++)try{const response=await fetch(`${target}/clock`,{method:'POST',headers:{authorization:`Bearer ${token}`,'cf-access-client-id':'setup','cf-access-client-secret':accessSecret},signal:AbortSignal.timeout(5000)});if(response.status===200&&response.headers.get('x-proof-clock')==='1')marked++;else unmarked++;}catch{unavailable++;}
+      console.log('Pre-registration read-only clock sample:',JSON.stringify({round,marked,unmarked,unavailable}));
+      stable=marked===16&&unmarked===0&&unavailable===0;
+      if(!stable&&round<7)await delay(5000);
+    }
+    assert(stable,'read-only source routing sample unstable');
+  }
   const clockSamples = [];
   for (let i = 0; i < 3; i++) {
     let sampled = false;
@@ -99,6 +110,12 @@ try {
   };
   const admin = bootstrapAdminHTTPNamespace({ origin: target, clientId: 'client-register', clientSecret: accessSecret, controlToken: 'caller-only-token', role: 'client', fetcher: transport });
   const verify = bootstrapSourceHTTPAuthority({ origin: target, clientId: 'client-verify', clientSecret: accessSecret, kind: 'client', fetcher: transport });
+  const assertRegistrationCategory = async expected => {
+    const outcome=failureContext;assert(outcome&&outcome.status===503&&outcome.handlerReached,'registration rejection not observed');
+    const response=await fetch(`${target}/source-diagnostic`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json','cf-access-client-id':'setup','cf-access-client-secret':accessSecret},body:JSON.stringify({projectId:outcome.projectId,kind:outcome.kind,attemptId:outcome.attemptId}),signal:AbortSignal.timeout(10000)});
+    if(response.status!==200)console.error('Source diagnostic response:',JSON.stringify(hostedProofResponseMetadata(response)));
+    assert.equal(response.status,200);assert.equal((await response.json()).diagnostic?.category,expected,'registration failed for an unexpected reason');
+  };
   const evidenceA = source('proof_a'), signatureA = signEvidence(evidenceA);
   await assert.rejects(() => verify.verifyClientInventory(challenge('proof_b'))); assert.equal(lastStatus, 503);
   const future = { ...evidenceA, issuedAt: now + 60000, expiresAt: now + 300000 };
@@ -111,7 +128,7 @@ try {
   assert((await admin.getByName('proof_a').register('caller-only-token', evidenceA, signatureA)).alreadyRegistered);
   assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
   const evidenceB = source('proof_b');
-  await assert.rejects(() => admin.getByName('proof_b').register('caller-only-token', evidenceB, signatureA)); assert.equal(lastStatus, 503);
+  await assert.rejects(() => admin.getByName('proof_b').register('caller-only-token', evidenceB, signatureA)); assert.equal(lastStatus, 503);await assertRegistrationCategory('signature-or-evidence');
   assert((await admin.getByName('proof_b').register('caller-only-token', evidenceB, signEvidence(evidenceB))).registered);
   assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
   const wrong = await fetch(`${target}/v1/inventory/authority/replay/register`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'client-register', 'cf-access-client-secret': accessSecret }, body: '{}' });
@@ -122,7 +139,7 @@ try {
   const replayChallenge = projectId => ({ ...challenge(projectId), replays: 1 });
   const replayA = replay('proof_a'), replayB = replay('proof_b'), replaySigA = signEvidence(replayA);
   await assert.rejects(() => replayVerify.verifyReplayHistory(replayChallenge('proof_b'))); assert.equal(lastStatus, 503);
-  await assert.rejects(() => replayAdmin.getByName('proof_b').register('caller-only-token', replayB, replaySigA)); assert.equal(lastStatus, 503);
+  await assert.rejects(() => replayAdmin.getByName('proof_b').register('caller-only-token', replayB, replaySigA)); assert.equal(lastStatus, 503);await assertRegistrationCategory('signature-or-evidence');
   assert((await replayAdmin.getByName('proof_a').register('caller-only-token', replayA, replaySigA)).registered);
   assert((await replayAdmin.getByName('proof_b').register('caller-only-token', replayB, signEvidence(replayB))).registered);
   assert((await replayVerify.verifyReplayHistory(replayChallenge('proof_a'))).sourceComplete);

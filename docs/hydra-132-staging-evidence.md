@@ -1019,6 +1019,51 @@ HTTPS authority fixtures each completed 64 client and 64 replay renewals, for
 1,152 renewals without an unexpected registration 503. These samples use
 simulated Access and are not production reliability or recovery qualification.
 
+### Registry, login and registration-rejection investigation
+
+A fresh disposable preparation returned `Durable Object's isolate exceeded
+its memory limit and was reset` after a clean routing sample. Its observed
+checkpoints include both registry reserve completions, both owner constructor
+and provision completions, activation of both routes and the start of login
+preparation; they do not identify which subsequent call exhausted memory.
+This is a distinct, later-stage failure and does not establish the cause of
+the previous reservation or primary-provision internal-error 500s. Cloudflare
+notes that a [Durable Object memory sample can cover an isolate shared by
+multiple objects](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/).
+No allocation profile was captured for this failed isolate. A future profile
+must target a live instance and measure allocations while the workload runs;
+an allocation profile does not by itself measure retained memory.
+
+The staging fixture now records registry constructor and per-owner reserve
+transitions, with preparation and cleanup separated, plus individual user-add,
+login and session checkpoints. Three other preparations verified all fifteen
+then-current controller checkpoints, eight owner transitions and six registry
+transitions; four further preparations verified all twenty finer controller
+checkpoints and the same owner and registry transitions. These passing samples
+do not prove the memory failure was resolved.
+
+In a controlled invalid replay registration, the expected HTTP 503 concealed
+an internal RPC failure: correlated telemetry showed RPC entry and an
+internal-category RPC failure, with no authority method entry observed, and
+the attempt-specific diagnostic was empty. Missing method logs do not prove
+the method was never entered. This was not a valid registration and does not
+explain the earlier unexpected 503. The fixture now requires the intended
+signature-or-evidence diagnostic for controlled invalid client and replay
+registrations; a matching status alone is insufficient. The failed write was
+not retried.
+
+During one unstable staging window, six synthetic registration attempts saw
+unmarked HTML 404s and two fixtures saw a marked 500 reading a diagnostic.
+Read-only post-404 clock samples alternated between marked 200s and unmarked
+404s. Two fixture cleanup calls could not be confirmed in that window; both
+were subsequently confirmed cleaned and their disposable Workers deleted.
+Six later synthetic authority fixtures used a bounded read-only clock preflight
+and each completed 64 client and 64 replay renewals, totaling 768 ordinary
+renewals without another unexpected valid-registration 503. Their controlled
+rejection diagnostics and source checkpoints passed. Neither a clean preflight
+nor these synthetic results establish the cause of the 404s or production
+reliability. Production reopening remains disabled.
+
 Seven of those authority fixtures deliberately signed a renewal with its issue
 time approximately two seconds in the future. Each returned a 503, and the
 attempt-specific diagnostic recorded an unverified record with a future issue
