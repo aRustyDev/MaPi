@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MaPi · Token refresh racing with logout</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Instrument+Serif&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --paper: #f5f5f5;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --rule: #bfc0c0;
+      --accent: #a34725;
+      --accent-border: #eb6c36;
+      --accent-tint: #fceee7;
+      --link: #2e5aa8;
+      --sans: "Geist", system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, monospace;
+      --serif: "Instrument Serif", Georgia, serif;
+    }
+    body { margin: 0; padding: 28px 24px; color: var(--ink); background: var(--paper); font: 400 14px/1.5 var(--sans); }
+    main { max-width: 1328px; margin: auto; }
+    header, .phase-heading, figcaption, footer { margin-inline: 20px; }
+    header { padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+    h1 { margin: 3px 0 8px; font: 400 42px/1.05 var(--serif); }
+    h2 { margin: 0 0 4px; font: 400 30px/1.1 var(--serif); }
+    p { margin: 0; }
+    header p, .phase-heading p, figcaption, footer { color: var(--muted); }
+    .kicker { font: 500 11px var(--mono); letter-spacing: .13em; text-transform: uppercase; }
+    a { color: var(--link); text-underline-offset: .15em; }
+    nav { display: flex; flex-wrap: wrap; gap: 5px 18px; margin-top: 9px; font-size: 13px; }
+    .stage-nav { margin-top: 16px; }
+    section { margin-top: 24px; }
+    .phase-heading p, figcaption p { max-width: 92ch; }
+    figure { margin: 0; }
+    .diagram-scroll { width: 100%; overflow-x: auto; }
+    .diagram-scroll:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    svg { display: block; width: 100%; height: auto; min-width: 1280px; }
+    svg text { fill: var(--ink); dominant-baseline: auto; }
+    .actor { fill: #fff; stroke: var(--rule); }
+    .actor-focal { fill: var(--accent-tint); stroke: var(--accent-border); }
+    .actor-name { font: 600 15px var(--sans); }
+    .actor-role { fill: var(--muted); font: 500 10px var(--mono); }
+    .lifeline { stroke: #99a3b4; stroke-width: 1; stroke-dasharray: 3 4; }
+    .active { fill: #e4e8ee; stroke: var(--muted); stroke-width: .8; }
+    .message { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+    .request { stroke: var(--link); }
+    .reply { stroke-dasharray: 5 4; }
+    .blocked { stroke: var(--accent); stroke-width: 1.8; }
+    .label-mask { fill: var(--paper); }
+    .message-title { font: 600 12px var(--sans); }
+    .message-fields { fill: var(--muted); font: 400 10px var(--mono); }
+    .binding-title { fill: var(--link); font: 600 11px var(--mono); }
+    .blocked-title { fill: var(--accent); }
+    .event-box { fill: #eef0f3; stroke: var(--rule); }
+    figcaption { font-size: 13px; }
+    figcaption > p + p { margin-top: 6px; }
+    details { margin-top: 8px; }
+    summary { width: fit-content; cursor: pointer; color: var(--link); }
+    details ol { margin: 8px 0 0; padding-left: 24px; }
+    details li { max-width: 92ch; margin-bottom: 4px; }
+    footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12px; }
+    .scroll-hint { display: none; margin-top: 6px; font-size: 12px; }
+
+    @media (max-width: 1327px) { .scroll-hint { display: block; } }
+    @media (max-width: 700px) {
+      body { padding: 20px 12px; }
+      header, .phase-heading, figcaption, footer { margin-inline: 8px; }
+      h1 { font-size: 36px; }
+    }
+    @media print {
+      body { padding: 0; }
+      .diagram-scroll { overflow-x: visible; }
+      svg { min-width: 0; }
+      .scroll-hint, nav, details { display: none; }
+      figure { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">Target architecture · Request sequence</p>
+    <h1>Token refresh racing with logout</h1>
+    <p>A refresh can commit in Hydra while logout wins the session fence. Follow the Worker calls, the attempt epoch, and the final release decision.</p>
+    <nav aria-label="MaPi Worker diagrams">
+      <a href="worker-seams.html">Worker architecture</a>
+      <a href="worker-seams.html#binding-contracts">Binding contracts</a>
+      <a href="worker-seams-oidc-login.html">OIDC login</a>
+    </nav>
+    <nav class="stage-nav" aria-label="Refresh and logout stages">
+      <a href="#refresh-admit">1. Admit the refresh</a>
+      <a href="#refresh-race">2. Logout wins at the release gate</a>
+      <a href="#refresh-cleanup">3. Finish logout and revoke the grant</a>
+    </nav>
+    <p class="scroll-hint">Scroll the diagrams horizontally, or open the text traces below them.</p>
+  </header>
+
+  <section id="refresh-admit" aria-labelledby="refresh-admit-heading">
+    <div class="phase-heading">
+      <h2 id="refresh-admit-heading">1. Admit the refresh</h2>
+      <p>The relying party sends a refresh request to MaPi ingress. Ingress resolves the tenant and passes the HTTP Request with the trusted routed origin to the adapter’s dispatch binding.</p>
+    </div>
+    <figure aria-labelledby="refresh-admit-heading">
+      <div class="diagram-scroll" tabindex="0" role="region" aria-label="Admit the refresh sequence, horizontally scrollable">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 504" role="img" aria-labelledby="refresh-admit-title refresh-admit-desc">
+          <title id="refresh-admit-title">Admit the refresh</title>
+          <desc id="refresh-admit-desc">The relying party sends a refresh request to MaPi ingress. Ingress resolves the tenant and passes the HTTP Request with the trusted routed origin to the adapter’s dispatch binding.</desc>
+          <defs>
+            <marker id="refresh-admit-request" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#2e5aa8"/></marker>
+            <marker id="refresh-admit-reply" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+          </defs>
+          <rect width="1280" height="504" fill="#f5f5f5"/>
+          <path class="lifeline" d="M124 72V484"/>
+          <path class="lifeline" d="M380 72V484"/>
+          <path class="lifeline" d="M636 72V484"/>
+          <path class="lifeline" d="M892 72V484"/>
+          <path class="lifeline" d="M1148 72V484"/>
+          <rect class="active" x="376" y="124" width="8" height="336" rx="1"/>
+          <rect class="active" x="632" y="180" width="8" height="280" rx="1"/>
+          <rect class="active" x="888" y="236" width="8" height="56" rx="1"/>
+          <rect class="active" x="1144" y="348" width="8" height="56" rx="1"/>
+          <path class="message request" data-from="api" data-to="id" d="M128 124H376" marker-end="url(#refresh-admit-request)"/>
+          <path class="message request" data-from="id" data-to="lifecycle" d="M384 180H632" marker-end="url(#refresh-admit-request)"/>
+          <path class="message request" data-from="lifecycle" data-to="db" d="M640 236H888" marker-end="url(#refresh-admit-request)"/>
+          <path class="message reply" data-from="db" data-to="lifecycle" d="M888 292H640" marker-end="url(#refresh-admit-reply)"/>
+          <path class="message request" data-from="lifecycle" data-to="fence" d="M640 348H1144" marker-end="url(#refresh-admit-request)"/>
+          <path class="message reply" data-from="fence" data-to="lifecycle" d="M1144 404H640" marker-end="url(#refresh-admit-reply)"/>
+          <path class="message reply" data-from="lifecycle" data-to="id" d="M632 460H384" marker-end="url(#refresh-admit-reply)"/>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="136" y="74" width="232" height="42" rx="2"/>
+            <text class="binding-title" x="252" y="89">ID.fetch</text>
+            <text class="message-fields" x="252" y="101">POST /oauth2/token · refreshToken</text>
+            <text class="message-fields" x="252" y="113">client auth + routed issuer origin</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="404" y="142" width="208" height="30" rx="2"/>
+            <text class="message-title" x="508" y="157">Lifecycle · admit mint</text>
+            <text class="message-fields" x="508" y="169">tenantId, issuer, grantRef</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="656" y="198" width="216" height="30" rx="2"/>
+            <text class="binding-title" x="764" y="213">DB.readSession</text>
+            <text class="message-fields" x="764" y="225">tenantId, linked sessionRef</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="648" y="254" width="232" height="30" rx="2"/>
+            <text class="message-title" x="764" y="269">Active session</text>
+            <text class="message-fields" x="764" y="281">subjectId, sessionRef, expiresAt</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="940" y="310" width="160" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="325">Fence DO.admit</text>
+            <text class="message-fields" x="1020" y="337">grantRef, attemptId</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="938" y="366" width="164" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="381">Attempt registered</text>
+            <text class="message-fields" x="1020" y="393">fence open · epoch e</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="432" y="422" width="152" height="30" rx="2"/>
+            <text class="message-title" x="508" y="437">Mint admitted</text>
+            <text class="message-fields" x="508" y="449">attemptId, epoch e</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor actor-focal" x="16" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="124" y="43">MaPi API adapter</text>
+            <text class="actor-role" x="124" y="60">Private Worker</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="272" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="380" y="43">Hydra</text>
+            <text class="actor-role" x="380" y="60">ID binding target</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="528" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="636" y="43">MaPi lifecycle</text>
+            <text class="actor-role" x="636" y="60">Private Worker · session fence</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="784" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="892" y="43">Kratos</text>
+            <text class="actor-role" x="892" y="60">DB binding target</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="1040" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="1148" y="43">Session fence</text>
+            <text class="actor-role" x="1148" y="60">SQLite Durable Object</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        <p>Hydra validates the client and refresh token before resolving the grant. The lifecycle Worker takes <code>sessionRef</code> from the trusted grant link and selects the same tenant-scoped Durable Object that will handle logout.</p>
+        <p>An inactive or unavailable session check denies admission. If logout already closed the fence, the Durable Object rejects admission before recording an attempt.</p>
+        <details>
+          <summary>Read the call trace</summary>
+          <ol>
+          <li>MaPi API adapter → Hydra. <strong>ID.fetch</strong> · POST /oauth2/token · refreshToken · client auth + routed issuer origin</li>
+          <li>Hydra → MaPi lifecycle. <strong>Lifecycle · admit mint</strong> · tenantId, issuer, grantRef</li>
+          <li>MaPi lifecycle → Kratos. <strong>DB.readSession</strong> · tenantId, linked sessionRef</li>
+          <li>Kratos → MaPi lifecycle. <strong>Active session</strong> · subjectId, sessionRef, expiresAt</li>
+          <li>MaPi lifecycle → Session fence. <strong>Fence DO.admit</strong> · grantRef, attemptId</li>
+          <li>Session fence → MaPi lifecycle. <strong>Attempt registered</strong> · fence open · epoch e</li>
+          <li>MaPi lifecycle → Hydra. <strong>Mint admitted</strong> · attemptId, epoch e</li>
+          </ol>
+        </details>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section id="refresh-race" aria-labelledby="refresh-race-heading">
+    <div class="phase-heading">
+      <h2 id="refresh-race-heading">2. Logout wins at the release gate</h2>
+      <p>Hydra commits first. MaPi ingress passes the browser’s logout Request and routed origin to the adapter before Hydra asks to release its buffered response.</p>
+    </div>
+    <figure aria-labelledby="refresh-race-heading">
+      <div class="diagram-scroll" tabindex="0" role="region" aria-label="Logout wins at the release gate sequence, horizontally scrollable">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 876" role="img" aria-labelledby="refresh-race-title refresh-race-desc">
+          <title id="refresh-race-title">Logout wins at the release gate</title>
+          <desc id="refresh-race-desc">Hydra commits first. MaPi ingress passes the browser’s logout Request and routed origin to the adapter before Hydra asks to release its buffered response.</desc>
+          <defs>
+            <marker id="refresh-race-request" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#2e5aa8"/></marker>
+            <marker id="refresh-race-reply" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+            <marker id="refresh-race-blocked" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#a34725"/></marker>
+          </defs>
+          <rect width="1280" height="876" fill="#f5f5f5"/>
+          <path class="lifeline" d="M124 72V856"/>
+          <path class="lifeline" d="M380 72V856"/>
+          <path class="lifeline" d="M636 72V856"/>
+          <path class="lifeline" d="M892 72V856"/>
+          <path class="lifeline" d="M1148 72V856"/>
+          <rect class="active" x="376" y="216" width="8" height="56" rx="1"/>
+          <rect class="active" x="888" y="328" width="8" height="112" rx="1"/>
+          <rect class="active" x="888" y="496" width="8" height="280" rx="1"/>
+          <rect class="active" x="1144" y="384" width="8" height="56" rx="1"/>
+          <rect class="active" x="1144" y="552" width="8" height="56" rx="1"/>
+          <rect class="active" x="1144" y="664" width="8" height="56" rx="1"/>
+          <path class="message request" data-from="api" data-to="db" d="M128 216H376" marker-end="url(#refresh-race-request)"/>
+          <path class="message reply" data-from="db" data-to="api" d="M376 272H128" marker-end="url(#refresh-race-reply)"/>
+          <path class="message request" data-from="api" data-to="lifecycle" d="M128 328H888" marker-end="url(#refresh-race-request)"/>
+          <path class="message request" data-from="lifecycle" data-to="fence" d="M896 384H1144" marker-end="url(#refresh-race-request)"/>
+          <path class="message reply" data-from="fence" data-to="lifecycle" d="M1144 440H896" marker-end="url(#refresh-race-reply)"/>
+          <path class="message request" data-from="id" data-to="lifecycle" d="M640 496H888" marker-end="url(#refresh-race-request)"/>
+          <path class="message request" data-from="lifecycle" data-to="fence" d="M896 552H1144" marker-end="url(#refresh-race-request)"/>
+          <path class="message reply" data-from="fence" data-to="lifecycle" d="M1144 608H896" marker-end="url(#refresh-race-reply)"/>
+          <path class="message request" data-from="lifecycle" data-to="fence" d="M896 664H1144" marker-end="url(#refresh-race-request)"/>
+          <path class="message reply blocked" data-from="fence" data-to="lifecycle" d="M1144 720H896" marker-end="url(#refresh-race-blocked)"/>
+          <path class="message reply" data-from="lifecycle" data-to="id" d="M888 776H640" marker-end="url(#refresh-race-reply)"/>
+          <path class="message reply" data-from="id" data-to="api" d="M632 832H128" marker-end="url(#refresh-race-reply)"/>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="136" y="178" width="232" height="30" rx="2"/>
+            <text class="binding-title" x="252" y="193">DB.readSession</text>
+            <text class="message-fields" x="252" y="205">tenantId, logout session cookie</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="136" y="234" width="232" height="30" rx="2"/>
+            <text class="message-title" x="252" y="249">Active session</text>
+            <text class="message-fields" x="252" y="261">subjectId, sessionRef, expiresAt</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="650" y="290" width="228" height="30" rx="2"/>
+            <text class="message-title" x="764" y="305">Lifecycle · request logout</text>
+            <text class="message-fields" x="764" y="317">tenantId, verified sessionRef</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="940" y="346" width="160" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="361">Fence DO.close</text>
+            <text class="message-fields" x="1020" y="373">verified sessionRef</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="906" y="402" width="228" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="417">Fence closed</text>
+            <text class="message-fields" x="1020" y="429">epoch e+1 · cleanup job saved</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="648" y="446" width="232" height="42" rx="2"/>
+            <text class="message-title" x="764" y="461">Lifecycle · check release</text>
+            <text class="message-fields" x="764" y="473">tenantId, issuer, grantRef</text>
+            <text class="message-fields" x="764" y="485">attemptId, epoch e, commit receipt</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="904" y="514" width="232" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="529">Fence DO.settle</text>
+            <text class="message-fields" x="1020" y="541">attemptId, outcome = committed</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="916" y="570" width="208" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="585">Attempt settled</text>
+            <text class="message-fields" x="1020" y="597">committed outcome recorded</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="912" y="626" width="216" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="641">Fence DO.release</text>
+            <text class="message-fields" x="1020" y="653">attemptId, admitted epoch e</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="904" y="682" width="232" height="30" rx="2"/>
+            <text class="message-title blocked-title" x="1020" y="697">RELEASE BLOCKED</text>
+            <text class="message-fields" x="1020" y="709">false · fence closed at epoch e+1</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="696" y="738" width="136" height="30" rx="2"/>
+            <text class="message-title" x="764" y="753">Release denied</text>
+            <text class="message-fields" x="764" y="765">approved = false</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="400" y="782" width="216" height="42" rx="2"/>
+            <text class="message-title" x="508" y="797">400 · invalid_grant</text>
+            <text class="message-fields" x="508" y="809">buffered response discarded</text>
+            <text class="message-fields" x="508" y="821">token-free OAuth error</text>
+          </g>
+          <g class="local-event" text-anchor="middle">
+            <rect class="event-box" x="524" y="92" width="224" height="60" rx="6"/>
+            <text class="actor-role" x="636" y="107">HYDRA · HYPERDRIVE</text>
+            <text class="message-title" x="636" y="126">Commit rotation and receipt</text>
+            <text class="message-fields" x="636" y="141">attemptId · tokens stay buffered</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor actor-focal" x="16" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="124" y="43">MaPi API adapter</text>
+            <text class="actor-role" x="124" y="60">Private Worker</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="272" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="380" y="43">Kratos</text>
+            <text class="actor-role" x="380" y="60">DB binding target</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="528" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="636" y="43">Hydra</text>
+            <text class="actor-role" x="636" y="60">ID binding target</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="784" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="892" y="43">MaPi lifecycle</text>
+            <text class="actor-role" x="892" y="60">Private Worker · session fence</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="1040" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="1148" y="43">Session fence</text>
+            <text class="actor-role" x="1148" y="60">SQLite Durable Object</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        <p>The close transaction changes the fence to closed, advances <code>e</code> to <code>e+1</code>, and persists cleanup together. The final release transaction permits one release only for a committed, unreleased attempt at the current open epoch. Hydra’s attempt carries <code>e</code>. The fence returns false even though the Postgres receipt proves the rotation committed. The same check blocks release if the rotation commits after logout closes the fence.</p>
+        <p>The adapter forwards the token-free <code>invalid_grant</code> to the relying party through ingress. If release wins at <code>e</code> before logout closes the fence, the token response may reach the relying party. Subsequent refresh and live access checks deny the revoked session.</p>
+        <details>
+          <summary>Read the call trace</summary>
+          <ol>
+          <li>HYDRA · HYPERDRIVE. <strong>Commit rotation and receipt</strong> · attemptId · tokens stay buffered</li>
+          <li>MaPi API adapter → Kratos. <strong>DB.readSession</strong> · tenantId, logout session cookie</li>
+          <li>Kratos → MaPi API adapter. <strong>Active session</strong> · subjectId, sessionRef, expiresAt</li>
+          <li>MaPi API adapter → MaPi lifecycle. <strong>Lifecycle · request logout</strong> · tenantId, verified sessionRef</li>
+          <li>MaPi lifecycle → Session fence. <strong>Fence DO.close</strong> · verified sessionRef</li>
+          <li>Session fence → MaPi lifecycle. <strong>Fence closed</strong> · epoch e+1 · cleanup job saved</li>
+          <li>Hydra → MaPi lifecycle. <strong>Lifecycle · check release</strong> · tenantId, issuer, grantRef · attemptId, epoch e, commit receipt</li>
+          <li>MaPi lifecycle → Session fence. <strong>Fence DO.settle</strong> · attemptId, outcome = committed</li>
+          <li>Session fence → MaPi lifecycle. <strong>Attempt settled</strong> · committed outcome recorded</li>
+          <li>MaPi lifecycle → Session fence. <strong>Fence DO.release</strong> · attemptId, admitted epoch e</li>
+          <li>Session fence → MaPi lifecycle. <strong>RELEASE BLOCKED</strong> · false · fence closed at epoch e+1</li>
+          <li>MaPi lifecycle → Hydra. <strong>Release denied</strong> · approved = false</li>
+          <li>Hydra → MaPi API adapter. <strong>400 · invalid_grant</strong> · buffered response discarded · token-free OAuth error</li>
+          </ol>
+        </details>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section id="refresh-cleanup" aria-labelledby="refresh-cleanup-heading">
+    <div class="phase-heading">
+      <h2 id="refresh-cleanup-heading">3. Finish logout and revoke the grant</h2>
+      <p>After fence closure, MaPi can finish Kratos revocation and process the durable cleanup job. The release decision depends on the fence even while those calls are pending.</p>
+    </div>
+    <figure aria-labelledby="refresh-cleanup-heading">
+      <div class="diagram-scroll" tabindex="0" role="region" aria-label="Finish logout and revoke the grant sequence, horizontally scrollable">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" role="img" aria-labelledby="refresh-cleanup-title refresh-cleanup-desc">
+          <title id="refresh-cleanup-title">Finish logout and revoke the grant</title>
+          <desc id="refresh-cleanup-desc">After fence closure, MaPi can finish Kratos revocation and process the durable cleanup job. The release decision depends on the fence even while those calls are pending.</desc>
+          <defs>
+            <marker id="refresh-cleanup-request" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#2e5aa8"/></marker>
+            <marker id="refresh-cleanup-reply" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+          </defs>
+          <rect width="1280" height="520" fill="#f5f5f5"/>
+          <path class="lifeline" d="M124 72V500"/>
+          <path class="lifeline" d="M380 72V500"/>
+          <path class="lifeline" d="M636 72V500"/>
+          <path class="lifeline" d="M892 72V500"/>
+          <path class="lifeline" d="M1148 72V500"/>
+          <rect class="active" x="632" y="124" width="8" height="56" rx="1"/>
+          <rect class="active" x="1144" y="348" width="8" height="56" rx="1"/>
+          <path class="message request" data-from="lifecycle" data-to="db" d="M384 124H632" marker-end="url(#refresh-cleanup-request)"/>
+          <path class="message reply" data-from="db" data-to="lifecycle" d="M632 180H384" marker-end="url(#refresh-cleanup-reply)"/>
+          <path class="message reply" data-from="lifecycle" data-to="api" d="M376 236H128" marker-end="url(#refresh-cleanup-reply)"/>
+          <path class="message request" data-from="alarm" data-to="id" d="M896 348H1144" marker-end="url(#refresh-cleanup-request)"/>
+          <path class="message reply" data-from="id" data-to="alarm" d="M1144 404H896" marker-end="url(#refresh-cleanup-reply)"/>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="394" y="86" width="228" height="30" rx="2"/>
+            <text class="binding-title" x="508" y="101">DB.revokeSession</text>
+            <text class="message-fields" x="508" y="113">tenantId, verified sessionRef</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="428" y="142" width="160" height="30" rx="2"/>
+            <text class="message-title" x="508" y="157">Session inactive</text>
+            <text class="message-fields" x="508" y="169">confirmed by Kratos</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="136" y="198" width="232" height="30" rx="2"/>
+            <text class="message-title" x="252" y="213">Logout confirmed</text>
+            <text class="message-fields" x="252" y="225">return inactive session result</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="904" y="310" width="232" height="30" rx="2"/>
+            <text class="binding-title" x="1020" y="325">ID.revokeGrant</text>
+            <text class="message-fields" x="1020" y="337">tenantId, issuer, one grantRef</text>
+          </g>
+          <g class="message-label" text-anchor="middle">
+            <rect class="label-mask" x="916" y="366" width="208" height="30" rx="2"/>
+            <text class="message-title" x="1020" y="381">Grant revocation confirmed</text>
+            <text class="message-fields" x="1020" y="393">revoked or already revoked</text>
+          </g>
+          <g class="local-event" text-anchor="middle">
+            <rect class="event-box" x="780" y="248" width="224" height="60" rx="6"/>
+            <text class="actor-role" x="892" y="263">SESSION FENCE · ALARM</text>
+            <text class="message-title" x="892" y="282">Load job and settled attempts</text>
+            <text class="message-fields" x="892" y="297">jobId, sessionRef, grantRef</text>
+          </g>
+          <g class="local-event" text-anchor="middle">
+            <rect class="event-box" x="780" y="436" width="224" height="60" rx="6"/>
+            <text class="actor-role" x="892" y="451">SESSION FENCE · ALARM</text>
+            <text class="message-title" x="892" y="470">Mark cleanup complete</text>
+            <text class="message-fields" x="892" y="485">durable job and confirmed grant</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor actor-focal" x="16" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="124" y="43">MaPi API adapter</text>
+            <text class="actor-role" x="124" y="60">Private Worker</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="272" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="380" y="43">MaPi lifecycle</text>
+            <text class="actor-role" x="380" y="60">Private Worker · session fence</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="528" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="636" y="43">Kratos</text>
+            <text class="actor-role" x="636" y="60">DB binding target</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="784" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="892" y="43">Session fence alarm</text>
+            <text class="actor-role" x="892" y="60">Runs in MaPi lifecycle Worker</text>
+          </g>
+          <g class="participant" text-anchor="middle">
+            <rect class="actor" x="1040" y="20" width="216" height="52" rx="6"/>
+            <text class="actor-name" x="1148" y="43">Hydra</text>
+            <text class="actor-role" x="1148" y="60">ID binding target</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        <p>The adapter completes browser logout through ingress. The session fence alarm runs in the lifecycle Worker. It reloads the durable job and waits for older attempts to settle from a Postgres receipt or durable cancellation before calling <code>ID.revokeGrant</code> for the affected grant.</p>
+        <p>A missing receipt leaves an attempt pending. The alarm retries with the same job and grant references until Hydra confirms revocation and the job can be marked complete.</p>
+        <details>
+          <summary>Read the call trace</summary>
+          <ol>
+          <li>MaPi lifecycle → Kratos. <strong>DB.revokeSession</strong> · tenantId, verified sessionRef</li>
+          <li>Kratos → MaPi lifecycle. <strong>Session inactive</strong> · confirmed by Kratos</li>
+          <li>MaPi lifecycle → MaPi API adapter. <strong>Logout confirmed</strong> · return inactive session result</li>
+          <li>SESSION FENCE · ALARM. <strong>Load job and settled attempts</strong> · jobId, sessionRef, grantRef</li>
+          <li>Session fence alarm → Hydra. <strong>ID.revokeGrant</strong> · tenantId, issuer, one grantRef</li>
+          <li>Hydra → Session fence alarm. <strong>Grant revocation confirmed</strong> · revoked or already revoked</li>
+          <li>SESSION FENCE · ALARM. <strong>Mark cleanup complete</strong> · durable job and confirmed grant</li>
+          </ol>
+        </details>
+      </figcaption>
+    </figure>
+  </section>
+
+  <footer>
+    <p>Solid arrows show calls. Dashed arrows show replies. The accent reply marks the fence decision that blocks token release.</p>
+    <p>Sources · <a href="../../../diagrams/mapi-workers-wasm/refresh-revocation-race.html">Refresh and revocation race</a> · <a href="../../plans/2026-11-25-gitnexus-plan-hydra-workers-wasm-rollout.md">Hydra rollout plan</a> · <a href="../../hydra-phase-0-evidence.md">Phase 0 evidence</a></p>
+  </footer>
+</main>
+</body>
+</html>
