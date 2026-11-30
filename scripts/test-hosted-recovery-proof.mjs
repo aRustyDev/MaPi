@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { assertHostedProofCleanup, hostedProofWorkerAbsent, readHostedProofResponse } from './hosted-proof-response.mjs';
 const root=process.argv[2]; assert(root, 'private staging fixture required');
 const prepareOnly=process.argv.includes('--prepare-only');assert(!(prepareOnly&&process.argv.includes('--authority-qualification')),'incompatible fixture options');
+const injectPrepareFailure=process.argv.includes('--diagnose-prepare-failure');assert(!injectPrepareFailure||prepareOnly,'injected fault requires a preparation-only fixture');
 const startedAt=Date.now();
 const exec=promisify(execFile), dir=await mkdtemp(resolve(tmpdir(),'mapi-hosted-pitr-'));
 const app=JSON.parse(await readFile(resolve(root,'app/wrangler.json'),'utf8'));
@@ -19,6 +20,7 @@ const bootstrapKeys=generateKeyPairSync('ec',{namedCurve:'prime256v1'}),clientKe
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});
 const config={name,account_id:app.account_id,main:resolve('scripts/hosted-recovery-proof-worker.mjs'),alias:{'./wasm-module.js':resolve('worker/oidc-wasm-module.js')},compatibility_date:'2026-11-25',workers_dev:true,preview_urls:false,observability:{enabled:true,redact_query_string:true,logs:{enabled:true,invocation_logs:false},traces:{enabled:false}},durable_objects:{bindings:[{name:'NEXTGEN_APPLICATION',class_name:'ProofOwner'},{name:'PROJECT_REGISTRY',class_name:'ProofRegistry'},{name:'PROOF_FENCES',class_name:'ProofFence'},{name:'PROOF_CONTROLLER',class_name:'ProofController'},{name:'PROOF_LEGACY_INVENTORY',class_name:'ProofLegacyInventory'},{name:'PROOF_CUSTODY_HARNESS',class_name:'ProofCustodyHarness'},{name:'PROOF_COORDINATOR',class_name:'ProofCoordinator'},{name:'RECOVERY_CREDENTIAL_INVENTORY',class_name:'ProofInventory'},{name:'RECOVERY_BOOTSTRAP_AUTHORITY',class_name:'ProofBootstrapAuthority'},{name:'PROOF_CUSTODY_SOURCE',class_name:'ProofCustodySource'},{name:'PROOF_RP_GATE',class_name:'ProofRPGate'},{name:'PROOF_RP_AUTHORITY',class_name:'ProofRPAuthority'},{name:'PROOF_SOURCE_AUTHORITY',class_name:'ProofSourceAuthority'},{name:'RECOVERY_CLIENT_SECRET_AUTHORITY',class_name:'ProofSecretAuthority'},{name:'RECOVERY_SECRET_POLICY_OBJECT',class_name:'ProofSecretPolicy'}]},migrations:[{tag:'v1',new_sqlite_classes:['ProofOwner','ProofRegistry','ProofFence','ProofController','ProofLegacyInventory','ProofCustodyHarness','ProofCoordinator','ProofInventory','ProofBootstrapAuthority','ProofCustodySource','ProofRPGate','ProofRPAuthority','ProofSourceAuthority','ProofSecretAuthority','ProofSecretPolicy']}],vars:{MAPI_LOCAL_TEST:'1',MAPI_CUSTODY_PROOF_COUNT:String(custodyCount),MAPI_PROOF_TTL_MS:process.env.MAPI_PROOF_TTL_MS==='30000'?'30000':'10000',MAPI_BOOTSTRAP_AUTHORITY_STAGING_ENABLED:'1',MAPI_BOOTSTRAP_CUSTODY_STAGING_ENABLED:'1',MAPI_BOOTSTRAP_SOURCE_STAGING_ENABLED:'1',MAPI_BOOTSTRAP_RP_AUTHORITY_STAGING_ENABLED:'1',MAPI_RP_RECOVERY_TESTING:'1',MAPI_RP_BOOTSTRAP_STAGING_ENABLED:'1',MAPI_RELOCATION_ENABLED:'1',MAPI_FENCE_WRITERS_DRAINED:'1',MAPI_RECOVERY_STAGING_ENABLED:'1',MAPI_RECOVERY_INVALIDATION_ENABLED:'1',MAPI_RECOVERY_RESTORE_STAGING_ENABLED:'1',MAPI_RECOVERY_ARCHIVE_STAGING_ENABLED:'1',MAPI_RECOVERY_CREDENTIAL_STAGING_ENABLED:'1',MAPI_RECOVERY_REOPEN_STAGING_ENABLED:'1',MAPI_RECOVERY_INVENTORY_STAGING_ENABLED:'1',MAPI_RECOVERY_REPLAY_STAGING_ENABLED:'1',MAPI_HYDRA_RECOVERY_STAGING_ENABLED:'1',MAPI_HYDRA_CLIENT_RECOVERY_STAGING_ENABLED:'1',MAPI_HYDRA_WRITER_STAGING_ENABLED:'1',MAPI_HYDRA_CLIENT_LIFECYCLE_STAGING_ENABLED:'1',MAPI_SECRET_AUTHORITY_STAGING_ENABLED:'1',MAPI_SECRET_POLICY_STAGING_ENABLED:'1'}};
 config.durable_objects.bindings.push({name:'PROOF_PRIOR_AUTHORITY',class_name:'ProofPriorSnapshotAuthority'});config.migrations[0].new_sqlite_classes.push('ProofPriorSnapshotAuthority');config.vars.MAPI_RECOVERY_PRIOR_SNAPSHOT_STAGING_ENABLED='1';
+if(injectPrepareFailure)config.vars.MAPI_PROOF_INJECT_FAILURE='holds';
 await writeFile(secrets,JSON.stringify({PROOF_TOKEN:token,MAPI_BOOTSTRAP_SOURCE_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_RP_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_CLIENT_PUBLIC_JWK:JSON.stringify(clientKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_REPLAY_PUBLIC_JWK:JSON.stringify(replayKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_RP_PUBLIC_JWK:JSON.stringify(rpKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_CLIENT_TEST_PRIVATE_JWK:JSON.stringify(clientKeys.privateKey.export({format:'jwk'})),MAPI_BOOTSTRAP_REPLAY_TEST_PRIVATE_JWK:JSON.stringify(replayKeys.privateKey.export({format:'jwk'})),MAPI_BOOTSTRAP_RP_TEST_PRIVATE_JWK:JSON.stringify(rpKeys.privateKey.export({format:'jwk'})),MAPI_RP_SESSION_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_AUTHORITY_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_BOOTSTRAP_AUTHORITY_PUBLIC_JWK:JSON.stringify(bootstrapKeys.publicKey.export({format:'jwk'})),MAPI_BOOTSTRAP_TEST_PRIVATE_JWK:JSON.stringify(bootstrapKeys.privateKey.export({format:'jwk'})),MAPI_SECRET_POLICY_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_SECRET_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_SECRET_VAULT_KEY:randomBytes(32).toString('base64url'),MAPI_INVENTORY_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_OPERATOR_TOKEN:randomBytes(32).toString('hex'),MAPI_RELOCATION_CONTROL_TOKEN:randomBytes(32).toString('hex'),MAPI_MASTER_KEY:Buffer.from(JSON.stringify({id:'proof',pem:privateKey})).toString('base64')}),{mode:0o600});
 let deployed=false, cleaned=false, phase='deploy',qualification={};
 const wranglerEnv={...process.env,WRANGLER_LOG_PATH:resolve(dir,'wrangler.log'),WRANGLER_SEND_METRICS:'false'};
@@ -27,20 +29,30 @@ async function call(endpoint) { const response=await fetch(base+endpoint,{method
 async function epochReady(endpoint) { let last;for(let i=0;i<60;i++){try{last=await call(endpoint);if(last.ready)return;if(i%5===4)await call('/refresh-recovery')}catch{}await new Promise(resolve=>setTimeout(resolve,1000));}throw Error(`recovery epoch deployment did not converge: ${JSON.stringify(last)}`); }
 async function preparePhases() {
   const token=process.env.CLOUDFLARE_API_TOKEN;assert(token,'Cloudflare token required for prepare-log verification');
-  const query={queryId:'mapi-prepare-proof',timeframe:{from:startedAt-10000,to:Date.now()+10000},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:name}]},view:'events',limit:1000};
+  const query={queryId:`mapi-prepare-${name.slice(-16)}`,timeframe:{from:startedAt-10000,to:Date.now()+10000},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:name}]},view:'events',limit:1000};
   const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${app.account_id}/workers/observability/telemetry/query`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error(`prepare-log query HTTP ${response.status}`);
   const events=(await response.json()).result?.events?.events??[],allowed=new Set(['start','complete','reserve','provision','login','seed','custody','holds','client_writer','recovery']);
-  return events.filter(event=>['proof_prepare','proof_prepare_checkpoint'].includes(event.source?.event)&&allowed.has(event.source?.phase)).map(event=>event.source.phase);
+  return events.flatMap(event=>event.source?.event==='proof_failure'&&event.source?.stage==='/prepare'?['failure']:['proof_prepare','proof_prepare_checkpoint'].includes(event.source?.event)&&allowed.has(event.source?.phase)?[event.source.phase]:[]);
 }
 async function verifyPrepareLogs() {
   const checkpoints=['reserve','provision','login','seed','custody','holds','client_writer','recovery'];
-  for(let i=0;i<12;i++){
+  for(let i=0;i<30;i++){
     const phases=await preparePhases();
     if(phases.includes('start')&&phases.includes('complete')&&checkpoints.every(phase=>phases.includes(phase)))return {start:true,complete:true,checkpoints:checkpoints.length};
     await new Promise(resolve=>setTimeout(resolve,3000));
   }
   throw Error('prepare start and completion logs not observed');
+}
+async function observePrepareFailure(requiredPhase) {
+  let phases=[],previous='',stable=0;
+  for(let i=0;i<30;i++){
+    await new Promise(resolve=>setTimeout(resolve,3000));phases=await preparePhases();
+    const current=[...new Set(phases)].sort().join(',');stable=current===previous?stable+1:0;previous=current;
+    if(phases.includes('start')&&phases.includes('failure')&&(requiredPhase?phases.includes(requiredPhase):(i>=9&&stable>=2)))return phases;
+  }
+  if(requiredPhase)throw Error('expected failure checkpoint not observed');
+  return phases;
 }
 try {
   await deploy(); phase='readiness';
@@ -52,7 +64,7 @@ try {
     phase='hosted custody seeding';started=Date.now();assert.equal((await call('/custody-init')).count,custodyCount);let seed;do{seed=await call('/custody-seed')}while(!seed.done);assert.equal(seed.cursor,custodyCount);qualification.seedMs=Date.now()-started;
     phase='hosted custody audit';started=Date.now();const page=await call('/custody-advance');qualification.auditPageMs=[Date.now()-started];assert.equal(page.cursor,16);assert.equal(page.done,false);await call('/custody-evict');
   }
-  phase='prepare'; const prepareStarted=Date.now(),p=await call('/prepare');assert.equal(p.independentHoldFailuresRejected,5);assert.equal(p.otherProjectUnaffected,true);console.log('Hosted independent authority proof:',JSON.stringify({holdFailuresRejected:p.independentHoldFailuresRejected,otherProjectUnaffected:p.otherProjectUnaffected,prepareMs:Date.now()-prepareStarted,prepareOnly}));
+  phase='prepare'; const prepareStarted=Date.now(),p=await call('/prepare');if(injectPrepareFailure)throw Error('synthetic prepare fault was not raised');assert.equal(p.independentHoldFailuresRejected,5);assert.equal(p.otherProjectUnaffected,true);console.log('Hosted independent authority proof:',JSON.stringify({holdFailuresRejected:p.independentHoldFailuresRejected,otherProjectUnaffected:p.otherProjectUnaffected,prepareMs:Date.now()-prepareStarted,prepareOnly}));
   if(process.argv.includes('--verify-prepare-logs')){phase='prepare log verification';console.log('Hosted prepare diagnostics:',JSON.stringify(await verifyPrepareLogs()));}
   if(!prepareOnly){
   config.vars.MAPI_RECOVERY_TARGET_OBJECT=p.objectId; config.vars.MAPI_RECOVERY_OBJECT_EPOCHS=JSON.stringify({[p.objectId]:p.epoch});
@@ -67,7 +79,16 @@ try {
   if(process.argv.includes('--authority-qualification')){phase='verify authority state after second PITR';assert((await call('/migration-check-rollback')).verified);assert((await call('/custody-verify')).verified);console.log('Hosted authority qualification:',JSON.stringify({legacyMigration:true,legacyRollbackFailedClosed:true,custodyClients:custodyCount,checkpointRestartAndFirstOwnerRestore:true,independentStateAfterTwoOwnerRestores:true,...qualification}));}
   if (!process.argv.includes('--recovery-only')) { phase='large synthetic deletion'; const large=await call('/large'); assert.equal(large.sessions,256); console.log('Hosted owner and fence deletion with simulated history:',JSON.stringify(large)); }
   }
-} catch(error) { console.error(`Hosted recovery proof failed during ${phase}: ${error.message}`); if(phase==='prepare'&&process.env.CLOUDFLARE_API_TOKEN){try{let phases=[];for(let i=0;i<4;i++){await new Promise(resolve=>setTimeout(resolve,3000));phases=await preparePhases();}console.error('Observed prepare checkpoints:',JSON.stringify(phases));}catch{console.error('Prepare checkpoint telemetry unavailable.');}} process.exitCode=1; }
+} catch(error) {
+  if(injectPrepareFailure&&phase==='prepare'&&error.message==='proof /prepare: Error: synthetic prepare fault'){
+    try{const phases=await observePrepareFailure('holds');assert(!phases.includes('complete'));console.log('Injected prepare fault diagnostics:',JSON.stringify({failure:true,holdsCheckpoint:true,completionAbsent:true}));}
+    catch{console.error('Injected prepare fault diagnostics unavailable.');process.exitCode=1;}
+  }else{
+    console.error(`Hosted recovery proof failed during ${phase}: ${error.message}`);
+    if(phase==='prepare'&&process.env.CLOUDFLARE_API_TOKEN){try{console.error('Observed prepare checkpoints (potentially incomplete):',JSON.stringify(await observePrepareFailure()));}catch{console.error('Prepare checkpoint telemetry unavailable.');}}
+    process.exitCode=1;
+  }
+}
 finally {
   if(deployed) {
     config.vars.MAPI_PROOF_CLEANUP_MODE='1';

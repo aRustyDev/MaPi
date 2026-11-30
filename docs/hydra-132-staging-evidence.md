@@ -876,3 +876,36 @@ all of them. No uncertain preparation was retried on the same fixture. This
 new JSON failure is not evidence of the origin of the older non-JSON response;
 both remain unresolved. All recovery fixtures remained synthetic, and
 production reopening remains disabled.
+
+### Follow-up: checkpoint delivery and registration attribution
+
+Five further disposable preparations completed in 13,865, 15,052, 14,877,
+14,248 and 15,840 milliseconds. The first two timed out while checking logs,
+but a later query found their start, completion and all eight checkpoints.
+Queries using shared and distinct query IDs both returned the correct fixture's
+events after that delay; this sample does not establish why the earlier queries
+did not see all events. The remaining three preparations observed all eight
+checkpoints within the extended polling window. These are preparation samples,
+not full recoveries or a telemetry delivery guarantee.
+
+A separate staging-only controlled fault at the `holds` checkpoint returned
+a synthetic preparation error. Persisted telemetry showed the start, failure
+and `holds` checkpoint, with no completion event observed. The failure path
+now waits longer for potentially delayed events and labels the resulting list
+as potentially incomplete. A query for events linked to the prior real JSON
+500 found only the original outer start and failure events; it did not identify
+the failing operation. The controlled fault does not explain that 500 or the
+earlier non-JSON response.
+
+Three further isolated HTTPS samples completed 64 signed client and 64 signed
+replay renewals each, for 384 renewals in total, without an unexpected
+registration 503. The original failure diagnostic stored only the latest
+failure per source and could be overwritten by concurrent requests. The
+synthetic fixture now assigns a random ID to each registration attempt and
+stores its diagnostic under that ID. Two hosted samples deliberately issued
+concurrent future-dated and invalid-signature registrations to the same source;
+each 503 retained the matching classification. This improves attribution of a
+future recurrence without changing the authority's production contract. It
+does not establish the cause of the earlier 503 or qualify real Access and
+independent authorities. All fixtures used synthetic state and production
+reopening remained disabled.

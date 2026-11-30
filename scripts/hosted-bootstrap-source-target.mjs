@@ -12,8 +12,7 @@ export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
       return { ...request, writersIntegrated: held, writersDrained: held, sourceComplete: held, heldUntilRelease: held, expiresAt: Date.now() + 10000 };
     } } });
   }
-  async register(secret, evidence, signature) {
-    await this.ctx.storage.delete('proof-last-registration-failure');
+  async register(secret, evidence, signature, attemptId) {
     try { return await super.register(secret, evidence, signature); }
     catch (error) {
       const now = Date.now(), message = String(error?.message ?? '');
@@ -25,11 +24,11 @@ export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
         message === 'Bootstrap source drain unavailable' ? 'drain-unavailable' :
         message === 'Independent source keys unavailable' || message === 'Bootstrap source keys not independent' ? 'source-keys-unavailable' :
         message === 'Bootstrap source evidence conflict' ? 'evidence-conflict' : 'unclassified';
-      await this.ctx.storage.put('proof-last-registration-failure', { category, issuedOffsetMs: Number.isSafeInteger(evidence?.issuedAt) ? evidence.issuedAt - now : null }).catch(() => {});
+      if (/^[a-f0-9]{32}$/.test(attemptId)) await this.ctx.storage.put(`proof-registration-failure:${attemptId}`, { category, issuedOffsetMs: Number.isSafeInteger(evidence?.issuedAt) ? evidence.issuedAt - now : null }).catch(() => {});
       throw error;
     }
   }
-  async registrationDiagnostic() { return await this.ctx.storage.get('proof-last-registration-failure') ?? null; }
+  async registrationDiagnostic(attemptId) { if (!/^[a-f0-9]{32}$/.test(attemptId)) return null; return await this.ctx.storage.get(`proof-registration-failure:${attemptId}`) ?? null; }
   async verificationDiagnostic() { return await this.ctx.storage.get('proof-last-verification-failure') ?? null; }
   async verifySource(kind, request) {
     await this.ctx.storage.delete('proof-last-verification-failure');
@@ -80,7 +79,8 @@ export default {
     if (['/source-diagnostic', '/source-verify-diagnostic'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId) || !['client', 'replay'].includes(body.kind)) return new Response(null, { status: 400 });
       const source = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY.getByName(JSON.stringify([body.projectId, body.kind]));
-      const diagnostic = url.pathname === '/source-diagnostic' ? await source.registrationDiagnostic() : await source.verificationDiagnostic();
+      if (url.pathname === '/source-diagnostic' && !/^[a-f0-9]{32}$/.test(body.attemptId)) return new Response(null, { status: 400 });
+      const diagnostic = url.pathname === '/source-diagnostic' ? await source.registrationDiagnostic(body.attemptId) : await source.verificationDiagnostic();
       return Response.json({ diagnostic }, { headers: { 'cache-control': 'no-store' } });
     }
     if (url.pathname === '/cleanup' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'cleanup') {
@@ -121,6 +121,10 @@ export default {
     const id = request.headers.get('cf-access-client-id');
     const access = ['client-register', 'client-verify', 'replay-register', 'replay-verify', 'rp-register', 'rp-advance', 'rp-status', 'rp-controls'].includes(id) ? id : 'denied';
     const fixture = { ...env, MAPI_CLIENT_SOURCE_REGISTER_ACCESS_AUD: 'client-register', MAPI_REPLAY_SOURCE_REGISTER_ACCESS_AUD: 'replay-register', MAPI_CLIENT_SOURCE_ACCESS_AUD: 'client-verify', MAPI_REPLAY_SOURCE_ACCESS_AUD: 'replay-verify', MAPI_RP_REGISTER_ACCESS_AUD: 'rp-register', MAPI_RP_ADVANCE_ACCESS_AUD: 'rp-advance', MAPI_RP_STATUS_ACCESS_AUD: 'rp-status', MAPI_RP_CONTROLS_ACCESS_AUD: 'rp-controls' };
+    if (/^\/v1\/inventory\/authority\/(client|replay)\/register$/.test(url.pathname)) {
+      const attemptId = request.headers.get('x-proof-attempt'), sources = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY;
+      fixture.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY = { getByName(name) { const source = sources.getByName(name); return { register: (secret, evidence, signature) => source.register(secret, evidence, signature, attemptId) }; } };
+    }
     let response;
     if (url.pathname.startsWith('/v1/inventory/authority/')) response = await handleBootstrapAdmin(request, fixture, { access: { aud: access } });
     if (url.pathname.startsWith('/v1/inventory/source/')) response = await handleBootstrapSourceVerification(request, fixture, { access: { aud: access } });

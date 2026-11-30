@@ -33,6 +33,7 @@ await writeFile(targetSecrets, JSON.stringify({ PROOF_TOKEN: token, PROOF_ACCESS
   MAPI_BOOTSTRAP_CLIENT_PUBLIC_JWK: pub(keys[0]), MAPI_BOOTSTRAP_REPLAY_PUBLIC_JWK: pub(keys[1]), MAPI_BOOTSTRAP_AUTHORITY_PUBLIC_JWK: pub(keys[2]), MAPI_BOOTSTRAP_RP_PUBLIC_JWK: pub(keys[3]) }), { mode: 0o600 });
 const exec = promisify(execFile), wranglerEnv = { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
 let targetDeployed = false, cleaned = true, failureContext = null, clockOffsetBoundsMs = null;
+const registrationOutcomes = [];
 async function deploy(config, secrets) { await exec('npx', ['wrangler', 'deploy', '--config', config, '--secrets-file', secrets], { timeout: 180000, maxBuffer: 2 * 1024 * 1024, env: wranglerEnv }); }
 async function ready(origin) { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) })).headers.get('x-proof-ready') === '1') return; } catch {} await delay(1000); } throw Error('synthetic Worker unavailable'); }
 try {
@@ -56,6 +57,8 @@ try {
   let networkCalls = 0, drop = true, dropAdvance = false, lastStatus = null;
   const transport = async (url, options) => {
     const headers = new Headers(options.headers); headers.set('authorization', `Bearer ${token}`);
+    const match = /^\/v1\/inventory\/authority\/(client|replay)\/register$/.exec(new URL(url).pathname), attemptId = match ? randomBytes(16).toString('hex') : null;
+    if (attemptId) headers.set('x-proof-attempt', attemptId);
     let response;
     for (let attempt = 0; attempt < 10; attempt++) {
       networkCalls++; response = await fetch(url, { ...options, headers });
@@ -63,8 +66,7 @@ try {
       await delay(1000);
     }
     lastStatus = response.status;
-    const match = /^\/v1\/inventory\/authority\/(client|replay)\/register$/.exec(new URL(url).pathname);
-    if (match) { const projectId = JSON.parse(options.body).projectId; failureContext = { kind: match[1], projectId, status: lastStatus, handlerReached: response.headers.get('x-proof-handler') === '1' }; }
+    if (match) { const projectId = JSON.parse(options.body).projectId; failureContext = { kind: match[1], projectId, attemptId, status: lastStatus, handlerReached: response.headers.get('x-proof-handler') === '1' }; registrationOutcomes.push(failureContext); }
     else failureContext = null;
     assert.equal(response.headers.get('x-proof-handler'), '1', 'target handler not reached');
     if (drop && response.ok && new URL(url).pathname.endsWith('/register')) { drop = false; throw Error('synthetic lost acknowledgment'); }
@@ -77,7 +79,7 @@ try {
   await assert.rejects(() => verify.verifyClientInventory(challenge('proof_b'))); assert.equal(lastStatus, 503);
   const future = { ...evidenceA, issuedAt: now + 60000, expiresAt: now + 300000 };
   await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', future, signEvidence(future))); assert.equal(lastStatus, 503);
-  const diagnosticResponse = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: 'proof_a', kind: 'client' }), signal: AbortSignal.timeout(10000) });
+  const diagnosticResponse = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: 'proof_a', kind: 'client', attemptId: failureContext.attemptId }), signal: AbortSignal.timeout(10000) });
   assert.equal(diagnosticResponse.status, 200); const diagnostic = (await diagnosticResponse.json()).diagnostic;
   assert.equal(diagnostic.category, 'future-issued-at'); assert(diagnostic.issuedOffsetMs > 0);
   await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', evidenceA, signatureA)); assert.equal(lastStatus, 200);
@@ -118,8 +120,22 @@ try {
   assert(renewalRace[1].status === 'fulfilled' && renewalRace[1].value.renewed, 'newest concurrent renewal did not commit');
   assert((await admin.getByName('proof_b').register('caller-only-token', renewalHigh, highSignature)).alreadyRegistered);
   await assert.rejects(() => admin.getByName('proof_b').register('caller-only-token', renewalLow, lowSignature)); assert.equal(lastStatus, 503);
-  assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client' })).diagnostic.category, 'evidence-conflict');
+  assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client', attemptId: failureContext.attemptId })).diagnostic.category, 'evidence-conflict');
   assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
+  // Independent requests to the same source must retain their own failure
+  // classifications even if they finish in the opposite order.
+  const beforeConcurrentFailures = registrationOutcomes.length;
+  const futureB = { ...evidenceB, issuedAt: Date.now() + 60000 };
+  const failures = await Promise.allSettled([
+    admin.getByName('proof_b').register('caller-only-token', futureB, signEvidence(futureB)),
+    admin.getByName('proof_b').register('caller-only-token', evidenceB, signatureA),
+  ]);
+  assert(failures.every(result => result.status === 'rejected'));
+  const concurrentOutcomes = registrationOutcomes.slice(beforeConcurrentFailures);
+  assert.equal(concurrentOutcomes.length, 2);
+  assert(concurrentOutcomes.every(outcome => outcome.status === 503 && outcome.handlerReached));
+  const categories = await Promise.all(concurrentOutcomes.map(async outcome => (await setup('source-diagnostic', { projectId: outcome.projectId, kind: outcome.kind, attemptId: outcome.attemptId })).diagnostic?.category));
+  assert.deepEqual(categories.sort(), ['future-issued-at', 'signature-or-evidence']);
   await setup('pause-source', { projectId: 'proof_a', kind: 'client' });
   const sourceRaceStarted = Date.now(), racingSource = verify.verifyClientInventory(challenge('proof_a')).then(() => false, () => true);
   let sourcePaused = false; for (let i = 0; i < 40; i++) { if ((await setup('paused-source', { projectId: 'proof_a', kind: 'client' })).paused) { sourcePaused = true; break; } await delay(100); }
@@ -140,7 +156,7 @@ try {
   try { assert(expiryPaused, 'expiring registration did not pause'); await delay(Math.max(0, expiring.expiresAt - Date.now() + 250)); }
   finally { if (expiryPaused) await setup('resume-source', { projectId: 'proof_b', kind: 'client' }); }
   assert(await expiringAttempt, 'expired registration accepted'); assert.equal(lastStatus, 503);
-  assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client' })).diagnostic.category, 'expired-after-verification');
+  assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client', attemptId: failureContext.attemptId })).diagnostic.category, 'expired-after-verification');
   assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
   for (let i = 0; i < renewals; i++) {
     const nextClient = { ...evidenceA, expiresAt: evidenceA.expiresAt + (i + 2) * 1000 }, nextReplay = { ...replayA, expiresAt: replayA.expiresAt + (i + 1) * 1000 };
@@ -190,13 +206,17 @@ try {
   finally { await setup('resume-rp', { projectId: 'proof_a' }); }
   assert(await racedStatus, 'RP status accepted changed inventory'); assert.equal(lastStatus, 503, 'RP status did not return an authority rejection'); assert(Date.now() - raceStarted < 8000, 'RP status race exceeded the evidence window');
   assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
-  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
+  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
 } catch (error) {
-  if (failureContext?.status === 503 && failureContext.handlerReached) {
+  if (registrationOutcomes.some(outcome => outcome.status === 503 && outcome.handlerReached)) {
     try {
-      const response = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: failureContext.projectId, kind: failureContext.kind }), signal: AbortSignal.timeout(10000) });
-      const result = response.ok ? await response.json() : null;
-      console.error(JSON.stringify({ registrationDiagnostic: result?.diagnostic ?? null, clockOffsetBoundsMs, role: failureContext.kind }));
+      const recent = registrationOutcomes.filter(outcome => outcome.status === 503 && outcome.handlerReached).slice(-4), diagnostics = [];
+      for (const outcome of recent) {
+        const response = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: outcome.projectId, kind: outcome.kind, attemptId: outcome.attemptId }), signal: AbortSignal.timeout(10000) });
+        const result = response.ok ? await response.json() : null;
+        diagnostics.push({ role: outcome.kind, diagnostic: result?.diagnostic ?? null });
+      }
+      console.error(JSON.stringify({ recentRegistrationDiagnostics: diagnostics, clockOffsetBoundsMs }));
     } catch { console.error(JSON.stringify({ registrationDiagnostic: 'unavailable', clockOffsetBoundsMs, role: failureContext.kind })); }
   }
   throw error;
