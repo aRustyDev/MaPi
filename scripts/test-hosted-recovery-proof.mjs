@@ -51,7 +51,8 @@ async function observePrepareFailure(requiredPhase) {
   for(let i=0;i<30;i++){
     await new Promise(resolve=>setTimeout(resolve,3000));phases=await preparePhases();
     const current=[...new Set(phases)].sort().join(',');stable=current===previous?stable+1:0;previous=current;
-    if(phases.includes('start')&&phases.includes('failure')&&(requiredPhase?phases.includes(requiredPhase):(i>=9&&stable>=2)))return phases;
+    // Outer request logs can precede Durable Object logs by many seconds.
+    if(phases.includes('start')&&phases.includes('failure')&&(requiredPhase?phases.includes(requiredPhase):(i>=19&&stable>=2)))return phases;
   }
   if(requiredPhase)throw Error('expected failure checkpoint not observed');
   return phases;
@@ -87,6 +88,7 @@ try {
     catch{console.error('Injected prepare fault diagnostics unavailable.');process.exitCode=1;}
   }else{
     console.error(`Hosted recovery proof failed during ${phase}: ${error.message}`);
+    if(phase==='prepare')console.error('Preparation diagnostic source:',JSON.stringify({worker:name,startedAt}));
     if(phase==='prepare'&&error.message.includes('non-JSON HTTP'))console.error('Read-only routing probes:',JSON.stringify(await probeHostedProofRouting(base,token)));
     if(phase==='prepare'&&process.env.CLOUDFLARE_API_TOKEN){try{console.error('Observed prepare checkpoints (potentially incomplete):',JSON.stringify(await observePrepareFailure()));}catch{console.error('Prepare checkpoint telemetry unavailable.');}}
     process.exitCode=1;

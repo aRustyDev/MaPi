@@ -945,3 +945,29 @@ responses and, if a resume response is uncertain, observes the separate
 read-only pause status without repeating the resume. The earlier registration
 503 remains unexplained. These samples use synthetic authorities and simulated
 Access; production reopening remains disabled.
+
+### Finer-checkpoint follow-up
+
+Six additional disposable preparations completed in 13,069, 14,849, 14,434,
+12,840, 13,690 and 13,534 milliseconds. All twelve controller checkpoints and
+all four owner provision entry/completion markers were observed. Neither the
+provisioning 500 nor the non-JSON 404 recurred in those samples. Two HTTPS
+authority fixtures completed 64 client and 64 replay renewals each, for 256
+renewals, without an unexpected registration 503. The fixtures used synthetic
+authorities and simulated Access; these results are not production reliability
+or recovery qualification.
+
+An additional later telemetry query for the two previously failed 500 fixtures
+still found only the original start, reservation, provisioning and failure
+events. The finer owner checkpoints were added after those failures, so this
+query cannot identify the failed call. A later query for the earlier unmarked
+404 fixture still found no preparation events; absence of events does not prove
+the request never entered the handler. None of these observations establishes
+the cause of the original 500, 404 or registration 503.
+
+The unexpected-failure observer now waits at least one minute for the outer and Durable
+Object events to settle, within its bounded polling window, and prints the
+disposable Worker name and test start time so delayed events can be checked
+after cleanup. It still labels the returned checkpoint list potentially
+incomplete and never retries an uncertain preparation. Production reopening
+remains disabled.
