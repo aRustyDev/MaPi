@@ -1,0 +1,7 @@
+[book]
+title = "MaPi"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false

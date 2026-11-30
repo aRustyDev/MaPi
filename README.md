@@ -4,6 +4,17 @@ MaPi runs a ZITADEL Nextgen password and session flow on Cloudflare Workers. The
 
 The build fetches [Nextgen v0.7.0](https://github.com/zitadel/nextgen/releases/tag/v0.7.0) at `b0b74cd4a198428ea9b82910c217259ffc62b65c` and applies the adapter under `upstream/`. Upstream Go is covered by the [Nextgen license](https://github.com/zitadel/nextgen/blob/b0b74cd4a198428ea9b82910c217259ffc62b65c/LICENSE).
 
+## Documentation
+
+Use mdBook and Just to build the book or preview it from the repository root. [Book contents](docs/src/SUMMARY.md)
+
+```sh
+just -f docs/.justfile build
+just -f docs/.justfile serve
+```
+
+The build writes to `docs/book/`. The preview serves it at `http://localhost:3000`.
+
 ## Run locally
 
 Use Node 24 or later and Go with toolchain downloads enabled. The build selects Go 1.26.9. The upstream fixture kit runs on macOS and Linux.
