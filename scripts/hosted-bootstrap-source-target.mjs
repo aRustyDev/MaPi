@@ -4,6 +4,7 @@ import { handleBootstrapSourceVerification } from '../worker/recovery-bootstrap-
 import { RecoveryBootstrapRPAuthority } from '../worker/recovery-bootstrap-rp-authority.js';
 import { RecoveryRPSessionGate } from '../worker/recovery-rp-session-gate.js';
 import { handleRecoveryControl } from '../worker/recovery-control-http.js';
+import { classifyRegistrationFailure } from './hosted-bootstrap-diagnostics.mjs';
 
 export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
   constructor(ctx, env) {
@@ -16,14 +17,7 @@ export class HostedBootstrapSource extends RecoveryBootstrapSourceAuthority {
     try { return await super.register(secret, evidence, signature); }
     catch (error) {
       const now = Date.now(), message = String(error?.message ?? '');
-      const category = message === 'Bootstrap source evidence expired' ? 'expired-after-verification' :
-        Number.isSafeInteger(evidence?.issuedAt) && evidence.issuedAt > now ? 'future-issued-at' :
-        Number.isSafeInteger(evidence?.expiresAt) && evidence.expiresAt <= now ? 'expired-evidence' :
-        message === 'Bootstrap source evidence unverified' ? 'signature-or-evidence' :
-        message === 'Bootstrap source drain unverified' ? 'drain-unverified' :
-        message === 'Bootstrap source drain unavailable' ? 'drain-unavailable' :
-        message === 'Independent source keys unavailable' || message === 'Bootstrap source keys not independent' ? 'source-keys-unavailable' :
-        message === 'Bootstrap source evidence conflict' ? 'evidence-conflict' : 'unclassified';
+      const category=classifyRegistrationFailure(message,evidence,now);
       if (/^[a-f0-9]{32}$/.test(attemptId)) await this.ctx.storage.put(`proof-registration-failure:${attemptId}`, { category, issuedOffsetMs: Number.isSafeInteger(evidence?.issuedAt) ? evidence.issuedAt - now : null }).catch(() => {});
       throw error;
     }

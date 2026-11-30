@@ -1008,3 +1008,32 @@ call can be identified from those traces. The earlier unmarked 404 likewise
 had no preparation events in a later query; absence of events is not proof that
 the handler was never entered. The causes of all three original failures remain
 unresolved. Production reopening remains disabled.
+
+### Registration issue-time experiment
+
+Five additional isolated preparations completed in 12,972, 13,765, 14,042,
+12,986 and 14,040 milliseconds. All eighty read-only routing probe pairs, all
+twelve controller checkpoints and all four owner provision transitions passed.
+The provisioning 500 and unmarked non-JSON 404 did not recur. Nine synthetic
+HTTPS authority fixtures each completed 64 client and 64 replay renewals, for
+1,152 renewals without an unexpected registration 503. These samples use
+simulated Access and are not production reliability or recovery qualification.
+
+Seven of those authority fixtures deliberately signed a renewal with its issue
+time approximately two seconds in the future. Each returned a 503, and the
+attempt-specific diagnostic recorded an unverified record with a future issue
+time; the previous evidence remained usable. The final two used the refined
+`unverified-with-future-issued-at` category. After that controlled
+rejection and the issue time had passed, the same synthetic signed evidence
+was accepted. In five fixtures with the added measurement, the issue time was
+1,991, 1,988, 1,941, 1,987 and 1,994 milliseconds ahead at rejection. This establishes a
+possible failure mode, not the cause of the earlier unexpected registration
+503. Uncertain registration outcomes are not automatically retried.
+
+The fixture classifier now checks the actual error before reporting an
+unverified record with a future or expired timestamp. This category records
+the error and observed timestamp together; it does not independently rule out
+other invalid fields. Local regression tests verify that an unrelated
+denial or evidence conflict is not mislabeled merely because its evidence has
+a future issue time; two hosted fixtures passed with that corrected classifier.
+No production authority clock policy or reopening gate was changed.

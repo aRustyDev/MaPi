@@ -81,7 +81,7 @@ try {
   await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', future, signEvidence(future))); assert.equal(lastStatus, 503);
   const diagnosticResponse = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: 'proof_a', kind: 'client', attemptId: failureContext.attemptId }), signal: AbortSignal.timeout(10000) });
   assert.equal(diagnosticResponse.status, 200); const diagnostic = (await diagnosticResponse.json()).diagnostic;
-  assert.equal(diagnostic.category, 'future-issued-at'); assert(diagnostic.issuedOffsetMs > 0);
+  assert.equal(diagnostic.category, 'unverified-with-future-issued-at'); assert(diagnostic.issuedOffsetMs > 0);
   await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', evidenceA, signatureA)); assert.equal(lastStatus, 200);
   assert((await admin.getByName('proof_a').register('caller-only-token', evidenceA, signatureA)).alreadyRegistered);
   assert((await verify.verifyClientInventory(challenge('proof_a'))).sourceComplete);
@@ -131,6 +131,17 @@ try {
   await assert.rejects(() => admin.getByName('proof_b').register('caller-only-token', renewalLow, lowSignature)); assert.equal(lastStatus, 503);
   assert.equal((await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client', attemptId: failureContext.attemptId })).diagnostic.category, 'evidence-conflict');
   assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
+  // A controlled small future timestamp is known to fail before the write.
+  // Retry this exact signed synthetic evidence only after that diagnostic and
+  // the issue time have both been observed; never retry an unknown outcome.
+  const slightlyFuture = { ...evidenceB, issuedAt: Date.now() + 2000, expiresAt: renewalHigh.expiresAt + 1000 };
+  const slightlyFutureSignature = signEvidence(slightlyFuture);
+  await assert.rejects(() => admin.getByName('proof_b').register('caller-only-token', slightlyFuture, slightlyFutureSignature)); assert.equal(lastStatus, 503);
+  const smallFutureDiagnostic=(await setup('source-diagnostic', { projectId: 'proof_b', kind: 'client', attemptId: failureContext.attemptId })).diagnostic;
+  assert.equal(smallFutureDiagnostic.category, 'unverified-with-future-issued-at');assert(smallFutureDiagnostic.issuedOffsetMs>0&&smallFutureDiagnostic.issuedOffsetMs<=2500);
+  assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
+  await delay(Math.max(0, slightlyFuture.issuedAt - Date.now() + 250));
+  assert((await admin.getByName('proof_b').register('caller-only-token', slightlyFuture, slightlyFutureSignature)).renewed);
   // Independent requests to the same source must retain their own failure
   // classifications even if they finish in the opposite order.
   const beforeConcurrentFailures = registrationOutcomes.length;
@@ -144,7 +155,7 @@ try {
   assert.equal(concurrentOutcomes.length, 2);
   assert(concurrentOutcomes.every(outcome => outcome.status === 503 && outcome.handlerReached));
   const categories = await Promise.all(concurrentOutcomes.map(async outcome => (await setup('source-diagnostic', { projectId: outcome.projectId, kind: outcome.kind, attemptId: outcome.attemptId })).diagnostic?.category));
-  assert.deepEqual(categories.sort(), ['future-issued-at', 'signature-or-evidence']);
+  assert.deepEqual(categories.sort(), ['signature-or-evidence', 'unverified-with-future-issued-at']);
   await setup('pause-source', { projectId: 'proof_a', kind: 'client' });
   const sourceRaceStarted = Date.now(), racingSource = verify.verifyClientInventory(challenge('proof_a')).then(() => false, () => true);
   let sourcePaused = false; for (let i = 0; i < 40; i++) { if ((await setup('paused-source', { projectId: 'proof_a', kind: 'client' })).paused) { sourcePaused = true; break; } await delay(100); }
@@ -215,7 +226,7 @@ try {
   finally { await setup('resume-rp', { projectId: 'proof_a' }); }
   assert(await racedStatus, 'RP status accepted changed inventory'); assert.equal(lastStatus, 503, 'RP status did not return an authority rejection'); assert(Date.now() - raceStarted < 8000, 'RP status race exceeded the evidence window');
   assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
-  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
+  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
 } catch (error) {
   if (registrationOutcomes.some(outcome => outcome.status === 503 && outcome.handlerReached)) {
     try {
