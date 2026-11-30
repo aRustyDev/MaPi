@@ -71,12 +71,19 @@ export default {
     if (request.method === 'GET' && url.pathname === '/ready') return new Response(null, { headers: { 'x-proof-ready': '1' } });
     if (request.headers.get('authorization') !== `Bearer ${env.PROOF_TOKEN}` || request.headers.get('cf-access-client-secret') !== env.PROOF_ACCESS_SECRET) return new Response(null, { status: 403 });
     if (url.pathname === '/clock' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') return proofJSON({ serverTime: Date.now() }, { headers: { 'cache-control': 'no-store', 'x-proof-clock': '1' } });
-    if (['/source-diagnostic', '/source-verify-diagnostic'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
+    if (['/source-diagnostic', '/source-verify-diagnostic', '/diagnostic-fault'].includes(url.pathname) && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'setup') {
+      if(url.pathname==='/diagnostic-fault'&&env.MAPI_LOCAL_TEST!=='1')return new Response(null,{status:404});
       const body = await request.json(); if (!['proof_a', 'proof_b'].includes(body.projectId) || !['client', 'replay'].includes(body.kind)) return new Response(null, { status: 400 });
       const source = env.RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY.getByName(JSON.stringify([body.projectId, body.kind]));
       if (url.pathname === '/source-diagnostic' && !/^[a-f0-9]{32}$/.test(body.attemptId)) return new Response(null, { status: 400 });
-      const diagnostic = url.pathname === '/source-diagnostic' ? await source.registrationDiagnostic(body.attemptId) : await source.verificationDiagnostic();
-      return proofJSON({ diagnostic }, { headers: { 'cache-control': 'no-store' } });
+      try {
+        if(url.pathname==='/diagnostic-fault')throw Error('synthetic internal error');
+        const diagnostic = url.pathname === '/source-diagnostic' ? await source.registrationDiagnostic(body.attemptId) : await source.verificationDiagnostic();
+        return proofJSON({ diagnostic }, { headers: { 'cache-control': 'no-store' } });
+      } catch(error) {
+        console.error(JSON.stringify({event:'fixture_diagnostic_failure',operation:url.pathname==='/diagnostic-fault'?'synthetic':url.pathname==='/source-diagnostic'?'registration':'verification',category:String(error).includes('internal error')?'internal':'other'}));
+        return new Response(null,{status:500,headers:{'cache-control':'no-store','x-proof-handler':'1'}});
+      }
     }
     if (url.pathname === '/cleanup' && request.method === 'POST' && request.headers.get('cf-access-client-id') === 'cleanup') {
       for (const project of ['proof_a', 'proof_b']) {

@@ -1037,3 +1037,48 @@ other invalid fields. Local regression tests verify that an unrelated
 denial or evidence conflict is not mislabeled merely because its evidence has
 a future issue time; two hosted fixtures passed with that corrected classifier.
 No production authority clock policy or reopening gate was changed.
+
+### Subsecond issue-time and routing investigation
+
+Eleven isolated synthetic authority fixtures completed an optional timing
+probe with eight distinct signed renewals each. The requested lead was applied
+to a sampled fixture Worker clock, subject to a monotonic issue-time floor; it
+is not a direct measurement of clock skew between real authorities. The
+outcomes were:
+
+| Requested lead | Accepted | Rejected | Issue time ahead at rejection |
+| --- | ---: | ---: | --- |
+| 0 ms | 16 | 0 | — |
+| 10 ms | 16 | 0 | — |
+| 25 ms | 1 | 31 | 1–12 ms |
+| 50 ms | 0 | 8 | 29–37 ms |
+| 100 ms | 0 | 8 | 74–83 ms |
+| 250 ms | 0 | 8 | 185–231 ms |
+
+Rejected attempts returned 503 with an attempt-specific unverified/future-time
+diagnostic; the probe did not retry them. The same fixtures completed 480
+ordinary client and replay renewals. This demonstrates sensitivity to a small
+future issue time under these fixture conditions, but request transit and
+scheduling affect the observed lead, and the original unexpected 503 had no
+captured clock evidence. Its cause remains unknown; no production clock policy
+or reopening gate was changed.
+
+Eight fresh recovery routing preflights sampled sixteen read-only probe pairs
+each. Seven passed; one saw ten anomalous pairs with unmarked 404s interspersed
+with marked fixture responses and stopped before issuing preparation. The
+seven preparations subsequently completed with all controller and owner
+checkpoints observed. This reproduces intermittent unmarked 404s in a
+read-only preflight, but does not establish that the earlier non-JSON
+preparation 404 had the same origin. The provisioning 500 did not recur.
+
+Two separate authority fixtures stopped before their timing probes: one saw a
+500 while reading the synthetic diagnostic endpoint and one saw a 404 on a
+registration attempt. Neither response was the original unexpected 503, and
+the earlier harness did not capture enough response metadata to determine
+their origins. The staging fixture now captures bounded response metadata and
+logs a fixed category for caught diagnostic endpoint errors. A controlled
+diagnostic 500 was marked and its category appeared in persisted logs in three
+fixtures; one captured-event check found none of the synthetic authorization,
+Access or control-secret markers. This is a narrow redaction check, not a
+complete account-wide privacy qualification. All fixtures were synthetic and
+production reopening remained disabled.

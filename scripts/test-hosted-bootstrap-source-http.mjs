@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostedProofWorkerAbsent } from './hosted-proof-response.mjs';
+import { hostedProofResponseMetadata, hostedProofWorkerAbsent } from './hosted-proof-response.mjs';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -12,9 +12,15 @@ import { bootstrapSourceHTTPAuthority } from '../worker/recovery-bootstrap-http.
 import { recoveryControlHTTPAuthority } from '../worker/recovery-control-http.js';
 
 const root = process.argv[2]; assert(root, 'private staging fixture required');
+const startedAt=Date.now();
 const renewalOption = process.argv.find(value => value.startsWith('--renewals='));
 const renewals = renewalOption ? Number(renewalOption.slice('--renewals='.length)) : 0;
 assert(Number.isInteger(renewals) && renewals >= 0 && renewals <= 64, 'invalid synthetic renewal count');
+const clockOffsetOption = process.argv.find(value => value.startsWith('--clock-offset-ms='));
+const clockOffsetValue = clockOffsetOption?.slice('--clock-offset-ms='.length);
+assert(clockOffsetValue===undefined||/^\d{1,4}$/.test(clockOffsetValue),'invalid synthetic clock offset');
+const syntheticClockOffset = clockOffsetValue===undefined?null:Number(clockOffsetValue);
+assert(syntheticClockOffset===null||(Number.isInteger(syntheticClockOffset)&&syntheticClockOffset>=0&&syntheticClockOffset<=1000),'invalid synthetic clock offset');
 const app = JSON.parse(await readFile(resolve(root, 'app/wrangler.json'), 'utf8'));
 const dir = await mkdtemp(resolve(tmpdir(), 'mapi-hosted-bootstrap-http-'));
 const name = `mapi-bootstrap-http-proof-${randomBytes(8).toString('hex')}`, targetName = `${name}-target`;
@@ -23,7 +29,7 @@ const target = `https://${targetName}.${host}`;
 const token = randomBytes(32).toString('hex'), accessSecret = randomBytes(32).toString('hex'), internalSecret = randomBytes(32).toString('hex');
 const keys = Array.from({ length: 4 }, () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' }));
 const pub = pair => JSON.stringify(pair.publicKey.export({ format: 'jwk' }));
-const targetConfig = { name: targetName, account_id: app.account_id, main: resolve('scripts/hosted-bootstrap-source-target.mjs'), compatibility_date: '2026-11-25', workers_dev: true, preview_urls: false,
+const targetConfig = { name: targetName, account_id: app.account_id, main: resolve('scripts/hosted-bootstrap-source-target.mjs'), compatibility_date: '2026-11-25', workers_dev: true, preview_urls: false, observability: { enabled: true, redact_query_string: true, logs: { enabled: true, invocation_logs: false }, traces: { enabled: false } },
   vars: { MAPI_LOCAL_TEST: '1', MAPI_RECOVERY_AUTHORITY_HTTP_STAGING_ENABLED: '1', MAPI_BOOTSTRAP_SOURCE_STAGING_ENABLED: '1', MAPI_BOOTSTRAP_RP_AUTHORITY_STAGING_ENABLED: '1', MAPI_RP_RECOVERY_TESTING: '1', MAPI_RP_BOOTSTRAP_STAGING_ENABLED: '1' },
   durable_objects: { bindings: [{ name: 'RECOVERY_BOOTSTRAP_SOURCE_AUTHORITY', class_name: 'HostedBootstrapSource' }, { name: 'RECOVERY_BOOTSTRAP_RP_AUTHORITY', class_name: 'HostedRPAuthority' }, { name: 'PROOF_RP_GATE', class_name: 'HostedRPGate' }] }, migrations: [{ tag: 'v1', new_sqlite_classes: ['HostedBootstrapSource', 'HostedRPAuthority', 'HostedRPGate'] }] };
 const targetPath = resolve(dir, 'target.json'), targetSecrets = resolve(dir, 'target-secrets.json');
@@ -38,6 +44,14 @@ async function deploy(config, secrets) { await exec('npx', ['wrangler', 'deploy'
 async function ready(origin) { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) })).headers.get('x-proof-ready') === '1') return; } catch {} await delay(1000); } throw Error('synthetic Worker unavailable'); }
 try {
   await deploy(targetPath, targetSecrets); targetDeployed = true; await ready(target);
+  let diagnosticFault=false;
+  for(let attempt=0;attempt<10&&!diagnosticFault;attempt++){
+    const response=await fetch(`${target}/diagnostic-fault`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json','cf-access-client-id':'setup','cf-access-client-secret':accessSecret},body:JSON.stringify({projectId:'proof_a',kind:'client'}),signal:AbortSignal.timeout(10000)});
+    if(response.status===500&&response.headers.get('x-proof-handler')==='1')diagnosticFault=true;
+    else if(response.status===404&&response.headers.get('x-proof-handler')!=='1')await delay(1000);
+    else throw Error(`synthetic diagnostic fault: ${JSON.stringify(hostedProofResponseMetadata(response))}`);
+  }
+  assert(diagnosticFault,'synthetic diagnostic fault unavailable');
   const clockSamples = [];
   for (let i = 0; i < 3; i++) {
     let sampled = false;
@@ -66,7 +80,7 @@ try {
       await delay(1000);
     }
     lastStatus = response.status;
-    if (match) { const projectId = JSON.parse(options.body).projectId; failureContext = { kind: match[1], projectId, attemptId, status: lastStatus, handlerReached: response.headers.get('x-proof-handler') === '1' }; registrationOutcomes.push(failureContext); }
+    if (match) { const projectId = JSON.parse(options.body).projectId, metadata=hostedProofResponseMetadata(response); failureContext = { kind: match[1], projectId, attemptId, status: lastStatus, handlerReached: metadata.handlerMarker }; registrationOutcomes.push(failureContext); if(response.status!==200&&(response.status!==503||!metadata.handlerMarker))console.error('Registration response:',JSON.stringify({role:match[1],...metadata})); }
     else failureContext = null;
     assert.equal(response.headers.get('x-proof-handler'), '1', 'target handler not reached');
     if (drop && response.ok && new URL(url).pathname.endsWith('/register')) { drop = false; throw Error('synthetic lost acknowledgment'); }
@@ -80,6 +94,7 @@ try {
   const future = { ...evidenceA, issuedAt: now + 60000, expiresAt: now + 300000 };
   await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', future, signEvidence(future))); assert.equal(lastStatus, 503);
   const diagnosticResponse = await fetch(`${target}/source-diagnostic`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'cf-access-client-id': 'setup', 'cf-access-client-secret': accessSecret }, body: JSON.stringify({ projectId: 'proof_a', kind: 'client', attemptId: failureContext.attemptId }), signal: AbortSignal.timeout(10000) });
+  if(diagnosticResponse.status!==200)console.error('Source diagnostic response:',JSON.stringify(hostedProofResponseMetadata(diagnosticResponse)));
   assert.equal(diagnosticResponse.status, 200); const diagnostic = (await diagnosticResponse.json()).diagnostic;
   assert.equal(diagnostic.category, 'unverified-with-future-issued-at'); assert(diagnostic.issuedOffsetMs > 0);
   await assert.rejects(() => admin.getByName('proof_a').register('caller-only-token', evidenceA, signatureA)); assert.equal(lastStatus, 200);
@@ -142,6 +157,26 @@ try {
   assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
   await delay(Math.max(0, slightlyFuture.issuedAt - Date.now() + 250));
   assert((await admin.getByName('proof_b').register('caller-only-token', slightlyFuture, slightlyFutureSignature)).renewed);
+  let nearClockProbe=null;
+  if(syntheticClockOffset!==null){
+    nearClockProbe={requestedAheadMs:syntheticClockOffset,attempts:8,accepted:0,rejected:0,rejectedOffsetsMs:[]};
+    let priorIssuedAt=slightlyFuture.issuedAt;
+    for(let i=0;i<nearClockProbe.attempts;i++){
+      const clock=await fetch(`${target}/clock`,{method:'POST',headers:{authorization:`Bearer ${token}`,'cf-access-client-id':'setup','cf-access-client-secret':accessSecret},signal:AbortSignal.timeout(10000)});
+      assert.equal(clock.status,200,'synthetic clock probe');assert.equal(clock.headers.get('x-proof-clock'),'1');
+      const sampled=(await clock.json()).serverTime;assert(Number.isSafeInteger(sampled));
+      const candidate={...evidenceB,issuedAt:Math.max(priorIssuedAt,sampled+syntheticClockOffset),expiresAt:slightlyFuture.expiresAt+(i+1)*1000};priorIssuedAt=candidate.issuedAt;
+      try{assert((await admin.getByName('proof_b').register('caller-only-token',candidate,signEvidence(candidate))).renewed);nearClockProbe.accepted++;}
+      catch(error){
+        if(lastStatus!==503||!failureContext?.handlerReached)throw error;
+        const diagnostic=(await setup('source-diagnostic',{projectId:'proof_b',kind:'client',attemptId:failureContext.attemptId})).diagnostic;
+        if(diagnostic?.category!=='unverified-with-future-issued-at'||!Number.isSafeInteger(diagnostic.issuedOffsetMs)||diagnostic.issuedOffsetMs<=0)throw error;
+        nearClockProbe.rejected++;nearClockProbe.rejectedOffsetsMs.push(diagnostic.issuedOffsetMs);
+      }
+    }
+    assert.equal(nearClockProbe.accepted+nearClockProbe.rejected,nearClockProbe.attempts);
+    assert((await verify.verifyClientInventory(challenge('proof_b'))).sourceComplete);
+  }
   // Independent requests to the same source must retain their own failure
   // classifications even if they finish in the opposite order.
   const beforeConcurrentFailures = registrationOutcomes.length;
@@ -226,7 +261,20 @@ try {
   finally { await setup('resume-rp', { projectId: 'proof_a' }); }
   assert(await racedStatus, 'RP status accepted changed inventory'); assert.equal(lastStatus, 503, 'RP status did not return an authority rejection'); assert(Date.now() - raceStarted < 8000, 'RP status race exceeded the evidence window');
   assert.deepEqual(await rpStatus.getByName('proof_a').auditStatus('caller-only-token', rpRequest('proof_a')), { cursor: 5, done: true });
-  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
+  if(process.argv.includes('--verify-diagnostic-logs')){
+    const access=process.env.CLOUDFLARE_API_TOKEN;assert(access,'Cloudflare token required for diagnostic log verification');let observed=false;
+    for(let i=0;i<30&&!observed;i++){
+      const query={queryId:`mapi-source-diagnostic-${name.slice(-16)}`,timeframe:{from:startedAt-10000,to:Date.now()+10000},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:targetName}]},view:'events',limit:1000};
+      const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${app.account_id}/workers/observability/telemetry/query`,{method:'POST',headers:{authorization:`Bearer ${access}`,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(20000)});
+      if(!response.ok)throw Error(`diagnostic-log query HTTP ${response.status}`);
+      const events=(await response.json()).result?.events?.events??[],encoded=JSON.stringify(events);
+      for(const marker of [token,accessSecret,internalSecret])assert(!encoded.includes(marker),'synthetic secret appeared in diagnostic events');
+      observed=events.some(event=>event.source?.event==='fixture_diagnostic_failure'&&event.source?.operation==='synthetic'&&event.source?.category==='internal');
+      if(!observed)await delay(3000);
+    }
+    assert(observed,'synthetic diagnostic fault log not observed');
+  }
+  console.log(JSON.stringify({ httpsHop: true, sourceRoles: ['client', 'replay'], twoProjectIsolation: true, diagnosticFaultClassified:true, diagnosticFaultLogVerified:process.argv.includes('--verify-diagnostic-logs'), diagnosticLogSecretMarkersAbsent:process.argv.includes('--verify-diagnostic-logs'), concurrentRenewalNewestRetained: true, staleRenewalConflictClassified: true, smallFutureTimestampRejectedThenAccepted: true, smallFutureOffsetAtRejectionMs:smallFutureDiagnostic.issuedOffsetMs, nearClockProbe, concurrentFailureDiagnosticsIsolated: true, sourceRenewalRaceDenied: true, expiredAfterHoldClassified: true, syntheticRenewalsPerRole: renewals, invalidSignatureDenied: true, futureTimeDiagnosticVerified: true, expiredRPEvidenceDenied: true, mismatchedRPScopeDenied: true, wrongAudienceDenied: true, withdrawnReplayHoldDenied: true, rpAuditPaged: true, rpLostAcknowledgmentReconciledByStatus: true, rpStatusRenewalRaceDenied: true, statusIsNotHoldEvidence: true, withdrawnRPHoldDenied: true, networkCalls, clockOffsetBoundsMs, caller: 'local-test-process', accessPolicy: 'synthetic' }));
 } catch (error) {
   if (registrationOutcomes.some(outcome => outcome.status === 503 && outcome.handlerReached)) {
     try {

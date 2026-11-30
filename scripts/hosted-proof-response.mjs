@@ -1,10 +1,14 @@
+export function hostedProofResponseMetadata(response) {
+  const type=(response.headers.get('content-type')??'').toLowerCase();
+  return {status:response.status,handlerMarker:response.headers.get('x-proof-handler')==='1',contentType:type.startsWith('text/html')?'html':type.startsWith('text/plain')?'text':type?'other':'missing',cloudflareRayPresent:response.headers.has('cf-ray')};
+}
+
 export async function readHostedProofResponse(response, endpoint) {
   let body;
   try { body = await response.json(); }
   catch {
-    const type = (response.headers.get('content-type') ?? '').toLowerCase();
-    const contentType = type.startsWith('text/html') ? 'html' : type.startsWith('text/plain') ? 'text' : type ? 'other' : 'missing';
-    throw Error(`proof ${endpoint}: non-JSON HTTP ${response.status}, handler marker present: ${response.headers.get('x-proof-handler') === '1'}, content type: ${contentType}, Cloudflare ray present: ${response.headers.has('cf-ray')}`);
+    const metadata=hostedProofResponseMetadata(response);
+    throw Error(`proof ${endpoint}: non-JSON HTTP ${metadata.status}, handler marker present: ${metadata.handlerMarker}, content type: ${metadata.contentType}, Cloudflare ray present: ${metadata.cloudflareRayPresent}`);
   }
   if (!response.ok) throw Error(`proof ${endpoint}: ${body?.error ?? response.status}`);
   return body;
@@ -22,7 +26,7 @@ export async function probeHostedProofRouting(base, token, { fetcher = fetch, wa
     try{
       const ready=await fetcher(base,{signal:AbortSignal.timeout(5000)});
       const diagnostic=await fetcher(base+'/diagnostic-nonjson',{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
-      samples.push({readyStatus:ready.status,readyMarker:ready.headers.get('x-proof-ready')==='1',diagnosticStatus:diagnostic.status,handlerMarker:diagnostic.headers.get('x-proof-handler')==='1'});
+      samples.push({readyStatus:ready.status,readyMarker:ready.headers.get('x-proof-ready')==='1',readyRayPresent:ready.headers.has('cf-ray'),diagnosticStatus:diagnostic.status,handlerMarker:diagnostic.headers.get('x-proof-handler')==='1',diagnosticRayPresent:diagnostic.headers.has('cf-ray')});
     }catch{samples.push({unavailable:true});}
     if(i<count-1&&intervalMs)await wait(intervalMs);
   }
