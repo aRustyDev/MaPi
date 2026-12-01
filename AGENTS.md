@@ -18,6 +18,12 @@ Paths in this file are relative to the repository root. Follow these conventions
 - Before running a Worker test, experiment, or operational command, trace the recipe or harness to its actual target, such as local workerd, hosted staging, or recovery. Read the selected Wrangler config and environment, check URL or environment-variable overrides, and identify the fixture, local persistence path, or hosted storage namespace the command will use. For recovery, read the [current recovery instructions](README.md#recovery-and-rollback) before using a rehearsal report as reference.
 - Record the tested revision, target, and data scope with validation results. Include the config path and selected environment when Wrangler is involved. Use variable names and sanitized fixture identifiers in logs, reports, and shared context. Keep credential values and private data out of those records.
 
+## Worktrees and handoffs
+
+- Before editing or staging, confirm the task worktree root and HEAD with `git rev-parse --show-toplevel HEAD`. Use `git status --short --branch` and `git diff --cached` to check the branch or detached state and existing changes. Keep edits and staging in the designated worktree and preserve existing changes in other checkouts. Stage task files explicitly and review the staged diff before committing.
+- For a multi-step handoff, record the worktree and branch or detached revision, the last verified commit, any uncommitted changes covered by validation, the checks and their results, and the next unresolved step. Keep this record in the active plan when one exists.
+- On resume, read the handoff and applicable instructions. Compare the recorded worktree, revision, and pending changes with the current Git state. Inspect any differences that affect the task and recheck the affected work before relying on earlier results.
+
 ## `AGENTS.md` files
 
 - Put a new nested `AGENTS.md` in the smallest directory that contains all the work its instructions govern. Add one when that subtree has standing rules worth loading before work, such as local build and test commands, generated-file boundaries, or invariants. Link to the relevant docs or skill for details and let parent instructions supply the shared rules.
