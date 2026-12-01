@@ -27,3 +27,7 @@ GitHub verified 12 issue titles, managed bodies, milestone assignments, types, l
 | <a id="w-010"></a>W-010 | Prove Kratos database failover preserves acknowledged security changes | [Kratos Production](../milestone/03-production.md) | [F-003](../phase/03-production/f-003-sessions.md) · [C-001](../phase/03-production/c-001-runtime-persistence.md) · [C-006](../phase/03-production/c-006-recovery-cutover.md) | [W-009](../docs/github-issues.md#w-009) | [#229](https://github.com/aRustyDev/MaPi/issues/229) |
 | <a id="w-011"></a>W-011 | Rehearse identity import and one-writer cutover for a Kratos cohort | [Kratos Production](../milestone/03-production.md) | [F-001](../phase/03-production/f-001-identities.md) · [F-003](../phase/03-production/f-003-sessions.md) · [C-006](../phase/03-production/c-006-recovery-cutover.md) | [W-010](../docs/github-issues.md#w-010) | [#231](https://github.com/aRustyDev/MaPi/issues/231) |
 | <a id="w-012"></a>W-012 | Hand off the verified Kratos candidate to the MaPi release roadmap | [Kratos Production](../milestone/03-production.md) | [C-005](../phase/03-production/c-005-observability.md) · [C-006](../phase/03-production/c-006-recovery-cutover.md) | [W-011](../docs/github-issues.md#w-011) | [#232](https://github.com/aRustyDev/MaPi/issues/232) |
+
+## Published phase plans
+
+Verified 38 rendered phase-plan links on 12 existing issues against 25 distinct files on `main`. [Published kratos roadmap](https://github.com/aRustyDev/MaPi/tree/9fcc88f9fda5cc4e3728218d3760b47065620191/.agents/plans/mapi/kratos)

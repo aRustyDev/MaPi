@@ -23,3 +23,7 @@ GitHub sync reported no discrepancies.
 ## Cross-workstream integration
 
 GitHub verified all 28 [cross-workstream blockers](workstream-dependencies.md#native-blockers). The integrated release retains issues #185–#189 and their original milestone.
+
+## Published phase plans
+
+Verified 52 rendered phase-plan links on 5 existing issues against 21 distinct files on `main`. [Published application roadmap](https://github.com/aRustyDev/MaPi/tree/9fcc88f9fda5cc4e3728218d3760b47065620191/.agents/plans/mapi)

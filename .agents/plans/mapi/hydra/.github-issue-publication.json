@@ -10,7 +10,7 @@
   "managed": {
     "W-001": {
       "title": "Gate Hydra release evidence on exact artifact identity",
-      "body": "88e06f6441b324a1867256f3976b002d5dd3e1233fcbd52026781bed146148df",
+      "body": "6ab7102c5414c515f48391779ab65aa75381f80bd69790f83c671d7c6fea4e83",
       "milestone": 7,
       "milestone_title": "Hydra \u00b7 Phase 1 \u00b7 Private issuer integration",
       "metadata": {
@@ -25,7 +25,7 @@
     },
     "W-002": {
       "title": "Make Hydra issuer compatibility a versioned release contract",
-      "body": "2302d5aba6353cde4f665725fdf2d5756b0bb9e97c667502618ccce2fcdf435e",
+      "body": "106018035456b171f1b2db9ad6d66b89c979e9ffde68c61286d528eedd6a7950",
       "milestone": 8,
       "milestone_title": "Hydra \u00b7 Phase 2 \u00b7 Hosted bearer issuer qualification",
       "metadata": {
@@ -44,7 +44,7 @@
     },
     "W-003": {
       "title": "Gate Hydra emergency signing-key retirement with verifier evidence",
-      "body": "b01b2fb8313dc8ae5be2493f6c9e12dfb423dad611ffd14142d455264862b78e",
+      "body": "40b2adef97071d98ddd416e824d293f04bc2107385f2662948ea2fc4184db36b",
       "milestone": 9,
       "milestone_title": "Hydra \u00b7 Phase 3 \u00b7 Recovery and issuer release handoff",
       "metadata": {
@@ -63,7 +63,7 @@
     },
     "W-004": {
       "title": "Publish the Hydra-only production promotion and rollback handoff",
-      "body": "044399bff9dc4cad972f4ad50750b07697e3085851c6ab181a70d844586e4d04",
+      "body": "b01702edd47cf281e2398c502c392ba98849460dcf50cbc5766a6c914a1208b3",
       "milestone": 9,
       "milestone_title": "Hydra \u00b7 Phase 3 \u00b7 Recovery and issuer release handoff",
       "metadata": {

@@ -11,7 +11,7 @@
   "managed": {
     "W-001": {
       "title": "Freeze the Ory-backed MaPi release matrix and ZITADEL compatibility contract",
-      "body": "fc4ea8a6498a28ddce5981d01fda76a5da43ea421cb294c853ae14f02910c221",
+      "body": "d043c14eeee481ab3d1329be8035486638b49763020838aff076bb53b46048c2",
       "milestone": 6,
       "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
       "blockers": {},
@@ -26,7 +26,7 @@
     },
     "W-004": {
       "title": "Review distribution and upstream maintenance for the MaPi release",
-      "body": "a7932650c449778e46f43f7761cada062536d468761aa2b06a551d73a1c8e50a",
+      "body": "7d102bafc3b750d56d0605717c3fc06e7e3fe3289428d43ba3fd036b19af511b",
       "milestone": 6,
       "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
       "blockers": {},
@@ -41,7 +41,7 @@
     },
     "W-002": {
       "title": "Qualify sustained multi-project operations for the assembled MaPi release",
-      "body": "e3defc519672cfcd0a680bff6a9e6de307529bb5130c688010f2f3f970dfa24a",
+      "body": "b02b4bac3d5c100838739e050dab2878c3d525095751190809248c277b9747c0",
       "milestone": 6,
       "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
       "blockers": {
@@ -60,7 +60,7 @@
     },
     "W-003": {
       "title": "Rehearse cross-store rollback and recovery for the assembled MaPi release",
-      "body": "797b9bb557757b3b9dc70a31acadca85dc005c5632acfaae0fa04ef941a108d5",
+      "body": "ff67c27125766d8784be28f2170984185d98f3545c897d3e92e95545f47f1093",
       "milestone": 6,
       "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
       "blockers": {
@@ -79,7 +79,7 @@
     },
     "W-005": {
       "title": "Gate the staged rollout and operator handoff for the Ory-backed MaPi release",
-      "body": "69044812ae03e37db9cd787299012aa9480b1d1b372de555e8a8034a508bfd41",
+      "body": "f56e82aa78db74245caf57db8f28b0cea51338effda10838c65a0fbecf321bc9",
       "milestone": 6,
       "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
       "blockers": {

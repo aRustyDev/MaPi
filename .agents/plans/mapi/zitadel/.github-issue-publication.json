@@ -18,7 +18,7 @@
   "managed": {
     "W-001": {
       "title": "Freeze ZITADEL frontend scope and reconcile existing evidence",
-      "body": "712b04938ae700a3fb0effb353ccb25561a16da46ef444b19ea54368ff39997f",
+      "body": "2b620ca5993635701760b1eb1717a83d891119f7e995270c3780e121ba9f2acf",
       "milestone": 22,
       "milestone_title": "ZITADEL \u00b7 00 Evidence and frontend contract",
       "metadata": {
@@ -33,7 +33,7 @@
     },
     "W-002": {
       "title": "Pin differential tests for the ZITADEL frontend adapter",
-      "body": "d06101244788bf52ef3b68d2f30ca03b7c423cb96579e670882ca1331c6b7727",
+      "body": "e8d16c21c0e1d1d5d61c000f35afa22a41c7cefb0640de44ea05d082be9fd09e",
       "milestone": 22,
       "milestone_title": "ZITADEL \u00b7 00 Evidence and frontend contract",
       "metadata": {
@@ -52,7 +52,7 @@
     },
     "W-003": {
       "title": "Qualify versioned login and Console asset delivery",
-      "body": "475436bbc554a003859a8d03428b3633d4dd9a80ce05ee9dc73d21dc661b0be7",
+      "body": "7d20dc0f6dd4e1322faac8c95277dee716be6a976ff9264082a3b2bb958e454a",
       "milestone": 23,
       "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
       "metadata": {
@@ -71,7 +71,7 @@
     },
     "W-004": {
       "title": "Qualify the ZITADEL browser journey across Hydra and Kratos",
-      "body": "40f18ecff65a8401b2e7134af664faec82b8ee80e1691eb0cfe485da173b17c3",
+      "body": "73a95a2b8431161fe4072c5c5255bd315e5a48cded9d15759fe476147f3d9e8a",
       "milestone": 23,
       "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
       "metadata": {
@@ -93,7 +93,7 @@
     },
     "W-005": {
       "title": "Qualify browser state across logout, revocation, and ambiguous replies",
-      "body": "1bce6c7415f93b8e14505431fae5a02ab7331ed7ef912a24ea29d1f8ae541d29",
+      "body": "db4e3b2dddf8f21b01f3d2e523a5a683944dfa615ff4666919817992593ae788",
       "milestone": 23,
       "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
       "metadata": {
@@ -112,7 +112,7 @@
     },
     "W-006": {
       "title": "Gate the selected ZITADEL account screens on Kratos capabilities",
-      "body": "18b219b38250fb467d8a15e680817832ec8a28ea3b209c61d7ba74f15a62d33a",
+      "body": "3270ae38e8ebecfc3818dbd7b33b6bfef65f3013d07f9a364de9d96ee89f7401",
       "milestone": 23,
       "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
       "metadata": {
@@ -133,7 +133,7 @@
     },
     "W-007": {
       "title": "Compose the ZITADEL Console runtime with MaPi authorities",
-      "body": "fd6020d77c7513d4bb10c7decf555504508bb74264fabfd0149bbacbbb38854a",
+      "body": "45ddcbabedfa2d2350b25223286f1acd685dce18ac2bb749758a242ba2ed8f6f",
       "milestone": 24,
       "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
       "metadata": {
@@ -154,7 +154,7 @@
     },
     "W-008": {
       "title": "Qualify scoped Console user lists and detail screens",
-      "body": "25dae2316047ce43bb30a44fa5c75d3a8bd98da940fd89e688f5cd63bbc4b8a5",
+      "body": "379cf62d3c3cdb6cea99c190231b3b9372bf5a5b6860fd950c842b09f50e32e8",
       "milestone": 24,
       "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
       "metadata": {
@@ -175,7 +175,7 @@
     },
     "W-010": {
       "title": "Decide the initial Talos API-key experience in the ZITADEL Console",
-      "body": "65cfba176b998311cabad3c603a8d1b772ed30c72b4632b1e7e2f5c9d2cb7a90",
+      "body": "c683d672126c0808977b567ed326e57c255569a3fedc3f4460808f8dce783137",
       "milestone": 24,
       "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
       "metadata": {
@@ -194,7 +194,7 @@
     },
     "W-009": {
       "title": "Qualify ZITADEL Console delegated-admin journeys",
-      "body": "e88c7d72b1bda6eeb049bf8d9340ce518c6e1278971c9b06418684a7a4affa13",
+      "body": "487181933f8fcc8b5ebe082c3442cac1e6f480531d77d4bd589da5caeef0654e",
       "milestone": 24,
       "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
       "metadata": {
@@ -215,7 +215,7 @@
     },
     "W-011": {
       "title": "Qualify one exact ZITADEL frontend release candidate",
-      "body": "27fb85b4f5ea6f3d11b636737a3d812be6eac6495436bb0078a04b972f180bc2",
+      "body": "54034fa6d66211cbbf51812b16a01fd6413f82988e08ddeb558399aed729cd44",
       "milestone": 25,
       "milestone_title": "ZITADEL \u00b7 03 Frontend release and handoff",
       "metadata": {
@@ -240,7 +240,7 @@
     },
     "W-012": {
       "title": "Rehearse ZITADEL frontend rollback and hand off release evidence",
-      "body": "110f172e245004fef6912e4c45d57ee53bb51b6dd607226070146d9f606d6b8a",
+      "body": "215d8f4bdfe844041a86a7230e96e2952755828052fd7d43c210eda60330dde2",
       "milestone": 25,
       "milestone_title": "ZITADEL \u00b7 03 Frontend release and handoff",
       "metadata": {

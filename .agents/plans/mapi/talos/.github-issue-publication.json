@@ -14,7 +14,7 @@
   "managed": {
     "W-001": {
       "title": "Freeze Talos candidate provenance and the pinned client contract",
-      "body": "fcc88bacea2bfd483026af65731fe0fb53e41e2011425075728829a272ef711a",
+      "body": "3e092b6e0cd57f4a9d771ade1125a881b90dca745ce6a34d7d789f6b2e112b37",
       "milestone": 10,
       "milestone_title": "Talos \u00b7 PoC",
       "metadata": {
@@ -29,7 +29,7 @@
     },
     "W-002": {
       "title": "Prove safe Talos issuance and rotation after ambiguous replies",
-      "body": "231dd59c8d58aa5513f5471103c691655b3f8e374ef2be05a33bf59d842ecdcf",
+      "body": "54395bfc84ddfda134b8b386d18f40abbd18d167c01f6d8823fb49645f3378ec",
       "milestone": 11,
       "milestone_title": "Talos \u00b7 Prototype",
       "metadata": {
@@ -48,7 +48,7 @@
     },
     "W-003": {
       "title": "Verify Talos tenant-scoped list and detail contracts",
-      "body": "99803b5b7044d941e61a7f10ecf603d131b215ff205b019d05d02cc3047256d2",
+      "body": "20376e033253715e5e44c58508ff0532343f9ac8f6884ca7a6c890ef29d04b7b",
       "milestone": 11,
       "milestone_title": "Talos \u00b7 Prototype",
       "metadata": {
@@ -67,7 +67,7 @@
     },
     "W-004": {
       "title": "Prove Talos expiry and last-used maintenance stay outside authorization",
-      "body": "0fd8fd1517b56fa2240c912380e02afb3a634840cc91c0d7664a7e4d49f5353a",
+      "body": "2c06c18f962c945b05b5b3564bc6fbaeaadbc30d1549bb2356052a86d44916cc",
       "milestone": 11,
       "milestone_title": "Talos \u00b7 Prototype",
       "metadata": {
@@ -88,7 +88,7 @@
     },
     "W-005": {
       "title": "Verify the Talos machine-ingress and Admin credential boundary",
-      "body": "65426f477dcf4069a20f67f13aba413e5555f93dbc60b0f2d3011c72404091b5",
+      "body": "6f9d9ec29822c5fc0044e15537e59659da1874175099258b4b7b26bf631b06d9",
       "milestone": 12,
       "milestone_title": "Talos \u00b7 MVP",
       "metadata": {
@@ -111,7 +111,7 @@
     },
     "W-006": {
       "title": "Measure Talos revocation freshness, runtime, and redaction under load",
-      "body": "ef80d514b4cfedccc15a2a3b4a2740381d222893c034a9411ed402c673df444b",
+      "body": "4eaa3a380978882329fc5fba93233940b1c95a5048d358f6d9693c600e024bc9",
       "milestone": 12,
       "milestone_title": "Talos \u00b7 MVP",
       "metadata": {
@@ -130,7 +130,7 @@
     },
     "W-007": {
       "title": "Prove an acknowledged Talos revoke survives primary loss",
-      "body": "e0df28a640b5a4d37b407aa060392a4a2634596c47754ca4438dd563d9226f0c",
+      "body": "5c831ed7f126fc2cfc2953f821fc1b25030864c095c798647b078cb7cba2891c",
       "milestone": 13,
       "milestone_title": "Talos \u00b7 Production",
       "metadata": {
@@ -149,7 +149,7 @@
     },
     "W-008": {
       "title": "Rehearse Talos authority handoff and publish its release gate",
-      "body": "eee1172f3df81447d97e9222af32a5b74eeadaf7e5bf7e418c0a39a704acebac",
+      "body": "8614b484699313462110c20a0dfc11398402426b5ed9c1fcc44972958c78e5e1",
       "milestone": 13,
       "milestone_title": "Talos \u00b7 Production",
       "metadata": {
