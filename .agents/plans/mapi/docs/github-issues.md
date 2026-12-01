@@ -27,3 +27,5 @@ GitHub verified all 28 [cross-workstream blockers](workstream-dependencies.md#na
 ## Published phase plans
 
 Verified 52 rendered phase-plan links on 5 existing issues against 21 distinct files on `main`. [Published application roadmap](https://github.com/aRustyDev/MaPi/tree/9fcc88f9fda5cc4e3728218d3760b47065620191/.agents/plans/mapi)
+
+Reverified all six [prepared manifests](https://github.com/aRustyDev/MaPi/tree/980b3c5d13258e465b327c443a6b78045129c3e4/.agents/plans/mapi) on December 1, 2026. The first `--links-only` sync updated 46 existing issue bodies. GitHub rendered 221 phase-plan links on 51 issues, pointing to 140 distinct files. The 28 cross-workstream blockers and 74 within-manifest dependencies matched the recorded graph before and after both passes. The second sync made zero GitHub writes and left all six manifests and journals byte-for-byte identical.

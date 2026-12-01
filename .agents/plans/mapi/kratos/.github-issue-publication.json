@@ -18,7 +18,7 @@
   "managed": {
     "W-001": {
       "title": "Record a Kratos version-differential contract fixture",
-      "body": "d04971c678a538fa61c00085243b00b452d0e3bc8e193c4fd4ab6e0c7ba46c38",
+      "body": "cc42095cbb9d0b41c23aedd394c7bb4f2cde19417f36654706a15ea7dcfaaca8",
       "milestone": 18,
       "milestone_title": "Kratos PoC \u00b7 Prove the runtime and identity boundary",
       "metadata": {
@@ -33,7 +33,7 @@
     },
     "W-002": {
       "title": "Qualify Kratos transaction and password-verifier seams",
-      "body": "a276ebf9be472dd4a4454ee0f43bac4b7c9b4117714e91dde093ee67b9e790e2",
+      "body": "5dc0a896fd66ef1ff7b2eb9da5236b41b8d6f0660014061b09ee16ca922495de",
       "milestone": 18,
       "milestone_title": "Kratos PoC \u00b7 Prove the runtime and identity boundary",
       "metadata": {
@@ -52,7 +52,7 @@
     },
     "W-003": {
       "title": "Define and verify the Kratos identity ownership and schema contract",
-      "body": "ea37852ebb045558460a1d2dc5cb4d0e2f6bf4483c276b5d270ef388d04afbf1",
+      "body": "be747f993fcdde3a3a29855f97a025db154e73f45652b2a09f9f9883196693bd",
       "milestone": 19,
       "milestone_title": "Kratos Prototype \u00b7 Integrate identity and sessions",
       "metadata": {
@@ -73,7 +73,7 @@
     },
     "W-004": {
       "title": "Freeze the MaPi browser-to-Kratos flow contract",
-      "body": "40b0d94adcd4e8da008a6a7e4d9795c4a929322bd161c0191fc0d9645d903d9b",
+      "body": "a80a74d6694ad6e8aede678031f9e2409048918d7fd659ab85ab88178a90ef54",
       "milestone": 19,
       "milestone_title": "Kratos Prototype \u00b7 Integrate identity and sessions",
       "metadata": {
@@ -94,7 +94,7 @@
     },
     "W-005": {
       "title": "Verify fresh session reads and scoped session inventory at the Kratos boundary",
-      "body": "accd935aacdd98ac14396e39fc5c1a3140d5776d19c8bd3260d685a1788ad3fa",
+      "body": "dd2929957f83884e695ba1a14628fb6142abbf791a59c032055b8a991079ba3b",
       "milestone": 19,
       "milestone_title": "Kratos Prototype \u00b7 Integrate identity and sessions",
       "metadata": {
@@ -115,7 +115,7 @@
     },
     "W-006": {
       "title": "Bind Kratos courier jobs to durable delivery state",
-      "body": "59e1fed147eb3f84e55f56fd0715514f91382505bc8eb17dae7119d940252e7d",
+      "body": "e0849cc12889671d4cd014680fd56fc3d0e52804fa07e38e4b9094fe47f5d538",
       "milestone": 20,
       "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
       "metadata": {
@@ -136,7 +136,7 @@
     },
     "W-008": {
       "title": "Implement scoped identity list and detail checks for Kratos operators",
-      "body": "fb95a50487ac59347c8b1c248a8cdfe3a1cd69f5d6f38aab9c7a538b670a0f19",
+      "body": "8d4be303daafbc7a91f7c0015db54e4b5a168057798b8ea3311eabda050052a9",
       "milestone": 20,
       "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
       "metadata": {
@@ -157,7 +157,7 @@
     },
     "W-007": {
       "title": "Qualify one-time verification and account recovery behavior",
-      "body": "29fec67cca4b152f057939f901ba53535438ff4423158eb63ce314f6e9c65fb0",
+      "body": "2f5bf506a6359cf755b1286a4e0d0c28734f9d3bb76e1f0d5946ef0ad5be0bbd",
       "milestone": 20,
       "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
       "metadata": {
@@ -178,7 +178,7 @@
     },
     "W-009": {
       "title": "Measure the exact hosted Kratos candidate under a bounded identity workload",
-      "body": "2e423e29ea555ab838b8a7c90a04a5f5d8db0b88bfe06b094198cd221d2f039a",
+      "body": "2b67a8ce671865b7109708b3805d7fdb650a5991d42aae3418f6cf624eaeae2a",
       "milestone": 20,
       "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
       "metadata": {
@@ -199,7 +199,7 @@
     },
     "W-010": {
       "title": "Prove Kratos database failover preserves acknowledged security changes",
-      "body": "8346020f221bf3a51af86087ec6f460766da3acf0a6a3ff5b7e7d79936898457",
+      "body": "df4fd85b919ad161e3881ff2cbc63ccdfe1487038fdca19daf4ef7823abfce7c",
       "milestone": 21,
       "milestone_title": "Kratos Production \u00b7 Prove recovery and hand off",
       "metadata": {
@@ -218,7 +218,7 @@
     },
     "W-011": {
       "title": "Rehearse identity import and one-writer cutover for a Kratos cohort",
-      "body": "886d3c7182ab912e2520fffc133e9ad3de675eb5407391e385273ffc2153202d",
+      "body": "d5c59de458a1f551774b19c123b29b9857ee4371c7385a1c44a475a0b60957cb",
       "milestone": 21,
       "milestone_title": "Kratos Production \u00b7 Prove recovery and hand off",
       "metadata": {
@@ -237,7 +237,7 @@
     },
     "W-012": {
       "title": "Hand off the verified Kratos candidate to the MaPi release roadmap",
-      "body": "09207dd0ba537b931ecd6064a8578fcc1f46f10e7faee49096d52a4801cabd4d",
+      "body": "ff0f80301350b558e55966a53555faf6675f4af0d380d0d5fd082a310eb7462b",
       "milestone": 21,
       "milestone_title": "Kratos Production \u00b7 Prove recovery and hand off",
       "metadata": {

@@ -16,7 +16,7 @@
   "managed": {
     "W-001": {
       "title": "Record the active MaPi Keto implementation baseline",
-      "body": "3747121d6205dd038a45cdff292acdbcad3d2738adc5443edfea2f639d0634c1",
+      "body": "193162b24aecc75c8991b5a758884cdc43e04688cb3a9a42b2f8e6bec03c96ac",
       "milestone": 14,
       "milestone_title": "Keto \u00b7 PoC \u00b7 Reconcile the implementation evidence",
       "metadata": {
@@ -31,7 +31,7 @@
     },
     "W-002": {
       "title": "Capture the pinned Keto REST contract oracle",
-      "body": "60ba6d73332beda0ff7cdb8a7e14f93d56d397e1f45b3d0a625372c4472022c6",
+      "body": "91d7d561ccd3e48a6163644dd7dd358242f20be601144581918e94f6ce427a80",
       "milestone": 14,
       "milestone_title": "Keto \u00b7 PoC \u00b7 Reconcile the implementation evidence",
       "metadata": {
@@ -46,7 +46,7 @@
     },
     "W-003": {
       "title": "Verify Keto Postgres transaction and freshness boundaries",
-      "body": "f8af886b1ec255c4cc1843e048ddc83c9aac288ce8542ba767fb2248c35de9b9",
+      "body": "a361d6bfbdd415418d72dcdf28fa2ce170dd4fb0391b78b004aa2d45426f3dbe",
       "milestone": 15,
       "milestone_title": "Keto \u00b7 Prototype \u00b7 Prove policy and transaction parity",
       "metadata": {
@@ -67,7 +67,7 @@
     },
     "W-004": {
       "title": "Qualify scoped OPL evaluation against the upstream graph oracle",
-      "body": "7535696907785e4195b948973f6a281d90a2df404fc7b909f9fc0b64bafc0303",
+      "body": "4d26732f8595e77378acc6af2159989573c87f17bae1dd9c75d0378e99d9758f",
       "milestone": 15,
       "milestone_title": "Keto \u00b7 Prototype \u00b7 Prove policy and transaction parity",
       "metadata": {
@@ -88,7 +88,7 @@
     },
     "W-005": {
       "title": "Resolve ambiguous delegated-grant writes with scoped receipts",
-      "body": "3dd7c1dee4d5912e89d029f003b4f5dc96ac34934e5488390488d843bc2bd8e3",
+      "body": "f5e85ee1f47e74d5f861ddf763e6494d75dd31df2966bee58ae016e7606df99b",
       "milestone": 16,
       "milestone_title": "Keto \u00b7 MVP \u00b7 Qualify delegated Admin on hosted Keto",
       "metadata": {
@@ -109,7 +109,7 @@
     },
     "W-006": {
       "title": "Verify scoped Admin list completeness, empties, and continuation",
-      "body": "f7a5d10822f49a7dfcf14027cedb3c937da65068c8b077894e311972cf892070",
+      "body": "23b4b27b4068ce832095b4b5a4df967171fb3d360ab169e2e48de3ac2185f28f",
       "milestone": 16,
       "milestone_title": "Keto \u00b7 MVP \u00b7 Qualify delegated Admin on hosted Keto",
       "metadata": {
@@ -130,7 +130,7 @@
     },
     "W-007": {
       "title": "Measure hosted Keto isolation, contention, and telemetry",
-      "body": "5cb00846edafe97f2d0387eb100a50b85e3c3c09c84a90860a80b888d22a1549",
+      "body": "3eef2632fffa533c4484f50bea435f1937d76077055a2d64cdd3fc58947b18f3",
       "milestone": 16,
       "milestone_title": "Keto \u00b7 MVP \u00b7 Qualify delegated Admin on hosted Keto",
       "metadata": {
@@ -151,7 +151,7 @@
     },
     "W-008": {
       "title": "Rehearse Keto PostgreSQL primary-loss recovery and revocation safety",
-      "body": "ac16882f06afb3fd9f06d861b03c9fcddcda7e27f628ae177be7f0cf080f54dc",
+      "body": "5a9921f5e69a400e57d6cefa0a67234f70dd7a978800add5d386e841ae6c39ef",
       "milestone": 17,
       "milestone_title": "Keto \u00b7 Production \u00b7 Verify recovery and Keto handoff",
       "metadata": {
@@ -172,7 +172,7 @@
     },
     "W-009": {
       "title": "Rehearse the Keto grant authority switch and reconciled rollback",
-      "body": "858a182473fc196f8191e36e51a0b7ae57ccd711ef0da682c56a80e5208e11b6",
+      "body": "291439dd86c14159dabd3063bbe8280286e8539c4a0df7afd3abc0d985a6ce3d",
       "milestone": 17,
       "milestone_title": "Keto \u00b7 Production \u00b7 Verify recovery and Keto handoff",
       "metadata": {
@@ -193,7 +193,7 @@
     },
     "W-010": {
       "title": "Publish the Keto component release evidence and handoff",
-      "body": "6912813f2d221a078b09f75b44dc8567128744777fdc4bc363520954bb8337e3",
+      "body": "c3627b76acfa24317cf2131b9884042fa269974acf58ea57cbbb153c0bb7ec5d",
       "milestone": 17,
       "milestone_title": "Keto \u00b7 Production \u00b7 Verify recovery and Keto handoff",
       "metadata": {
