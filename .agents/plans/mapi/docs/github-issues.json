@@ -1,0 +1,159 @@
+{
+  "schema_version": 2,
+  "slug": "mapi",
+  "repository": "aRustyDev/MaPi",
+  "issues": [
+    {
+      "id": "W-001",
+      "title": "Freeze the Ory-backed MaPi release matrix and ZITADEL compatibility contract",
+      "milestone": "Phase 4 · Qualify and release the Ory-backed MaPi stack",
+      "phase_plans": [
+        "phase/04-production/f-001-login-and-sessions.md",
+        "phase/04-production/f-002-bearer-issuer.md",
+        "phase/04-production/f-005-console-and-admin.md",
+        "phase/04-production/f-006-delegated-authorization.md",
+        "phase/04-production/f-009-api-keys.md",
+        "phase/04-production/f-011-operating-and-recovery.md",
+        "phase/04-production/c-003-wasm-and-postgres.md",
+        "phase/04-production/c-006-compatibility-harness.md",
+        "phase/04-production/c-007-tenant-permission-adapter.md",
+        "phase/04-production/c-012-api-key-and-iap-boundary.md",
+        "phase/04-production/c-013-artifact-provenance.md"
+      ],
+      "blocked_by": [],
+      "body": "## W-001 · Phase 4 production\n\nPlanning surfaces F-001, F-002, F-005, F-006, F-009, F-011, C-003, C-006, C-007, C-012, C-013.\n\n### Scope\n\nCollect the selected Ory component decisions and the ZITADEL client and frontend contract on a single release candidate. Record source and edition pins, tenant and credential ownership, declared endpoints and journeys, and the mapping from existing component tests to the integrated build. Keep the Nextgen evidence lane available for comparison and transition.\n\n### Acceptance criteria\n\nOne versioned matrix ties candidate Worker and database/schema revisions to approved Ory components and pinned ZITADEL assets. Each retained client promise has a runnable acceptance check and an artifact/environment result or explicit release blocker. Omitted and deferred capabilities are visible. Existing implementation sign-offs remain at their original issues.\n\n- **Run the pinned official login component on both approved projects.** Pin the component and deployed candidate. Use two isolated tenants, sanctioned cookies and a separate relying party. Start and submit the normal interactive flow, exchange its handoff, refresh the protected view and sign out. Expected result. The correct origin and project bind to one handoff. Cookie and CSRF rules are observed, the scoped session works, and protected actions stop after scoped logout. Record keyboard and mobile evidence.\n- **Compare mounted client routes and aliases.** Freeze the candidate route matrix from pinned mounts and schema, with valid and invalid inputs and two tenant fixtures. Run normal CLI and SDK calls against advertised aliases and observe handler results. Expected result. Supported aliases produce matching status, errors and scoped changes. Unmounted, drafted or excluded operations remain identified outside the release subset.\n- **Compare management routes across cursor and empty cases.** Choose supported management endpoints and seed scoped records, empty projects and equal timestamps where cursors apply. List with supported filters, traverse cursors and get individual records using the normal clients. Expected result. Verify exact scoped IDs, measured order/cursor behavior and documented empty or no-child results independently of detail. Foreign records are unavailable.\n- **Verify lifecycle and passkey fixtures for advertised journeys.** Choose approved registration, role, invitation and challenge journeys from the pinned native auth baseline and approved Ory decision. Run each actual browser or management client journey with an eligible actor and approved denial fixtures. Expected result. Supported challenge and session outcomes match the release ledger. Origin and RP ID checks are evident and draft or unmounted journeys are explicitly excluded.\n- **Observe revocation before a scoped mutation.** Arrange active and revoked delegated grants and a second tenant on the selected candidate. Send the supported management mutation with each grant before and after the recorded revocation boundary. Expected result. Only authorized scoped changes and their audit commit. Stale and foreign grants are denied and neighboring valid grants continue.\n- **Qualify S256 and issuer discovery on the approved candidate.** Set up two isolated hosted projects, pinned Hydra handler behavior and an independent relying party. Run the sanctioned profile including S256, discovery, JWKS, issuer and audience checks, and key rotation. Expected result. Both hosted projects satisfy the declared profile and validate the correct issuer, audience and active keys. Record the exact candidate and sanctioned results.\n- **Replay an approved hosted IdP callback.** Freeze release settings for an authorized isolated provider and a comparison from pinned mounted callbacks. Use both supported callback forms with the normal browser provider, interrupt the callback and repeat delivery. Expected result. The configured forms finish with the authorized identity once and record the expected scoped outcome. Unapproved paths cannot publish. The local bridge fixture is recorded separately.\n- **Read exact audit results with filters and ties.** Generate scoped audit events with empty and tied cursor fixtures and a newer foreign event. Exercise the advertised audit list filters and detail paths separately. Expected result. Lists return the expected scoped sequence and documented empty pages and cursor behavior. Detail returns only the requested authorized record and no foreign data.\n- **Exercise a scoped key lifecycle on the approved editions.** Freeze the selected key authority, IAP policy paths and route versions with two isolated projects. Create, use, list and revoke a key through supported calls, then check stale and adjacent credentials. Expected result. Scoped requests follow the advertised contract. Revoked keys and unavailable authority deny applicable operations and neighboring tenants stay isolated.\n\n<!-- cloudflare-native-phase-links:begin -->\n## Phase plans\n\n- [`phase/04-production/f-001-login-and-sessions.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-001-login-and-sessions.md)\n- [`phase/04-production/f-002-bearer-issuer.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-002-bearer-issuer.md)\n- [`phase/04-production/f-005-console-and-admin.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-005-console-and-admin.md)\n- [`phase/04-production/f-006-delegated-authorization.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-006-delegated-authorization.md)\n- [`phase/04-production/f-009-api-keys.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-009-api-keys.md)\n- [`phase/04-production/f-011-operating-and-recovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-011-operating-and-recovery.md)\n- [`phase/04-production/c-003-wasm-and-postgres.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-003-wasm-and-postgres.md)\n- [`phase/04-production/c-006-compatibility-harness.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-006-compatibility-harness.md)\n- [`phase/04-production/c-007-tenant-permission-adapter.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-007-tenant-permission-adapter.md)\n- [`phase/04-production/c-012-api-key-and-iap-boundary.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-012-api-key-and-iap-boundary.md)\n- [`phase/04-production/c-013-artifact-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-013-artifact-provenance.md)\n<!-- cloudflare-native-phase-links:end -->\n\n### Existing work and release conditions\n\nUse the applicable evidence from [#50](https://github.com/aRustyDev/MaPi/issues/50), [#108](https://github.com/aRustyDev/MaPi/issues/108), [#109](https://github.com/aRustyDev/MaPi/issues/109), [#111](https://github.com/aRustyDev/MaPi/issues/111), [#137](https://github.com/aRustyDev/MaPi/issues/137), [#141](https://github.com/aRustyDev/MaPi/issues/141), [#147](https://github.com/aRustyDev/MaPi/issues/147), [#150](https://github.com/aRustyDev/MaPi/issues/150), [#153](https://github.com/aRustyDev/MaPi/issues/153). Keep component-specific scope and adoption or live-change authorization on the existing issues.\n",
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-002",
+      "title": "Qualify sustained multi-project operations for the assembled MaPi release",
+      "milestone": "Phase 4 · Qualify and release the Ory-backed MaPi stack",
+      "phase_plans": [
+        "phase/04-production/f-001-login-and-sessions.md",
+        "phase/04-production/f-002-bearer-issuer.md",
+        "phase/04-production/f-004-project-isolation.md",
+        "phase/04-production/f-005-console-and-admin.md",
+        "phase/04-production/f-008-audit-and-events.md",
+        "phase/04-production/f-010-webhooks-and-delivery.md",
+        "phase/04-production/f-011-operating-and-recovery.md",
+        "phase/04-production/c-002-sqlite-owner-and-bridge.md",
+        "phase/04-production/c-003-wasm-and-postgres.md",
+        "phase/04-production/c-004-session-and-grant-fencing.md",
+        "phase/04-production/c-009-audit-and-durable-work.md",
+        "phase/04-production/c-010-telemetry-and-envelopes.md"
+      ],
+      "blocked_by": [
+        "W-001"
+      ],
+      "body": "## W-002 · Phase 4 production\n\nPlanning surfaces F-001, F-002, F-004, F-005, F-008, F-010, F-011, C-002, C-003, C-004, C-009, C-010.\n\n### Scope\n\nExtend the existing per-component and staging evidence to the exact release composition. Define an operating envelope first. Measure a sustained hot project alongside ordinary tenants while exercising login and issued credentials, operator mutation and eligible background work.\n\n### Acceptance criteria\n\nUnder the agreed load, record queue and DB pressure, response time and errors by journey, CPU, upload and startup, Wasm pages and observed isolate memory separately. Normal tenants continue within the agreed limits. Exercise backpressure and the operator alerts. Record candidate IDs, repeatability and the disposition of any failures or measured runtime fallback.\n\n<!-- cloudflare-native-phase-links:begin -->\n## Phase plans\n\n- [`phase/04-production/f-001-login-and-sessions.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-001-login-and-sessions.md)\n- [`phase/04-production/f-002-bearer-issuer.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-002-bearer-issuer.md)\n- [`phase/04-production/f-004-project-isolation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-004-project-isolation.md)\n- [`phase/04-production/f-005-console-and-admin.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-005-console-and-admin.md)\n- [`phase/04-production/f-008-audit-and-events.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-008-audit-and-events.md)\n- [`phase/04-production/f-010-webhooks-and-delivery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-010-webhooks-and-delivery.md)\n- [`phase/04-production/f-011-operating-and-recovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-011-operating-and-recovery.md)\n- [`phase/04-production/c-002-sqlite-owner-and-bridge.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-002-sqlite-owner-and-bridge.md)\n- [`phase/04-production/c-003-wasm-and-postgres.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-003-wasm-and-postgres.md)\n- [`phase/04-production/c-004-session-and-grant-fencing.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-004-session-and-grant-fencing.md)\n- [`phase/04-production/c-009-audit-and-durable-work.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-009-audit-and-durable-work.md)\n- [`phase/04-production/c-010-telemetry-and-envelopes.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-010-telemetry-and-envelopes.md)\n<!-- cloudflare-native-phase-links:end -->\n\n### Existing work and release conditions\n\nUse the applicable evidence from [#49](https://github.com/aRustyDev/MaPi/issues/49), [#110](https://github.com/aRustyDev/MaPi/issues/110), [#135](https://github.com/aRustyDev/MaPi/issues/135), [#161](https://github.com/aRustyDev/MaPi/issues/161), [#162](https://github.com/aRustyDev/MaPi/issues/162), [#164](https://github.com/aRustyDev/MaPi/issues/164). Keep component-specific scope and adoption or live-change authorization on the existing issues.\n\nNew release blockers W-001.\n",
+      "type": "Task",
+      "labels": [
+        "question"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-003",
+      "title": "Rehearse cross-store rollback and recovery for the assembled MaPi release",
+      "milestone": "Phase 4 · Qualify and release the Ory-backed MaPi stack",
+      "phase_plans": [
+        "phase/04-production/f-002-bearer-issuer.md",
+        "phase/04-production/f-004-project-isolation.md",
+        "phase/04-production/f-006-delegated-authorization.md",
+        "phase/04-production/f-008-audit-and-events.md",
+        "phase/04-production/f-009-api-keys.md",
+        "phase/04-production/f-010-webhooks-and-delivery.md",
+        "phase/04-production/f-011-operating-and-recovery.md",
+        "phase/04-production/c-002-sqlite-owner-and-bridge.md",
+        "phase/04-production/c-004-session-and-grant-fencing.md",
+        "phase/04-production/c-005-credentials-and-keys.md",
+        "phase/04-production/c-007-tenant-permission-adapter.md",
+        "phase/04-production/c-009-audit-and-durable-work.md",
+        "phase/04-production/c-011-recovery-and-ownership.md",
+        "phase/04-production/c-012-api-key-and-iap-boundary.md"
+      ],
+      "blocked_by": [
+        "W-001"
+      ],
+      "body": "## W-003 · Phase 4 production\n\nPlanning surfaces F-002, F-004, F-006, F-008, F-009, F-010, F-011, C-002, C-004, C-005, C-007, C-009, C-011, C-012.\n\n### Scope\n\nUse the selected composition and existing project- and issuer-specific recovery gates. Define acknowledgment, authoritative state, recovery domain, RPO and measured RTO for each included mutation class. Rehearse recovery and compatible rollback across selected Ory stores and MaPi owners without changing live production routing.\n\n### Acceptance criteria\n\nExercise a disposable representative run across the selected stores with an independently captured receipt for any promised post-backup acknowledgment. Show correct identity and grant state, scoped invalidation, single writer, compatible rollback, and reconciliation before reopening. Record ordered recovery of operations spanning stores and hold closed when authority or evidence is incomplete. Reuse component proofs without substituting them for this combined rehearsal.\n\n- **Resume from an interrupted refresh and apply scoped revoke.** Use the authorized candidate and captured synthetic transition receipts for two stable grants. Interrupt refresh after commit, retry through the normal relying party, then revoke one grant and check managed live access and RP logout. Expected result. Reconcile one committed authorized result and preserve the adjacent grant. Revoked sessions or grants fail the applicable live checks. Offline token acceptance follows documented expiry.\n- **Force audit failure and recover durable side effects.** Use controlled project mutations, an injected audit commit failure and a durable async work fixture. Commit normal and failing mutations, restart the worker, and replay a queued handoff. Expected result. Normal state and required audit agree. A failed audit leaves no successful mutation. A restart preserves durable intent and repeated handoff leaves one approved effect.\n- **Restart during an authorized delivery handoff.** Use synthetic signed deliveries, durable intent, stable IDs and a scoped receiver fixture. Interrupt the acknowledgment and replay the accepted dispatch, then test the expiry and retention boundary. Expected result. Accepted work remains accounted for and replay produces one durable completion. Invalid or out-of-scope delivery has no effect. Record best-effort external boundaries separately.\n- **Resume maintenance without reactivating revoked work.** Stage pending work, an active lease, a successor and an invalidated grant, with separate adjacent authority. Hold service, observe a late outcome and resume under a current epoch, then query history. Expected result. Only eligible work resumes under current authority. Terminal revocation persists across retry and reopen, stale claims cannot authorize new work, and historical outcomes and neighboring grants are preserved.\n- **Recover the assembled release within approved bounds.** Choose the approved recovery domain and RPO/RTO per mutation. For a post-backup durability promise capture a later synthetic receipt independently. Lose the isolated primary and restore the assembled stores in the approved order. Reconcile scoped state, audit, jobs and authorization before reopening. Expected result. Promised acknowledged writes and their dependent state reconcile within the measured bounds. One writer resumes only after evidence is complete. Bookmark-only scope stays explicit.\n\n<!-- cloudflare-native-phase-links:begin -->\n## Phase plans\n\n- [`phase/04-production/f-002-bearer-issuer.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-002-bearer-issuer.md)\n- [`phase/04-production/f-004-project-isolation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-004-project-isolation.md)\n- [`phase/04-production/f-006-delegated-authorization.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-006-delegated-authorization.md)\n- [`phase/04-production/f-008-audit-and-events.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-008-audit-and-events.md)\n- [`phase/04-production/f-009-api-keys.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-009-api-keys.md)\n- [`phase/04-production/f-010-webhooks-and-delivery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-010-webhooks-and-delivery.md)\n- [`phase/04-production/f-011-operating-and-recovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-011-operating-and-recovery.md)\n- [`phase/04-production/c-002-sqlite-owner-and-bridge.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-002-sqlite-owner-and-bridge.md)\n- [`phase/04-production/c-004-session-and-grant-fencing.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-004-session-and-grant-fencing.md)\n- [`phase/04-production/c-005-credentials-and-keys.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-005-credentials-and-keys.md)\n- [`phase/04-production/c-007-tenant-permission-adapter.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-007-tenant-permission-adapter.md)\n- [`phase/04-production/c-009-audit-and-durable-work.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-009-audit-and-durable-work.md)\n- [`phase/04-production/c-011-recovery-and-ownership.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-011-recovery-and-ownership.md)\n- [`phase/04-production/c-012-api-key-and-iap-boundary.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-012-api-key-and-iap-boundary.md)\n<!-- cloudflare-native-phase-links:end -->\n\n### Existing work and release conditions\n\nUse the applicable evidence from [#18](https://github.com/aRustyDev/MaPi/issues/18), [#21](https://github.com/aRustyDev/MaPi/issues/21), [#48](https://github.com/aRustyDev/MaPi/issues/48), [#75](https://github.com/aRustyDev/MaPi/issues/75), [#135](https://github.com/aRustyDev/MaPi/issues/135), [#154](https://github.com/aRustyDev/MaPi/issues/154), [#165](https://github.com/aRustyDev/MaPi/issues/165), [#167](https://github.com/aRustyDev/MaPi/issues/167), [#168](https://github.com/aRustyDev/MaPi/issues/168), [#170](https://github.com/aRustyDev/MaPi/issues/170). Keep component-specific scope and adoption or live-change authorization on the existing issues.\n\nNew release blockers W-001.\n",
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-004",
+      "title": "Review distribution and upstream maintenance for the MaPi release",
+      "milestone": "Phase 4 · Qualify and release the Ory-backed MaPi stack",
+      "phase_plans": [
+        "phase/04-production/f-011-operating-and-recovery.md",
+        "phase/04-production/c-013-artifact-provenance.md",
+        "phase/04-production/c-014-release-ownership.md"
+      ],
+      "blocked_by": [],
+      "body": "## W-004 · Phase 4 production\n\nPlanning surfaces F-011, C-013, C-014.\n\n### Scope\n\nInventory the ZITADEL frontend assets and each selected Ory or MaPi artifact and dependency. Record editions, source revisions, modifications, distribution channels, upgrade ownership, and any required review or artifact obligations with the responsible reviewers.\n\n### Acceptance criteria\n\nThe release package links a reviewed component inventory, publication artifacts or documented distribution decisions, and an owner for rebases, rebuilds, security updates and rollback. Resolve or gate components with uncertain redistribution or maintenance status before wider rollout.\n\n<!-- cloudflare-native-phase-links:begin -->\n## Phase plans\n\n- [`phase/04-production/f-011-operating-and-recovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-011-operating-and-recovery.md)\n- [`phase/04-production/c-013-artifact-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-013-artifact-provenance.md)\n- [`phase/04-production/c-014-release-ownership.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-014-release-ownership.md)\n<!-- cloudflare-native-phase-links:end -->\n",
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-005",
+      "title": "Gate the staged rollout and operator handoff for the Ory-backed MaPi release",
+      "milestone": "Phase 4 · Qualify and release the Ory-backed MaPi stack",
+      "phase_plans": [
+        "phase/04-production/f-001-login-and-sessions.md",
+        "phase/04-production/f-002-bearer-issuer.md",
+        "phase/04-production/f-004-project-isolation.md",
+        "phase/04-production/f-005-console-and-admin.md",
+        "phase/04-production/f-006-delegated-authorization.md",
+        "phase/04-production/f-008-audit-and-events.md",
+        "phase/04-production/f-009-api-keys.md",
+        "phase/04-production/f-011-operating-and-recovery.md",
+        "phase/04-production/c-006-compatibility-harness.md",
+        "phase/04-production/c-011-recovery-and-ownership.md",
+        "phase/04-production/c-013-artifact-provenance.md",
+        "phase/04-production/c-014-release-ownership.md"
+      ],
+      "blocked_by": [
+        "W-001",
+        "W-002",
+        "W-003",
+        "W-004"
+      ],
+      "body": "## W-005 · Phase 4 production\n\nPlanning surfaces F-001, F-002, F-004, F-005, F-006, F-008, F-009, F-011, C-006, C-011, C-013, C-014.\n\n### Scope\n\nPrepare an evidence-based launch decision on the exact integrated candidate. Assemble the operator handoff, promoted version set, pilot and canary sequence, thresholds and hold/rollback steps. Record availability and readiness of only the selected backend components and declared ZITADEL surface.\n\n### Acceptance criteria\n\nRecord review and separate authorization before live cutover. The accepted evidence covers the compatibility ledger, multi-project isolation, alerts, conformance for the advertised profile and cross-store recovery. The handoff identifies one active authority for each mutable surface, owners and safe rollback/reopening. An unmet gate holds rollout and identifies the existing issue to resolve.\n\n<!-- cloudflare-native-phase-links:begin -->\n## Phase plans\n\n- [`phase/04-production/f-001-login-and-sessions.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-001-login-and-sessions.md)\n- [`phase/04-production/f-002-bearer-issuer.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-002-bearer-issuer.md)\n- [`phase/04-production/f-004-project-isolation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-004-project-isolation.md)\n- [`phase/04-production/f-005-console-and-admin.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-005-console-and-admin.md)\n- [`phase/04-production/f-006-delegated-authorization.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-006-delegated-authorization.md)\n- [`phase/04-production/f-008-audit-and-events.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-008-audit-and-events.md)\n- [`phase/04-production/f-009-api-keys.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-009-api-keys.md)\n- [`phase/04-production/f-011-operating-and-recovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/f-011-operating-and-recovery.md)\n- [`phase/04-production/c-006-compatibility-harness.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-006-compatibility-harness.md)\n- [`phase/04-production/c-011-recovery-and-ownership.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-011-recovery-and-ownership.md)\n- [`phase/04-production/c-013-artifact-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-013-artifact-provenance.md)\n- [`phase/04-production/c-014-release-ownership.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/phase/04-production/c-014-release-ownership.md)\n<!-- cloudflare-native-phase-links:end -->\n\n### Existing work and release conditions\n\nUse the applicable evidence from [#21](https://github.com/aRustyDev/MaPi/issues/21), [#50](https://github.com/aRustyDev/MaPi/issues/50), [#111](https://github.com/aRustyDev/MaPi/issues/111), [#128](https://github.com/aRustyDev/MaPi/issues/128), [#129](https://github.com/aRustyDev/MaPi/issues/129), [#130](https://github.com/aRustyDev/MaPi/issues/130), [#131](https://github.com/aRustyDev/MaPi/issues/131), [#164](https://github.com/aRustyDev/MaPi/issues/164), [#170](https://github.com/aRustyDev/MaPi/issues/170). Keep component-specific scope and adoption or live-change authorization on the existing issues.\n\nNew release blockers W-001, W-002, W-003, W-004.\n",
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      }
+    }
+  ],
+  "roadmap_branch": "main"
+}

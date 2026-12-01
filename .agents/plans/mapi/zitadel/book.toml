@@ -1,0 +1,7 @@
+[book]
+title = "MaPi ZITADEL Frontend Roadmap"
+language = "en"
+src = "."
+
+[build]
+create-missing = false

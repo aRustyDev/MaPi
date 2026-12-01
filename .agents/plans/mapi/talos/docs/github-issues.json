@@ -1,0 +1,199 @@
+{
+  "schema_version": 2,
+  "slug": "mapi-talos",
+  "repository": "aRustyDev/MaPi",
+  "issues": [
+    {
+      "id": "W-001",
+      "title": "Freeze Talos candidate provenance and the pinned client contract",
+      "body": "## Scope\n\nAttach the in-flight patch, build and evidence to the Talos workstream. Capture a native oracle from the selected tag and generated SDK calls. Record the exact API profile, release conditions, license evidence and candidate deployment IDs.\n\nTalos roadmap surfaces F-001, F-002, C-001, C-002. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Provenance review on December 1, 2026\n\nThe available MaPi chats, worktrees, refs and GitHub build records establish the planned Talos integration. The exact MaPi implementation commit and any build tied to that commit remain unverified. The reviewed [MaPi design revision](https://github.com/aRustyDev/MaPi/tree/a02dceee98eae1d1d5a1036d2885776f91423f03) is `a02dceee98eae1d1d5a1036d2885776f91423f03`. The upstream [Talos v26.2.0 comparison source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3) is `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`.\n\nAttach the candidate branch or worktree and commit, the build command and result, and the artifact digest or run URL. Record the environment for local or hosted runtime evidence. The provenance acceptance gate remains open.\n\n## Acceptance\n\n- Two synthetic projects produce a runnable redacted fixture pack. Source and candidate revisions, edition and unsupported options are explicit. The route matrix exercises real CLI or SDK calls and gateway status, method and slash variants.\n- **Route matrix with redirects disabled**\n  - **Fixture** Configure an authorized synthetic SDK client against native and candidate.\n  - **Action** Call issue, list, detail, verify, rotate and revoke on the advertised profile. Repeat a representative call with a trailing or doubled slash and wrong method.\n  - **Expected result** Record matched canonical behavior and exact error/status envelope. MaPi target rejects unadvertised variants without a redirect or mutation.\n\n## Dependencies\n\nIn-plan prerequisites are none. Read the existing work and approval gates in [#139](https://github.com/aRustyDev/MaPi/issues/139) · [#141](https://github.com/aRustyDev/MaPi/issues/141).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/00-poc/f-001-issued-key-lifecycle.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/00-poc/f-001-issued-key-lifecycle.md)\n- [`phase/00-poc/f-002-key-inventory.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/00-poc/f-002-key-inventory.md)\n- [`phase/00-poc/c-001-wire-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/00-poc/c-001-wire-provenance.md)\n- [`phase/00-poc/c-002-project-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/00-poc/c-002-project-authority.md)",
+      "milestone": "Talos · PoC",
+      "phase_plans": [
+        "phase/00-poc/f-001-issued-key-lifecycle.md",
+        "phase/00-poc/f-002-key-inventory.md",
+        "phase/00-poc/c-001-wire-provenance.md",
+        "phase/00-poc/c-002-project-authority.md"
+      ],
+      "blocked_by": [],
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-002",
+      "title": "Prove safe Talos issuance and rotation after ambiguous replies",
+      "body": "## Scope\n\nUnder the existing port, enforce scoped issuance replay and an atomic rotation. Implement the explicit MaPi duplicate-request rules and redacted recovery for a lost rotation response. Preserve one-time secret delivery.\n\nTalos roadmap surfaces F-001, C-001, C-002. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Acceptance\n\n- Concurrent and post-commit response-loss cases leave at most one successful successor per rotation. Receipt metadata never returns the secret on replay. Fresh checks deny the old key after success and repeated revoke yields the documented terminal conflict.\n- **Lost issue response and request-ID ownership**\n  - **Fixture** Use two projects, two admin principals in one project and one request ID.\n  - **Action** Drop a committed reply, repeat the same SDK request, vary the canonical body, then retry as each other principal.\n  - **Expected result** Stable same-owner replay returns the same ID and Location with no secret. Changed body and different same-project owner conflict without disclosure. The other project receives only its own record.\n- **Concurrent rotation and reply loss**\n  - **Fixture** Create one active key with known fields and a warmed verification request.\n  - **Action** Race two rotates. Drop the successful response and retry. Look up its redacted operation result and then verify the old key.\n  - **Expected result** Exactly one successor is active, its secret is emitted once, and old key verification denies. A repeated rotation returns a terminal error. No automatic second rotation occurs.\n- **Ambiguous revoke versus a fresh duplicate**\n  - **Fixture** Create an active key and arrange a lost reply after its terminal commit.\n  - **Action** Call AdminRevoke, repeat, and read detail and verify.\n  - **Expected result** The initial success is 204 when observed. A repeated revoke reports the pinned conflict and retained detail is revoked. Future verify denies.\n\n## Dependencies\n\nIn-plan prerequisites are W-001. Read the existing work and approval gates in [#145](https://github.com/aRustyDev/MaPi/issues/145).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/01-prototype/f-001-issued-key-lifecycle.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/f-001-issued-key-lifecycle.md)\n- [`phase/01-prototype/c-001-wire-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/c-001-wire-provenance.md)\n- [`phase/01-prototype/c-002-project-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/c-002-project-authority.md)",
+      "milestone": "Talos · Prototype",
+      "phase_plans": [
+        "phase/01-prototype/f-001-issued-key-lifecycle.md",
+        "phase/01-prototype/c-001-wire-provenance.md",
+        "phase/01-prototype/c-002-project-authority.md"
+      ],
+      "blocked_by": [
+        "W-001"
+      ],
+      "type": "Feature",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-003",
+      "title": "Verify Talos tenant-scoped list and detail contracts",
+      "body": "## Scope\n\nFreeze pagination on the mounted list API and comparison client. Check network, actor and status filters, stable ordering, same-scope cursors and detail projection. Reject filter changes on a cursor as an explicit MaPi extension.\n\nTalos roadmap surfaces F-002, C-001, C-002. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Acceptance\n\n- Fixtures compare the exact paged ordered IDs, including unused and revoked keys when in scope, and the successful empty page independently of detail and foreign-key access. Every non-mint read lacks the secret.\n- **Traverse keyset pages**\n  - **Fixture** Seed eligible keys with deliberately conflicting ID and timestamp orders and one foreign-project key.\n  - **Action** Use real list calls at page size two with actor/status filter. Traverse pages and reuse the cursor with a different filter and project.\n  - **Expected result** Only expected IDs appear once in descending key ID order. MaPi rejects changed filter or project tokens. Status without actor returns the pinned validation error.\n- **Read unused key and empty project**\n  - **Fixture** Create a key with last-used absent and prepare a different empty project.\n  - **Action** List both projects, then request existing and foreign details.\n  - **Expected result** Own unused key appears with no fabricated usage. Empty list succeeds without a next token. Only authorized detail returns a record and neither projection contains the secret.\n\n## Dependencies\n\nIn-plan prerequisites are W-001. Read the existing work and approval gates in [#145](https://github.com/aRustyDev/MaPi/issues/145).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/01-prototype/f-002-key-inventory.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/f-002-key-inventory.md)\n- [`phase/01-prototype/c-001-wire-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/c-001-wire-provenance.md)\n- [`phase/01-prototype/c-002-project-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/c-002-project-authority.md)",
+      "milestone": "Talos · Prototype",
+      "phase_plans": [
+        "phase/01-prototype/f-002-key-inventory.md",
+        "phase/01-prototype/c-001-wire-provenance.md",
+        "phase/01-prototype/c-002-project-authority.md"
+      ],
+      "blocked_by": [
+        "W-001"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-004",
+      "title": "Prove Talos expiry and last-used maintenance stay outside authorization",
+      "body": "## Scope\n\nKeep expiry checks on the synchronous verify path. Bound last-used updates and expiry sweeps, scope maintenance to a project and generation, and prevent stale wake-ups from rewriting lifecycle status.\n\nTalos roadmap surfaces F-003, F-004, C-002. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Acceptance\n\n- At the expiry boundary, verification denies before any sweep. A delayed last-used write after revoke and object restart leaves the key terminal and never creates a missing record.\n- **Verify across expiry and delayed flush**\n  - **Fixture** Hold the sweeper and a last-used update for a key expiring during the check.\n  - **Action** Verify before and after expiry, revoke a second key, then release stale work after restart.\n  - **Expected result** Expiry denies independently of sweep. Revoked key stays terminal. Old work updates no status or foreign project.\n\n## Dependencies\n\nIn-plan prerequisites are W-002, W-003. Read the existing work and approval gates in [#145](https://github.com/aRustyDev/MaPi/issues/145).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/01-prototype/f-003-machine-request.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/f-003-machine-request.md)\n- [`phase/01-prototype/f-004-operations.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/f-004-operations.md)\n- [`phase/01-prototype/c-002-project-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/01-prototype/c-002-project-authority.md)",
+      "milestone": "Talos · Prototype",
+      "phase_plans": [
+        "phase/01-prototype/f-003-machine-request.md",
+        "phase/01-prototype/f-004-operations.md",
+        "phase/01-prototype/c-002-project-authority.md"
+      ],
+      "blocked_by": [
+        "W-002",
+        "W-003"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-005",
+      "title": "Verify the Talos machine-ingress and Admin credential boundary",
+      "body": "## Scope\n\nAdd a MaPi-level cross-project conformance matrix to the existing integration. Separate credential parsing, Talos secret validation and local scope checks from resource authorization. Test Admin, OAuth and webhook routing separately.\n\nTalos roadmap surfaces F-003, C-002, C-003. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Acceptance\n\n- The hosted candidate with Oathkeeper disabled dispatches only when a same-project key, required scope and resource decision all allow. Missing, unavailable, revoked and ambiguous credential paths produce zero dispatch and zero mutation. Admin retains the session/operator path.\n- **Intersect credential scope and permission**\n  - **Fixture** Create two projects, same resource IDs, distinct principals and a limited-scope key.\n  - **Action** Run allowed, foreign-project, wrong-scope, revoked and permission-unavailable cases through MaPi ingress.\n  - **Expected result** Only valid, scoped and authorized requests start the handler. All denials and unavailable results produce zero durable mutations.\n- **Exercise machine, Admin, OAuth and webhook routes**\n  - **Fixture** Prepare scoped machine key, approved operator and browser session plus protocol fixtures.\n  - **Action** Attempt machine key on Admin and send wrong, mixed or missing credentials to each route.\n  - **Expected result** Admin uses the registered operator or session path. OAuth and webhooks keep protocol verification. Ambiguous credentials and failures stop dispatch.\n\n## Dependencies\n\nIn-plan prerequisites are W-002, W-003, W-004. Read the existing work and approval gates in [#146](https://github.com/aRustyDev/MaPi/issues/146) · [#148](https://github.com/aRustyDev/MaPi/issues/148) · [#150](https://github.com/aRustyDev/MaPi/issues/150) · [#152](https://github.com/aRustyDev/MaPi/issues/152).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/02-mvp/f-003-machine-request.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/f-003-machine-request.md)\n- [`phase/02-mvp/c-002-project-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/c-002-project-authority.md)\n- [`phase/02-mvp/c-003-authorization-observability.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/c-003-authorization-observability.md)",
+      "milestone": "Talos · MVP",
+      "phase_plans": [
+        "phase/02-mvp/f-003-machine-request.md",
+        "phase/02-mvp/c-002-project-authority.md",
+        "phase/02-mvp/c-003-authorization-observability.md"
+      ],
+      "blocked_by": [
+        "W-002",
+        "W-003",
+        "W-004"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-006",
+      "title": "Measure Talos revocation freshness, runtime, and redaction under load",
+      "body": "## Scope\n\nExercise warm and cold requests on two isolated projects, with OTel correlation and bounded metrics. Measure the real ingress-to-policy path, SQLite owner or database behavior, and recovery fencing under load.\n\nTalos roadmap surfaces F-003, F-004, C-002, C-003, C-004. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Acceptance\n\n- After a revoke acknowledgment every newly admitted request denies, including requests sent to a warm isolate. Report throughput, p95/p99, CPU, memory, build size, errors, and cost drivers. Scan captured telemetry for synthetic credentials and confirm durable audit when tracing is off.\n- **Measure denial after a revoke receipt**\n  - **Fixture** Warm regional ingress and verifier processes, and hold a request before its final machine dispatch gate.\n  - **Action** Revoke, collect acknowledgment, then drive new requests, release the held request, and inject a binding failure.\n  - **Expected result** Every new request and the held request with stale generation denies before dispatch. Unavailable authority also denies and emits a sanitized error signal.\n\n## Dependencies\n\nIn-plan prerequisites are W-005. Read the existing work and approval gates in [#145](https://github.com/aRustyDev/MaPi/issues/145) · [#152](https://github.com/aRustyDev/MaPi/issues/152).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/02-mvp/f-003-machine-request.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/f-003-machine-request.md)\n- [`phase/02-mvp/f-004-operations.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/f-004-operations.md)\n- [`phase/02-mvp/c-002-project-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/c-002-project-authority.md)\n- [`phase/02-mvp/c-003-authorization-observability.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/c-003-authorization-observability.md)\n- [`phase/02-mvp/c-004-recovery-handoff.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/02-mvp/c-004-recovery-handoff.md)",
+      "milestone": "Talos · MVP",
+      "phase_plans": [
+        "phase/02-mvp/f-003-machine-request.md",
+        "phase/02-mvp/f-004-operations.md",
+        "phase/02-mvp/c-002-project-authority.md",
+        "phase/02-mvp/c-003-authorization-observability.md",
+        "phase/02-mvp/c-004-recovery-handoff.md"
+      ],
+      "blocked_by": [
+        "W-005"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-007",
+      "title": "Prove an acknowledged Talos revoke survives primary loss",
+      "body": "## Scope\n\nTest the selected durable recovery mechanism with an earlier backup, a later acknowledged revoke and scope change, independent observation and primary replacement. Keep authentication fenced until state and key epochs are verified.\n\nTalos roadmap surfaces F-001, F-003, F-004, C-002, C-004. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Acceptance\n\n- Restore the exact lifecycle outcomes and policy generation against the independently retained receipts. The revoked key and superseded scope never dispatch after fencing and verified reopen. RPO is zero acknowledged access-affecting mutations and isolated RTO is at most 60 minutes.\n- **Restore a post-backup revoke and policy edit**\n  - **Fixture** Back up a project with a valid wide-scope key, then acknowledge a revoke and a atomic rotation to narrower scopes on a second key. Retain independent receipts.\n  - **Action** Replace the isolated primary, restore snapshot and verified tail, then test both keys and compare owned state.\n  - **Expected result** Restore exact acknowledged records within 60 minutes. The revoked key and old rotation key deny. The replacement allows only its retained scope. If continuity cannot be established the project stays fenced.\n\n## Dependencies\n\nIn-plan prerequisites are W-006. Read the existing work and approval gates in [#145](https://github.com/aRustyDev/MaPi/issues/145) · [#188](https://github.com/aRustyDev/MaPi/issues/188).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/03-production/f-001-issued-key-lifecycle.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/f-001-issued-key-lifecycle.md)\n- [`phase/03-production/f-003-machine-request.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/f-003-machine-request.md)\n- [`phase/03-production/f-004-operations.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/f-004-operations.md)\n- [`phase/03-production/c-002-project-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/c-002-project-authority.md)\n- [`phase/03-production/c-004-recovery-handoff.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/c-004-recovery-handoff.md)",
+      "milestone": "Talos · Production",
+      "phase_plans": [
+        "phase/03-production/f-001-issued-key-lifecycle.md",
+        "phase/03-production/f-003-machine-request.md",
+        "phase/03-production/f-004-operations.md",
+        "phase/03-production/c-002-project-authority.md",
+        "phase/03-production/c-004-recovery-handoff.md"
+      ],
+      "blocked_by": [
+        "W-006"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-008",
+      "title": "Rehearse Talos authority handoff and publish its release gate",
+      "body": "## Scope\n\nDocument one writer per project, the exact Talos and MaPi artifacts, approved cohort and owners. Rehearse a scoped handoff, canary hold, re-keying, and rollback after a known mutation.\n\nTalos roadmap surfaces F-001, F-003, F-004, C-003, C-004. Compare against [the pinned Talos source](https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3).\n\n## Acceptance\n\n- Recorded rehearsal shows that resumed requests see the highest acknowledged lifecycle generation and earlier state cannot reauthorize a revoked key. The Talos go or hold memo links evidence for the combined MaPi release.\n- **Fence and resume after a rollback attempt**\n  - **Fixture** Hold an admitted mutation and a queued credential check, then start a scoped pause and attempt handoff to an older snapshot.\n  - **Action** Reconcile admitted work, reject the old candidate and reopen a verified generation.\n  - **Expected result** Queued calls do not run automatically. Admitted mutations resolve once. Old keys remain denied and authorized metadata/history remain available after reopen.\n\n## Dependencies\n\nIn-plan prerequisites are W-007. Read the existing work and approval gates in [#131](https://github.com/aRustyDev/MaPi/issues/131) · [#152](https://github.com/aRustyDev/MaPi/issues/152) · [#185](https://github.com/aRustyDev/MaPi/issues/185) · [#189](https://github.com/aRustyDev/MaPi/issues/189).\n\n## Phase plans\n\nPaths are relative to `.agents/plans/mapi/talos/`.\n\n- [`phase/03-production/f-001-issued-key-lifecycle.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/f-001-issued-key-lifecycle.md)\n- [`phase/03-production/f-003-machine-request.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/f-003-machine-request.md)\n- [`phase/03-production/f-004-operations.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/f-004-operations.md)\n- [`phase/03-production/c-003-authorization-observability.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/c-003-authorization-observability.md)\n- [`phase/03-production/c-004-recovery-handoff.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/talos/phase/03-production/c-004-recovery-handoff.md)",
+      "milestone": "Talos · Production",
+      "phase_plans": [
+        "phase/03-production/f-001-issued-key-lifecycle.md",
+        "phase/03-production/f-003-machine-request.md",
+        "phase/03-production/f-004-operations.md",
+        "phase/03-production/c-003-authorization-observability.md",
+        "phase/03-production/c-004-recovery-handoff.md"
+      ],
+      "blocked_by": [
+        "W-007"
+      ],
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      }
+    }
+  ]
+}

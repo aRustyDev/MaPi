@@ -1,0 +1,267 @@
+{
+  "repository": "github.com/arustydev/mapi",
+  "slug": "mapi-zitadel",
+  "issues": {
+    "W-001": 215,
+    "W-002": 217,
+    "W-003": 218,
+    "W-004": 220,
+    "W-005": 222,
+    "W-006": 224,
+    "W-007": 226,
+    "W-008": 228,
+    "W-010": 230,
+    "W-009": 233,
+    "W-011": 234,
+    "W-012": 235
+  },
+  "managed": {
+    "W-001": {
+      "title": "Freeze ZITADEL frontend scope and reconcile existing evidence",
+      "body": "712b04938ae700a3fb0effb353ccb25561a16da46ef444b19ea54368ff39997f",
+      "milestone": 22,
+      "milestone_title": "ZITADEL \u00b7 00 Evidence and frontend contract",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "Low",
+        "Complexity": "Medium"
+      },
+      "blockers": {},
+      "verified_blockers": {}
+    },
+    "W-002": {
+      "title": "Pin differential tests for the ZITADEL frontend adapter",
+      "body": "d06101244788bf52ef3b68d2f30ca03b7c423cb96579e670882ca1331c6b7727",
+      "milestone": 22,
+      "milestone_title": "ZITADEL \u00b7 00 Evidence and frontend contract",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-001": 6714665994
+      },
+      "verified_blockers": {
+        "W-001": 6714665994
+      }
+    },
+    "W-003": {
+      "title": "Qualify versioned login and Console asset delivery",
+      "body": "475436bbc554a003859a8d03428b3633d4dd9a80ce05ee9dc73d21dc661b0be7",
+      "milestone": 23,
+      "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-001": 6714665994
+      },
+      "verified_blockers": {
+        "W-001": 6714665994
+      }
+    },
+    "W-004": {
+      "title": "Qualify the ZITADEL browser journey across Hydra and Kratos",
+      "body": "40f18ecff65a8401b2e7134af664faec82b8ee80e1691eb0cfe485da173b17c3",
+      "milestone": 23,
+      "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "label:accessibility": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-002": 6714666293,
+        "W-003": 6714666610
+      },
+      "verified_blockers": {
+        "W-002": 6714666293,
+        "W-003": 6714666610
+      }
+    },
+    "W-005": {
+      "title": "Qualify browser state across logout, revocation, and ambiguous replies",
+      "body": "1bce6c7415f93b8e14505431fae5a02ab7331ed7ef912a24ea29d1f8ae541d29",
+      "milestone": 23,
+      "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-004": 6714666883
+      },
+      "verified_blockers": {
+        "W-004": 6714666883
+      }
+    },
+    "W-006": {
+      "title": "Gate the selected ZITADEL account screens on Kratos capabilities",
+      "body": "18b219b38250fb467d8a15e680817832ec8a28ea3b209c61d7ba74f15a62d33a",
+      "milestone": 23,
+      "milestone_title": "ZITADEL \u00b7 01 Hosted login and account experience",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "Medium",
+        "Uncertainty": "High",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-002": 6714666293,
+        "W-004": 6714666883
+      },
+      "verified_blockers": {
+        "W-002": 6714666293,
+        "W-004": 6714666883
+      }
+    },
+    "W-007": {
+      "title": "Compose the ZITADEL Console runtime with MaPi authorities",
+      "body": "fd6020d77c7513d4bb10c7decf555504508bb74264fabfd0149bbacbbb38854a",
+      "milestone": 24,
+      "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-003": 6714666610,
+        "W-005": 6714667128
+      },
+      "verified_blockers": {
+        "W-003": 6714666610,
+        "W-005": 6714667128
+      }
+    },
+    "W-008": {
+      "title": "Qualify scoped Console user lists and detail screens",
+      "body": "25dae2316047ce43bb30a44fa5c75d3a8bd98da940fd89e688f5cd63bbc4b8a5",
+      "milestone": 24,
+      "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-006": 6714667435,
+        "W-007": 6714667767
+      },
+      "verified_blockers": {
+        "W-006": 6714667435,
+        "W-007": 6714667767
+      }
+    },
+    "W-010": {
+      "title": "Decide the initial Talos API-key experience in the ZITADEL Console",
+      "body": "65cfba176b998311cabad3c603a8d1b772ed30c72b4632b1e7e2f5c9d2cb7a90",
+      "milestone": 24,
+      "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
+      "metadata": {
+        "type": "Task",
+        "label:question": true,
+        "Priority": "Low",
+        "Uncertainty": "High",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-007": 6714667767
+      },
+      "verified_blockers": {
+        "W-007": 6714667767
+      }
+    },
+    "W-009": {
+      "title": "Qualify ZITADEL Console delegated-admin journeys",
+      "body": "e88c7d72b1bda6eeb049bf8d9340ce518c6e1278971c9b06418684a7a4affa13",
+      "milestone": 24,
+      "milestone_title": "ZITADEL \u00b7 02 Hosted Console and scoped administration",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-007": 6714667767,
+        "W-008": 6714668059
+      },
+      "verified_blockers": {
+        "W-007": 6714667767,
+        "W-008": 6714668059
+      }
+    },
+    "W-011": {
+      "title": "Qualify one exact ZITADEL frontend release candidate",
+      "body": "27fb85b4f5ea6f3d11b636737a3d812be6eac6495436bb0078a04b972f180bc2",
+      "milestone": 25,
+      "milestone_title": "ZITADEL \u00b7 03 Frontend release and handoff",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-005": 6714667128,
+        "W-006": 6714667435,
+        "W-008": 6714668059,
+        "W-009": 6714668692
+      },
+      "verified_blockers": {
+        "W-005": 6714667128,
+        "W-006": 6714667435,
+        "W-008": 6714668059,
+        "W-009": 6714668692
+      }
+    },
+    "W-012": {
+      "title": "Rehearse ZITADEL frontend rollback and hand off release evidence",
+      "body": "110f172e245004fef6912e4c45d57ee53bb51b6dd607226070146d9f606d6b8a",
+      "milestone": 25,
+      "milestone_title": "ZITADEL \u00b7 03 Frontend release and handoff",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-011": 6714669050
+      },
+      "verified_blockers": {
+        "W-011": 6714669050
+      }
+    }
+  },
+  "milestones": {
+    "ZITADEL \u00b7 00 Evidence and frontend contract": 22,
+    "ZITADEL \u00b7 01 Hosted login and account experience": 23,
+    "ZITADEL \u00b7 02 Hosted Console and scoped administration": 24,
+    "ZITADEL \u00b7 03 Frontend release and handoff": 25
+  }
+}

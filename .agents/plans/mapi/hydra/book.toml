@@ -1,0 +1,7 @@
+[book]
+title = "MaPi · Hydra conversion"
+language = "en"
+src = "."
+
+[build]
+create-missing = false

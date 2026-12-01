@@ -1,0 +1,110 @@
+{
+  "schema_version": 2,
+  "slug": "mapi-hydra",
+  "repository": "aRustyDev/mapi",
+  "issues": [
+    {
+      "id": "W-001",
+      "title": "Gate Hydra release evidence on exact artifact identity",
+      "body": "## Scope\n\nAdd a repeatable CI check that compares the Hydra source/edition, MaPi patch digest, Go and Binaryen toolchain, compatibility date, final Wasm digest, engine and ingress manifests and full upload size against the candidate evidence. Distinguish a replacement artifact from a reproduction of the previously deployed build. Existing integration and operational qualification remain on their issues.\n\n## Acceptance evidence\n\n- A matching synthetic candidate report passes. Changing only the patch digest, full graph size or engine/ingress version causes an explicit, deterministic verification failure. A replacement starts a new evidence set. Keep runtime identifiers that expose account context out of public artifacts.\n- **Reject a mismatched build**\n  - **Fixture** Known report and engine/ingress manifest from a synthetic candidate.\n  - **Action** Change a single digest, tool version or deployment identity while keeping the report fixed.\n  - **Expected result** CI blocks promotion for the mismatched field and accepts the matching control.\n\n## Coordination\n\nExisting MaPi issue gates and implementation owners [#132](https://github.com/aRustyDev/MaPi/issues/132) · [#163](https://github.com/aRustyDev/MaPi/issues/163) · [#164](https://github.com/aRustyDev/MaPi/issues/164).\n\nPhase plans under `.agents/plans/mapi/hydra/`.\n\n- [`phase/01-prototype/f-001-authorization-and-consent.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/01-prototype/f-001-authorization-and-consent.md)\n- [`phase/01-prototype/f-002-code-and-refresh.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/01-prototype/f-002-code-and-refresh.md)\n- [`phase/01-prototype/f-004-logout-and-revocation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/01-prototype/f-004-logout-and-revocation.md)\n- [`phase/01-prototype/c-001-workers-runtime-and-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/01-prototype/c-001-workers-runtime-and-provenance.md)\n- [`phase/01-prototype/c-002-private-binding-and-session-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/01-prototype/c-002-private-binding-and-session-authority.md)\n- [`phase/01-prototype/c-003-token-release-fencing.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/01-prototype/c-003-token-release-fencing.md)",
+      "milestone": "Hydra · Phase 1 · Private issuer integration",
+      "phase_plans": [
+        "phase/01-prototype/f-001-authorization-and-consent.md",
+        "phase/01-prototype/f-002-code-and-refresh.md",
+        "phase/01-prototype/f-004-logout-and-revocation.md",
+        "phase/01-prototype/c-001-workers-runtime-and-provenance.md",
+        "phase/01-prototype/c-002-private-binding-and-session-authority.md",
+        "phase/01-prototype/c-003-token-release-fencing.md"
+      ],
+      "blocked_by": [],
+      "type": "Feature",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-002",
+      "title": "Make Hydra issuer compatibility a versioned release contract",
+      "body": "## Scope\n\nPersist the selected public endpoint/method and grant matrix, approved discovery claims, explicit exclusions and observable response contracts as versioned test fixtures. Wire the current hosted RP, race and recovery evidence into a reusable release check. #133 and #134 retain ownership of qualification runs and the profile decision.\n\n## Acceptance evidence\n\n- The release check catches synthetic route, discovery, scope, status and conformance-claim drift. Each requirement names an exact evidence case, candidate identity and owning implementation issue. Missing evidence blocks the affected claim.\n- **Canonical and compatibility paths**\n  - **Fixture** Two synthetic issuers and one approved RP with redirect following disabled.\n  - **Action** Call authorize, token and JWKS by their exposed canonical and retained alias paths, then try trailing-slash, wrong-method and wrong-project variants.\n  - **Expected result** Canonical and intentionally kept aliases reach the same handler at the right issuer. Rejected variants follow the frozen error policy and never redirect to another project.\n- **Match discovery to hosted behavior**\n  - **Fixture** The agreed profile, two independent issuer origins and their hosted route manifests.\n  - **Action** Fetch both discovery documents and exercise every advertised endpoint, grant and auth method using the exact release candidate.\n  - **Expected result** Issuer, endpoints, features and signatures agree with the selected project and manifest. An unmounted or unqualified endpoint is absent from advertised capabilities.\n- **Bind the login and consent challenges**\n  - **Fixture** Use two projects with equivalent IDs, distinct sessions and redirect registrations.\n  - **Action** Complete login and consent with the correct session, then vary project, challenge, CSRF, duplicate form values and redirect registration.\n  - **Expected result** Only the bound session can grant the requested allowed scopes and produce the code. Invalid inputs leave the target grant absent and cannot redirect to an unregistered callback.\n- **Private Admin boundary**\n  - **Fixture** A public client and an authorized service-binding caller with disposable challenges.\n  - **Action** Send matching challenge operations through public ingress and then through the private allowlist.\n  - **Expected result** Public and wrong-method calls produce no administrative effect. The allowed binding can read and accept only its project-scoped challenge.\n- **Code exchange and lost reply**\n  - **Fixture** A confidential RP with a registered redirect, state, nonce and S256 verifier.\n  - **Action** Exchange the fresh code, discard the result, replay the code, then test a fresh code with wrong verifier, redirect or client.\n  - **Expected result** First success validates the negotiated issuer and nonce. Replays and invalid or unbound inputs are token-free and create no second successful release.\n- **One strict rotation with ambiguous response**\n  - **Fixture** Disable refresh grace in the qualification profile. Keep an adjacent grant for the same subject and client.\n  - **Action** Race two uses of one refresh token and discard the winner's response in a separate schedule. Reconcile and try the consumed token again.\n  - **Expected result** The winning attempt alone can release credentials. Reuse follows the frozen token-chain policy, original attempts settle without a duplicate mint, and the adjacent grant remains usable.\n- **Revoke between commit and release**\n  - **Fixture** Hold a committed mint with a receipt, plus another grant for the same subject and client.\n  - **Action** Close the bound fence, resume the held mint and restart the responsible Worker or object during cleanup.\n  - **Expected result** The losing response is token-free invalid_grant. Cleanup converges by grant after settlement and the other grant still rotates.\n- **Issuer authority outage**\n  - **Fixture** A valid grant and a controllably unavailable Nextgen session authority.\n  - **Action** Try new code release, refresh and a live protected request, then restore authority and rerun on a fresh session.\n  - **Expected result** While unavailable, no token or protected data is returned. Restored access uses current scope and cannot resurrect a revoked session.\n- **Nextgen logout and OAuth revocation profile**\n  - **Fixture** Open grants in two projects with one RP session and valid CSRF.\n  - **Action** Exercise Nextgen form and SDK logout, duplicate logout, approved RP-initiated logout and OAuth revocation if included, then call refresh and a live protected path.\n  - **Expected result** Valid sign-out closes the bound grant and stops new access. Bad CSRF has no effect. Optional endpoints either pass their frozen contract or remain excluded. Offline validators follow their declared expiry limit.\n- **Validate current and foreign bearer claims**\n  - **Fixture** Two projects with the same synthetic client and subject IDs and distinct keys and data.\n  - **Action** Inspect the approved access-token format and call each advertised userinfo method with valid, foreign, revoked and wrong-scope credentials.\n  - **Expected result** Only an admitted own-project request receives the approved scope-limited claims. If userinfo is outside the approved profile it remains unavailable and absent from discovery.\n- **Verify old and new signing keys**\n  - **Fixture** Two independently keyed projects and an RP cache with known bounds.\n  - **Action** Take a token under the old key, rotate, refresh JWKS, verify both generations during overlap and then recheck after retirement.\n  - **Expected result** The JWKS contains only public material for the active project. Tokens and verification outcomes follow the approved key and expiry window.\n- **Reject excluded capabilities**\n  - **Fixture** A candidate advertising the selected confidential code and refresh profile.\n  - **Action** Send device, client-credentials and password grants, unsupported method variants, and calls targeting private introspection and staging controls.\n  - **Expected result** Excluded operations do not mint, inspect or mutate issuer state. They are absent from metadata and report the frozen target-specific error.\n\n## Coordination\n\nExisting MaPi issue gates and implementation owners [#133](https://github.com/aRustyDev/MaPi/issues/133) · [#134](https://github.com/aRustyDev/MaPi/issues/134) · [#163](https://github.com/aRustyDev/MaPi/issues/163).\n\nPhase plans under `.agents/plans/mapi/hydra/`.\n\n- [`phase/02-mvp/f-001-authorization-and-consent.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/f-001-authorization-and-consent.md)\n- [`phase/02-mvp/f-002-code-and-refresh.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/f-002-code-and-refresh.md)\n- [`phase/02-mvp/f-003-issuer-keys-and-discovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/f-003-issuer-keys-and-discovery.md)\n- [`phase/02-mvp/f-004-logout-and-revocation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/f-004-logout-and-revocation.md)\n- [`phase/02-mvp/f-005-project-client-boundaries.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/f-005-project-client-boundaries.md)\n- [`phase/02-mvp/c-001-workers-runtime-and-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/c-001-workers-runtime-and-provenance.md)\n- [`phase/02-mvp/c-002-private-binding-and-session-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/c-002-private-binding-and-session-authority.md)\n- [`phase/02-mvp/c-003-token-release-fencing.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/c-003-token-release-fencing.md)\n- [`phase/02-mvp/c-004-issuer-verification.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/02-mvp/c-004-issuer-verification.md)",
+      "milestone": "Hydra · Phase 2 · Hosted bearer issuer qualification",
+      "phase_plans": [
+        "phase/02-mvp/f-001-authorization-and-consent.md",
+        "phase/02-mvp/f-002-code-and-refresh.md",
+        "phase/02-mvp/f-003-issuer-keys-and-discovery.md",
+        "phase/02-mvp/f-004-logout-and-revocation.md",
+        "phase/02-mvp/f-005-project-client-boundaries.md",
+        "phase/02-mvp/c-001-workers-runtime-and-provenance.md",
+        "phase/02-mvp/c-002-private-binding-and-session-authority.md",
+        "phase/02-mvp/c-003-token-release-fencing.md",
+        "phase/02-mvp/c-004-issuer-verification.md"
+      ],
+      "blocked_by": [
+        "W-001"
+      ],
+      "type": "Feature",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-003",
+      "title": "Gate Hydra emergency signing-key retirement with verifier evidence",
+      "body": "## Scope\n\nQualify a Hydra-specific emergency incident procedure across its signer, published JWKS and enrolled verifiers. Separate planned key overlap from emergency retirement. Agree the online enforcement and offline exposure window per enrolled RP. #134 keeps ordinary OIDC rollover qualification and legacy #45 remains historical.\n\n## Acceptance evidence\n\n- On a disposable two-project issuer, demonstrate a deliberate key hold and replacement. New tokens use the approved key. Enrolled online verifiers reject the retired key within the declared budget, and an isolated offline verifier demonstrates and records its maximum cache/token exposure. The second project remains usable.\n- **Hold and replace a retired signer**\n  - **Fixture** Two projects with synthetic signing keys plus enrolled online and isolated offline verifiers.\n  - **Action** Exercise the incident hold, key replacement, JWKS refresh and verifier recheck under cached and uncached conditions.\n  - **Expected result** New releases use the approved replacement key. Online paths reject the retired key within the declared bound, the other project remains healthy, and offline residual exposure is measured.\n\n## Coordination\n\nExisting MaPi issue gates and implementation owners [#134](https://github.com/aRustyDev/MaPi/issues/134) · [#135](https://github.com/aRustyDev/MaPi/issues/135) · [#164](https://github.com/aRustyDev/MaPi/issues/164).\n\nPhase plans under `.agents/plans/mapi/hydra/`.\n\n- [`phase/03-production/f-003-issuer-keys-and-discovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/f-003-issuer-keys-and-discovery.md)\n- [`phase/03-production/c-004-issuer-verification.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/c-004-issuer-verification.md)",
+      "milestone": "Hydra · Phase 3 · Recovery and issuer release handoff",
+      "phase_plans": [
+        "phase/03-production/f-003-issuer-keys-and-discovery.md",
+        "phase/03-production/c-004-issuer-verification.md"
+      ],
+      "blocked_by": [
+        "W-002"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-004",
+      "title": "Publish the Hydra-only production promotion and rollback handoff",
+      "body": "## Scope\n\nCreate a versioned Hydra component release packet for the later MaPi app roadmap. Record the precise candidate and RP cohort, issuer and writer authority transitions, applicable recovery objectives and receipt classes, staging rollback proof, actionable health thresholds, unresolved-risk dispositions, owners and the separate promotion authorization gate. Link existing test results rather than repeating those executions.\n\n## Acceptance evidence\n\n- A review packet names one issuance authority at each step, rejects mixed evidence and unavailable or stale authorities, and identifies the conditions for holding, rolling back, or seeking authorization for promotion. The component readiness signal can be consumed by assembled release issue #189. The issue delivers the handoff and decision record.\n- **Hold on missing post-backup revoke evidence**\n  - **Fixture** Reviewed isolated restore report with an older backup, a later verified sign-out or revocation receipt, a sibling grant and a complete recovery trace.\n  - **Action** Run the promotion check on the complete report and then remove the independent receipt or substitute an older replay checkpoint.\n  - **Expected result** The review accepts only verified retained revocation and peer isolation within the approved RPO/RTO. Missing or mismatched evidence keeps promotion and reopen blocked.\n- **Reject stale promotion and rollback proofs**\n  - **Fixture** A staged cutover rehearsal with existing issuer URL, old access and refresh tokens, one new grant and a rollback target.\n  - **Action** Compare version, writer generation, routing, key and outcome evidence before and after both transitions. Try a packet that omits an outstanding credential or writer disposition.\n  - **Expected result** Only a complete packet preserves one writer, permitted credential behavior and explicit promotion authorization. An omitted or unresolved disposition fails the gate.\n\n## Coordination\n\nExisting MaPi issue gates and implementation owners [#128](https://github.com/aRustyDev/MaPi/issues/128) · [#135](https://github.com/aRustyDev/MaPi/issues/135) · [#161](https://github.com/aRustyDev/MaPi/issues/161) · [#162](https://github.com/aRustyDev/MaPi/issues/162) · [#164](https://github.com/aRustyDev/MaPi/issues/164) · [#165](https://github.com/aRustyDev/MaPi/issues/165) · [#167](https://github.com/aRustyDev/MaPi/issues/167) · [#168](https://github.com/aRustyDev/MaPi/issues/168) · [#170](https://github.com/aRustyDev/MaPi/issues/170) · [#189](https://github.com/aRustyDev/MaPi/issues/189).\n\nPhase plans under `.agents/plans/mapi/hydra/`.\n\n- [`phase/03-production/f-003-issuer-keys-and-discovery.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/f-003-issuer-keys-and-discovery.md)\n- [`phase/03-production/f-004-logout-and-revocation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/f-004-logout-and-revocation.md)\n- [`phase/03-production/f-005-project-client-boundaries.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/f-005-project-client-boundaries.md)\n- [`phase/03-production/c-001-workers-runtime-and-provenance.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/c-001-workers-runtime-and-provenance.md)\n- [`phase/03-production/c-004-issuer-verification.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/c-004-issuer-verification.md)\n- [`phase/03-production/c-005-recovery-authorities-and-handoff.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/mapi/hydra/phase/03-production/c-005-recovery-authorities-and-handoff.md)",
+      "milestone": "Hydra · Phase 3 · Recovery and issuer release handoff",
+      "phase_plans": [
+        "phase/03-production/f-003-issuer-keys-and-discovery.md",
+        "phase/03-production/f-004-logout-and-revocation.md",
+        "phase/03-production/f-005-project-client-boundaries.md",
+        "phase/03-production/c-001-workers-runtime-and-provenance.md",
+        "phase/03-production/c-004-issuer-verification.md",
+        "phase/03-production/c-005-recovery-authorities-and-handoff.md"
+      ],
+      "blocked_by": [
+        "W-001",
+        "W-002",
+        "W-003"
+      ],
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "Medium"
+      }
+    }
+  ]
+}

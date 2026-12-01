@@ -1,0 +1,176 @@
+{
+  "repository": "github.com/arustydev/mapi",
+  "slug": "mapi-talos",
+  "issues": {
+    "W-001": 194,
+    "W-002": 195,
+    "W-003": 196,
+    "W-004": 197,
+    "W-005": 198,
+    "W-006": 199,
+    "W-007": 200,
+    "W-008": 201
+  },
+  "managed": {
+    "W-001": {
+      "title": "Freeze Talos candidate provenance and the pinned client contract",
+      "body": "fcc88bacea2bfd483026af65731fe0fb53e41e2011425075728829a272ef711a",
+      "milestone": 10,
+      "milestone_title": "Talos \u00b7 PoC",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "Medium"
+      },
+      "blockers": {},
+      "verified_blockers": {}
+    },
+    "W-002": {
+      "title": "Prove safe Talos issuance and rotation after ambiguous replies",
+      "body": "231dd59c8d58aa5513f5471103c691655b3f8e374ef2be05a33bf59d842ecdcf",
+      "milestone": 11,
+      "milestone_title": "Talos \u00b7 Prototype",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-001": 6714651454
+      },
+      "verified_blockers": {
+        "W-001": 6714651454
+      }
+    },
+    "W-003": {
+      "title": "Verify Talos tenant-scoped list and detail contracts",
+      "body": "99803b5b7044d941e61a7f10ecf603d131b215ff205b019d05d02cc3047256d2",
+      "milestone": 11,
+      "milestone_title": "Talos \u00b7 Prototype",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-001": 6714651454
+      },
+      "verified_blockers": {
+        "W-001": 6714651454
+      }
+    },
+    "W-004": {
+      "title": "Prove Talos expiry and last-used maintenance stay outside authorization",
+      "body": "0fd8fd1517b56fa2240c912380e02afb3a634840cc91c0d7664a7e4d49f5353a",
+      "milestone": 11,
+      "milestone_title": "Talos \u00b7 Prototype",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-002": 6714651827,
+        "W-003": 6714652094
+      },
+      "verified_blockers": {
+        "W-002": 6714651827,
+        "W-003": 6714652094
+      }
+    },
+    "W-005": {
+      "title": "Verify the Talos machine-ingress and Admin credential boundary",
+      "body": "65426f477dcf4069a20f67f13aba413e5555f93dbc60b0f2d3011c72404091b5",
+      "milestone": 12,
+      "milestone_title": "Talos \u00b7 MVP",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-002": 6714651827,
+        "W-003": 6714652094,
+        "W-004": 6714652429
+      },
+      "verified_blockers": {
+        "W-002": 6714651827,
+        "W-003": 6714652094,
+        "W-004": 6714652429
+      }
+    },
+    "W-006": {
+      "title": "Measure Talos revocation freshness, runtime, and redaction under load",
+      "body": "ef80d514b4cfedccc15a2a3b4a2740381d222893c034a9411ed402c673df444b",
+      "milestone": 12,
+      "milestone_title": "Talos \u00b7 MVP",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-005": 6714652755
+      },
+      "verified_blockers": {
+        "W-005": 6714652755
+      }
+    },
+    "W-007": {
+      "title": "Prove an acknowledged Talos revoke survives primary loss",
+      "body": "e0df28a640b5a4d37b407aa060392a4a2634596c47754ca4438dd563d9226f0c",
+      "milestone": 13,
+      "milestone_title": "Talos \u00b7 Production",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-006": 6714653058
+      },
+      "verified_blockers": {
+        "W-006": 6714653058
+      }
+    },
+    "W-008": {
+      "title": "Rehearse Talos authority handoff and publish its release gate",
+      "body": "eee1172f3df81447d97e9222af32a5b74eeadaf7e5bf7e418c0a39a704acebac",
+      "milestone": 13,
+      "milestone_title": "Talos \u00b7 Production",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-007": 6714653324
+      },
+      "verified_blockers": {
+        "W-007": 6714653324
+      }
+    }
+  },
+  "milestones": {
+    "Talos \u00b7 PoC": 10,
+    "Talos \u00b7 Prototype": 11,
+    "Talos \u00b7 MVP": 12,
+    "Talos \u00b7 Production": 13
+  }
+}

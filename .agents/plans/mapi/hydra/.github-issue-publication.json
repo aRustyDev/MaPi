@@ -1,0 +1,93 @@
+{
+  "repository": "github.com/arustydev/mapi",
+  "slug": "mapi-hydra",
+  "issues": {
+    "W-001": 190,
+    "W-002": 191,
+    "W-003": 192,
+    "W-004": 193
+  },
+  "managed": {
+    "W-001": {
+      "title": "Gate Hydra release evidence on exact artifact identity",
+      "body": "88e06f6441b324a1867256f3976b002d5dd3e1233fcbd52026781bed146148df",
+      "milestone": 7,
+      "milestone_title": "Hydra \u00b7 Phase 1 \u00b7 Private issuer integration",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {},
+      "verified_blockers": {}
+    },
+    "W-002": {
+      "title": "Make Hydra issuer compatibility a versioned release contract",
+      "body": "2302d5aba6353cde4f665725fdf2d5756b0bb9e97c667502618ccce2fcdf435e",
+      "milestone": 8,
+      "milestone_title": "Hydra \u00b7 Phase 2 \u00b7 Hosted bearer issuer qualification",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-001": 6714639571
+      },
+      "verified_blockers": {
+        "W-001": 6714639571
+      }
+    },
+    "W-003": {
+      "title": "Gate Hydra emergency signing-key retirement with verifier evidence",
+      "body": "b01b2fb8313dc8ae5be2493f6c9e12dfb423dad611ffd14142d455264862b78e",
+      "milestone": 9,
+      "milestone_title": "Hydra \u00b7 Phase 3 \u00b7 Recovery and issuer release handoff",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-002": 6714639838
+      },
+      "verified_blockers": {
+        "W-002": 6714639838
+      }
+    },
+    "W-004": {
+      "title": "Publish the Hydra-only production promotion and rollback handoff",
+      "body": "044399bff9dc4cad972f4ad50750b07697e3085851c6ab181a70d844586e4d04",
+      "milestone": 9,
+      "milestone_title": "Hydra \u00b7 Phase 3 \u00b7 Recovery and issuer release handoff",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-001": 6714639571,
+        "W-002": 6714639838,
+        "W-003": 6714640146
+      },
+      "verified_blockers": {
+        "W-001": 6714639571,
+        "W-002": 6714639838,
+        "W-003": 6714640146
+      }
+    }
+  },
+  "milestones": {
+    "Hydra \u00b7 Phase 1 \u00b7 Private issuer integration": 7,
+    "Hydra \u00b7 Phase 2 \u00b7 Hosted bearer issuer qualification": 8,
+    "Hydra \u00b7 Phase 3 \u00b7 Recovery and issuer release handoff": 9
+  }
+}

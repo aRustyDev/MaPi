@@ -1,0 +1,109 @@
+{
+  "repository": "github.com/arustydev/mapi",
+  "slug": "mapi",
+  "issues": {
+    "W-001": 185,
+    "W-004": 186,
+    "W-002": 187,
+    "W-003": 188,
+    "W-005": 189
+  },
+  "managed": {
+    "W-001": {
+      "title": "Freeze the Ory-backed MaPi release matrix and ZITADEL compatibility contract",
+      "body": "fc4ea8a6498a28ddce5981d01fda76a5da43ea421cb294c853ae14f02910c221",
+      "milestone": 6,
+      "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
+      "blockers": {},
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "verified_blockers": {}
+    },
+    "W-004": {
+      "title": "Review distribution and upstream maintenance for the MaPi release",
+      "body": "a7932650c449778e46f43f7761cada062536d468761aa2b06a551d73a1c8e50a",
+      "milestone": 6,
+      "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
+      "blockers": {},
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "verified_blockers": {}
+    },
+    "W-002": {
+      "title": "Qualify sustained multi-project operations for the assembled MaPi release",
+      "body": "e3defc519672cfcd0a680bff6a9e6de307529bb5130c688010f2f3f970dfa24a",
+      "milestone": 6,
+      "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
+      "blockers": {
+        "W-001": 6710370582
+      },
+      "metadata": {
+        "type": "Task",
+        "label:question": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "verified_blockers": {
+        "W-001": 6710370582
+      }
+    },
+    "W-003": {
+      "title": "Rehearse cross-store rollback and recovery for the assembled MaPi release",
+      "body": "797b9bb557757b3b9dc70a31acadca85dc005c5632acfaae0fa04ef941a108d5",
+      "milestone": 6,
+      "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
+      "blockers": {
+        "W-001": 6710370582
+      },
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "verified_blockers": {
+        "W-001": 6710370582
+      }
+    },
+    "W-005": {
+      "title": "Gate the staged rollout and operator handoff for the Ory-backed MaPi release",
+      "body": "69044812ae03e37db9cd787299012aa9480b1d1b372de555e8a8034a508bfd41",
+      "milestone": 6,
+      "milestone_title": "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack",
+      "blockers": {
+        "W-001": 6710370582,
+        "W-002": 6710371234,
+        "W-003": 6710371661,
+        "W-004": 6710370899
+      },
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      },
+      "verified_blockers": {
+        "W-001": 6710370582,
+        "W-002": 6710371234,
+        "W-003": 6710371661,
+        "W-004": 6710370899
+      }
+    }
+  },
+  "milestones": {
+    "Phase 4 \u00b7 Qualify and release the Ory-backed MaPi stack": 6
+  }
+}

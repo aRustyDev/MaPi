@@ -1,0 +1,264 @@
+{
+  "repository": "github.com/arustydev/mapi",
+  "slug": "mapi-kratos",
+  "issues": {
+    "W-001": 212,
+    "W-002": 213,
+    "W-003": 214,
+    "W-004": 216,
+    "W-005": 219,
+    "W-006": 221,
+    "W-008": 223,
+    "W-007": 225,
+    "W-009": 227,
+    "W-010": 229,
+    "W-011": 231,
+    "W-012": 232
+  },
+  "managed": {
+    "W-001": {
+      "title": "Record a Kratos version-differential contract fixture",
+      "body": "021f32ebfcc135fd43e4b89b896ab477b4418ff3095d6e098911e5b83cbaa4bd",
+      "milestone": 18,
+      "milestone_title": "Kratos PoC \u00b7 Prove the runtime and identity boundary",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {},
+      "verified_blockers": {}
+    },
+    "W-002": {
+      "title": "Qualify Kratos transaction and password-verifier seams",
+      "body": "40b81434ae00e91705e786c21f8a71a728460539aa544ca71b4d3f564b054d65",
+      "milestone": 18,
+      "milestone_title": "Kratos PoC \u00b7 Prove the runtime and identity boundary",
+      "metadata": {
+        "type": "Task",
+        "label:question": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-001": 6714665267
+      },
+      "verified_blockers": {
+        "W-001": 6714665267
+      }
+    },
+    "W-003": {
+      "title": "Define and verify the Kratos identity ownership and schema contract",
+      "body": "4dfad36e47d2217c8c0b2eac03957103445e82fdb64567731bc67dd5130aa27d",
+      "milestone": 19,
+      "milestone_title": "Kratos Prototype \u00b7 Integrate identity and sessions",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-001": 6714665267,
+        "W-002": 6714665554
+      },
+      "verified_blockers": {
+        "W-001": 6714665267,
+        "W-002": 6714665554
+      }
+    },
+    "W-004": {
+      "title": "Freeze the MaPi browser-to-Kratos flow contract",
+      "body": "f6b4f70db665e3a514c10f7a46f98305d02025644e2730eec0fd796505970294",
+      "milestone": 19,
+      "milestone_title": "Kratos Prototype \u00b7 Integrate identity and sessions",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-001": 6714665267,
+        "W-003": 6714665839
+      },
+      "verified_blockers": {
+        "W-001": 6714665267,
+        "W-003": 6714665839
+      }
+    },
+    "W-005": {
+      "title": "Verify fresh session reads and scoped session inventory at the Kratos boundary",
+      "body": "a7a6c1359d0721deee46504bc79c3021f48ad5f61885b8c3add86ee82ce55cdc",
+      "milestone": 19,
+      "milestone_title": "Kratos Prototype \u00b7 Integrate identity and sessions",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-003": 6714665839,
+        "W-004": 6714666260
+      },
+      "verified_blockers": {
+        "W-003": 6714665839,
+        "W-004": 6714666260
+      }
+    },
+    "W-006": {
+      "title": "Bind Kratos courier jobs to durable delivery state",
+      "body": "a75526639bde16eb28f0cbf8215ca423b08bcfd75a916a0d749191438fd955ef",
+      "milestone": 20,
+      "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "Medium",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-003": 6714665839,
+        "W-004": 6714666260
+      },
+      "verified_blockers": {
+        "W-003": 6714665839,
+        "W-004": 6714666260
+      }
+    },
+    "W-008": {
+      "title": "Implement scoped identity list and detail checks for Kratos operators",
+      "body": "5118feaf6f62332f3dbc131b66de669dda0152a22069bdc8a24c626551af9789",
+      "milestone": 20,
+      "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-003": 6714665839,
+        "W-005": 6714666629
+      },
+      "verified_blockers": {
+        "W-003": 6714665839,
+        "W-005": 6714666629
+      }
+    },
+    "W-007": {
+      "title": "Qualify one-time verification and account recovery behavior",
+      "body": "c5ec94806cbaa1437c17bf6cded762c2aaf113a24bec0828df8920923b62bab6",
+      "milestone": 20,
+      "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
+      "metadata": {
+        "type": "Feature",
+        "label:enhancement": true,
+        "Priority": "Medium",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-005": 6714666629,
+        "W-006": 6714666966
+      },
+      "verified_blockers": {
+        "W-005": 6714666629,
+        "W-006": 6714666966
+      }
+    },
+    "W-009": {
+      "title": "Measure the exact hosted Kratos candidate under a bounded identity workload",
+      "body": "6a35113333d7888da96ce2209e03147fe63eb4fad64f04d14564f5246f345b25",
+      "milestone": 20,
+      "milestone_title": "Kratos MVP \u00b7 Qualify the hosted identity pilot",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-005": 6714666629,
+        "W-008": 6714667251
+      },
+      "verified_blockers": {
+        "W-005": 6714666629,
+        "W-008": 6714667251
+      }
+    },
+    "W-010": {
+      "title": "Prove Kratos database failover preserves acknowledged security changes",
+      "body": "8e11eb44e44eb72d6a5cf6312e4d310b82a75578c03ccb326e415f8dad2c7245",
+      "milestone": 21,
+      "milestone_title": "Kratos Production \u00b7 Prove recovery and hand off",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-009": 6714667796
+      },
+      "verified_blockers": {
+        "W-009": 6714667796
+      }
+    },
+    "W-011": {
+      "title": "Rehearse identity import and one-writer cutover for a Kratos cohort",
+      "body": "29b09cec75903fa23ced334ea1c86607cbc1e340e701d46c349bb5366265796e",
+      "milestone": 21,
+      "milestone_title": "Kratos Production \u00b7 Prove recovery and hand off",
+      "metadata": {
+        "type": "Task",
+        "label:enhancement": true,
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      },
+      "blockers": {
+        "W-010": 6714668071
+      },
+      "verified_blockers": {
+        "W-010": 6714668071
+      }
+    },
+    "W-012": {
+      "title": "Hand off the verified Kratos candidate to the MaPi release roadmap",
+      "body": "a1690f4c4c6ae48efc2ac002e2fac847b09008ac691eda44a51573b81585d594",
+      "milestone": 21,
+      "milestone_title": "Kratos Production \u00b7 Prove recovery and hand off",
+      "metadata": {
+        "type": "Task",
+        "label:documentation": true,
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      },
+      "blockers": {
+        "W-011": 6714668375
+      },
+      "verified_blockers": {
+        "W-011": 6714668375
+      }
+    }
+  },
+  "milestones": {
+    "Kratos PoC \u00b7 Prove the runtime and identity boundary": 18,
+    "Kratos Prototype \u00b7 Integrate identity and sessions": 19,
+    "Kratos MVP \u00b7 Qualify the hosted identity pilot": 20,
+    "Kratos Production \u00b7 Prove recovery and hand off": 21
+  }
+}

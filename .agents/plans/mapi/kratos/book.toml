@@ -1,0 +1,7 @@
+[book]
+title = "MaPi Kratos Conversion"
+language = "en"
+src = "."
+
+[build]
+create-missing = false
