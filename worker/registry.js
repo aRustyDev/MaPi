@@ -302,7 +302,7 @@ export class ProjectRegistry extends DurableObject {
   legacyRelocationTextPreflightStatus(secret, projectId, moveId) {
     const checkpoint = this.#readRelocationTextPreflight(secret, projectId, moveId);
     if (!checkpoint || checkpoint.cursor.version === RELOCATION_TEXT_PREFLIGHT_VERSION) return null;
-    if (![1, 2, 3].includes(checkpoint.cursor.version) || !/^[0-9a-f]{32}$/.test(checkpoint.marker)) throw new Error('Invalid legacy TEXT preflight checkpoint');
+    if (![1, 2, 3, 4].includes(checkpoint.cursor.version) || !/^[0-9a-f]{32}$/.test(checkpoint.marker)) throw new Error('Invalid legacy TEXT preflight checkpoint');
     return { marker: checkpoint.marker, version: checkpoint.cursor.version, done: checkpoint.done, revision: checkpoint.revision };
   }
 
@@ -621,7 +621,7 @@ export class ProjectRegistry extends DurableObject {
     if (!route || move?.phase !== "moving" || move.move_id !== moveId || route.object_name !== move.source_object || route.generation !== move.generation) throw new Error("Stale relocation");
     const namespace = this.env.NEXTGEN_APPLICATION;
     const source = namespace.getByName(move.source_object), destination = namespace.getByName(move.destination_object);
-    const manifest = await source.relocationManifest(secret, projectId, moveId);
+    const manifest = await source.relocationManifest(secret, projectId, moveId, false);
     const tables = JSON.stringify(manifest.tables);
     const checkpoint = this.ctx.storage.transactionSync(() => {
       const current = this.relocationStatus(secret, projectId);
