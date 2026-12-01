@@ -1,5 +1,7 @@
 # Phase 1 progress: runtime and storage boundaries
 
+**2026-12-01 handoff:** The isolated move-authority journal has passed synthetic local and staging CAS and eviction checks. It is unmounted and does not yet verify evidence or provide independent nonrollback authority. Production writer fencing, frozen-owner recovery, storage redesign, near-limit end-to-end verification and the memory gate remain open. See [synthetic move authority](../../../docs/src/reports/synthetic-move-authority.md).
+
 **Status: blocked and incomplete; not ready for a real singleton cutover.** This is a snapshot of the implementation and evidence available on 2026-11-23. The [Phase 1 roadmap](roadmap.md) remains the source of the intended scope and exit gate. This commit captures work in progress, including unmounted experiments and unresolved tests; it is not an approval to deploy or migrate.
 
 The Phase 1 implementation started from MaPi `12555ef02d60d5ee76f328319dc988db75fc6833`, with Nextgen v0.7.0 at `b0b74cd4a198428ea9b82910c217259ffc62b65c`. The separate Phase 0 report at MaPi `d30e245` records a clean-build baseline, hosted fixture, compatible rollback and synthetic single-object point-in-time restore; it does not establish recovery safety for the newer fenced multi-project candidate. The original Woven singleton has not been moved.
