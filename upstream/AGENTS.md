@@ -1,0 +1,5 @@
+# Nextgen overlay instructions
+
+- Start searches in the tracked `upstream/overlay/` tree, [`audit-tracing.patch`](audit-tracing.patch), and the owning build script under `scripts/`. The checked-in `mapi_*_wasip1.go` files under `overlay/apps/api/internal/api/generated/` are MaPi overlay inputs. Include them when tracing route mounts or adapter behavior.
+- Read the owning build script before opening its local Nextgen checkout. The [core build](../scripts/build.sh) checks out the pinned revision in `.mapi/nextgen/`, copies the overlay, applies the patch, and rewrites selected files for the WASM build. To inspect unmodified upstream behavior, read the relevant file at the pinned commit with `git show` in that checkout. Inspect the working copy when diagnosing what a build actually compiles.
+- Make durable changes in `upstream/overlay/`, `upstream/audit-tracing.patch`, or the owning build script. Treat files in the local Nextgen checkout as build material. Rebuild the affected variant and use its matching local harness from [`package.json`](../package.json) to verify the result.
