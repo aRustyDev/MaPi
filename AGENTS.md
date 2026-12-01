@@ -8,6 +8,16 @@ Paths in this file are relative to the repository root. Follow these conventions
 2. Find the relevant plan, skill, chapter, report, or recipe using the paths below. Read the matching file or section and follow links needed for the task. Start with `README.md` for the repo's current entry points or setup commands.
 3. If the task expands into another subtree or changes the operation being run, load the instructions and references for that scope before continuing.
 
+## Sources of truth
+
+- To establish current MaPi behavior, follow the caller to the entry point, effective config, implementation, and relevant tests at the revision under review. Read plans for intended work, runbooks for operating steps, and reports for observations at their recorded revision and environment. If those sources disagree, verify the behavior through the current code path and a targeted check.
+- For a Nextgen parity claim, read the upstream implementation and relevant contract at the commit pinned by the owning build script. Use [`scripts/build.sh`](scripts/build.sh) for the core Worker build. Compare that behavior with MaPi's adapter and the tests that exercise the same operation. Use the [parity inventory](docs/parity-inventory.md) to find coverage and cite the pinned commit and relevant test when recording a parity result.
+
+## Environment scope
+
+- Before running a Worker test, experiment, or operational command, trace the recipe or harness to its actual target, such as local workerd, hosted staging, or recovery. Read the selected Wrangler config and environment, check URL or environment-variable overrides, and identify the fixture, local persistence path, or hosted storage namespace the command will use. For recovery, read the [current recovery instructions](README.md#recovery-and-rollback) before using a rehearsal report as reference.
+- Record the tested revision, target, and data scope with validation results. Include the config path and selected environment when Wrangler is involved. Use variable names and sanitized fixture identifiers in logs, reports, and shared context. Keep credential values and private data out of those records.
+
 ## `AGENTS.md` files
 
 - Put a new nested `AGENTS.md` in the smallest directory that contains all the work its instructions govern. Add one when that subtree has standing rules worth loading before work, such as local build and test commands, generated-file boundaries, or invariants. Link to the relevant docs or skill for details and let parent instructions supply the shared rules.
