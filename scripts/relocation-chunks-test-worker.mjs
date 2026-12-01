@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { initializeProjectFence, assertProjectWritable, freezeProject, activateProject, retireProject, initializeRouteGeneration, registerRouteGeneration, readRouteGeneration, beginRelocation, commitRelocation, projectFenceStatus } from '../worker/relocation.js';
-import { beginChunkExport, exportChunk, beginChunkImport, importChunk, chunkExportStatus, chunkImportStatus, MAX_ROW_VALUE_BYTES } from '../worker/relocation-chunks.js';
+import { beginChunkExport, exportChunk, beginChunkImport, importChunk, chunkExportStatus, chunkImportStatus } from '../worker/relocation-chunks.js';
 import { execute } from '../worker/sql.js';
 import { initializeOwnerFence } from '../worker/owner-fence.js';
 const tables = ['users', 'sessions', 'events'];
@@ -20,7 +20,7 @@ export class ChunkProject extends DurableObject {
  casePlan() { return this.s.sql.exec("EXPLAIN QUERY PLAN SELECT id FROM case_keys WHERE (id COLLATE BINARY) > (?) ORDER BY id COLLATE BINARY LIMIT 1", "K-0001").toArray().map(row => row.detail); }
  seedMany(id) { this.s.transactionSync(() => { assertProjectWritable(this.s, id, 1); for (let i = 0; i < 130; i++) this.s.sql.exec('INSERT INTO users VALUES (?, ?, ?)', `key-${String(i).padStart(4, '0')}`, i, new Uint8Array([i % 256]).buffer); }); }
  oversized(id) { this.s.transactionSync(() => { assertProjectWritable(this.s, id, 1); const data = new Uint8Array(300_000); for (let i = 0; i < data.length; i++) data[i] = i % 251; this.s.sql.exec("INSERT INTO users VALUES ('large', 9223372036854775807, ?)", data.buffer); }); }
- beyondRowLimit(id) { this.s.transactionSync(() => { assertProjectWritable(this.s, id, 1); this.s.sql.exec("INSERT INTO users VALUES ('large', 0, ?)", new Uint8Array(8_385_000).buffer); }); }
+ seedNearRowLimit(id) { this.s.transactionSync(() => { assertProjectWritable(this.s, id, 1); this.s.sql.exec("INSERT INTO users VALUES ('large', 0, ?)", new Uint8Array(8_385_000).buffer); }); }
  seedWideText(id) { this.s.transactionSync(() => { assertProjectWritable(this.s, id, 1); this.s.sql.exec("INSERT INTO wide_text VALUES ('wide', ?)", '\uFEFF' + 'é😀\n'.repeat(45_000)); }); }
  seedWireRows(id, value, includeSmall) { this.s.transactionSync(() => { assertProjectWritable(this.s, id, 1); if (includeSmall) this.s.sql.exec("INSERT INTO wide_text VALUES ('a', 'small')"); this.s.sql.exec("INSERT INTO wide_text VALUES ('wide', ?)", value); }); }
  seedRelocationText(id, invalid) {
@@ -621,17 +621,14 @@ export default { async fetch(request, env) {
    const copied = await wireTarget.readWideText();
    check(typeof value === 'string' ? copied === value : copied instanceof ArrayBuffer && new Uint8Array(copied).length === 140_000 && new Uint8Array(copied).every(byte => byte === 42), 'wire fixture changed during transfer');
   }
-  const tooLarge = env.PROJECT.getByName(`too-large-${n}`);
-  await tooLarge.init('too-large', `too-large-${n}`); await tooLarge.beyondRowLimit('too-large'); await tooLarge.freeze('too-large', 1, 'too-large-move');
-  await tooLarge.beginExport('too-large', 1, 'too-large-move', ['users']);
-  if (MAX_ROW_VALUE_BYTES < 8_385_013) {
-   await rejects(() => tooLarge.chunk('too-large', 1, 'too-large-move', 0, false), 'row beyond configured limit accepted');
-   check((await tooLarge.exportStatus('too-large')).next_chunk === 0, 'rejected row advanced export checkpoint');
-  } else {
-   const formerlyOversized = await tooLarge.chunk('too-large', 1, 'too-large-move', 0, false);
-   check(JSON.parse(formerlyOversized.content).stream?.types.some(type => type.kind === 'blob' && type.length === 8_385_000), 'platform-valid row did not enter streamed export');
-   check((await tooLarge.exportStatus('too-large')).next_chunk === 1, 'streamed row did not advance export checkpoint');
-  }
+  const nearLimit = env.PROJECT.getByName(`near-limit-${n}`);
+  await nearLimit.init('near-limit', `near-limit-${n}`);
+  await nearLimit.seedNearRowLimit('near-limit');
+  await nearLimit.freeze('near-limit', 1, 'near-limit-move');
+  await nearLimit.beginExport('near-limit', 1, 'near-limit-move', ['users']);
+  const streamed = await nearLimit.chunk('near-limit', 1, 'near-limit-move', 0, false);
+  check(JSON.parse(streamed.content).stream?.types.some(type => type.kind === 'blob' && type.length === 8_385_000), 'platform-valid row did not enter streamed export');
+  check((await nearLimit.exportStatus('near-limit')).next_chunk === 1, 'streamed row did not advance export checkpoint');
   const badSource = env.PROJECT.getByName(`bad-source-${n}`), badTarget = env.PROJECT.getByName(`bad-target-${n}`); await badSource.init('bad', `bad-source-${n}`); await badSource.seed('bad'); await badSource.freeze('bad', 1, 'bad-move');
   const reverse = ['events', 'sessions', 'users']; await badSource.beginExport('bad', 1, 'bad-move', reverse); await badTarget.beginImport('bad', 1, 'bad-move', `bad-target-${n}`, reverse);
   const invalidOrder = await badSource.chunk('bad', 1, 'bad-move', 0, false); await rejects(() => badTarget.receive('bad', invalidOrder, 0), 'foreign-key dependency violation accepted');

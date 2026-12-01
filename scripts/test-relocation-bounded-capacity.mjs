@@ -21,10 +21,10 @@ function syntheticDigest(bytes) {
   for (let offset = 0; offset < bytes.length; offset += 65536) pieces.push(createHash('sha256').update(bytes.subarray(offset, offset + 65536)).digest());
   return createHash('sha256').update(Buffer.concat(pieces)).digest('hex');
 }
-const expectedBlob = Buffer.alloc(8_380_000);
+const expectedBlob = Buffer.alloc(8_388_000);
 expectedBlob.set([0, 128, 255]);
 const expectedBlobDigest = syntheticDigest(expectedBlob);
-const expectedText = Buffer.from('z' + '😀'.repeat(2094998) + 'xyzab');
+const expectedText = Buffer.from('z' + '😀'.repeat(2096998) + 'xyzab');
 const expectedTextDigest = syntheticDigest(Buffer.concat([Buffer.from('"'), expectedText, Buffer.from('"')]));
 const expectedHandlerDigest = createHash('sha256').update(expectedText).digest('hex');
 const mf = new Miniflare(convertV4MiniflareOptions({
@@ -56,7 +56,7 @@ try {
       assert.equal(value.legacyActiveRecovered, true, 'Active older checkpoints must restart safely');
       assert.equal(value.longKeyRejected, true, 'Oversized primary key must be rejected before freeze');
       assert.equal(value.nonfiniteRejected, true, 'Non-finite REAL must be rejected before freeze');
-      console.log(`Synthetic bounded-JS capacity transfer, pre-freeze rejection and legacy checks passed: ${value.seeded} rows, 8,300,000-byte TEXT, ${value.pages} preflight calls.`);
+      console.log(`Synthetic bounded-JS capacity transfer, pre-freeze rejection and legacy checks passed: ${value.seeded} rows, 8,300,000-byte TEXT and 8,388,000-byte TEXT/BLOB, ${value.pages} preflight calls.`);
       break;
     }
     assert.ok(i < 20000, 'Capacity proof exceeded its request budget');
