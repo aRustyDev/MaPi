@@ -142,6 +142,8 @@ export default {
     if (state?.stage === 'history' && !state.syntheticSourceAfter) {
       state.syntheticSourceAfter = await env.NEXTGEN_APPLICATION.getByName(state.objectName).syntheticStorageStats(state.projectId);
       state.syntheticDestinationAfter = await env.NEXTGEN_APPLICATION.getByName(state.destination).syntheticStorageStats(state.projectId);
+      await evictAndVerify(env.NEXTGEN_APPLICATION, state.destination);
+      state.destinationEvictedBeforeReconciliation = true;
       await registry.saveProofState(state);
     }
     if (state?.stage === 'import' && state.destination) {
@@ -161,6 +163,7 @@ export default {
       }
     }
     result.storage = { sourceBefore: state?.syntheticSourceBefore ?? null, sourceAfter: state?.syntheticSourceAfter ?? null, destinationAfter: state?.syntheticDestinationAfter ?? null };
+    result.destinationEvictedBeforeReconciliation = state?.destinationEvictedBeforeReconciliation === true;
     result.syntheticEvictions = state?.syntheticEvictions ?? 0;
     result.blobDigest = state?.before?.blob_digest ?? null;
     result.nearTextDigest = state?.before?.near_text_digest ?? null;

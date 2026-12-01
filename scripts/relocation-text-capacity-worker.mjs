@@ -165,6 +165,7 @@ export default {
     const secret = env.MAPI_RELOCATION_CONTROL_TOKEN;
     let state = await registry.proofState();
     const stage = state?.stage ?? 'provision';
+    let reconciliation;
     try {
       if (!state) {
         const run = crypto.randomUUID();
@@ -263,19 +264,25 @@ export default {
             await target.importRelocationChunk(secret, projectId, moveId, checkpoint.next_chunk);
           } else {
             await target.restoreRelocationMetadata(secret, projectId, moveId);
-            const after = await target.snapshot(projectId, userId, state.nearUserId);
-            check(JSON.stringify(after) === JSON.stringify(state.before), 'Synthetic destination data changed');
             state.stage = 'history';
           }
         } else if (stage === 'history') {
           if ((await registry.verifyRelocationHistory(secret, projectId, moveId)).done) state.stage = 'reconcile';
         } else if (stage === 'reconcile') {
-          if ((await registry.reconcileRelocation(secret, projectId, moveId)).done) state.stage = 'archive-gate';
+          const page = await registry.reconcileRelocation(secret, projectId, moveId);
+          if (page.evidence) {
+            const { table, count, cursor } = page.evidence;
+            reconciliation = { table, count, offset: Array.isArray(cursor) ? null : cursor?.offset ?? null };
+          }
+          if (page.done) state.stage = 'archive-gate';
         } else if (stage === 'archive-gate') {
           let blocked = false;
           try { await registry.commitRelocation(secret, projectId, moveId); }
           catch (error) { if (!String(error).includes('independent archive proof is not configured')) throw error; blocked = true; }
           check(blocked && (await registry.resolve(origin)).state === 'moving', 'Archive gate did not preserve the staged route');
+          const target = env.NEXTGEN_APPLICATION.getByName(state.destination);
+          const after = await target.snapshot(projectId, userId, state.nearUserId);
+          check(JSON.stringify(after) === JSON.stringify(state.before), 'Synthetic destination data changed');
           state.stage = 'oversize-provision';
         } else if (stage === 'oversize-provision') {
           const run = crypto.randomUUID();
@@ -418,7 +425,7 @@ export default {
         } else if (stage !== 'complete') throw Error('Unknown synthetic capacity stage');
       }
       await registry.saveProofState(state);
-      return Response.json({ stage: state.stage, done: state.stage === 'complete', seeded: state.seeded, pages: state.pages, largePages: state.largePages, sourceWasmBeforeFreeze: state.sourceWasmBeforeFreeze ?? 0, sourceRuntimeReleased: state.sourceRuntimeReleased === true, oversizedRejected: state.oversizedRejected === true, legacyRejected: state.legacyRejected === true, frozenLegacyRejected: state.frozenLegacyRejected === true, legacyActiveRecovered: state.legacyActiveRecovered === true, longKeyRejected: state.longKeyRejected === true, nonfiniteRejected: state.nonfiniteRejected === true });
+      return Response.json({ stage: state.stage, reconciliation, done: state.stage === 'complete', seeded: state.seeded, pages: state.pages, largePages: state.largePages, sourceWasmBeforeFreeze: state.sourceWasmBeforeFreeze ?? 0, sourceRuntimeReleased: state.sourceRuntimeReleased === true, oversizedRejected: state.oversizedRejected === true, legacyRejected: state.legacyRejected === true, frozenLegacyRejected: state.frozenLegacyRejected === true, legacyActiveRecovered: state.legacyActiveRecovered === true, longKeyRejected: state.longKeyRejected === true, nonfiniteRejected: state.nonfiniteRejected === true });
     } catch (error) {
       console.error('Synthetic capacity proof failed', stage, error?.message);
       return Response.json({ done: false, stage }, { status: 500 });

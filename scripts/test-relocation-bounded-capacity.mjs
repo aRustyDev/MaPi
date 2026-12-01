@@ -47,6 +47,7 @@ try {
       assert.equal(value.importedHandler?.status, 200, 'Imported synthetic user must be readable through the Go handler');
       assert.equal(value.importedHandler.bytes, expectedText.length);
       assert.equal(value.importedHandler.digest, expectedHandlerDigest);
+      assert.equal(value.destinationEvictedBeforeReconciliation, true, 'Destination must restart before reconciliation');
       assert.equal(value.syntheticEvictions, 3, 'Source and destination must resume three times during the large stream');
       assert.ok(value.largePages >= 2);
       assert.equal(value.oversizedRejected, true, 'Oversized row must be rejected before freeze');

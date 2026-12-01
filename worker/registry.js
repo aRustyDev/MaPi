@@ -621,7 +621,7 @@ export class ProjectRegistry extends DurableObject {
     if (!route || move?.phase !== "moving" || move.move_id !== moveId || route.object_name !== move.source_object || route.generation !== move.generation) throw new Error("Stale relocation");
     const namespace = this.env.NEXTGEN_APPLICATION;
     const source = namespace.getByName(move.source_object), destination = namespace.getByName(move.destination_object);
-    const manifest = await source.relocationManifest(secret, projectId, moveId);
+    const manifest = await source.relocationManifest(secret, projectId, moveId, false);
     const tables = JSON.stringify(manifest.tables);
     const checkpoint = this.ctx.storage.transactionSync(() => {
       const current = this.relocationStatus(secret, projectId);

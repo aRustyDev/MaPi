@@ -513,7 +513,7 @@ export class NextgenApplication extends DurableObject {
     return source ?? destination ?? null;
   }
 
-  async relocationManifest(secret, projectId, moveId) {
+  async relocationManifest(secret, projectId, moveId, includeSchema = true) {
     this.#assertRecoveryObjectEpoch();
     if (this.env.MAPI_RELOCATION_ENABLED !== "1" || !this.env.MAPI_RELOCATION_CONTROL_TOKEN ||
         !sameKey(secret, this.env.MAPI_RELOCATION_CONTROL_TOKEN)) throw new Error("Relocation control denied");
@@ -535,6 +535,10 @@ export class NextgenApplication extends DurableObject {
       return inspectRelocationSource(this.ctx.storage, sourceRoute, moveId, { textGuard: true });
     });
     this.#relocationManifestCache = manifest;
+    if (includeSchema === false) {
+      const { version, projectId, origin, objectName, generation, moveId, tables } = manifest;
+      return { version, projectId, origin, objectName, generation, moveId, tables };
+    }
     return manifest;
   }
 
@@ -549,21 +553,25 @@ export class NextgenApplication extends DurableObject {
     const destinationId = namespace.idFromName(move.destination_object).toString();
     const objectId = this.ctx.id.toString();
     if (objectId !== sourceId && objectId !== destinationId) throw new Error("Owner object identity mismatch");
-    const manifest = objectId === sourceId
-      ? await this.relocationManifest(secret, projectId, moveId)
-      : await namespace.getByName(move.source_object).relocationManifest(secret, projectId, moveId);
-    const checkpoint = objectId === sourceId ? chunkExportStatus(this.ctx.storage, projectId) : chunkImportStatus(this.ctx.storage, projectId);
+    const isSource = objectId === sourceId;
+    // The source still rechecks its seal on every page. The destination only
+    // needs the full schema on the first page of this move after a restart.
+    const validateDestination = !isSource && this.#relocationValidatedDestination !== moveId;
+    const manifest = isSource
+      ? await this.relocationManifest(secret, projectId, moveId, false)
+      : await namespace.getByName(move.source_object).relocationManifest(secret, projectId, moveId, validateDestination);
+    const checkpoint = isSource ? chunkExportStatus(this.ctx.storage, projectId) : chunkImportStatus(this.ctx.storage, projectId);
     if (checkpoint?.move_id !== moveId || !checkpoint.done) throw new Error("Relocation transfer is incomplete");
     assertRelocationTextGuard(checkpoint);
-    if (objectId === destinationId) {
+    if (!isSource) {
       const destination = this.relocationAttestation(secret, projectId);
       if (destination?.state !== "staged" || destination.move_id !== moveId || destination.generation !== move.generation + 1 || destination.object_name !== move.destination_object) throw new Error("Destination is not staged for this move");
-      if (this.#relocationValidatedDestination !== moveId) {
+      if (validateDestination) {
         inspectRelocationDestination(this.ctx.storage, manifest);
         this.#relocationValidatedDestination = moveId;
       }
     }
-    return digestRelocationPage(this.ctx.storage, manifest, objectId === sourceId ? "source" : "destination", table, cursor);
+    return digestRelocationPage(this.ctx.storage, manifest, isSource ? "source" : "destination", table, cursor);
   }
 
   async #relocationDestination(secret, projectId, moveId) {
