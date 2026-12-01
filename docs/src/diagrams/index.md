@@ -2,9 +2,9 @@
 
 ## Worker architecture and deployment
 
-- [Workers and WebAssembly deployment](mapi-workers-wasm/deployment.html)
-- [Worker call map](mapi-workers-wasm/worker-calls.html)
-- [Worker seams and binding contracts](mapi-workers-wasm/worker-seams.html)
+- [Workers and WebAssembly deployment](worker-architecture/deployment.html)
+- [Worker call map](worker-architecture/worker-calls.html)
+- [Worker seams and binding contracts](worker-architecture/worker-seams.html)
 
 ## Tenant isolation and issuer transition
 
@@ -13,21 +13,21 @@
 
 ## OIDC and session lifecycle
 
-- [OIDC login overview](mapi-workers-wasm/oidc-login.html)
-- [OIDC login by Worker binding](mapi-workers-wasm/worker-seams-oidc-login.html)
-- [Token refresh](mapi-workers-wasm/token-refresh.html)
-- [Browser and relying-party logout](mapi-workers-wasm/oidc-logout.html)
-- [OAuth token revocation](mapi-workers-wasm/oauth-token-revocation.html)
-- [Kratos session revocation](mapi-workers-wasm/kratos-session-revocation.html)
-- [Token refresh racing with session revocation](mapi-workers-wasm/refresh-revocation-race.html)
-- [Token refresh racing with logout by Worker binding](mapi-workers-wasm/worker-seams-refresh-logout.html)
+- [OIDC login overview](oidc-and-sessions/oidc-login.html)
+- [OIDC login by Worker binding](oidc-and-sessions/worker-seams-oidc-login.html)
+- [Token refresh](oidc-and-sessions/token-refresh.html)
+- [Browser and relying-party logout](oidc-and-sessions/oidc-logout.html)
+- [OAuth token revocation](oidc-and-sessions/oauth-token-revocation.html)
+- [Kratos session revocation](oidc-and-sessions/kratos-session-revocation.html)
+- [Token refresh racing with session revocation](oidc-and-sessions/refresh-revocation-race.html)
+- [Token refresh racing with logout by Worker binding](oidc-and-sessions/worker-seams-refresh-logout.html)
 
 ## API requests and integrations
 
-- [API-key request with optional Oathkeeper](mapi-workers-wasm/api-key-request.html)
-- [API-key request by Worker binding](mapi-workers-wasm/worker-seams-api-key-request.html)
-- [Admin API call](mapi-workers-wasm/admin-api.html)
-- [Inbound webhook](mapi-workers-wasm/inbound-webhook.html)
+- [API-key request with optional Oathkeeper](api-and-integrations/api-key-request.html)
+- [API-key request by Worker binding](api-and-integrations/worker-seams-api-key-request.html)
+- [Admin API call](api-and-integrations/admin-api.html)
+- [Inbound webhook](api-and-integrations/inbound-webhook.html)
 
 ## Project storage and recovery
 

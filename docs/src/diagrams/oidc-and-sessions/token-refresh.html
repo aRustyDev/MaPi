@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MaPi · Browser / RP-initiated logout</title>
+  <title>MaPi · Token refresh</title>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -113,74 +113,89 @@
 <main>
   <header>
     <p class="kicker">Request sequence · target deployment</p>
-    <h1 id="diagram-heading">Browser / RP-initiated logout</h1>
+    <h1 id="diagram-heading">Token refresh</h1>
     <nav class="page-nav" aria-label="MaPi deployment diagrams">
-      <a href="deployment.html">Deployment</a>
-      <a href="worker-calls.html">Worker calls</a>
+      <a href="../worker-architecture/deployment.html">Deployment</a>
+      <a href="../worker-architecture/worker-calls.html">Worker calls</a>
       <a href="oidc-login.html">OIDC login</a>
-      <a href="api-key-request.html">API keys</a>
-      <a href="admin-api.html">Admin API</a>
-      <a href="inbound-webhook.html">Webhooks</a>
-      <a href="token-refresh.html">Refresh</a>
+      <a href="../api-and-integrations/api-key-request.html">API keys</a>
+      <a href="../api-and-integrations/admin-api.html">Admin API</a>
+      <a href="../api-and-integrations/inbound-webhook.html">Webhooks</a>
+      <a href="token-refresh.html" aria-current="page">Refresh</a>
       <a href="refresh-revocation-race.html">Refresh race</a>
-      <a href="oidc-logout.html" aria-current="page">Logout</a>
+      <a href="oidc-logout.html">Logout</a>
       <a href="kratos-session-revocation.html">Session revocation</a>
       <a href="oauth-token-revocation.html">Token revocation</a>
     </nav>
   </header>
-    <figure class="request-figure" id="mapi-flow-logout">
+    <figure class="request-figure" id="mapi-flow-refresh">
       <p class="request-mode">IAP off and on · same path</p>
-      <div class="diagram-container" tabindex="0" aria-label="Browser / RP-initiated logout sequence">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 430" role="img" aria-labelledby="mapi-flow-logout-title mapi-flow-logout-desc">
-        <title id="mapi-flow-logout-title">Browser / RP-initiated logout</title>
-        <desc id="mapi-flow-logout-desc">Hydra validates the end-session request, MaPi coordinates closing the related Kratos session and scheduling grant cleanup, and Hydra completes OIDC logout through a registered return URI.</desc>
+      <div class="diagram-container" tabindex="0" aria-label="Token refresh sequence">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 632" role="img" aria-labelledby="mapi-flow-refresh-title mapi-flow-refresh-desc">
+        <title id="mapi-flow-refresh-title">Token refresh</title>
+        <desc id="mapi-flow-refresh-desc">For a user-bound grant, Hydra verifies the client and resolves the refresh token, MaPi checks the session binding and Kratos session, and Hydra either rotates the token set or rejects refresh.</desc>
         <defs>
-        <marker id="mapi-flow-logout-call" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
-        <marker id="mapi-flow-logout-ok" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#b24a21"/></marker>
-        <marker id="mapi-flow-logout-async" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L7 4L0 8" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
+        <marker id="mapi-flow-refresh-call" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#4f5d75"/></marker>
+        <marker id="mapi-flow-refresh-ok" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6Z" fill="#b24a21"/></marker>
+        <marker id="mapi-flow-refresh-async" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L7 4L0 8" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
         </defs>
-        <rect width="1280" height="430" fill="#f5f5f5"/>
-        <path class="seq-lifeline" d="M124 68V418"/>
-        <path class="seq-lifeline" d="M380 68V418"/>
-        <path class="seq-lifeline" d="M636 68V418"/>
-        <path class="seq-lifeline" d="M892 68V418"/>
-        <path class="seq-lifeline" d="M1148 68V418"/>
-        <rect class="seq-active" x="632" y="144" width="8" height="40" rx="1"/>
-        <rect class="seq-active" x="888" y="208" width="8" height="136" rx="1"/>
-        <rect class="seq-active" x="632" y="336" width="8" height="72" rx="1"/>
-        <path class="seq-arrow seq-call" d="M124 112H380" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="188.5" y="91" width="127.0" height="15" rx="0"/>
-        <text class="seq-message" x="252" y="102" text-anchor="middle">GET /oauth2/sessions/logout</text>
-        <path class="seq-arrow seq-call" d="M380 144H636" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="408.2" y="123" width="199.5" height="15" rx="0"/>
-        <text class="seq-message" x="508" y="134" text-anchor="middle">Verify hint and redirect policy</text>
-        <path class="seq-arrow seq-return" d="M636 176H124" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="417.3" y="155" width="181.4" height="15" rx="0"/>
-        <text class="seq-message" x="508" y="166" text-anchor="middle">Logout challenge via browser</text>
-        <path class="seq-arrow seq-call" d="M124 208H892" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="152.2" y="187" width="199.5" height="15" rx="0"/>
-        <text class="seq-message" x="252" y="198" text-anchor="middle">Confirm logout via MaPi ingress</text>
-        <path class="seq-arrow seq-call" d="M892 230H914Q920 230 920 236V244Q920 250 914 250H892" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="927" y="233" width="217" height="15" rx="0"/>
-        <text class="seq-message" x="932" y="244">Fence session; record cleanup</text>
-        <path class="seq-arrow seq-call" d="M892 272H1148" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="923.2" y="251" width="193.5" height="15" rx="0"/>
-        <text class="seq-message" x="1020" y="262" text-anchor="middle">Revoke matching Kratos session</text>
-        <path class="seq-arrow seq-return" d="M1148 304H892" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="965.6" y="283" width="108.8" height="15" rx="0"/>
-        <text class="seq-message" x="1020" y="294" text-anchor="middle">Session inactive</text>
-        <path class="seq-arrow seq-call" d="M892 336H636" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="670.3" y="315" width="187.4" height="15" rx="0"/>
-        <text class="seq-message" x="764" y="326" text-anchor="middle">Accept Hydra logout challenge</text>
-        <path class="seq-arrow seq-call" d="M636 358H658Q664 358 664 364V372Q664 378 658 378H636" marker-end="url(#mapi-flow-logout-call)"/>
-        <rect class="label-bg" x="671" y="361" width="133.0" height="15" rx="0"/>
-        <text class="seq-message" x="676" y="372">End Hydra OP session</text>
-        <path class="seq-arrow seq-ok" d="M636 400H124" marker-end="url(#mapi-flow-logout-ok)"/>
-        <rect class="label-bg" x="411.2" y="379" width="193.5" height="15" rx="0"/>
-        <text class="seq-message seq-message-ok" x="508" y="390" text-anchor="middle">Return via registered redirect</text>
+        <rect width="1280" height="632" fill="#f5f5f5"/>
+        <rect class="seq-fragment" x="96" y="324" width="568" height="292" rx="4"/>
+        <path class="seq-dispatch-divider" d="M101 488H659"/>
+        <path class="seq-lifeline" d="M124 68V620"/>
+        <path class="seq-lifeline" d="M380 68V620"/>
+        <path class="seq-lifeline" d="M636 68V620"/>
+        <path class="seq-lifeline" d="M892 68V620"/>
+        <path class="seq-lifeline" d="M1148 68V620"/>
+        <rect class="seq-active" x="632" y="144" width="8" height="168" rx="1"/>
+        <rect class="seq-active" x="888" y="208" width="8" height="104" rx="1"/>
+        <rect class="seq-active" x="632" y="400" width="8" height="40" rx="1"/>
+        <rect class="seq-active" x="632" y="560" width="8" height="8" rx="1"/>
+        <rect class="seq-tab" x="104" y="324" width="38" height="17" rx="2"/>
+        <text class="tag" x="113" y="336">ALT</text>
+        <rect class="label-bg" x="107" y="340" width="187.35000000000002" height="15" rx="0"/>
+        <text class="seq-guard" x="111" y="351">[Session active · fence open]</text>
+        <rect class="label-bg" x="107" y="503" width="230.4" height="15" rx="0"/>
+        <text class="seq-guard" x="111" y="514">[Session revoked, expired or fenced]</text>
+        <path class="seq-arrow seq-call" d="M124 112H380" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="164.3" y="91" width="175.3" height="15" rx="0"/>
+        <text class="seq-message" x="252" y="102" text-anchor="middle">POST /oauth2/token · refresh grant</text>
+        <path class="seq-arrow seq-call" d="M380 144H636" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="414.3" y="123" width="187.4" height="15" rx="0"/>
+        <text class="seq-message" x="508" y="134" text-anchor="middle">Forward client auth and token</text>
+        <path class="seq-arrow seq-call" d="M636 166H658Q664 166 664 172V180Q664 186 658 186H636" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="671" y="169" width="217" height="15" rx="0"/>
+        <text class="seq-message" x="676" y="180">Verify client; resolve stored grant</text>
+        <path class="seq-arrow seq-call" d="M636 208H892" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="670.3" y="187" width="187.4" height="15" rx="0"/>
+        <text class="seq-message" x="764" y="198" text-anchor="middle">Check bound session and fence</text>
+        <path class="seq-arrow seq-call" d="M892 240H1148" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="935.4" y="219" width="169.3" height="15" rx="0"/>
+        <text class="seq-message" x="1020" y="230" text-anchor="middle">Read current session state</text>
+        <path class="seq-arrow seq-return" d="M1148 272H892" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="935.4" y="251" width="169.3" height="15" rx="0"/>
+        <text class="seq-message" x="1020" y="262" text-anchor="middle">Active, revoked or expired</text>
+        <path class="seq-arrow seq-return" d="M892 304H636" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="670.3" y="283" width="187.4" height="15" rx="0"/>
+        <text class="seq-message" x="764" y="294" text-anchor="middle">Session gate allows or denies</text>
+        <path class="seq-arrow seq-call" d="M636 390H614Q608 390 608 396V404Q608 410 614 410H636" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="384" y="393" width="217" height="15" rx="0"/>
+        <text class="seq-message" x="389" y="404">Rotate and store in Hydra Postgres</text>
+        <path class="seq-arrow seq-return" d="M636 432H380" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="420.3" y="411" width="175.3" height="15" rx="0"/>
+        <text class="seq-message" x="508" y="422" text-anchor="middle">New access + refresh tokens</text>
+        <path class="seq-arrow seq-ok" d="M380 464H124" marker-end="url(#mapi-flow-refresh-ok)"/>
+        <rect class="label-bg" x="176.4" y="443" width="151.2" height="15" rx="0"/>
+        <text class="seq-message seq-message-ok" x="252" y="454" text-anchor="middle">200 · updated token set</text>
+        <path class="seq-arrow seq-return" d="M636 560H380" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="462.7" y="539" width="90.6" height="15" rx="0"/>
+        <text class="seq-message" x="508" y="550" text-anchor="middle">invalid_grant</text>
+        <path class="seq-arrow seq-return" d="M380 592H124" marker-end="url(#mapi-flow-refresh-call)"/>
+        <rect class="label-bg" x="194.6" y="571" width="114.8" height="15" rx="0"/>
+        <text class="seq-message" x="252" y="582" text-anchor="middle">400 · OAuth error</text>
         <rect class="box" x="20" y="16" width="208" height="52" rx="0"/>
-        <text class="name" x="124" y="38" text-anchor="middle">Browser / RP</text>
-        <text class="detail" x="124" y="56" text-anchor="middle">End-session request</text>
+        <text class="name" x="124" y="38" text-anchor="middle">OAuth client</text>
+        <text class="detail" x="124" y="56" text-anchor="middle">Relying party or token client</text>
         <rect class="box" x="276" y="16" width="208" height="52" rx="0"/>
         <text class="name" x="380" y="38" text-anchor="middle">MaPi ingress</text>
         <text class="detail" x="380" y="56" text-anchor="middle">Public Worker</text>
@@ -196,8 +211,8 @@
         </svg>
       </div>
       <figcaption>
-        <p>This target links OIDC logout to the matching Kratos session. MaPi validates the logout continuation, clears the appropriate browser session cookies through their owning endpoints, and leaves the relying party to clear its own local session.</p>
-        <p>The same durable cleanup path below handles the associated grants. Hydra can send back-channel logout notifications to registered RPs when configured in the deployed edition.</p>
+        <p>This is a target integration in the Hydra port. MaPi resolves the session through trusted grant metadata, checks the durable fence and the current Kratos status, and fails closed if the check is unavailable. A closed, revoked, or expired session yields invalid_grant for the user-bound grant.</p>
+        <p>Hydra must recheck the Durable Object fence before releasing a token response. The <a href="refresh-revocation-race.html">refresh race sequence</a> shows the ordering with revocation. Protected MaPi APIs still apply the live session check.</p>
       </figcaption>
     </figure>
 </main>
