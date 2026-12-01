@@ -189,8 +189,9 @@ export default {
           const snapshot = await owner.snapshot(projectId, userId, state.nearUserId);
           check(snapshot.count === ROWS + 2 && snapshot.bytes === (ROWS + 1) * VALUE_BYTES + LARGE_BYTES && snapshot.large_matches === 1 && snapshot.bounded_key_matches === 1 && snapshot.small_matches === ROWS + 1, 'Synthetic seed differs');
           state.before = snapshot;
-          const runtime = await owner.status(false, { projectId, origin, objectName, generation: 1 });
+          const runtime = await owner.status(true, { projectId, origin, objectName, generation: 1 });
           check(runtime.wasmMemoryBytes > 0 && runtime.reactorInitializations > 0, 'Synthetic source Go reactor is not initialized');
+          state.sourceRuntimeBoot = runtime.bootId;
           state.sourceRuntimeInitializations = runtime.reactorInitializations;
           state.sourceWasmBeforeFreeze = runtime.wasmMemoryBytes;
           const beforeStatus = await registry.relocationStatus(secret, projectId), beforeFence = await owner.fence();
@@ -217,7 +218,8 @@ export default {
             const fence = await owner.fence();
             check(fence.length === 1 && fence[0].state === 'frozen' && fence[0].move_id === moveId, 'Source fence differs');
             const runtime = await owner.status(false, { projectId, origin, objectName, generation: 1 });
-            check(runtime.wasmMemoryBytes === 0 && runtime.reactorInitializations === state.sourceRuntimeInitializations, 'Frozen source retained or restarted Go reactor');
+            const expectedInitializations = runtime.bootId === state.sourceRuntimeBoot ? state.sourceRuntimeInitializations : 0;
+            check(runtime.wasmMemoryBytes === 0 && runtime.reactorInitializations === expectedInitializations, 'Frozen source retained or restarted Go reactor');
             state.sourceRuntimeReleased = true;
             state.destination = move.destination_object;
             state.stage = 'manifest';
@@ -280,6 +282,8 @@ export default {
           try { await registry.commitRelocation(secret, projectId, moveId); }
           catch (error) { if (!String(error).includes('independent archive proof is not configured')) throw error; blocked = true; }
           check(blocked && (await registry.resolve(origin)).state === 'moving', 'Archive gate did not preserve the staged route');
+          state.stage = 'destination-snapshot';
+        } else if (stage === 'destination-snapshot') {
           const target = env.NEXTGEN_APPLICATION.getByName(state.destination);
           const after = await target.snapshot(projectId, userId, state.nearUserId);
           check(JSON.stringify(after) === JSON.stringify(state.before), 'Synthetic destination data changed');
