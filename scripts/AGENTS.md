@@ -1,0 +1,5 @@
+# Script and harness instructions
+
+- Read the [Worker rules](../worker/AGENTS.md) before editing or running a script that builds, launches, or calls a Worker. Also read the [upstream rules](../upstream/AGENTS.md) when the script builds the Go/WASM overlay, exercises the Worker-to-Go boundary, or compares behavior with pinned Nextgen.
+- Before running a harness, follow its recipe or [`package.json`](../package.json) entry through wrappers to the actual command and working directory. For Wrangler launches, verify the effective config and environment, entry point and Worker name, and whether the run uses local workerd or hosted resources. Use the harness's arguments and defaults, including overrides passed to a shared or generated config.
+- Check URL and environment overrides and confirm the data the harness will touch. For local runs, identify the fixture and persistence directory. For hosted runs, verify the final URL, intended deployment and account, and test project. For example, [`test:worker`](test-worker.mjs) starts local workerd by default and uses an existing endpoint when `MAPI_WORKER_URL` supplies a URL.
