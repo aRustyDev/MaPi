@@ -8,5 +8,7 @@
 - [Wrangler config inventory](reports/wrangler-config-inventory.md)
 - [Hydra Cloudflare service seams](diagrams/hydra-cloudflare/production/index.md)
 - [Hydra Cloudflare feasibility](reports/hydra-cloudflare-feasibility.md)
+- [Oathkeeper on Cloudflare Workers](reports/oathkeeper-cloudflare-feasibility.md)
+  - [Oathkeeper service seams](diagrams/oathkeeper-cloudflare/production/index.md)
 - [Ory Polis service seams](diagrams/polis-cloudflare/production/index.md)
 - [Ory Polis Cloudflare assessment](reports/polis-cloudflare-assessment.md)

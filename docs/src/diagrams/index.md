@@ -30,6 +30,11 @@
 - [Token refresh racing with session revocation](oidc-and-sessions/refresh-revocation-race.html)
 - [Token refresh racing with logout by Worker binding](oidc-and-sessions/worker-seams-refresh-logout.html)
 
+## Oathkeeper on Cloudflare Workers
+
+- [Deployment and policy boundaries](oathkeeper-cloudflare/production/index.md)
+- [Protected request and Decision API](oathkeeper-cloudflare/production/blueprint-decide-request.html)
+
 ## API requests and integrations
 
 - [API-key request with optional Oathkeeper](api-and-integrations/api-key-request.html)
