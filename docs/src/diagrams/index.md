@@ -1,5 +1,9 @@
 # MaPi diagram index
 
+## Ory Kratos on Cloudflare
+
+- [Service seams and architecture views](kratos-cloudflare/production/index.md)
+
 ## Keto authorization
 
 - [Keto Cloudflare service seams](keto-cloudflare/production/index.md)
@@ -16,6 +20,10 @@
 - [Workers and WebAssembly deployment](worker-architecture/deployment.html)
 - [Worker call map](worker-architecture/worker-calls.html)
 - [Worker seams and binding contracts](worker-architecture/worker-seams.html)
+
+## Hydra Cloudflare architecture
+
+- [Projected deployment and service seams](hydra-cloudflare/production/index.md)
 
 ## Tenant isolation and issuer transition
 
