@@ -1,5 +1,9 @@
 # MaPi diagram index
 
+## Ory Kratos on Cloudflare
+
+- [Service seams and architecture views](kratos-cloudflare/production/index.md)
+
 ## Worker architecture and deployment
 
 - [Workers and WebAssembly deployment](worker-architecture/deployment.html)
