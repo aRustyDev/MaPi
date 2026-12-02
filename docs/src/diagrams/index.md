@@ -33,3 +33,10 @@
 
 - [Project relocation and writer handoff](project-storage/mapi-project-relocation-state-machine.html)
 - [Point-in-time recovery swimlane](project-storage/mapi-point-in-time-recovery-swimlane.html)
+
+## Ory Polis federation and directory sync
+
+- [Polis service seams](polis-cloudflare/production/index.md)
+- [Projected production deployment](polis-cloudflare/production/deployment.html)
+- [Federated sign-in](polis-cloudflare/production/blueprint-federated-sign-in.html)
+- [SCIM and webhook delivery](polis-cloudflare/production/blueprint-scim-delivery.html)
