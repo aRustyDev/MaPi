@@ -10,7 +10,7 @@ Decide whether to enable Oathkeeper for selected protected routes.
 
 Build on the [pinned evidence](../../docs/assessment.md) and [source specification](../../docs/source-spec.md).
 
-Compare equivalent policy with and without the edge gate using the approved route scope.
+Compare equivalent policy with and without the edge gate using the approved route scope. The [Oathkeeper Workers assessment](../../../../../docs/src/reports/oathkeeper-cloudflare-feasibility.md) records the proposed boundaries and qualification steps.
 
 ## Acceptance evidence
 
