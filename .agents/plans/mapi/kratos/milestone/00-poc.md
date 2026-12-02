@@ -6,6 +6,8 @@
 
 Reproduce the observed stock fixture and qualify the candidate WASM ABI, PostgreSQL transactions and credential verifier boundaries.
 
+The [Cloudflare feasibility assessment](https://github.com/aRustyDev/mapi/blob/main/docs/src/reports/kratos-cloudflare-feasibility.md) records the source review and projected service seams. It identifies a scoped SQLite Durable Object as the native storage comparison for W-002 after the stock fixture and PostgreSQL transaction bridge are measured. Runtime qualification is pending. Use a stock Container as the control for the supported password profile.
+
 ## Exit gate
 
 Publish separate stock, local workerd and hosted observations. The feasible candidate must build within the MaPi package gate, pass transactional/cancellation checks, and provide the hosted evidence needed for #144. Record the #147 disposition before authorized hosted delivery.
