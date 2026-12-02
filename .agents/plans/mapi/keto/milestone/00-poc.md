@@ -10,6 +10,8 @@ Locate the active Keto candidate, freeze evidence that can be replayed, and run 
 
 The upstream source revision and supporting MaPi/Hydra artifacts are pinned. The implementation ref remains open in [W-001](../docs/github-issues.md#w-001). Start [W-002](../docs/github-issues.md#w-002) independently with the existing upstream pin. [Evidence ledger](../docs/assessment.md#implementation-evidence-and-remaining-work)
 
+The [Cloudflare-native feasibility report](../../../../../docs/src/reports/keto-cloudflare-feasibility.md) compares the current PostgreSQL plan with a Workers and SQLite Durable Object profile. The proposed prototype would use the pinned oracle to test whether a complete project graph, receipt and grant-audit boundary can fit in one object.
+
 ## Exit gate
 
 Record the implementation ref or an explicit evidence gap, edition, source, toolchain and Worker compatibility date. The oracle must run actual client calls for allow, deny, scoped tuple writes and an empty relationship list. Reuse the #149 feasibility report and link the #150 disposition or its current status.

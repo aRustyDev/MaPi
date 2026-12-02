@@ -1,5 +1,16 @@
 # MaPi diagram index
 
+## Keto authorization
+
+- [Keto Cloudflare service seams](keto-cloudflare/production/index.md)
+- [Keto projected deployment](keto-cloudflare/production/deployment.html)
+- [Keto containment](keto-cloudflare/production/boundaries.html)
+- [Keto block decomposition](keto-cloudflare/production/blocks.html)
+- [Keto permission check](keto-cloudflare/production/blueprint-check.html)
+- [Keto grant and revoke](keto-cloudflare/production/blueprint-grant.html)
+- [Keto administrator list](keto-cloudflare/production/blueprint-list.html)
+- [Keto restore and handoff](keto-cloudflare/production/blueprint-restore.html)
+
 ## Worker architecture and deployment
 
 - [Workers and WebAssembly deployment](worker-architecture/deployment.html)
