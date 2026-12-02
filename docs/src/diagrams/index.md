@@ -6,6 +6,10 @@
 - [Worker call map](worker-architecture/worker-calls.html)
 - [Worker seams and binding contracts](worker-architecture/worker-seams.html)
 
+## Hydra Cloudflare architecture
+
+- [Projected deployment and service seams](hydra-cloudflare/production/index.md)
+
 ## Tenant isolation and issuer transition
 
 - [Tenant routing and data ownership](tenant-isolation/mapi-tenant-routing-and-data-ownership.html)
