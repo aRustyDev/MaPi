@@ -4,3 +4,6 @@
 
 - [MaPi diagram index](diagrams/index.md)
 - [Wrangler config inventory](reports/wrangler-config-inventory.md)
+
+- [Hydra Cloudflare service seams](diagrams/hydra-cloudflare/production/index.md)
+- [Hydra Cloudflare feasibility](reports/hydra-cloudflare-feasibility.md)
