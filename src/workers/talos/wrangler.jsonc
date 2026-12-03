@@ -1,0 +1,14 @@
+{
+  "name": "mapi-talos",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TalosProject"] }],
+  "env": {
+    "staging": {
+      "name": "mapi-talos-staging",
+      "workers_dev": true,
+      "durable_objects": { "bindings": [{ "name": "PROJECTS", "class_name": "TalosProject" }] }
+    }
+  }
+}
