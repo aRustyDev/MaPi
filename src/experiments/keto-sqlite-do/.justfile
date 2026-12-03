@@ -12,3 +12,7 @@ verify-oracle: oracle
 
 verify: reactor
     node compare.mjs
+
+verify-contract: oracle
+    node test-native-contract.mjs
+    node --test ../../../worker/permission-adapter.test.js

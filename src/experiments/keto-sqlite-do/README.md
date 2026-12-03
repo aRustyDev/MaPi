@@ -28,3 +28,8 @@ selectors and fault-injection headers are local test interfaces.
 
 See the [evidence report](../../../docs/src/reports/keto-sqlite-do-poc.md) for
 the tested versions, results, and remaining qualification work.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-contract` for
+the native SQLite HTTP contract and the shared permission adapter tests. See
+the [MaPi permission adapter contract](../../../docs/src/reference/permission-adapter.md)
+for semantics and limitations.
