@@ -1,0 +1,21 @@
+# Talos Go/Wasm local proof of concept
+
+**Scope and environment** · December 2, 2026. Ory Talos OSS v26.2.0 at `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`. Go 1.26.9, Node 26.9.0, Wrangler 4.165.0, macOS arm64 and local workerd. The experiment builds its native oracle from an unmodified archive of the pinned source. The Worker build overlays a WASI entry point and the MaPi SQLite bridge onto a separate copy.
+
+**Result** · The generated Go SDK completed issue, verify, rotate and revoke against both targets. A separate HTTP harness compared the lifecycle statuses and checked the one-time secret and retry behavior. After an acknowledged revoke, all 16 immediately started Worker verifications returned `is_valid: false` and `VERIFICATION_ERROR_REVOKED`. The replaced predecessor denied. The test repeated the request ID in another project with the same HMAC material, verified cross-project denial and confirmed the second project remained valid. An injected failure between the rotation insert and revoke left the original key valid and the row count unchanged. The revoked key remained denied and the second project remained valid after restarting workerd with the same local state.
+
+The observed Wasm artifact was 64,761,360 bytes with SHA-256 `b036c27bb28a308e7a1c24d5de6832f62ccfabba54d6d0799a8916f035f30c66`. This describes the local build and is close to the current 64 MiB Worker size limit. A hosted build and deployment have not been evaluated. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+
+One successful full-recipe run printed an esbuild deadlock trace while shutting down Wrangler for the restart. The lifecycle and restart assertions still passed. A subsequent test-only run passed without that trace, so the shutdown noise remains intermittent.
+
+## Reproduce
+
+See the [experiment README](../../../src/experiments/talos-poc/README.md). The checked run used a local pinned checkout via `TALOS_SOURCE`, an isolated Go module and build cache, and loopback-only servers. Native migrations and Worker's schema are derived from the pinned archive. Data, request credentials and project tokens were synthetic and were not retained.
+
+## Boundaries and gaps
+
+- The four admin operations are local test surfaces. There is no production authentication, final resource admission, or recovery protocol.
+- The PoC disables last-used processing, licensed caching, telemetry exporters, list pagination, derived token verification and all non-selected routes. The upstream OSS nil network ID is isolated by routing each project to its own object.
+- The parity harness asserts the principal lifecycle fields, HTTP statuses and selected headers. It does not establish equality of every response field, all errors, race interleavings, old-key recovery, or full SDK compatibility.
+- The test proves revocation for direct verifications admitted after an observed response in one local workerd process. It does not prove a distributed final-admission fence, hosted throughput, regional latency, production failover, or replacement-primary recovery.
+- The Go/Wasm bridge handles the SQL statements and timestamp columns exercised here. Broader query, timestamp and schema compatibility require their own tests. The current artifact size leaves little room under the published platform limit.
