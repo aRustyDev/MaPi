@@ -1,11 +1,17 @@
 {
   "client": {
     "name": "Playwright Chromium",
-    "playwrightVersion": "1.65.1"
+    "playwrightVersion": "1.65.1",
+    "chromiumVersion": "159.0.8154.6",
+    "chromiumRevision": "1255"
   },
   "profile": {
     "strategy": "password",
-    "hasher": "argon2"
+    "hasher": "argon2",
+    "host": "darwin/arm64",
+    "containerPlatform": "linux/arm64",
+    "postgresImage": "postgres@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb",
+    "capturedFlowLifespan": "5s"
   },
   "stock": {
     "v1.3.1": {
