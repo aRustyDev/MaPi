@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
 const work = resolve('.mapi/talos-poc');
@@ -34,6 +34,50 @@ async function lifecycle(base, token) {
   const again = await post(base, `${issued}/${newId}:revoke`, {}, token);
   return { statuses: [first.status, replay.status, valid.status, rotated.status, old.status, warm.status, revoked.status, again.status], shapes: [Object.keys(first.body).sort(), Object.keys(replay.body).sort(), Object.keys(valid.body).sort(), Object.keys(rotated.body).sort(), Object.keys(old.body).sort(), Object.keys(again.body).sort()], revokedSecret: rotated.body.secret };
 }
+// Characterize the pinned implementation before introducing MaPi-specific replay rules.
+// Discarding an observed success models a committed response that the caller loses.
+async function ambiguousReplies(base, token) {
+  const payload = { name: 'ambiguous', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: randomUUID() };
+  const first = await post(base, issued, payload, token);
+  assert.equal(first.status, 201);
+  const keyId = first.body.issued_api_key.key_id;
+  assert.ok(first.body.secret);
+  const recovered = await post(base, issued, payload, token);
+  assert.equal(recovered.status, 201);
+  assert.equal(recovered.body.issued_api_key.key_id, keyId);
+  assert.equal(recovered.location, first.location);
+  assert.ok(!recovered.body.secret);
+  // Upstream currently returns the original receipt even when the request body changes.
+  // This is a measured compatibility gap, not the requested MaPi conflict rule.
+  const changed = await post(base, issued, { ...payload, name: 'different' }, token);
+  assert.equal(changed.status, 201);
+  assert.equal(changed.body.issued_api_key.key_id, keyId);
+  assert.ok(!changed.body.secret);
+  const warm = await post(base, verify, { credential: first.body.secret }, token);
+  assert.equal(warm.body.is_valid, true);
+  const countBefore = token ? await (await fetch(base + '/__test/key-count', { headers: { authorization: `Bearer ${token}` } })).json() : null;
+  const rotations = await Promise.all([post(base, `${issued}/${keyId}:rotate`, {}, token), post(base, `${issued}/${keyId}:rotate`, {}, token)]);
+  const successes = rotations.filter(r => r.status === 201);
+  assert.equal(successes.length, 1, JSON.stringify(rotations.map(r => r.status)));
+  const successor = successes[0];
+  assert.ok(successor.body.secret);
+  assert.equal((await post(base, verify, { credential: first.body.secret }, token)).body.is_valid, false);
+  assert.equal((await post(base, verify, { credential: successor.body.secret }, token)).body.is_valid, true);
+  // A retry after the successful response is discarded must not create a second successor.
+  const rotationRetry = await post(base, `${issued}/${keyId}:rotate`, {}, token);
+  assert.notEqual(rotationRetry.status, 201);
+  assert.ok(!rotationRetry.body.secret);
+  if (countBefore) {
+    const countAfter = await (await fetch(base + '/__test/key-count', { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.equal(countAfter.count, countBefore.count + 1);
+  }
+  const revoke = await post(base, `${issued}/${successor.body.issued_api_key.key_id}:revoke`, {}, token);
+  assert.equal(revoke.status, 204);
+  const revokeRetry = await post(base, `${issued}/${successor.body.issued_api_key.key_id}:revoke`, {}, token);
+  assert.equal(revokeRetry.status, 409);
+  assert.equal((await post(base, verify, { credential: successor.body.secret }, token)).body.is_valid, false);
+  return { rotationStatuses: rotations.map(r => r.status).sort(), rotationRetry: rotationRetry.status, revokeRetry: revokeRetry.status };
+}
 try {
   const configSource = await readFile(resolve(work, 'oracle/deployments/docker/config/config.oss.yaml'), 'utf8');
   const nativePorts = [await port(), await port()];
@@ -59,6 +103,9 @@ try {
   const native = await lifecycle(`http://127.0.0.1:${nativePorts[0]}`), candidate = await lifecycle(workerBase, tokenA);
   assert.deepEqual(candidate.statuses, native.statuses);
   assert.deepEqual(candidate.shapes, native.shapes);
+  const nativeAmbiguous = await ambiguousReplies(`http://127.0.0.1:${nativePorts[0]}`);
+  const workerAmbiguous = await ambiguousReplies(workerBase, tokenA);
+  assert.deepEqual(workerAmbiguous, nativeAmbiguous);
   const other = await post(workerBase, issued, { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId }, tokenB); assert.equal(other.status, 201);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
@@ -72,5 +119,5 @@ try {
   await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
   assert.equal((await post(workerBase, verify, { credential: candidate.revokedSecret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
-  console.log('Native and Worker lifecycle, revocation, isolation, rotation rollback, and restart passed.');
+  console.log('Native and Worker lifecycle, ambiguous replies, concurrent rotation, revocation, isolation, rollback, and restart passed.');
 } finally { for (const child of processes.reverse()) await stop(child); await rm(temp, { recursive: true, force: true }); }

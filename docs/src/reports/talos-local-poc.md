@@ -19,3 +19,9 @@ See `src/experiments/talos-poc/README.md` in the repository. The checked run use
 - The parity harness asserts the principal lifecycle fields, HTTP statuses and selected headers. It does not establish equality of every response field, all errors, race interleavings, old-key recovery, or full SDK compatibility.
 - The test proves revocation for direct verifications admitted after an observed response in one local workerd process. It does not prove a distributed final-admission fence, hosted throughput, regional latency, production failover, or replacement-primary recovery.
 - The Go/Wasm bridge handles the SQL statements and timestamp columns exercised here. Broader query, timestamp and schema compatibility require their own tests. The current artifact size leaves little room under the published platform limit.
+
+## Ambiguous reply characterization
+
+On December 3, 2026, the full local recipe passed on macOS arm64 with the pinned Talos revision, Go 1.26.9 and Node 26.14.0. The native server and Worker both returned the same redacted issuance receipt after a repeated request, including after changing the name. This is a compatibility observation and a gap against #195: MaPi requires a changed canonical body to conflict, and its authenticated principal ownership rule has not been implemented.
+
+For each target, the harness raced two rotations of a verified active key: exactly one request succeeded, the old key was denied and the successor verified. A later rotation retry failed without returning a secret; the Worker row count increased by exactly one. A successful revoke followed by a retry returned 409, and verification denied the successor. The harness discards a completed response to model a client losing a reply; it does not inject a transport failure after commit. It does not test concurrent requests across hosted instances, principal ownership, persisted redacted rotation receipts, or recovery lookup. These remain open for #195.
