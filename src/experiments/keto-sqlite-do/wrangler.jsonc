@@ -1,0 +1,8 @@
+{
+  "name": "mapi-keto-sqlite-do-experiment",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "GRAPH", "class_name": "KetoGraph" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KetoGraph"] }]
+}
