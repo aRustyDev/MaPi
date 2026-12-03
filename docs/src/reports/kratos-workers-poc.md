@@ -8,7 +8,7 @@ This report records the stock-control checkpoint for password login and live ses
 
 `just -f .justfile control` passed with a disposable PostgreSQL database, stock migrations and stock Kratos configured for Argon2. Synthetic credentials were generated per run. Browser checks covered a valid password, an invalid password, missing CSRF, expired login flow and logout. Two independent sessions returned 200 from WhoAmI. The admin session DELETE returned 204, the first subsequent WhoAmI for the revoked session returned 401, and the other session still returned 200. PostgreSQL readback confirmed the first session was inactive and the second active.
 
-An initial fixture with no explicit hasher setting generated bcrypt. The final fixture explicitly selects Argon2 and checks the encoded hash type. The five-second login flow lifetime supports the expiry test and differs from a typical deployment. The current harness checks selected outcomes rather than recording the complete normalized browser contract.
+An initial fixture with no explicit hasher setting generated bcrypt. The final fixture explicitly selects Argon2 and checks the encoded hash type. The December 2–3 runs used a five-second login flow lifetime. The checked-in reproducer uses 30 seconds and waits for the expiration returned by Kratos. The current harness checks selected outcomes rather than recording the complete normalized browser contract.
 
 ## Local Worker results
 
@@ -30,7 +30,7 @@ The SQLite Worker version was `e4ab9459-4343-4567-9ab5-59f0f6186e38`, the succes
 
 ## Package and remaining gates
 
-Wrangler 4.165.0 reported **65,249.97 KiB uncompressed upload** for each hosted Worker. This passes Cloudflare's 64 MiB upload limit and fails MaPi's 55 MiB package gate. Cloudflare reported **118 ms** startup for SQLite and **130 ms** for the successful PostgreSQL version, both below the 750 ms project gate. Whole-isolate peak memory, concurrency, capacity and real-world network failure behavior remain unmeasured. The five-second fixture login-flow lifetime is shorter than a typical deployment. [Cloudflare Worker size and startup limits](https://developers.cloudflare.com/workers/platform/limits/)
+Wrangler 4.165.0 reported **65,249.97 KiB uncompressed upload** for each hosted Worker. This passes Cloudflare's 64 MiB upload limit and fails MaPi's 55 MiB package gate. Cloudflare reported **118 ms** startup for SQLite and **130 ms** for the successful PostgreSQL version, both below the 750 ms project gate. Whole-isolate peak memory, concurrency, capacity and real-world network failure behavior remain unmeasured. [Cloudflare Worker size and startup limits](https://developers.cloudflare.com/workers/platform/limits/)
 
 ## December 3 packed-memory rerun
 
