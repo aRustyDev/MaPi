@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
-import { chmod, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -24,8 +24,14 @@ const revokeBase = workerMode ? `${base}/__admin` : admin;
 const password = randomBytes(24).toString('hex');
 const project = `kratos-poc-${randomBytes(6).toString('hex')}`;
 const fixtureDir = await mkdtemp(join(tmpdir(), 'kratos-worker-fixture-'));
-await chmod(fixtureDir, 0o777);
-const env = { ...process.env, FIXTURE_DATABASE_PASSWORD: randomBytes(18).toString('hex'), FIXTURE_COOKIE_SECRET: randomBytes(32).toString('hex'), FIXTURE_CIPHER_SECRET: randomBytes(16).toString('hex'), FIXTURE_SQLITE_DIR: fixtureDir };
+const sqliteDir = join(fixtureDir, 'sqlite');
+const tlsDir = join(fixtureDir, 'tls');
+await mkdir(sqliteDir);
+// Kratos runs as a non-root container user. Only the mounted child is writable;
+// the mkdtemp parent remains owner-only on the host.
+await chmod(sqliteDir, 0o777);
+await mkdir(tlsDir, { mode: 0o700 });
+const env = { ...process.env, FIXTURE_DATABASE_PASSWORD: randomBytes(18).toString('hex'), FIXTURE_COOKIE_SECRET: randomBytes(32).toString('hex'), FIXTURE_CIPHER_SECRET: randomBytes(16).toString('hex'), FIXTURE_SQLITE_DIR: sqliteDir, FIXTURE_TLS_DIR: tlsDir };
 env.FIXTURE_DSN = sqliteMode ? 'sqlite:///fixture/kratos.sqlite?_fk=true' : `postgres://kratos:${env.FIXTURE_DATABASE_PASSWORD}@postgres:5432/kratos?sslmode=disable`;
 const composeArgs = ['compose', '-p', project, '-f', 'compose.yml', ...(hostedPostgres ? ['-f', 'compose.tls.yml'] : [])];
 const compose = (...args) => execFileSync('docker', [...composeArgs, ...args], { env, stdio: 'inherit' });
@@ -80,7 +86,7 @@ async function waitForServer() {
 
 async function run() {
   if (hostedPostgres) {
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(fixtureDir, 'postgres.key'), '-out', join(fixtureDir, 'postgres.crt'), '-subj', '/CN=localhost', '-days', '1'], { stdio: 'ignore' });
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(tlsDir, 'postgres.key'), '-out', join(tlsDir, 'postgres.crt'), '-subj', '/CN=localhost', '-days', '1'], { stdio: 'ignore' });
   }
   compose('up', '-d', '--wait', 'postgres');
   execFileSync('docker', [...composeArgs, 'run', '--rm', '--no-deps', 'kratos', 'migrate', 'sql', '-c', '/etc/kratos/kratos.yml', '-e', '--yes'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
@@ -115,13 +121,13 @@ async function run() {
     ] }));
     await runtime.ready;
     if (sqliteMode) {
-      const fixture = execFileSync('python3', ['export-sqlite.py', join(fixtureDir, 'kratos.sqlite')], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+      const fixture = execFileSync('python3', ['export-sqlite.py', join(sqliteDir, 'kratos.sqlite')], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
       const init = await runtime.dispatchFetch(`${base}/__fixture/init`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: fixture });
       assert.equal(init.status, 204, 'initialize SQLite Durable Object from stock migration and fixture');
     }
   }
   if (hostedBase && sqliteMode) {
-    const fixture = execFileSync('python3', ['export-sqlite.py', join(fixtureDir, 'kratos.sqlite')], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    const fixture = execFileSync('python3', ['export-sqlite.py', join(sqliteDir, 'kratos.sqlite')], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
     const init = await fixtureFetch('/__fixture/init', { method: 'POST', headers: { 'content-type': 'application/json' }, body: fixture });
     assert.equal(init.status, 204, 'initialize hosted SQLite Durable Object');
   }
@@ -134,7 +140,7 @@ async function run() {
     });
     const runtimePassword = randomBytes(24).toString('hex');
     const grants = `CREATE ROLE kratos_runtime LOGIN PASSWORD '${runtimePassword}'; GRANT CONNECT ON DATABASE kratos TO kratos_runtime; GRANT USAGE ON SCHEMA public TO kratos_runtime; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO kratos_runtime; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO kratos_runtime;`;
-    execFileSync('docker', [...composeArgs, 'exec', '-T', 'postgres', 'psql', '-U', 'kratos', '-d', 'kratos', '-v', 'ON_ERROR_STOP=1', '-c', grants], { env, stdio: 'ignore' });
+    execFileSync('docker', [...composeArgs, 'exec', '-T', 'postgres', 'psql', '-U', 'kratos', '-d', 'kratos', '-v', 'ON_ERROR_STOP=1'], { env, input: grants, stdio: ['pipe', 'ignore', 'ignore'] });
     const { provisionPostgres } = await import('./hosted-postgres.mjs');
     await provisionPostgres({ fixtureDir: hostedPostgres, port, password: runtimePassword, secret: env.FIXTURE_COOKIE_SECRET });
   }

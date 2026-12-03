@@ -1,7 +1,7 @@
 services:
   postgres:
     volumes:
-      - ${FIXTURE_SQLITE_DIR:?required}:/fixture:ro
+      - ${FIXTURE_TLS_DIR:?required}:/fixture:ro
     entrypoint:
       - /bin/sh
       - -c
