@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 const base = process.env.TALOS_URL;
 const target = new URL(base || '');
-if (!((target.protocol === 'https:' && target.hostname === 'mapi-talos-staging.woven-4d9.workers.dev' && !target.port) || (target.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)))) throw Error('TALOS_URL must be the staging hostname or HTTP loopback');
+if (!(target.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname))) throw Error('TALOS_URL must use HTTP loopback');
 const secrets = JSON.parse(await readFile(process.env.TALOS_SECRETS_FILE || '.mapi/talos-staging-secrets.json', 'utf8'));
 const issue = '/v2alpha1/admin/issuedApiKeys', verify = '/v2alpha1/admin/apiKeys:verify';
 async function post(path, body, token) {
