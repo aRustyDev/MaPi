@@ -10,7 +10,7 @@ One successful full-recipe run printed an esbuild deadlock trace while shutting 
 
 ## Reproduce
 
-See the [experiment README](../../../src/experiments/talos-poc/README.md). The checked run used a local pinned checkout via `TALOS_SOURCE`, an isolated Go module and build cache, and loopback-only servers. Native migrations and Worker's schema are derived from the pinned archive. Data, request credentials and project tokens were synthetic and were not retained.
+See `src/experiments/talos-poc/README.md` in the repository. The checked run used a local pinned checkout via `TALOS_SOURCE`, an isolated Go module and build cache, and loopback-only servers. Native migrations and Worker's schema are derived from the pinned archive. Data, request credentials and project tokens were synthetic and were not retained.
 
 ## Boundaries and gaps
 

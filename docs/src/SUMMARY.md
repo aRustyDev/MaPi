@@ -18,3 +18,4 @@
   - [Oathkeeper service seams](diagrams/oathkeeper-cloudflare/production/index.md)
 - [Ory Polis service seams](diagrams/polis-cloudflare/production/index.md)
 - [Ory Polis Cloudflare assessment](reports/polis-cloudflare-assessment.md)
+- [Talos local proof of concept](reports/talos-local-poc.md)
