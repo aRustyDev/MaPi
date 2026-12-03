@@ -93,8 +93,9 @@ same body. An invalid mixed patch returned 400 and preserved the existing grant;
 a successful delete returned 204 and the immediate check returned false. An
 empty filtered list returned 200 with `relation_tuples: []` and an empty
 `next_page_token`. A page size of two returned a continuation and the three
-seeded entries were returned once across all pages. The independent portable
-permission scenarios passed against the in-memory test double.
+seeded entries were returned once across all pages. The shared [permission adapter tests](../reference/permission-adapter.md)
+passed against the real adapter with a mocked decision backend. They are
+separate from the native Keto wire observations.
 
 Reproduce by running `just -f src/experiments/keto-sqlite-do/.justfile
 verify-contract`; the native build verifies the pinned source archive digest.

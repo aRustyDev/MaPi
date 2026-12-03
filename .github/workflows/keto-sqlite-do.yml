@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/keto-sqlite-do.yml'
       - 'src/experiments/keto-sqlite-do/**'
+      - 'worker/permission-adapter.js'
+      - 'worker/permission-adapter.test.js'
       - 'package.json'
       - 'package-lock.json'
   push:
@@ -12,6 +14,8 @@ on:
     paths:
       - '.github/workflows/keto-sqlite-do.yml'
       - 'src/experiments/keto-sqlite-do/**'
+      - 'worker/permission-adapter.js'
+      - 'worker/permission-adapter.test.js'
       - 'package.json'
       - 'package-lock.json'
   workflow_dispatch:

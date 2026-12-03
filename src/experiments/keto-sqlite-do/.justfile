@@ -15,4 +15,4 @@ verify: reactor
 
 verify-contract: oracle
     node test-native-contract.mjs
-    node test-permission-contract.mjs
+    node --test ../../../worker/permission-adapter.test.js
