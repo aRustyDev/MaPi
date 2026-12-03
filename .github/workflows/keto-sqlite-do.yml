@@ -1,0 +1,41 @@
+name: Keto SQLite DO
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/keto-sqlite-do.yml'
+      - 'src/experiments/keto-sqlite-do/**'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/keto-sqlite-do.yml'
+      - 'src/experiments/keto-sqlite-do/**'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.9'
+          cache: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@1.46.0
+      - run: npm ci
+      - name: Compare native SQLite and workerd
+        run: just -f src/experiments/keto-sqlite-do/.justfile verify
