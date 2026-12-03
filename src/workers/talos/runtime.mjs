@@ -70,4 +70,3 @@ export class TalosProject extends DurableObject {
   handle(request) { this.initialize(); return this.call('talos_request', request); }
 
 }
-
