@@ -10,6 +10,7 @@
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
+  - [Keto PostgreSQL Check oracle](reports/keto-postgres-check-oracle.md)
   - [Keto service seams](diagrams/keto-cloudflare/production/index.md)
   - [MaPi permission adapter](reference/permission-adapter.md)
 - [Wrangler config inventory](reports/wrangler-config-inventory.md)
@@ -20,3 +21,4 @@
 - [Ory Polis service seams](diagrams/polis-cloudflare/production/index.md)
 - [Ory Polis Cloudflare assessment](reports/polis-cloudflare-assessment.md)
 - [Talos local proof of concept](reports/talos-local-poc.md)
+- [Talos private staging smoke](reports/talos-private-staging.md)
