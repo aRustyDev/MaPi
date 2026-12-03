@@ -1,0 +1,202 @@
+{
+  "client": {
+    "name": "Playwright Chromium",
+    "playwrightVersion": "1.65.1"
+  },
+  "profile": {
+    "strategy": "password",
+    "hasher": "argon2"
+  },
+  "stock": {
+    "v1.3.1": {
+      "sourceCommit": "36e624c716e45ab405599c71b42c384dd45bdfbb",
+      "image": "oryd/kratos@sha256:fe2428f103a6240c064b6ea77d3088610865c55fcebccb30355857eccdc25b4b",
+      "contract": {
+        "browserInit": {
+          "status": 303,
+          "mediaType": "text/html",
+          "redirectPath": "/login",
+          "cookies": [
+            {
+              "name": "csrf_token",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            }
+          ]
+        },
+        "browserRead": {
+          "status": 200,
+          "mediaType": "application/json",
+          "type": "browser",
+          "state": "choose_method",
+          "method": "POST",
+          "actionPath": "/self-service/login",
+          "inputs": [
+            "csrf_token",
+            "identifier",
+            "method",
+            "password"
+          ],
+          "hasCsrf": true
+        },
+        "browserJsonSubmit": {
+          "status": 200,
+          "mediaType": "application/json",
+          "cookies": [
+            {
+              "name": "csrf_token",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            },
+            {
+              "name": "ory_kratos_session",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            }
+          ],
+          "activeSession": true
+        },
+        "nativeInit": {
+          "status": 200,
+          "mediaType": "application/json",
+          "type": "api",
+          "state": "choose_method",
+          "method": "POST",
+          "actionPath": "/self-service/login",
+          "inputs": [
+            "csrf_token",
+            "identifier",
+            "method",
+            "password"
+          ]
+        },
+        "browserFormSubmit": {
+          "status": 303,
+          "redirectPath": "/welcome",
+          "cookies": [
+            {
+              "name": "csrf_token",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            },
+            {
+              "name": "ory_kratos_session",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "v26.2.0": {
+      "sourceCommit": "9d7085948039ffb8960160d4979f71527b5cf4d5",
+      "image": "oryd/kratos@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643",
+      "contract": {
+        "browserInit": {
+          "status": 303,
+          "mediaType": "text/html",
+          "redirectPath": "/login",
+          "cookies": [
+            {
+              "name": "csrf_token",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            }
+          ]
+        },
+        "browserRead": {
+          "status": 200,
+          "mediaType": "application/json",
+          "type": "browser",
+          "state": "choose_method",
+          "method": "POST",
+          "actionPath": "/self-service/login",
+          "inputs": [
+            "csrf_token",
+            "identifier",
+            "method",
+            "password"
+          ],
+          "hasCsrf": true
+        },
+        "browserJsonSubmit": {
+          "status": 200,
+          "mediaType": "application/json",
+          "cookies": [
+            {
+              "name": "csrf_token",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            },
+            {
+              "name": "ory_kratos_session",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            }
+          ],
+          "activeSession": true
+        },
+        "nativeInit": {
+          "status": 200,
+          "mediaType": "application/json",
+          "type": "api",
+          "state": "choose_method",
+          "method": "POST",
+          "actionPath": "/self-service/login",
+          "inputs": [
+            "csrf_token",
+            "identifier",
+            "method",
+            "password"
+          ]
+        },
+        "browserFormSubmit": {
+          "status": 303,
+          "redirectPath": "/welcome",
+          "cookies": [
+            {
+              "name": "csrf_token",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            },
+            {
+              "name": "ory_kratos_session",
+              "attributes": [
+                "httponly",
+                "path=/",
+                "samesite=lax"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

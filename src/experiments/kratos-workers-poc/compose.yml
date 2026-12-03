@@ -13,7 +13,7 @@ services:
       timeout: 2s
       retries: 30
   kratos:
-    image: oryd/kratos:v26.2.0
+    image: ${KRATOS_STOCK_IMAGE:-oryd/kratos:v26.2.0}
     depends_on:
       postgres:
         condition: service_healthy
