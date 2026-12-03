@@ -122,6 +122,37 @@ try {
   for (const [url, token] of [[`http://127.0.0.1:${nativePorts[1]}`, ''], [workerBase, tokenA]]) {
     execFileSync(resolve(work, 'sdk-probe'), { env: { ...process.env, TALOS_URL: url, TALOS_TOKEN: token }, stdio: 'inherit' });
   }
+  // Keep redirects disabled so a rejected write cannot become a canonical write.
+  const routeCases = [
+    ['POST', issued + '/'],
+    ['POST', '/v2alpha1//admin/issuedApiKeys'],
+    ['PUT', issued],
+    ['DELETE', issued],
+    ['POST', '/v2alpha1/admin/not-a-route'],
+  ];
+  async function routeMatrix(base, token) {
+    const result = [];
+    for (const [method, path] of routeCases) {
+      const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ name: 'route-probe', actor_id: 'route-probe', ttl: '3600s' }), redirect: 'manual' });
+      await response.arrayBuffer();
+      result.push({ status: response.status, location: response.headers.get('location') });
+    }
+    return result;
+  }
+  const routeCount = async () => (await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenA}` } })).json()).count;
+  const beforeRoutes = await routeCount();
+  const nativeRoutes = await routeMatrix(`http://127.0.0.1:${nativePorts[0]}`);
+  const workerRoutes = await routeMatrix(workerBase, tokenA);
+  assert.equal(await routeCount(), beforeRoutes, 'rejected routes must not create keys');
+  assert.deepEqual(nativeRoutes, [
+    { status: 404, location: null },
+    { status: 307, location: issued },
+    { status: 404, location: null },
+    { status: 404, location: null },
+    { status: 404, location: null },
+  ]);
+  assert.deepEqual(workerRoutes, routeCases.map(() => ({ status: 404, location: null })));
+  console.log('Unsupported route matrix (native, Worker):', JSON.stringify(routeCases.map(([method, path], i) => ({ method, path, native: nativeRoutes[i], worker: workerRoutes[i] }))));
   const native = await lifecycle(`http://127.0.0.1:${nativePorts[0]}`), candidate = await lifecycle(workerBase, tokenA);
   assert.deepEqual(candidate.statuses, native.statuses);
   assert.deepEqual(candidate.shapes, native.shapes);
