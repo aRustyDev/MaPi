@@ -8,7 +8,20 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const build = resolve(root, ".mapi/keto-sqlite-do");
 const policy = readFileSync(resolve(build, "source/contrib/rewrites-example/namespaces.keto.ts"));
 const module = new WebAssembly.Module(readFileSync(resolve(build, "reactor.wasm")));
-const reactor = instantiateReactor(module, () => ({}), (data) => process.stderr.write(data));
+let failReads = false;
+const reactor = instantiateReactor(module, (memory) => ({
+  read_tuples(ptr, length, out, capacity) {
+    if (failReads) return -1;
+    const q = JSON.parse(new TextDecoder().decode(new Uint8Array(memory(), ptr, length)));
+    const rows = tuples.filter((t) => t.namespace === q.namespace && t.object === q.object && t.relation === q.relation &&
+      (q.subject_id === undefined || t.subject_id === q.subject_id) &&
+      (q.subject_set === undefined || (t.subject_set && t.subject_set.namespace === q.subject_set.namespace && t.subject_set.object === q.subject_set.object && (t.subject_set.relation || "") === (q.subject_set.relation || ""))));
+    const bytes = new TextEncoder().encode(JSON.stringify(rows));
+    if (bytes.length > capacity) return -1;
+    new Uint8Array(memory(), out, bytes.length).set(bytes);
+    return bytes.length;
+  },
+}), (data) => process.stderr.write(data));
 const pointer = reactor.keto_alloc(policy.length);
 new Uint8Array(reactor.memory.buffer, pointer, policy.length).set(policy);
 assert.equal(reactor.keto_parse(), 4);
@@ -20,8 +33,46 @@ const tuples = [
   { namespace: "Folder", object: "root", relation: "viewers", subject_set: { namespace: "Group", object: "staff", relation: "members" } },
   { namespace: "Group", object: "staff", relation: "members", subject_set: user },
 ];
-const encoded = new TextEncoder().encode(JSON.stringify({ policy: policy.toString(), tuples, check }));
+const encoded = new TextEncoder().encode(JSON.stringify({ policy: policy.toString(), check }));
 const ptr = reactor.keto_alloc(encoded.length);
 new Uint8Array(reactor.memory.buffer, ptr, encoded.length).set(encoded);
 assert.equal(reactor.keto_check(), 1);
 console.log("Keto evaluated a nested permission in the WASI reactor.");
+
+failReads = true;
+const failurePointer = reactor.keto_alloc(encoded.length);
+new Uint8Array(reactor.memory.buffer, failurePointer, encoded.length).set(encoded);
+assert.equal(reactor.keto_check(), 2, "storage failures must fail closed");
+console.log("An evaluator storage failure fails closed.");
+
+// Verify the host binds the remaining budget and never touches storage after
+// detecting overflow, including when the evaluator requests more data.
+const { tupleReader } = await import("./tuple-reader.js");
+const heap = new ArrayBuffer(262144);
+const request = new TextEncoder().encode(JSON.stringify({ namespace: "File", object: "design", relation: "parents" }));
+new Uint8Array(heap, 0, request.length).set(request);
+const limits = [];
+const row = { tuple: JSON.stringify(tuples[0]) };
+const budgetReader = tupleReader({ exec(_sql, ...args) {
+  const limit = args.at(-1);
+  limits.push(limit);
+  return { toArray: () => Array(Math.min(100, limit)).fill(row) };
+} }, () => heap);
+for (let i = 0; i < 10; i++) assert.ok(budgetReader.read(0, request.length, 1024, 200000) > 2);
+assert.equal(budgetReader.read(0, request.length, 1024, 200000), 2);
+assert.equal(budgetReader.failed(), true);
+assert.equal(budgetReader.read(0, request.length, 1024, 200000), 2);
+assert.deepEqual(limits, [...Array(10).fill(101), 1]);
+
+let overflowReader;
+const overflowReactor = instantiateReactor(module, (memory) => {
+  overflowReader = tupleReader({ exec(_sql, ...args) {
+    return { toArray: () => args[2] === "parents" ? Array(args.at(-1)).fill(row) : [] };
+  } }, memory);
+  return { read_tuples: overflowReader.read };
+});
+const overflowPointer = overflowReactor.keto_alloc(encoded.length);
+new Uint8Array(overflowReactor.memory.buffer, overflowPointer, encoded.length).set(encoded);
+overflowReactor.keto_check();
+assert.equal(overflowReader.failed(), true, "wide tuple-to-subject-set query must terminate with a sticky failure");
+console.log("Read budgets stop storage access after overflow and the evaluator terminates.");

@@ -20,11 +20,15 @@ databases and processes. Source, private dependency copies, and build artifacts
 are kept under `.mapi/keto-sqlite-do/`. `verify-oracle` runs only the native
 fixture.
 
-Each candidate check synchronously reads a complete graph snapshot from its
-Durable Object SQLite database before starting the Go evaluator. Graphs are
-limited to 100 tuples for this proof. Mutation batches commit through
-`transactionSync` and acknowledge after storage synchronization. The fixture
-selectors and fault-injection headers are local test interfaces.
+Each candidate check uses synchronous indexed SQLite reads from its Durable
+Object during Go evaluation. The original `tuples(key, tuple)` table and its
+rows remain unchanged; JSON expression indexes are created in place. Each
+query returns at most 100 tuples, and a check may read at most 1,000 tuples
+across 512 calls. Exceeding a limit or a storage failure returns 503. The
+comparison adds 25,000 unrelated tuples before checking the grant and revoke
+path. Mutation batches commit through `transactionSync` and acknowledge after
+storage synchronization. The fixture selectors and fault-injection headers are
+local test interfaces.
 
 See the [evidence report](../../../docs/src/reports/keto-sqlite-do-poc.md) for
 the tested versions, results, and remaining qualification work.
