@@ -1,0 +1,87 @@
+import packedMemory from './kratos.memory.txt';
+
+const requests = globalThis.mapiKratosRequests ??= new Map();
+let initialMemory;
+
+function memoryImage() {
+  return initialMemory ??= (async () => {
+    const binary = atob(packedMemory);
+    const compressed = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) compressed[i] = binary.charCodeAt(i);
+    const stream = new Response(compressed).body.pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  })();
+}
+
+async function deadline(work, timeout, close) {
+  let timer;
+  try {
+    return await Promise.race([work, new Promise((_, reject) => {
+      timer = setTimeout(() => { close(); reject(new Error('transport deadline')); }, Math.max(0, timeout));
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schema, secret, dial, verifier, storage = 'postgres', sqlite }) {
+  const key = crypto.randomUUID();
+  const sockets = new Set();
+  const target = storage === 'postgres' ? new URL(dsn) : null;
+  const port = target?.port || '5432';
+  const host = {
+    request: JSON.stringify(input), dsn, publicURL, uiURL, schema, secret, storage,
+    faultDevice: input.faultDevice === true,
+    sql: sqlite?.sql,
+    transaction: sqlite?.transaction,
+    async verify(password, hash) {
+      const response = await verifier.fetch('http://verifier.internal/compare', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password, hash }), signal: AbortSignal.timeout(60000),
+      });
+      if (response.status === 204) return true;
+      if (response.status === 401) return false;
+      throw new Error('verifier unavailable');
+    },
+    async dial(hostname, requestedPort, timeout) {
+      if (hostname !== target.hostname || requestedPort !== port) throw new Error('database target outside binding');
+      const socket = dial(hostname, Number(port));
+      let closed = false;
+      function close() {
+        if (closed) return;
+        closed = true;
+        sockets.delete(close);
+        void Promise.resolve(socket.close()).catch(() => {});
+      }
+      sockets.add(close);
+      await deadline(socket.opened, timeout, close);
+      const reader = socket.readable.getReader();
+      const writer = socket.writable.getWriter();
+      return {
+        read: ms => deadline(reader.read(), ms, close),
+        write: (bytes, ms) => deadline(writer.write(bytes), ms, close),
+        close,
+      };
+    },
+  };
+  requests.set(key, host);
+  try {
+    const go = new globalThis.Go();
+    let exitCode = 0;
+    go.exit = code => {
+      exitCode = code;
+      for (const timer of go._scheduledTimeouts.values()) clearTimeout(timer);
+      go._scheduledTimeouts.clear();
+    };
+    go.env = { MAPI_KRATOS_REQUEST: key };
+    const image = await memoryImage();
+    const instance = await WebAssembly.instantiate(module, go.importObject);
+    const memory = new Uint8Array(instance.exports.mem.buffer);
+    if (image.length > memory.length) throw new Error('Kratos memory image exceeds initial memory');
+    memory.set(image);
+    await go.run(instance);
+    if (exitCode !== 0 || host.failure || !host.response) throw new Error(host.failure || 'Kratos Wasm failed');
+    return { ...JSON.parse(host.response), faultTriggered: host.faultTriggered === true };
+  } finally {
+    for (const close of sockets) close();
+    requests.delete(key);
+  }
+}

@@ -1,0 +1,137 @@
+import { connect } from 'cloudflare:sockets';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import './wasm_exec.js';
+import module from './kratos.wasm';
+import schema from './identity.schema.txt';
+import { invokeKratos } from './runtime.mjs';
+import { execute, sqliteError, stringifySQLResponse } from './sql.js';
+
+const publicRoutes = new Set([
+  'GET /self-service/login/browser', 'GET /self-service/login/flows',
+  'POST /self-service/login', 'GET /sessions/whoami',
+  'GET /self-service/logout/browser', 'GET /self-service/logout',
+]);
+
+async function dispatch(request, env, admin = false) {
+  const url = new URL(request.url);
+  if (!admin && !publicRoutes.has(`${request.method} ${url.pathname}`)) return new Response(null, { status: 404 });
+  if (admin && !(request.method === 'DELETE' && /^\/sessions\/[0-9a-f-]{36}$/.test(url.pathname))) return new Response(null, { status: 404 });
+  if ((!env.KRATOS_POSTGRES && !env.KRATOS_SQLITE) || !env.KRATOS_VERIFIER || !env.KRATOS_SECRET || !env.KRATOS_PUBLIC_URL || !env.KRATOS_UI_URL) {
+    return new Response('configuration unavailable', { status: 503 });
+  }
+  const body = await request.text();
+  if (body.length > 65536) return new Response(null, { status: 413 });
+  let result;
+  const input = { method: request.method, path: url.pathname + url.search, headers: Object.fromEntries([...request.headers].map(([key, value]) => [key, [value]])), body, admin,
+    faultDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-device-fault') === '1' };
+  try { result = env.KRATOS_SQLITE ? await env.KRATOS_SQLITE.getByName('fixture').handle(input) : await invokeKratos({
+    module, input,
+    dsn: env.KRATOS_POSTGRES.connectionString, publicURL: env.KRATOS_PUBLIC_URL,
+    uiURL: env.KRATOS_UI_URL, schema, secret: env.KRATOS_SECRET,
+    verifier: env.KRATOS_VERIFIER, dial: (hostname, port) => connect({ hostname, port }),
+  }); } catch (error) {
+    console.error('Kratos request failed:', error.message);
+    return new Response('Kratos runtime unavailable', { status: 503 });
+  }
+  const headers = new Headers();
+  for (const [name, values] of Object.entries(result.headers || {})) for (const value of values) headers.append(name, value);
+  if (env.KRATOS_FIXTURE === 'true' && result.faultTriggered) headers.set('x-mapi-fixture-fault-triggered', '1');
+  const bodyless = [101, 204, 205, 304].includes(result.status);
+  return new Response(bodyless ? null : result.body || null, { status: result.status, headers });
+}
+
+export class KratosSQLite extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.fixtureInstance = crypto.randomUUID();
+  }
+
+  async handle(input) {
+    const storage = this.ctx.storage;
+    const dateColumns = new Set(JSON.parse(storage.kv.get('mapi:date-columns') || '[]'));
+    const sqlite = {
+      sql(request) {
+        try {
+          const result = execute(storage, JSON.parse(request));
+          result.types = result.columns?.map(column => dateColumns.has(column) ? 'datetime' : '');
+          return stringifySQLResponse(result);
+        }
+        catch (error) { return JSON.stringify({ error: sqliteError(error) }); }
+      },
+      transaction(callback) {
+        return storage.transactionSync(() => {
+          if (callback() !== true) throw new Error('Kratos transaction rejected');
+        });
+      },
+    };
+    return invokeKratos({ module, input, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
+      publicURL: this.env.KRATOS_PUBLIC_URL, uiURL: this.env.KRATOS_UI_URL,
+      schema, secret: this.env.KRATOS_SECRET, verifier: this.env.KRATOS_VERIFIER, sqlite });
+  }
+
+  initialize(fixture) {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.kv.put('mapi:date-columns', JSON.stringify(fixture.date_columns));
+      for (const statement of fixture.schema) this.ctx.storage.sql.exec(statement);
+      for (const table of fixture.tables) {
+        for (const row of table.rows) {
+          const values = row.map(value => value && typeof value === 'object' && value.blob ? Uint8Array.fromBase64(value.blob).buffer : value);
+          const columns = table.columns.map(name => `"${name.replaceAll('"', '""')}"`).join(',');
+          const name = table.name.replaceAll('"', '""');
+          this.ctx.storage.sql.exec(`INSERT INTO "${name}" (${columns}) VALUES (${values.map(() => '?').join(',')})`, ...values);
+        }
+      }
+    });
+  }
+
+  sessionStates(ids) {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return ids.map(id => {
+      const row = this.ctx.storage.sql.exec('SELECT active FROM sessions WHERE id = ?', id).toArray()[0];
+      return row ? !!row.active : null;
+    });
+  }
+
+  counts() {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return ['sessions', 'session_devices'].map(name => this.ctx.storage.sql.exec(`SELECT count(*) AS count FROM ${name}`).one().count);
+  }
+  instance() {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return this.fixtureInstance;
+  }
+  restart() {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    this.ctx.abort('fixture restart');
+  }
+}
+
+export class KratosFixture extends WorkerEntrypoint {
+  initialize(fixture) {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return this.env.KRATOS_SQLITE.getByName('fixture').initialize(fixture);
+  }
+  sessionStates(ids) {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return this.env.KRATOS_SQLITE.getByName('fixture').sessionStates(ids);
+  }
+  counts() {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return this.env.KRATOS_SQLITE.getByName('fixture').counts();
+  }
+  instance() {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return this.env.KRATOS_SQLITE.getByName('fixture').instance();
+  }
+  restart() {
+    if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
+    return this.env.KRATOS_SQLITE.getByName('fixture').restart();
+  }
+}
+
+export class KratosAdmin extends WorkerEntrypoint {
+  fetch(request) { return dispatch(request, this.env, true); }
+}
+
+export default { fetch(request, env) { return dispatch(request, env); } };

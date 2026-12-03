@@ -7,6 +7,7 @@
 - [Features](FEATURES.md)
 - [Capabilities](CAPABILITIES.md)
 - [Kratos PoC](milestone/00-poc.md)
+  - [PoC evidence report](docs/kratos-workers-poc.md)
   - [F-002 Password and browser self-service](phase/00-poc/f-002-password-browser.md)
   - [C-001 Go/Wasm and transactional Postgres](phase/00-poc/c-001-runtime-persistence.md)
   - [C-003 Network authority and contract verification](phase/00-poc/c-003-scope-and-parity.md)

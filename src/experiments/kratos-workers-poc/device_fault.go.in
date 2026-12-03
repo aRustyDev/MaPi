@@ -1,0 +1,16 @@
+//go:build js && wasm
+
+package devices
+
+import (
+	"os"
+	"syscall/js"
+)
+
+// The host only sets this flag for requests from the local fixture caller.
+func mapiFailDevice() bool {
+	host := js.Global().Get("mapiKratosRequests").Call("get", os.Getenv("MAPI_KRATOS_REQUEST"))
+	if host.IsUndefined() || !host.Get("faultDevice").Truthy() { return false }
+	host.Set("faultTriggered", true)
+	return true
+}

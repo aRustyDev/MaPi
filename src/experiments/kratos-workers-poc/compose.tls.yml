@@ -1,0 +1,13 @@
+services:
+  postgres:
+    volumes:
+      - ${FIXTURE_SQLITE_DIR:?required}:/fixture:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        cp /fixture/postgres.crt /tmp/postgres.crt
+        cp /fixture/postgres.key /tmp/postgres.key
+        chown postgres:postgres /tmp/postgres.crt /tmp/postgres.key
+        chmod 600 /tmp/postgres.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/postgres.crt -c ssl_key_file=/tmp/postgres.key

@@ -1,0 +1,42 @@
+version: v1.3.0
+serve:
+  public:
+    host: 0.0.0.0
+    base_url: http://127.0.0.1:4433/
+  admin:
+    host: 0.0.0.0
+    base_url: http://127.0.0.1:4434/
+selfservice:
+  default_browser_return_url: http://127.0.0.1:4455/welcome
+  allowed_return_urls:
+    - http://127.0.0.1:4455
+  methods:
+    password:
+      enabled: true
+  flows:
+    error:
+      ui_url: http://127.0.0.1:4455/error
+    login:
+      ui_url: http://127.0.0.1:4455/login
+      lifespan: 5s
+    registration:
+      ui_url: http://127.0.0.1:4455/registration
+    settings:
+      ui_url: http://127.0.0.1:4455/settings
+    recovery:
+      ui_url: http://127.0.0.1:4455/recovery
+    verification:
+      ui_url: http://127.0.0.1:4455/verification
+    logout:
+      after:
+        default_browser_return_url: http://127.0.0.1:4455/login
+identity:
+  default_schema_id: default
+  schemas:
+    - id: default
+      url: file:///etc/kratos/identity.schema.json
+hashers:
+  algorithm: argon2
+log:
+  level: error
+  leak_sensitive_values: false

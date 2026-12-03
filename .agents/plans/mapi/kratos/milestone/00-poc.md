@@ -8,6 +8,8 @@ Reproduce the observed stock fixture and qualify the candidate WASM ABI, Postgre
 
 The [Cloudflare feasibility assessment](https://github.com/aRustyDev/mapi/blob/main/docs/src/reports/kratos-cloudflare-feasibility.md) records the source review and projected service seams. It identifies a scoped SQLite Durable Object as the native storage comparison for W-002 after the stock fixture and PostgreSQL transaction bridge are measured. Runtime qualification is pending. Use a stock Container as the control for the supported password profile.
 
+The [PoC report](../docs/kratos-workers-poc.md) records passing stock, local and hosted password and immediate-revocation checks for PostgreSQL through Hyperdrive and SQLite Durable Objects. Both hosted backends used the same packed Wasm and private verifier Container and passed forced transaction rollback. The complete upload was 40,447.85 KiB, below the 55 MiB gate; platform startup was 88–90 ms. Whole-isolate peak memory, first-request decompression latency, concurrency and additional failure checks remain unqualified.
+
 ## Exit gate
 
 Publish separate stock, local workerd and hosted observations. The feasible candidate must build within the MaPi package gate, pass transactional/cancellation checks, and provide the hosted evidence needed for #144. Record the #147 disposition before authorized hosted delivery.
