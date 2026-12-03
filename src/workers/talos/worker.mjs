@@ -24,7 +24,7 @@ export default {
     if (Number(request.headers.get('content-length') || 0) > 16384) return new Response('Request too large', { status: 413 });
     const bytes = new Uint8Array(await request.arrayBuffer());
     if (bytes.length > 16384) return new Response('Request too large', { status: 413 });
-    const result = await object.handle({ project: (a ? 'synthetic-a' : 'synthetic-b'), method: request.method, url: url.pathname + url.search, body: bytes.toBase64() });
+    const result = await object.handle({ project: (a ? 'synthetic-a' : 'synthetic-b'), method: request.method, url: inventory ? url.pathname + url.search : url.pathname, body: bytes.toBase64() });
     return new Response(result.status === 204 ? null : Uint8Array.fromBase64(result.body), { status: result.status, headers: result.headers ?? {} });
   },
 };

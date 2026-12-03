@@ -97,6 +97,7 @@ try {
   await ready(workerBase, worker);
   assert.equal((await post(workerBase, verify, { credential: 'eyJabc.def.ghi' }, tokenA)).status, 404);
   assert.equal((await post(workerBase, verify, { credential: 'mc_v1_example' }, tokenA)).status, 404);
+  for (const credential of ['eyJabc.def.ghi', 'mc_v1_example']) assert.equal((await post(workerBase, verify + '?probe=1', { credential }, tokenA)).status, 404);
   for (const [url, token] of [[`http://127.0.0.1:${nativePorts[1]}`, ''], [workerBase, tokenA]]) {
     execFileSync(resolve(work, 'sdk-probe'), { env: { ...process.env, TALOS_URL: url, TALOS_TOKEN: token }, stdio: 'inherit' });
   }

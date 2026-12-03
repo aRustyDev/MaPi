@@ -30,7 +30,7 @@ export default {
     const inventory = request.method === 'GET' && (url.pathname === '/v2alpha1/admin/issuedApiKeys' || /^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+$/.test(url.pathname));
     if (!inventory && (request.method !== 'POST' || (!routes.has(url.pathname) && !/^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+:(rotate|revoke)$/.test(url.pathname)))) return new Response('Not found', { status: 404 });
     const bytes = new Uint8Array(await request.arrayBuffer());
-    const result = await object.handle({ project: project, method: request.method, url: url.pathname + url.search, body: bytes.toBase64() });
+    const result = await object.handle({ project: project, method: request.method, url: inventory ? url.pathname + url.search : url.pathname, body: bytes.toBase64() });
     return new Response(result.status === 204 ? null : Uint8Array.fromBase64(result.body), { status: result.status, headers: result.headers ?? {} });
   },
 };
