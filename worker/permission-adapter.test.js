@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createPermissionAdapter } from './permission-adapter.js';
+
+const caller = { tenantId: 'tenant-a', projectId: 'project-a', principalId: 'alice' };
+const target = { tenantId: 'tenant-a', projectId: 'project-a', action: 'read', resourceType: 'project', resourceId: 'resource-a' };
+
+test('checks a fresh, scoped decision after a delegated grant or revoke', async () => {
+  const grant = JSON.stringify({ ...target, principalId: caller.principalId });
+  const grants = new Set();
+  const check = createPermissionAdapter({
+    actions: ['read'],
+    decide: ({ principalId, ...scope }) => grants.has(JSON.stringify({ ...scope, principalId })) ? 'allow' : 'deny',
+  });
+
+  assert.equal(await check(caller, target), 'deny');
+  grants.add(grant);
+  assert.equal(await check(caller, target), 'allow');
+  assert.equal(await check({ ...caller, principalId: 'bob' }, target), 'deny');
+  grants.delete(grant);
+  assert.equal(await check(caller, target), 'deny');
+});
+
+test('rejects scope mismatches and unsupported actions before calling the backend', async () => {
+  let calls = 0;
+  const check = createPermissionAdapter({
+    actions: ['read'],
+    decide: () => {
+      calls++;
+      return 'allow';
+    },
+  });
+  assert.equal(await check(caller, { ...target, tenantId: 'tenant-b' }), 'deny');
+  assert.equal(await check(caller, { ...target, projectId: 'project-b' }), 'deny');
+  assert.equal(await check(caller, { ...target, action: 'write' }), 'deny');
+  assert.equal(await check({ ...caller, principalId: '' }, target), 'deny');
+  assert.equal(await check(caller, { ...target, resourceId: '' }), 'deny');
+  assert.equal(calls, 0);
+});
+
+test('returns unavailable on missing, failed, or malformed backend decisions', async () => {
+  const decisions = [undefined, () => { throw new Error('transport failure'); }, () => ({ allowed: true }), () => 'unavailable'];
+  for (const decide of decisions) {
+    const check = createPermissionAdapter({ actions: ['read'], decide });
+    assert.equal(await check(caller, target), 'unavailable');
+  }
+});
