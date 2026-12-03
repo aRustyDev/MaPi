@@ -114,7 +114,7 @@ func run(host js.Value) (reply, error) {
 			"selfservice.default_browser_return_url": uiURL + "/welcome",
 			"selfservice.allowed_return_urls": []string{uiURL},
 			"selfservice.flows.login.ui_url": uiURL + "/login",
-			"selfservice.flows.login.lifespan": "5s",
+			"selfservice.flows.login.lifespan": "30s",
 			"selfservice.flows.error.ui_url": uiURL + "/error",
 			"selfservice.flows.registration.ui_url": uiURL + "/registration",
 			"selfservice.flows.settings.ui_url": uiURL + "/settings",

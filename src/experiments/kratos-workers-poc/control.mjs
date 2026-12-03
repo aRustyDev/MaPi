@@ -172,7 +172,15 @@ async function run() {
     await expiredPage.goto(`${base}/self-service/login/browser`);
     await expiredPage.locator('input[name=identifier]').fill('fixture@example.invalid');
     await expiredPage.locator('input[name=password]').fill(password);
-    await new Promise(resolve => setTimeout(resolve, 6000));
+    const flowID = new URL(expiredPage.url()).searchParams.get('flow');
+    assert.ok(flowID, 'login UI must identify the flow');
+    const flowResponse = await expired.request.get(`${base}/self-service/login/flows?id=${encodeURIComponent(flowID)}`);
+    assert.equal(flowResponse.status(), 200);
+    const expiresAt = Date.parse((await flowResponse.json()).expires_at);
+    assert.ok(Number.isFinite(expiresAt), 'login flow must have a valid expiration');
+    const waitMs = Math.max(0, expiresAt - Date.now()) + 1000;
+    assert.ok(waitMs <= 60000, 'fixture flow expiration must be bounded');
+    await new Promise(resolve => setTimeout(resolve, waitMs));
     await Promise.all([expiredPage.waitForEvent('framenavigated'), expiredPage.locator('button').click()]);
     assert.equal((await expired.request.get(`${base}/sessions/whoami`)).status(), 401);
     await expired.close();
