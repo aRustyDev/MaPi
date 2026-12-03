@@ -70,7 +70,13 @@ export class GrantOwnerProof extends DurableObject {
 
 const route = (projectId, generation) => ({projectId, generation, origin: 'https://proof.invalid', objectName: 'owner-a'});
 const input = (op, overrides = {}) => ({ policyVersion: 1, project: 'project-a', generation: 1, actor: 'alice', op, grant: `grant-${op}`, subject: 'bob', role: 'viewer', ...overrides });
-const reject = async (promise, reason) => { try { await promise; } catch { return; } throw Error(reason); };
+const reject = async (promise, reason, expected) => {
+  try { await promise; } catch (error) {
+    if (expected && !String(error).includes(expected)) throw Error(`${reason}: unexpected rejection: ${error}`);
+    return;
+  }
+  throw Error(reason);
+};
 export default {
   async fetch(request, env) {
     const owner = env.OWNER.getByName('owner-a');
@@ -87,7 +93,7 @@ export default {
         requireThat(admitted, 'mutation never admitted');
         await owner.delegate('project-a', 1, 'alice', false);
         await owner.resume('race');
-        await reject(paused, 'stale delegation committed');
+        await reject(paused, 'stale delegation committed', 'delegation revoked');
         const race = await owner.inspect('race');
         requireThat(!race.grant && !race.receipt && race.audit === 0, 'revoked mutation left effects');
         await owner.delegate('project-a', 1, 'alice', true);
