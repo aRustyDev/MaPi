@@ -18,7 +18,7 @@ selfservice:
       ui_url: http://127.0.0.1:4455/error
     login:
       ui_url: http://127.0.0.1:4455/login
-      lifespan: 5s
+      lifespan: 30s
     registration:
       ui_url: http://127.0.0.1:4455/registration
     settings:
