@@ -1,0 +1,30 @@
+# Keto SQLite Durable Object experiment
+
+This experiment runs Keto's pinned Go permission evaluator and OPL parser in a
+WebAssembly reactor inside a SQLite-backed Durable Object. A local harness
+compares nested permission checks and tuple mutations with the pinned native
+Keto SQLite server.
+
+Prerequisites are Node 24 or later, Go with toolchain downloads enabled, a C
+compiler, curl, tar, just, and the repository's Node dependencies. Run from the
+repository root:
+
+```sh
+just -f src/experiments/keto-sqlite-do/.justfile verify
+```
+
+The command builds the native oracle and reactor, runs the reactor smoke test,
+starts both servers on loopback, and checks grant, revoke, rollback, isolation,
+and restart behavior. It exits nonzero on a mismatch and cleans up its temporary
+databases and processes. Source, private dependency copies, and build artifacts
+are kept under `.mapi/keto-sqlite-do/`. `verify-oracle` runs only the native
+fixture.
+
+Each candidate check synchronously reads a complete graph snapshot from its
+Durable Object SQLite database before starting the Go evaluator. Graphs are
+limited to 100 tuples for this proof. Mutation batches commit through
+`transactionSync` and acknowledge after storage synchronization. The fixture
+selectors and fault-injection headers are local test interfaces.
+
+See the [evidence report](../../../docs/src/reports/keto-sqlite-do-poc.md) for
+the tested versions, results, and remaining qualification work.
