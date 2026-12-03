@@ -8,6 +8,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { normalizeResponse, recordBrowserContract } from './stock-contract.mjs';
 
 const workerBuild = process.env.KRATOS_WORKER_BUILD;
 const hostedBase = process.env.KRATOS_HOSTED_URL;
@@ -146,6 +147,7 @@ async function run() {
   }
   const browser = await chromium.launch();
   try {
+    let contract;
     async function login(pass = password, removeCsrf = false, failDevice = false) {
       const headers = {};
       if (hostedBase) headers['x-mapi-fixture-gate'] = hostedGate;
@@ -158,8 +160,20 @@ async function run() {
       await page.locator('input[name=password]').fill(pass);
       if (removeCsrf) await page.locator('input[name=csrf_token]').evaluate(node => node.remove());
       const [submission] = await Promise.all([page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/self-service/login'), page.locator('button').click()]);
+      if (contract && !contract.browserFormSubmit && pass === password && !removeCsrf && !failDevice) {
+        contract.browserFormSubmit = await normalizeResponse(submission);
+      }
       if (failDevice) assert.equal(submission.headers()['x-mapi-fixture-fault-triggered'], '1', 'device fault must occur inside session transaction');
       return context;
+    }
+    if (process.env.KRATOS_RECORD_CONTRACT) {
+      const extraHTTPHeaders = hostedBase ? { 'x-mapi-fixture-gate': hostedGate } : {};
+      const contractContext = await browser.newContext({ extraHTTPHeaders });
+      try {
+        contract = await recordBrowserContract(contractContext, base, password, extraHTTPHeaders, !workerMode);
+      } finally {
+        await contractContext.close();
+      }
     }
     const bad = await login('incorrect-password');
     assert.equal((await bad.request.get(`${base}/sessions/whoami`)).status(), 401);
@@ -264,6 +278,7 @@ async function run() {
     }
     await a.close();
     await b.close();
+    if (contract) console.log('KRATOS_CONTRACT ' + JSON.stringify(contract));
     console.log(`PASS ${hostedPostgres ? 'hosted Hyperdrive' : hostedBase ? 'hosted SQLite Durable Object' : sqliteMode ? 'local SQLite Durable Object' : workerBuild ? 'local Worker Hyperdrive' : 'stock'} Argon2, password login, invalid password, CSRF, flow expiry, logout and immediate admin revocation with storage readback`);
   } finally { await browser.close(); }
 }

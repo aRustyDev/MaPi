@@ -20,6 +20,21 @@ The tests create a uniquely named Docker Compose project and synthetic credentia
 
 The Worker checks cover invalid passwords, missing CSRF, flow expiry, successful login, logout and immediate admin revocation with two browser contexts and storage readback. A private fixture injects an error at device creation after session insertion and checks rollback and a successful retry. The tests stop the verifier and check that a new login fails while existing sessions can still be read and revoked. The SQLite test restarts the Durable Object and checks both session states again. The stock and Worker fixtures set a 30-second login flow lifetime, and the expiry case waits until the flow's reported expiration.
 
+## Compare the stock versions
+
+The [contract ledger](fixtures/browser-contract.json) records both digest-pinned stock images, source commits and normalized outcomes from the same password-only browser client. Browser initialization redirected to `/login`, HTML submit redirected to `/welcome`, and JSON submit created an active session on both versions. Native initialization ran in a fresh cookie jar. The ledger retains cookie names and attributes, with a stable name for the CSRF cookie.
+
+From this experiment directory, replay either stock version and compare the `KRATOS_CONTRACT` line with its ledger entry.
+
+```sh
+for version in v1.3.1 v26.2.0; do
+  image=$(node -p "require('./fixtures/browser-contract.json').stock[process.argv[1]].image" "$version")
+  KRATOS_STOCK_IMAGE="$image" KRATOS_RECORD_CONTRACT=1 just -f .justfile control
+done
+```
+
+The local Hyperdrive and SQLite DO captures matched each other. The Worker adds the `Secure` cookie attribute and its browser-only route list returns 404 for native initialization. Set `KRATOS_RECORD_CONTRACT=1` on the local Worker recipes to replay the capture. See the hosted report below for the separately recorded hosted assertions and build versions.
+
 ## Hosted status
 
 The build moves the Go Wasm's active constant-offset data segments into a gzip-compressed text module. The Worker restores the decoded initial memory before invoking Go and caches the read-only image per isolate. The build verifies the restored memory byte for byte against the original Wasm and records hashes in `memory-manifest.json`. The size check runs Wrangler dry runs for both configs and counts every upload module against the 55 MiB gate. The image adds first-request decompression work and isolate memory; concurrency and peak memory require further qualification.
