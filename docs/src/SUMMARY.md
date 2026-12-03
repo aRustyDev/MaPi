@@ -7,6 +7,7 @@
 - [Kratos Cloudflare feasibility](reports/kratos-cloudflare-feasibility.md)
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
+  - [Keto scoped adapter local integration](reports/keto-scoped-local.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
   - [Keto service seams](diagrams/keto-cloudflare/production/index.md)
   - [MaPi permission adapter](reference/permission-adapter.md)

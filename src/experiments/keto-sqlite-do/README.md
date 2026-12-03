@@ -28,3 +28,9 @@ selectors and fault-injection headers are local test interfaces.
 
 See the [evidence report](../../../docs/src/reports/keto-sqlite-do-poc.md) for
 the tested versions, results, and remaining qualification work.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-scoped` to
+exercise the shared permission adapter against the local SQLite Durable Object.
+The separate test Worker uses fixed synthetic identity selectors and a temporary
+storage directory; it is not an authenticated production ingress. See the
+[scoped integration report](../../../docs/src/reports/keto-scoped-local.md).

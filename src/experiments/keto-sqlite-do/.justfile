@@ -12,3 +12,6 @@ verify-oracle: oracle
 
 verify: reactor
     node compare.mjs
+
+verify-scoped: reactor
+    node test-scoped-local.mjs
