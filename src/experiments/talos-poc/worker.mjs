@@ -10,6 +10,7 @@ export class TalosProject extends Runtime {
   }
   injectFailure() { this.failRotation = true; }
   countKeys() { this.initialize(); return this.ctx.storage.sql.exec('SELECT count(*) AS count FROM issued_api_keys').one().count; }
+  keyStatus(keyId) { this.initialize(); return this.ctx.storage.sql.exec('SELECT status FROM issued_api_keys WHERE key_id = ?', keyId).one().status; }
 }
 const routes = new Set(['/v2alpha1/admin/issuedApiKeys', '/v2alpha1/admin/apiKeys:verify']);
 
@@ -23,6 +24,7 @@ export default {
     if (!project) return new Response('Unauthorized', { status: 401 });
     const url = new URL(request.url);
     const object = env.PROJECTS.getByName(project);
+    if (env.TALOS_TEST === '1' && request.method === 'GET' && /^\/__test\/key-status\/[a-f0-9-]+$/.test(url.pathname)) return Response.json({ status: await object.keyStatus(url.pathname.split('/').pop()) });
     if (env.TALOS_TEST === '1' && request.method === 'GET' && url.pathname === '/__test/key-count') return Response.json({ count: await object.countKeys() });
     if (env.TALOS_TEST === '1' && request.method === 'POST' && url.pathname === '/__test/fail-rotation') {
       await object.injectFailure(); return new Response(null, { status: 204 });

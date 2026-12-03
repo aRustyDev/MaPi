@@ -34,6 +34,27 @@ async function lifecycle(base, token) {
   const again = await post(base, `${issued}/${newId}:revoke`, {}, token);
   return { statuses: [first.status, replay.status, valid.status, rotated.status, old.status, warm.status, revoked.status, again.status], shapes: [Object.keys(first.body).sort(), Object.keys(replay.body).sort(), Object.keys(valid.body).sort(), Object.keys(rotated.body).sort(), Object.keys(old.body).sort(), Object.keys(again.body).sort()], revokedSecret: rotated.body.secret };
 }
+// The persisted status stays active while verification computes expiry synchronously.
+async function verifyExpiry(base, token, database) {
+  const issue = await post(base, issued, { name: 'expiry', actor_id: 'test-actor', ttl: '5s', request_id: randomUUID() }, token);
+  assert.equal(issue.status, 201);
+  const keyId = issue.body.issued_api_key.key_id;
+  const expires = Date.parse(issue.body.issued_api_key.expire_time);
+  assert.ok(Number.isFinite(expires));
+  const status = async () => token
+    ? (await (await fetch(`${base}/__test/key-status/${keyId}`, { headers: { authorization: `Bearer ${token}` } })).json()).status
+    : Number(execFileSync('python3', ['-c', 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM issued_api_keys WHERE key_id = ?", (sys.argv[2],)).fetchone()[0])', database, keyId], { encoding: 'utf8' }).trim());
+  const initialStatus = await status();
+  const warm = await post(base, verify, { credential: issue.body.secret }, token);
+  assert.equal(warm.body.is_valid, true, 'fixture must verify before expiry');
+  // Wait only until the server-provided expiry; no maintenance interval is needed.
+  await delay(Math.max(0, expires - Date.now() + 50));
+  const expired = await post(base, verify, { credential: issue.body.secret }, token);
+  assert.equal(expired.body.is_valid, false);
+  assert.equal(expired.body.error_code, 'VERIFICATION_ERROR_EXPIRED');
+  assert.equal(await status(), initialStatus, 'expiry must not require a stored status transition');
+}
+
 // Characterize the pinned implementation before introducing MaPi-specific replay rules.
 // Discarding an observed success models a committed response that the caller loses.
 async function ambiguousReplies(base, token) {
@@ -103,6 +124,10 @@ try {
   const native = await lifecycle(`http://127.0.0.1:${nativePorts[0]}`), candidate = await lifecycle(workerBase, tokenA);
   assert.deepEqual(candidate.statuses, native.statuses);
   assert.deepEqual(candidate.shapes, native.shapes);
+  await Promise.all([
+    verifyExpiry(`http://127.0.0.1:${nativePorts[0]}`, '', resolve(temp, 'native-0.db')),
+    verifyExpiry(workerBase, tokenA),
+  ]);
   const nativeAmbiguous = await ambiguousReplies(`http://127.0.0.1:${nativePorts[0]}`);
   const workerAmbiguous = await ambiguousReplies(workerBase, tokenA);
   assert.deepEqual(workerAmbiguous, nativeAmbiguous);
@@ -119,5 +144,5 @@ try {
   await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
   assert.equal((await post(workerBase, verify, { credential: candidate.revokedSecret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
-  console.log('Native and Worker lifecycle, ambiguous replies, concurrent rotation, revocation, isolation, rollback, and restart passed.');
+  console.log('Native and Worker lifecycle, ambiguous replies, concurrent rotation, synchronous expiry, revocation, isolation, rollback, and restart passed.');
 } finally { for (const child of processes.reverse()) await stop(child); await rm(temp, { recursive: true, force: true }); }
