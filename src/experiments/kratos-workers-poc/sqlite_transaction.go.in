@@ -1,0 +1,33 @@
+//go:build js && wasm
+
+package popx
+
+import (
+	"context"
+	"errors"
+	"os"
+	"syscall/js"
+
+	"github.com/ory/pop/v6"
+)
+
+// The entire persistence callback must return before transactionSync returns.
+// No network call or asynchronous host operation may occur in this callback.
+func mapiSQLiteTransaction(ctx context.Context, conn *pop.Connection, callback func(context.Context, *pop.Connection) error) (err error) {
+	host := js.Global().Get("mapiKratosRequests").Call("get", os.Getenv("MAPI_KRATOS_REQUEST"))
+	if host.IsUndefined() || host.Get("transaction").Type() != js.TypeFunction { return errors.New("SQLite transaction host unavailable") }
+	var callbackErr error
+	fn := js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		callbackErr = callback(WithTransaction(ctx, conn), conn.WithContext(ctx))
+		if callbackErr != nil { return false }
+		return true
+	})
+	defer fn.Release()
+	defer func() {
+		if recover() != nil {
+			if callbackErr != nil { err = callbackErr } else { err = errors.New("SQLite transaction failed") }
+		}
+	}()
+	host.Call("transaction", fn)
+	return callbackErr
+}

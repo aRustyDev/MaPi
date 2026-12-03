@@ -5,6 +5,7 @@
 - [MaPi diagram index](diagrams/index.md)
 - [Kratos service seams](diagrams/kratos-cloudflare/production/index.md)
 - [Kratos Cloudflare feasibility](reports/kratos-cloudflare-feasibility.md)
+- [Kratos Workers proof of concept](reports/kratos-workers-poc.md)
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)

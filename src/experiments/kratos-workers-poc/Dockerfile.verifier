@@ -1,0 +1,4 @@
+FROM scratch
+COPY kratos-verifier-linux /kratos-verifier
+EXPOSE 8080
+ENTRYPOINT ["/kratos-verifier"]

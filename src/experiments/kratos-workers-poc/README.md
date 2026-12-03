@@ -1,0 +1,31 @@
+# Kratos Workers proof of concept
+
+This experiment runs stock Kratos v26.2.0 and a password-only Go/Wasm adaptation through the same browser checks. The Worker supports PostgreSQL via a Hyperdrive binding and SQLite in one Durable Object. Password comparison uses the stock Kratos comparator in a private native verifier. The Worker build disables Jsonnet, Jaeger UDP and non-password strategies.
+
+## Reproduce locally
+
+Prerequisites are Docker, Node.js 24 or later, Go 1.26.9, Just, the repository's npm dependencies and Playwright Chromium. The tests bind loopback ports 4433, 4434, 4455, 4456 and 18473. The build checks the upstream tag resolves to `9d7085948039ffb8960160d4979f71527b5cf4d5` and archives that commit into a temporary build directory.
+
+From the repository root, run `npm ci`. Obtain a Kratos checkout with `git clone --branch v26.2.0 https://github.com/ory/kratos.git /tmp/kratos-v26`. From this experiment directory, run the following commands in order.
+
+```sh
+just -f .justfile control
+MAPI_KRATOS_WASM_OPT=/path/to/binaryen-133/bin/wasm-opt just -f .justfile build /tmp/kratos-v26 /tmp/kratos-worker-build
+just -f .justfile check-size /tmp/kratos-worker-build
+just -f .justfile test-local /tmp/kratos-worker-build
+just -f .justfile test-sqlite /tmp/kratos-worker-build
+```
+
+The tests create a uniquely named Docker Compose project and synthetic credentials, then remove the project and its database. The SQLite test exports schema and rows from a database migrated and seeded by stock Kratos. The PostgreSQL Worker uses Miniflare's local Hyperdrive binding and the SQLite Worker uses a local workerd Durable Object. Both use a local native verifier process. The named admin and fault-control entry points in the test caller are available only in this local fixture. The Wrangler configs set `KRATOS_FIXTURE` to `false`.
+
+The Worker checks cover invalid passwords, missing CSRF, flow expiry, successful login, logout and immediate admin revocation with two browser contexts and storage readback. A private fixture injects an error at device creation after session insertion and checks rollback and a successful retry. The tests stop the verifier and check that a new login fails while existing sessions can still be read and revoked. The SQLite test restarts the Durable Object and checks both session states again. The stock and Worker fixtures set a 30-second login flow lifetime, and the expiry case waits until the flow's reported expiration.
+
+## Hosted status
+
+The build moves the Go Wasm's active constant-offset data segments into a gzip-compressed text module. The Worker restores the decoded initial memory before invoking Go and caches the read-only image per isolate. The build verifies the restored memory byte for byte against the original Wasm and records hashes in `memory-manifest.json`. The size check runs Wrangler dry runs for both configs and counts every upload module against the 55 MiB gate. The image adds first-request decompression work and isolate memory; concurrency and peak memory require further qualification.
+
+The copied Wrangler configs are packaging templates with a placeholder Hyperdrive ID and placeholder URLs. Hosted fixtures are isolated and gated. The original uncompressed-memory artifact exceeded MaPi's package gate; the packed artifact passes it.
+
+`just -f .justfile hosted-sqlite /tmp/kratos-worker-build` deploys a uniquely named gated fixture to the Woven account and prints a private temporary fixture directory. Run `just -f .justfile test-hosted-sqlite <fixture-directory>` once to initialize and test that object. The directory contains secrets and must remain private. For a fresh PostgreSQL run, create and run a dedicated Cloudflare Tunnel, then use `just -f .justfile test-hosted-postgres <fixture-directory> <tunnel-id>`. The PostgreSQL run creates an isolated TLS-enabled local origin, VPC service, cache-disabled Hyperdrive and staged Worker. It records created resource IDs in the private fixture directory. Remove those temporary resources after the run.
+
+See the [checkpoint report](../../../docs/src/reports/kratos-workers-poc.md) for results and remaining work.

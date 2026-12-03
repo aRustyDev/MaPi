@@ -1,0 +1,277 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { createConnection } from 'node:net';
+import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+
+const workerBuild = process.env.KRATOS_WORKER_BUILD;
+const hostedBase = process.env.KRATOS_HOSTED_URL;
+const hostedGate = process.env.KRATOS_HOSTED_GATE;
+const hostedPostgres = process.env.KRATOS_HOSTED_PG_FIXTURE;
+const sqliteMode = process.env.KRATOS_STORAGE === 'sqlite';
+if (hostedBase && (!hostedGate || (!sqliteMode && !hostedPostgres))) throw new Error('hosted mode requires the gate and a configured storage backend');
+if (sqliteMode && !workerBuild && !hostedBase) throw new Error('SQLite mode requires a Worker build or hosted URL');
+const workerMode = Boolean(workerBuild || hostedBase);
+const stockBase = 'http://127.0.0.1:4433';
+const base = hostedBase || (workerBuild ? 'http://127.0.0.1:4456' : stockBase);
+const admin = 'http://127.0.0.1:4434';
+const revokeBase = workerMode ? `${base}/__admin` : admin;
+const password = randomBytes(24).toString('hex');
+const project = `kratos-poc-${randomBytes(6).toString('hex')}`;
+const fixtureDir = await mkdtemp(join(tmpdir(), 'kratos-worker-fixture-'));
+const sqliteDir = join(fixtureDir, 'sqlite');
+const tlsDir = join(fixtureDir, 'tls');
+await mkdir(sqliteDir);
+// Kratos runs as a non-root container user. Only the mounted child is writable;
+// the mkdtemp parent remains owner-only on the host.
+await chmod(sqliteDir, 0o777);
+await mkdir(tlsDir, { mode: 0o700 });
+const env = { ...process.env, FIXTURE_DATABASE_PASSWORD: randomBytes(18).toString('hex'), FIXTURE_COOKIE_SECRET: randomBytes(32).toString('hex'), FIXTURE_CIPHER_SECRET: randomBytes(16).toString('hex'), FIXTURE_SQLITE_DIR: sqliteDir, FIXTURE_TLS_DIR: tlsDir };
+env.FIXTURE_DSN = sqliteMode ? 'sqlite:///fixture/kratos.sqlite?_fk=true' : `postgres://kratos:${env.FIXTURE_DATABASE_PASSWORD}@postgres:5432/kratos?sslmode=disable`;
+const composeArgs = ['compose', '-p', project, '-f', 'compose.yml', ...(hostedPostgres ? ['-f', 'compose.tls.yml'] : [])];
+const compose = (...args) => execFileSync('docker', [...composeArgs, ...args], { env, stdio: 'inherit' });
+const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+let runtime;
+let verifier;
+function fixtureFetch(path, options = {}) {
+  if (hostedBase) {
+    const headers = new Headers(options.headers);
+    headers.set('x-mapi-fixture-gate', hostedGate);
+    return fetch(`${base}${path}`, { ...options, headers });
+  }
+  return runtime.dispatchFetch(`${base}${path}`, options);
+}
+
+const ui = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://127.0.0.1:4455');
+    if (url.pathname === '/identity.schema.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(await readFile('identity.schema.json'));
+      return;
+    }
+    if (url.pathname !== '/login' || !url.searchParams.has('flow')) {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<html><body>Fixture</body></html>');
+      return;
+    }
+    const response = await fetch(`${base}/self-service/login/flows?id=${encodeURIComponent(url.searchParams.get('flow'))}`, { headers: { cookie: req.headers.cookie || '' } });
+    assert.equal(response.status, 200);
+    const flow = await response.json();
+    const inputs = flow.ui.nodes.filter(node => node.type === 'input').map(({ attributes: a }) => {
+      if (!a.name || a.type === 'submit') return '';
+      return `<input name="${escape(a.name)}" type="${escape(a.type)}" value="${escape(a.value)}">`;
+    }).join('');
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<form method="${escape(flow.ui.method)}" action="${escape(flow.ui.action)}">${inputs}<button name="method" value="password">Sign in</button></form>`);
+  } catch (error) {
+    console.error('Fixture UI error:', error.message);
+    res.writeHead(500);
+    res.end('Fixture UI failed');
+  }
+});
+
+async function waitForServer() {
+  for (let i = 0; i < 60; i++) {
+    try { if ((await fetch(`${stockBase}/health/ready`)).ok) return; } catch {}
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error('Kratos did not become ready');
+}
+
+async function run() {
+  if (hostedPostgres) {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(tlsDir, 'postgres.key'), '-out', join(tlsDir, 'postgres.crt'), '-subj', '/CN=localhost', '-days', '1'], { stdio: 'ignore' });
+  }
+  compose('up', '-d', '--wait', 'postgres');
+  execFileSync('docker', [...composeArgs, 'run', '--rm', '--no-deps', 'kratos', 'migrate', 'sql', '-c', '/etc/kratos/kratos.yml', '-e', '--yes'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  compose('up', '-d', 'kratos');
+  await waitForServer();
+  await new Promise(resolve => ui.listen(4455, '127.0.0.1', resolve));
+  const created = await fetch(`${admin}/identities`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ schema_id: 'default', traits: { email: 'fixture@example.invalid' }, credentials: { password: { config: { password } } } }) });
+  assert.equal(created.status, 201, `identity creation returned ${created.status}`);
+  const identity = await created.json();
+  const credential = await fetch(`${admin}/identities/${identity.id}?include_credential=password`);
+  assert.equal(credential.status, 200);
+  const hash = (await credential.json()).credentials?.password?.config?.hashed_password;
+  assert.ok(typeof hash === 'string' && hash.startsWith('$argon2id$'), 'stock identity must use Argon2id');
+  if (workerBuild) {
+    verifier = spawn(join(workerBuild, 'kratos-verifier'), [], { env: { ...process.env, VERIFIER_ADDRESS: '127.0.0.1:18473' }, stdio: 'ignore' });
+    for (let i = 0; i < 50; i++) {
+      try { if ((await fetch('http://127.0.0.1:18473/health')).status === 204) break; } catch {}
+      if (i === 49) throw new Error('verifier did not become ready');
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const dbPort = execFileSync('docker', [...composeArgs, 'port', 'postgres', '5432'], { env, encoding: 'utf8' }).trim().split(':').at(-1);
+    const dsn = `postgres://kratos:${env.FIXTURE_DATABASE_PASSWORD}@127.0.0.1:${dbPort}/kratos?sslmode=disable`;
+    const { Miniflare, convertV4MiniflareOptions } = await import('miniflare');
+    const modules = await Promise.all(['worker.mjs', 'runtime.mjs', 'wasm_exec.js', 'sql.js'].map(async path => ({ type: 'ESModule', path, contents: await readFile(join(workerBuild, path), 'utf8') })));
+    modules.push({ type: 'Text', path: 'identity.schema.txt', contents: await readFile(join(workerBuild, 'identity.schema.txt'), 'utf8') });
+    modules.push({ type: 'Text', path: 'kratos.memory.txt', contents: await readFile(join(workerBuild, 'kratos.memory.txt'), 'utf8') });
+    modules.push({ type: 'CompiledWasm', path: 'kratos.wasm', contents: await readFile(join(workerBuild, 'kratos.wasm')) });
+    runtime = new Miniflare(convertV4MiniflareOptions({ host: '127.0.0.1', port: 4456, telemetry: { enabled: false }, workers: [
+      { name: 'kratos-local-caller', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env) { try { const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req); } catch (error) { console.error('local caller failed:', error.message); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
+      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true' } },
+      { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'verifier.mjs', contents: `export default { fetch(req) { return fetch(new Request('http://127.0.0.1:18473' + new URL(req.url).pathname, req)); } };` }] },
+    ] }));
+    await runtime.ready;
+    if (sqliteMode) {
+      const fixture = execFileSync('python3', ['export-sqlite.py', join(sqliteDir, 'kratos.sqlite')], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+      const init = await runtime.dispatchFetch(`${base}/__fixture/init`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: fixture });
+      assert.equal(init.status, 204, 'initialize SQLite Durable Object from stock migration and fixture');
+    }
+  }
+  if (hostedBase && sqliteMode) {
+    const fixture = execFileSync('python3', ['export-sqlite.py', join(sqliteDir, 'kratos.sqlite')], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    const init = await fixtureFetch('/__fixture/init', { method: 'POST', headers: { 'content-type': 'application/json' }, body: fixture });
+    assert.equal(init.status, 204, 'initialize hosted SQLite Durable Object');
+  }
+  if (hostedPostgres) {
+    const port = execFileSync('docker', [...composeArgs, 'port', 'postgres', '5432'], { env, encoding: 'utf8' }).trim().split(':').at(-1);
+    await new Promise((resolve, reject) => {
+      const socket = createConnection({ host: '127.0.0.1', port: Number(port) });
+      socket.once('connect', () => { socket.destroy(); resolve(); });
+      socket.once('error', reject);
+    });
+    const runtimePassword = randomBytes(24).toString('hex');
+    const grants = `CREATE ROLE kratos_runtime LOGIN PASSWORD '${runtimePassword}'; GRANT CONNECT ON DATABASE kratos TO kratos_runtime; GRANT USAGE ON SCHEMA public TO kratos_runtime; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO kratos_runtime; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO kratos_runtime;`;
+    execFileSync('docker', [...composeArgs, 'exec', '-T', 'postgres', 'psql', '-U', 'kratos', '-d', 'kratos', '-v', 'ON_ERROR_STOP=1'], { env, input: grants, stdio: ['pipe', 'ignore', 'ignore'] });
+    const { provisionPostgres } = await import('./hosted-postgres.mjs');
+    await provisionPostgres({ fixtureDir: hostedPostgres, port, password: runtimePassword, secret: env.FIXTURE_COOKIE_SECRET });
+  }
+  const browser = await chromium.launch();
+  try {
+    async function login(pass = password, removeCsrf = false, failDevice = false) {
+      const headers = {};
+      if (hostedBase) headers['x-mapi-fixture-gate'] = hostedGate;
+      if (failDevice) headers['x-mapi-fixture-device-fault'] = '1';
+      const context = await browser.newContext({ extraHTTPHeaders: headers });
+      const page = await context.newPage();
+      const response = await page.goto(`${base}/self-service/login/browser`);
+      assert.equal(response.status(), 200, `login UI returned ${response.status()} at ${new URL(page.url()).pathname}`);
+      await page.locator('input[name=identifier]').fill('fixture@example.invalid');
+      await page.locator('input[name=password]').fill(pass);
+      if (removeCsrf) await page.locator('input[name=csrf_token]').evaluate(node => node.remove());
+      const [submission] = await Promise.all([page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/self-service/login'), page.locator('button').click()]);
+      if (failDevice) assert.equal(submission.headers()['x-mapi-fixture-fault-triggered'], '1', 'device fault must occur inside session transaction');
+      return context;
+    }
+    const bad = await login('incorrect-password');
+    assert.equal((await bad.request.get(`${base}/sessions/whoami`)).status(), 401);
+    await bad.close();
+    const noCsrf = await login(password, true);
+    assert.equal((await noCsrf.request.get(`${base}/sessions/whoami`)).status(), 401);
+    await noCsrf.close();
+    const expired = await browser.newContext({ extraHTTPHeaders: hostedBase ? { 'x-mapi-fixture-gate': hostedGate } : {} });
+    const expiredPage = await expired.newPage();
+    await expiredPage.goto(`${base}/self-service/login/browser`);
+    await expiredPage.locator('input[name=identifier]').fill('fixture@example.invalid');
+    await expiredPage.locator('input[name=password]').fill(password);
+    const flowID = new URL(expiredPage.url()).searchParams.get('flow');
+    assert.ok(flowID, 'login UI must identify the flow');
+    const flowResponse = await expired.request.get(`${base}/self-service/login/flows?id=${encodeURIComponent(flowID)}`);
+    assert.equal(flowResponse.status(), 200);
+    const expiresAt = Date.parse((await flowResponse.json()).expires_at);
+    assert.ok(Number.isFinite(expiresAt), 'login flow must have a valid expiration');
+    const waitMs = Math.max(0, expiresAt - Date.now()) + 1000;
+    assert.ok(waitMs <= 60000, 'fixture flow expiration must be bounded');
+    await new Promise(resolve => setTimeout(resolve, waitMs));
+    await Promise.all([expiredPage.waitForEvent('framenavigated'), expiredPage.locator('button').click()]);
+    assert.equal((await expired.request.get(`${base}/sessions/whoami`)).status(), 401);
+    await expired.close();
+    const a = await login();
+    const b = await login();
+    const beforeA = await a.request.get(`${base}/sessions/whoami`);
+    const beforeB = await b.request.get(`${base}/sessions/whoami`);
+    assert.equal(beforeA.status(), 200);
+    assert.equal(beforeB.status(), 200);
+    const session = await beforeA.json();
+    const neighbor = await beforeB.json();
+    if (workerMode) {
+      async function counts() {
+        if (sqliteMode) {
+          const response = await fixtureFetch('/__fixture/counts');
+          assert.equal(response.status, 200);
+          return response.json();
+        }
+        const value = execFileSync('docker', [...composeArgs, 'exec', '-T', 'postgres', 'psql', '-U', 'kratos', '-d', 'kratos', '-At', '-c', 'SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM session_devices)'], { env, encoding: 'utf8' });
+        return value.trim().split('|').map(Number);
+      }
+      const beforeFault = await counts();
+      assert.ok(beforeFault[1] > 0, 'successful login must create a device');
+      const fault = await login(password, false, true);
+      assert.equal((await fault.request.get(`${base}/sessions/whoami`)).status(), 401);
+      assert.deepEqual(await counts(), beforeFault, 'failed device write must roll back the session');
+      await fault.close();
+      const retry = await login();
+      assert.equal((await retry.request.get(`${base}/sessions/whoami`)).status(), 200);
+      assert.deepEqual(await counts(), [beforeFault[0] + 1, beforeFault[1] + 1]);
+      await retry.close();
+    }
+    const revoke = await fetch(`${revokeBase}/sessions/${session.id}`, { method: 'DELETE', headers: hostedBase ? { 'x-mapi-fixture-gate': hostedGate } : {} });
+    if (revoke.status !== 204) {
+      const detail = await revoke.json().catch(() => ({}));
+      const message = String(detail.error?.reason || detail.error?.message || 'no error details').replaceAll(env.FIXTURE_DATABASE_PASSWORD, '[redacted]').replaceAll(env.FIXTURE_COOKIE_SECRET, '[redacted]');
+      throw new Error(`admin revoke returned ${revoke.status}: ${message}`);
+    }
+    assert.equal((await a.request.get(`${base}/sessions/whoami`)).status(), 401);
+    assert.equal((await b.request.get(`${base}/sessions/whoami`)).status(), 200);
+    if (sqliteMode) {
+      const instance = await (await fixtureFetch('/__fixture/instance')).json();
+      assert.equal((await fixtureFetch('/__fixture/restart', { method: 'POST' })).status, 204);
+      assert.notEqual(await (await fixtureFetch('/__fixture/instance')).json(), instance);
+      assert.equal((await a.request.get(`${base}/sessions/whoami`)).status(), 401);
+      assert.equal((await b.request.get(`${base}/sessions/whoami`)).status(), 200);
+    }
+    assert.match(session.id, /^[0-9a-f-]{36}$/);
+    assert.match(neighbor.id, /^[0-9a-f-]{36}$/);
+    if (sqliteMode) {
+      const readback = await fixtureFetch('/__fixture/sessions', { method: 'POST', body: JSON.stringify([session.id, neighbor.id]) });
+      assert.equal(readback.status, 200);
+      assert.deepEqual(await readback.json(), [false, true]);
+    } else {
+      const rows = execFileSync('docker', [...composeArgs, 'exec', '-T', 'postgres', 'psql', '-U', 'kratos', '-d', 'kratos', '-At', '-c', `SELECT id, active FROM sessions WHERE id IN ('${session.id}', '${neighbor.id}') ORDER BY id`], { env, encoding: 'utf8' });
+      const states = new Map(rows.trim().split('\n').map(line => line.split('|')));
+      assert.equal(states.get(session.id), 'f');
+      assert.equal(states.get(neighbor.id), 't');
+    }
+    const logout = await b.request.get(`${base}/self-service/logout/browser`);
+    assert.equal(logout.status(), 200);
+    const logoutUrl = (await logout.json()).logout_url;
+    const page = await b.newPage();
+    await page.goto(logoutUrl);
+    assert.equal((await b.request.get(`${base}/sessions/whoami`)).status(), 401);
+    if (workerBuild) {
+      const survivor = await login();
+      const live = await survivor.request.get(`${base}/sessions/whoami`);
+      assert.equal(live.status(), 200);
+      const liveSession = await live.json();
+      const exited = once(verifier, 'exit');
+      verifier.kill();
+      await exited;
+      assert.equal((await survivor.request.get(`${base}/sessions/whoami`)).status(), 200);
+      assert.equal((await fetch(`${revokeBase}/sessions/${liveSession.id}`, { method: 'DELETE' })).status, 204);
+      assert.equal((await survivor.request.get(`${base}/sessions/whoami`)).status(), 401);
+      const unavailable = await login();
+      assert.equal((await unavailable.request.get(`${base}/sessions/whoami`)).status(), 401);
+      await survivor.close();
+      await unavailable.close();
+    }
+    await a.close();
+    await b.close();
+    console.log(`PASS ${hostedPostgres ? 'hosted Hyperdrive' : hostedBase ? 'hosted SQLite Durable Object' : sqliteMode ? 'local SQLite Durable Object' : workerBuild ? 'local Worker Hyperdrive' : 'stock'} Argon2, password login, invalid password, CSRF, flow expiry, logout and immediate admin revocation with storage readback`);
+  } finally { await browser.close(); }
+}
+
+try { await run(); } finally {
+  if (runtime) await runtime.dispose();
+  if (verifier) verifier.kill();
+  ui.close();
+  compose('down', '-v', '--remove-orphans');
+  await rm(fixtureDir, { recursive: true, force: true });
+}
