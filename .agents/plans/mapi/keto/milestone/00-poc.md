@@ -12,6 +12,8 @@ The upstream source revision and supporting MaPi/Hydra artifacts are pinned. The
 
 The [Cloudflare-native feasibility report](../../../../../docs/src/reports/keto-cloudflare-feasibility.md) compares the current PostgreSQL plan with a Workers and SQLite Durable Object profile. The proposed prototype would use the pinned oracle to test whether a complete project graph, receipt and grant-audit boundary can fit in one object.
 
+The [SQLite Durable Object PoC report](../../../../../docs/src/reports/keto-sqlite-do-poc.md) records a native and local workerd comparison for nested checks and grant/revoke, including a fresh check after an acknowledged revoke and a workerd restart. The fixture uses a bounded graph snapshot adapter. Broader REST and PostgreSQL qualification remain open.
+
 ## Exit gate
 
 Record the implementation ref or an explicit evidence gap, edition, source, toolchain and Worker compatibility date. The oracle must run actual client calls for allow, deny, scoped tuple writes and an empty relationship list. Reuse the #149 feasibility report and link the #150 disposition or its current status.
