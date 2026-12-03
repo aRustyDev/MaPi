@@ -12,7 +12,7 @@ A parity map records exact source, route, optional scope, implementation owner a
 
 ## Issue sequence
 
-1. [W-001](../docs/github-issues.md#w-001) Freeze ZITADEL frontend scope and reconcile existing evidence · [#215](https://github.com/aRustyDev/MaPi/issues/215)
+1. [Baseline dossier](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/zitadel-frontend-baseline.md) · [W-001](../docs/github-issues.md#w-001) Freeze ZITADEL frontend scope and reconcile existing evidence · [#215](https://github.com/aRustyDev/MaPi/issues/215)
 2. [W-002](../docs/github-issues.md#w-002) Pin differential tests for the ZITADEL frontend adapter · waits on [W-001](../docs/github-issues.md#w-001) · [#217](https://github.com/aRustyDev/MaPi/issues/217)
 
 Retain the closed historical baseline and reuse the current browser and backend issue ownership.
