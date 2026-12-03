@@ -1,0 +1,50 @@
+name: Talos parity
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: Talos parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check affected files
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/talos-changed-files"
+            if grep -Eq "^(src/experiments/talos-poc/|src/workers/talos/|worker/sql\.js$|package(-lock)?\.json$|\.github/workflows/talos-parity\.yml$)" "$RUNNER_TEMP/talos-changed-files"; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.run == 'true'
+        with:
+          go-version: '1.26.9'
+          cache: false
+      - run: npm ci
+        if: steps.changes.outputs.run == 'true'
+      - name: Verify Talos parity
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          node src/experiments/talos-poc/build.mjs
+          node src/experiments/talos-poc/verify.mjs
