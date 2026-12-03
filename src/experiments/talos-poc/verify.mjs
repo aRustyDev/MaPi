@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+
+const work = resolve('.mapi/talos-poc');
+const temp = await mkdtemp(resolve(tmpdir(), 'talos-poc-'));
+const tokenA = randomBytes(24).toString('hex'), tokenB = randomBytes(24).toString('hex');
+const hmac = randomBytes(32).toString('hex');
+const processes = [];
+async function port() { const s = createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
+function run(command, args, env = {}) { const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...env } }); processes.push(child); return child; }
+async function stop(child) { if (child.exitCode === null && child.signalCode === null) { const exit = once(child, 'exit'); child.kill('SIGTERM'); await exit; } }
+async function ready(url, child) { for (let i = 0; i < 250; i++) { if (child.exitCode !== null) throw Error(`Server exited: ${child.exitCode}`); try { await fetch(url); return; } catch { await delay(200); } } throw Error('Server startup timed out'); }
+async function post(base, route, data, token) { const r = await fetch(base + route, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(data), redirect: 'manual' }); const text = await r.text(); return { status: r.status, body: text ? JSON.parse(text) : {}, location: r.headers.get('location') }; }
+const issued = '/v2alpha1/admin/issuedApiKeys', verify = '/v2alpha1/admin/apiKeys:verify';
+const requestId = 'd698c8ab-c046-4cf3-bcff-3801700dc116';
+async function lifecycle(base, token) {
+  const payload = { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId };
+  const first = await post(base, issued, payload, token); assert.equal(first.status, 201); assert.ok(first.body.secret); const oldId = first.body.issued_api_key.key_id; assert.equal(first.location, `${issued}/${oldId}`);
+  const replay = await post(base, issued, payload, token); assert.equal(replay.status, 201, JSON.stringify(replay.body)); assert.equal(replay.body.issued_api_key.key_id, oldId); assert.ok(!replay.body.secret);
+  const valid = await post(base, verify, { credential: first.body.secret }, token); assert.equal(valid.body.is_valid, true); assert.equal(valid.body.actor_id, 'test-actor'); assert.deepEqual(valid.body.scopes, ['read']);
+  const rotated = await post(base, `${issued}/${oldId}:rotate`, {}, token); assert.equal(rotated.status, 201); assert.ok(rotated.body.secret); const newId = rotated.body.issued_api_key.key_id; assert.notEqual(newId, oldId); assert.equal(rotated.location, `${issued}/${newId}`); assert.equal(rotated.body.old_issued_api_key.key_id, oldId);
+  const old = await post(base, verify, { credential: first.body.secret }, token); assert.equal(old.body.is_valid, false); assert.equal(old.body.error_code, 'VERIFICATION_ERROR_REVOKED');
+  const warm = await post(base, verify, { credential: rotated.body.secret }, token); assert.equal(warm.body.is_valid, true);
+  const revoked = await post(base, `${issued}/${newId}:revoke`, {}, token); assert.equal(revoked.status, 204);
+  const denied = await Promise.all(Array.from({ length: 16 }, () => post(base, verify, { credential: rotated.body.secret }, token)));
+  for (const r of denied) { assert.equal(r.body.is_valid, false); assert.equal(r.body.error_code, 'VERIFICATION_ERROR_REVOKED'); }
+  const again = await post(base, `${issued}/${newId}:revoke`, {}, token);
+  return { statuses: [first.status, replay.status, valid.status, rotated.status, old.status, warm.status, revoked.status, again.status], shapes: [Object.keys(first.body).sort(), Object.keys(replay.body).sort(), Object.keys(valid.body).sort(), Object.keys(rotated.body).sort(), Object.keys(old.body).sort(), Object.keys(again.body).sort()], revokedSecret: rotated.body.secret };
+}
+try {
+  const configSource = await readFile(resolve(work, 'oracle/deployments/docker/config/config.oss.yaml'), 'utf8');
+  const nativePorts = [await port(), await port()];
+  for (let i = 0; i < 2; i++) {
+    const database = resolve(temp, `native-${i}.db`), config = resolve(temp, `native-${i}.yaml`);
+    const content = configSource.replaceAll('host: "0.0.0.0"', 'host: "127.0.0.1"').replace('level: "info"', 'level: "error"').replace('port: 4420', `port: ${nativePorts[i]}`).replace('port: 4422', `port: ${await port()}`).replace('sqlite3:///var/lib/talos/talos.db?_journal_mode=WAL', `sqlite3://${database}`).replace('docker-compose-hmac-secret-minimum-32-chars-long', hmac).replace('enabled: true\n  service_name:', 'enabled: false\n  service_name:');
+    await writeFile(config, content);
+    execFileSync(resolve(work, 'talos'), ['migrate', 'up', '--database', `sqlite3://${database}`], { stdio: 'inherit' });
+    const server = run(resolve(work, 'talos'), ['serve', '--config', config]);
+    await ready(`http://127.0.0.1:${nativePorts[i]}/health/alive`, server);
+  }
+  const workerPort = await port(), inspector = await port(), vars = resolve(temp, 'vars');
+  await writeFile(vars, `TALOS_HMAC=${hmac}\nPROJECT_A_TOKEN=${tokenA}\nPROJECT_B_TOKEN=${tokenB}\nTALOS_TEST=1\n`);
+  const workerArgs = ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', 'src/experiments/talos-poc/wrangler.jsonc', '--env-file', vars, '--ip', '127.0.0.1', '--port', String(workerPort), '--inspector-port', String(inspector), '--persist-to', resolve(temp, 'state')];
+  const env = { WRANGLER_LOG_PATH: resolve(temp, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
+  let worker = run(process.execPath, workerArgs, env), workerBase = `http://127.0.0.1:${workerPort}`;
+  await ready(workerBase, worker);
+  assert.equal((await post(workerBase, verify, { credential: 'eyJabc.def.ghi' }, tokenA)).status, 404);
+  assert.equal((await post(workerBase, verify, { credential: 'mc_v1_example' }, tokenA)).status, 404);
+  for (const [url, token] of [[`http://127.0.0.1:${nativePorts[1]}`, ''], [workerBase, tokenA]]) {
+    execFileSync(resolve(work, 'sdk-probe'), { env: { ...process.env, TALOS_URL: url, TALOS_TOKEN: token }, stdio: 'inherit' });
+  }
+  const native = await lifecycle(`http://127.0.0.1:${nativePorts[0]}`), candidate = await lifecycle(workerBase, tokenA);
+  assert.deepEqual(candidate.statuses, native.statuses);
+  assert.deepEqual(candidate.shapes, native.shapes);
+  const other = await post(workerBase, issued, { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId }, tokenB); assert.equal(other.status, 201);
+  assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenA)).body.is_valid, false);
+  assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
+  const countBefore = await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenB}` } })).json();
+  assert.equal((await post(workerBase, '/__test/fail-rotation', {}, tokenB)).status, 204);
+  const failedRotation = await post(workerBase, `${issued}/${other.body.issued_api_key.key_id}:rotate`, {}, tokenB);
+  assert.equal(failedRotation.status, 500);
+  const countAfter = await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenB}` } })).json();
+  assert.deepEqual(countAfter, countBefore);
+  assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
+  await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
+  assert.equal((await post(workerBase, verify, { credential: candidate.revokedSecret }, tokenA)).body.is_valid, false);
+  assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
+  console.log('Native and Worker lifecycle, revocation, isolation, rotation rollback, and restart passed.');
+} finally { for (const child of processes.reverse()) await stop(child); await rm(temp, { recursive: true, force: true }); }

@@ -1,0 +1,8 @@
+{
+  "name": "talos-local-poc",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "PROJECTS", "class_name": "TalosProject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TalosProject"] }]
+}
