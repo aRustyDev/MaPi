@@ -60,8 +60,12 @@ jobs:
           just -f .justfile build "$RUNNER_TEMP/kratos-v26" "$RUNNER_TEMP/kratos-worker-build"
           just -f .justfile check-size "$RUNNER_TEMP/kratos-worker-build"
       - name: Local Hyperdrive fixture
+        env:
+          KRATOS_RECORD_CONTRACT: '1'
         working-directory: src/experiments/kratos-workers-poc
         run: just -f .justfile test-local "$RUNNER_TEMP/kratos-worker-build"
       - name: Local SQLite fixture
+        env:
+          KRATOS_RECORD_CONTRACT: '1'
         working-directory: src/experiments/kratos-workers-poc
         run: just -f .justfile test-sqlite "$RUNNER_TEMP/kratos-worker-build"
