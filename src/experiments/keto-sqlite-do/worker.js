@@ -4,6 +4,7 @@ import policy from "../../../.mapi/keto-sqlite-do/policy.js";
 import { instantiateReactor } from "./wasi.js";
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 function normalize(tuple) {
   if (!tuple || typeof tuple !== "object" ||
@@ -27,6 +28,13 @@ export class KetoGraph extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuples (key TEXT PRIMARY KEY, tuple TEXT NOT NULL)");
+    this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_lookup ON tuples (
+      json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'))`);
+    this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_subject_id ON tuples (
+      json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'), json_extract(tuple, '$.subject_id'))`);
+    this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_subject_set ON tuples (
+      json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'),
+      json_extract(tuple, '$.subject_set.namespace'), json_extract(tuple, '$.subject_set.object'), coalesce(json_extract(tuple, '$.subject_set.relation'), ''))`);
   }
   async patch(body, fault) {
     let deltas;
@@ -59,15 +67,37 @@ export class KetoGraph extends DurableObject {
     catch { return { status: 400 }; }
     try {
       if (fault === "read") throw new Error("injected storage failure");
-      const rows = this.ctx.storage.sql.exec("SELECT tuple FROM tuples ORDER BY key LIMIT 101").toArray();
-      if (rows.length > 100) throw new Error("graph exceeds proof limit");
-      const tuples = rows.map((row) => JSON.parse(row.tuple));
-      const input = encoder.encode(JSON.stringify({ policy, tuples, check }));
-      const reactor = instantiateReactor(wasm, () => ({}));
+      let calls = 0, totalRows = 0, failed = false;
+      const input = encoder.encode(JSON.stringify({ policy, check }));
+      const reactor = instantiateReactor(wasm, (memory) => ({
+        read_tuples: (requestPointer, requestLength, outputPointer, outputLength) => {
+          try {
+            if (++calls > 512 || requestLength > 65536) throw new Error("read capacity exceeded");
+            const q = JSON.parse(decoder.decode(new Uint8Array(memory(), requestPointer, requestLength)));
+            if (![q.namespace, q.object, q.relation].every((value) => typeof value === "string")) throw new Error("unbounded query");
+            let sql = `SELECT tuple FROM tuples WHERE json_extract(tuple, '$.namespace') = ? AND json_extract(tuple, '$.object') = ? AND json_extract(tuple, '$.relation') = ?`;
+            const args = [q.namespace, q.object, q.relation];
+            if (q.subject_id !== undefined) {
+              sql += ` AND json_extract(tuple, '$.subject_id') = ?`;
+              args.push(q.subject_id);
+            } else if (q.subject_set !== undefined) {
+              sql += ` AND json_extract(tuple, '$.subject_set.namespace') = ? AND json_extract(tuple, '$.subject_set.object') = ? AND coalesce(json_extract(tuple, '$.subject_set.relation'), '') = ?`;
+              args.push(q.subject_set.namespace, q.subject_set.object, q.subject_set.relation || "");
+            }
+            const rows = this.ctx.storage.sql.exec(sql + " LIMIT 101", ...args).toArray();
+            totalRows += rows.length;
+            if (rows.length > 100 || totalRows > 1000) throw new Error("read capacity exceeded");
+            const bytes = encoder.encode(JSON.stringify(rows.map((row) => JSON.parse(row.tuple))));
+            if (bytes.length > outputLength) throw new Error("read response too large");
+            new Uint8Array(memory(), outputPointer, bytes.length).set(bytes);
+            return bytes.length;
+          } catch { failed = true; return -1; }
+        },
+      }));
       const pointer = reactor.keto_alloc(input.length);
       new Uint8Array(reactor.memory.buffer, pointer, input.length).set(input);
       const result = reactor.keto_check();
-      if (result > 1) throw new Error("evaluation failed");
+      if (failed || result > 1) throw new Error("evaluation failed");
       return { status: 200, allowed: result === 1 };
     } catch { return { status: 503 }; }
   }
