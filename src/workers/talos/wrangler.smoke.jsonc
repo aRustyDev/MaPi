@@ -1,0 +1,8 @@
+{
+  "name": "mapi-talos-private-smoke-local",
+  "main": "smoke-proxy.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [{ "binding": "TALOS", "service": "mapi-talos-staging", "remote": true }]
+}

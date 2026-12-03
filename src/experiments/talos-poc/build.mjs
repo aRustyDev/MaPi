@@ -17,7 +17,7 @@ await mkdir(patched, { recursive: true });
 const tar = resolve(work, 'source.tar');
 execFileSync('git', ['-C', source, 'archive', '--format=tar', `--output=${tar}`, pin]);
 execFileSync('tar', ['-xf', tar, '-C', patched]);
-await cp('src/experiments/talos-poc/overlay', patched, { recursive: true });
+await cp('src/workers/talos/overlay', patched, { recursive: true });
 const oracle = resolve(work, 'oracle');
 execFileSync('rm', ['-rf', oracle]);
 await mkdir(oracle, { recursive: true });

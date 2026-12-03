@@ -1,0 +1,24 @@
+# Talos isolated staging
+
+This synthetic-only staging Worker runs Talos OSS v26.2.0 (commit `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`) as a Go WASI reactor. Two separately authenticated synthetic projects use separate SQLite Durable Objects in a new staging namespace. Only issue, direct verify, rotate and revoke are mounted. The admin-shaped routes require the project bearer token; there is no unauthenticated administration or test fault injection. The Worker has no public routes, workers.dev hostname, or preview URLs. Project tokens provide an additional admission boundary; this is not production authentication or a general management API. Use synthetic data only.
+
+Prerequisites: Node 24+, `npm ci`, Go 1.26.9, and source/module network access. The build clones the pinned source to `.mapi/talos-upstream`; alternatively set `TALOS_SOURCE` to a checkout containing the pinned commit. Run from the repository root:
+
+```sh
+just -f src/workers/talos/.justfile build
+just -f src/workers/talos/.justfile dry-run
+```
+
+For Woven staging, set `CLOUDFLARE_ACCOUNT_ID=4d90c2d31b480584f8f878d2f62848ab`. Generate the three independent random secrets once with `node src/workers/talos/secrets.mjs`. The command creates `.mapi/talos-staging-secrets.json` with mode 0600 and refuses to overwrite it. Protect and back up this file, especially `TALOS_HMAC`; changing it invalidates previously issued keys. Never commit it or pass its contents on the command line. Deploy the Worker and upload the secrets together using the existing staging convention:
+
+```sh
+npx wrangler deploy --config src/workers/talos/wrangler.jsonc --env staging --secrets-file .mapi/talos-staging-secrets.json
+# In a separate terminal, run the local-only remote service proxy:
+npx wrangler dev --config src/workers/talos/wrangler.smoke.jsonc --ip 127.0.0.1 --port 8788
+# Then, from the first terminal:
+TALOS_URL=http://127.0.0.1:8788 just -f src/workers/talos/.justfile smoke
+```
+
+The smoke creates and revokes synthetic keys in both projects and checks invalid authentication, cross-project denial, rotation, and 16 verifications after each acknowledged revoke. It does not print credentials. It writes persistent synthetic records; use only this isolated namespace. It accepts `TALOS_SECRETS_FILE` to select a protected JSON file. A successful dry run validates packaging only, not hosted behavior. The Worker inherits the local PoC limitations: no licensed cache, last-used tracking, derived token verification, pagination, or broad SDK parity. The approximately 62 MiB Wasm artifact is near platform size limits. No final resource-admission fence or hosted failover guarantee is claimed.
+
+The smoke proxy uses a remote service binding and must only run locally; do not deploy it. Wrangler authentication, a workers.dev subdomain, and applicable Cloudflare Access credentials may be required for the remote binding.

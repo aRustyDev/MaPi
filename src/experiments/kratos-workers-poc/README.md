@@ -33,7 +33,7 @@ for version in v1.3.1 v26.2.0; do
 done
 ```
 
-Set `KRATOS_RECORD_CONTRACT=1` on the local Worker recipes to capture their route results in the same shape. The linked report records hosted Worker assertions and build versions separately.
+The local Hyperdrive and SQLite DO captures matched each other. The Worker adds the `Secure` cookie attribute and its browser-only route list returns 404 for native initialization. Set `KRATOS_RECORD_CONTRACT=1` on the local Worker recipes to replay the capture. See the hosted report below for the separately recorded hosted assertions and build versions.
 
 ## Hosted status
 

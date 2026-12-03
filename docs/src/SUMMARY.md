@@ -6,6 +6,7 @@
 - [Kratos service seams](diagrams/kratos-cloudflare/production/index.md)
 - [Kratos Cloudflare feasibility](reports/kratos-cloudflare-feasibility.md)
 - [Kratos Workers proof of concept](reports/kratos-workers-poc.md)
+- [Kratos and Nextgen for the password pilot](reports/kratos-pilot-comparison.md)
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
@@ -18,3 +19,5 @@
   - [Oathkeeper service seams](diagrams/oathkeeper-cloudflare/production/index.md)
 - [Ory Polis service seams](diagrams/polis-cloudflare/production/index.md)
 - [Ory Polis Cloudflare assessment](reports/polis-cloudflare-assessment.md)
+- [Talos local proof of concept](reports/talos-local-poc.md)
+- [Talos private staging smoke](reports/talos-private-staging.md)

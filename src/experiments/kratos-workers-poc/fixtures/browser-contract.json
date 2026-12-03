@@ -204,5 +204,107 @@
         }
       }
     }
+  },
+  "worker": {
+    "sourceHead": "fdacd8b496f50d913ba70242daeccf19ea113012",
+    "runner": "ubuntu-24.04",
+    "workflowRun": "https://github.com/aRustyDev/MaPi/actions/runs/47228906571",
+    "capturedFlowLifespan": "30s",
+    "localBackends": [
+      "Miniflare Hyperdrive with PostgreSQL",
+      "workerd SQLite Durable Object"
+    ],
+    "contract": {
+      "browserInit": {
+        "status": 303,
+        "mediaType": "text/html",
+        "redirectPath": "/login",
+        "cookies": [
+          {
+            "name": "csrf_token",
+            "attributes": [
+              "httponly",
+              "path=/",
+              "samesite=lax",
+              "secure"
+            ]
+          }
+        ]
+      },
+      "browserRead": {
+        "status": 200,
+        "mediaType": "application/json",
+        "type": "browser",
+        "state": "choose_method",
+        "method": "POST",
+        "actionPath": "/self-service/login",
+        "inputs": [
+          "csrf_token",
+          "identifier",
+          "method",
+          "password"
+        ],
+        "hasCsrf": true
+      },
+      "browserJsonSubmit": {
+        "status": 200,
+        "mediaType": "application/json",
+        "cookies": [
+          {
+            "name": "csrf_token",
+            "attributes": [
+              "httponly",
+              "path=/",
+              "samesite=lax",
+              "secure"
+            ]
+          },
+          {
+            "name": "ory_kratos_session",
+            "attributes": [
+              "httponly",
+              "path=/",
+              "samesite=lax",
+              "secure"
+            ]
+          }
+        ],
+        "activeSession": true
+      },
+      "nativeInit": {
+        "status": 404
+      },
+      "browserFormSubmit": {
+        "status": 303,
+        "redirectPath": "/welcome",
+        "cookies": [
+          {
+            "name": "csrf_token",
+            "attributes": [
+              "httponly",
+              "path=/",
+              "samesite=lax",
+              "secure"
+            ]
+          },
+          {
+            "name": "ory_kratos_session",
+            "attributes": [
+              "httponly",
+              "path=/",
+              "samesite=lax",
+              "secure"
+            ]
+          }
+        ]
+      }
+    },
+    "differencesFromStock": [
+      "browserInit",
+      "browserJsonSubmit",
+      "nativeInit",
+      "browserFormSubmit"
+    ],
+    "hostedAcceptanceReport": "../../../../docs/src/reports/kratos-workers-poc.md#december-3-packed-memory-rerun"
   }
 }
