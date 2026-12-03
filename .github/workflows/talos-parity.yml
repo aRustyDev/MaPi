@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   parity:
+    name: Talos parity
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -26,8 +27,8 @@ jobs:
           if [ -z "$BASE_SHA" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/talos-changed-files"
-            if grep -Eq "^(src/experiments/talos-poc/|package(-lock)?\.json$|\.github/workflows/talos-parity\.yml$)" "$RUNNER_TEMP/talos-changed-files"; then
+            git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/talos-changed-files"
+            if grep -Eq "^(src/experiments/talos-poc/|src/workers/talos/|worker/sql\.js$|package(-lock)?\.json$|\.github/workflows/talos-parity\.yml$)" "$RUNNER_TEMP/talos-changed-files"; then
               echo "run=true" >> "$GITHUB_OUTPUT"
             fi
           fi
