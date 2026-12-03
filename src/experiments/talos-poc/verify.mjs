@@ -118,6 +118,7 @@ try {
   await ready(workerBase, worker);
   assert.equal((await post(workerBase, verify, { credential: 'eyJabc.def.ghi' }, tokenA)).status, 404);
   assert.equal((await post(workerBase, verify, { credential: 'mc_v1_example' }, tokenA)).status, 404);
+  for (const credential of ['eyJabc.def.ghi', 'mc_v1_example']) assert.equal((await post(workerBase, verify + '?probe=1', { credential }, tokenA)).status, 404);
   for (const [url, token] of [[`http://127.0.0.1:${nativePorts[1]}`, ''], [workerBase, tokenA]]) {
     execFileSync(resolve(work, 'sdk-probe'), { env: { ...process.env, TALOS_URL: url, TALOS_TOKEN: token }, stdio: 'inherit' });
   }
@@ -131,6 +132,61 @@ try {
   const nativeAmbiguous = await ambiguousReplies(`http://127.0.0.1:${nativePorts[0]}`);
   const workerAmbiguous = await ambiguousReplies(workerBase, tokenA);
   assert.deepEqual(workerAmbiguous, nativeAmbiguous);
+  async function get(base, path, token) {
+    const response = await fetch(base + path, { headers: token ? { authorization: `Bearer ${token}` } : {}, redirect: 'manual' });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : {} };
+  }
+  async function inventory(base, token) {
+    const created = await post(base, issued, { name: 'inventory-unused', actor_id: 'inventory-actor', scopes: ['read'], ttl: '3600s' }, token);
+    assert.equal(created.status, 201);
+    const id = created.body.issued_api_key.key_id;
+    const detail = await get(base, `${issued}/${id}`, token);
+    const list = await get(base, `${issued}?filter=${encodeURIComponent('actor_id="inventory-actor"')}`, token);
+    assert.equal(detail.status, 200); assert.equal(list.status, 200);
+    assert.equal(detail.body.key_id, id);
+    assert.deepEqual(list.body.issued_api_keys.map(key => key.key_id), [id]);
+    assert.ok(!JSON.stringify(detail.body).includes(created.body.secret));
+    assert.ok(!JSON.stringify(list.body).includes(created.body.secret));
+    assert.ok(!detail.body.last_used_at);
+    assert.ok(!list.body.issued_api_keys[0].last_used_at);
+    assert.equal((await post(base, `${issued}/${id}:revoke`, {}, token)).status, 204);
+    const revoked = await get(base, `${issued}?filter=${encodeURIComponent('actor_id="inventory-actor" AND status=KEY_STATUS_REVOKED')}`, token);
+    assert.equal(revoked.status, 200);
+    assert.deepEqual(revoked.body.issued_api_keys.map(key => key.key_id), [id]);
+    const invalid = await get(base, `${issued}?filter=${encodeURIComponent('status=KEY_STATUS_ACTIVE')}`, token);
+    return { id, invalid: invalid.status, detailFields: Object.keys(detail.body).sort(), listFields: Object.keys(list.body.issued_api_keys[0]).sort() };
+  }
+  const nativeInventory = await inventory(`http://127.0.0.1:${nativePorts[0]}`);
+  const workerInventory = await inventory(workerBase, tokenA);
+  assert.equal(workerInventory.invalid, nativeInventory.invalid);
+  assert.equal(workerInventory.invalid, 400);
+  assert.deepEqual(workerInventory.detailFields, nativeInventory.detailFields);
+  assert.deepEqual(workerInventory.listFields, nativeInventory.listFields);
+  const empty = await get(workerBase, issued, tokenB);
+  assert.equal(empty.status, 200); assert.deepEqual(empty.body.issued_api_keys || [], []); assert.ok(!empty.body.next_page_token);
+  assert.equal((await get(workerBase, `${issued}/${workerInventory.id}`, tokenB)).status, 404);
+  async function pages(base, token) {
+    const actor = `pages-${randomBytes(8).toString('hex')}`;
+    const secrets = [];
+    for (let i = 0; i < 4; i++) { const r = await post(base, issued, { name: 'page', actor_id: actor, scopes: ['read'], ttl: '3600s' }, token); assert.equal(r.status, 201); secrets.push(r.body.secret); }
+    const filter = `actor_id="${actor}"`;
+    const query = `?page_size=2&filter=${encodeURIComponent(filter)}`;
+    const first = await get(base, issued + query, token); assert.equal(first.status, 200); assert.equal(first.body.issued_api_keys.length, 2); assert.ok(first.body.next_page_token);
+    const second = await get(base, issued + query + `&page_token=${encodeURIComponent(first.body.next_page_token)}`, token); assert.equal(second.status, 200); assert.equal(second.body.issued_api_keys.length, 2); assert.ok(!second.body.next_page_token);
+    const ids = [...first.body.issued_api_keys, ...second.body.issued_api_keys].map(k => k.key_id); assert.deepEqual(ids, [...ids].sort().reverse()); assert.equal(new Set(ids).size, 4);
+    for (const secret of secrets) assert.ok(!JSON.stringify([first.body, second.body]).includes(secret));
+    return { token: first.body.next_page_token, query, actor };
+  }
+  await pages(`http://127.0.0.1:${nativePorts[0]}`);
+  const page = await pages(workerBase, tokenA);
+  assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(page.token)}`, tokenB)).status, 400);
+  assert.equal((await get(workerBase, issued + `?filter=${encodeURIComponent('actor_id="other"')}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
+  const activeFilter = encodeURIComponent(`actor_id="${page.actor}" AND status=KEY_STATUS_ACTIVE`);
+  assert.equal((await get(workerBase, issued + `?filter=${activeFilter}`, tokenA)).status, 200);
+  assert.equal((await get(workerBase, issued + `?filter=${activeFilter}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
+  const tampered = page.token.slice(0, -2) + (page.token.endsWith('AA') ? 'BB' : 'AA');
+  assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(tampered)}`, tokenA)).status, 400);
   const other = await post(workerBase, issued, { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId }, tokenB); assert.equal(other.status, 201);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);

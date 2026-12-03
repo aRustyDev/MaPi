@@ -15,6 +15,7 @@ async function post(path, body, token) {
 assert.equal((await fetch(new URL('/__test/key-count', base), { headers: { authorization: `Bearer ${secrets.PROJECT_A_TOKEN}` }, redirect: 'manual' })).status, 404);
 assert.equal((await fetch(new URL('/__test/fail-rotation', base), { method: 'POST', headers: { authorization: `Bearer ${secrets.PROJECT_A_TOKEN}` }, redirect: 'manual' })).status, 404);
 assert.equal((await fetch(new URL(verify, base), { method: 'POST', headers: { authorization: 'Bearer invalid' } })).status, 401);
+for (const credential of ['eyJabc.def.ghi', 'mc_v1_example']) assert.equal((await post(verify + '?probe=1', { credential }, secrets.PROJECT_A_TOKEN)).status, 404);
 for (const [token, other] of [[secrets.PROJECT_A_TOKEN, secrets.PROJECT_B_TOKEN], [secrets.PROJECT_B_TOKEN, secrets.PROJECT_A_TOKEN]]) {
   const created = await post(issue, { name: 'synthetic-smoke', actor_id: 'synthetic', scopes: ['read'], ttl: '3600s', request_id: randomUUID() }, token);
   assert.equal(created.status, 201); assert.ok(created.body.secret);
