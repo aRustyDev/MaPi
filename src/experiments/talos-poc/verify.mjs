@@ -125,6 +125,10 @@ try {
     assert.ok(!JSON.stringify(list.body).includes(created.body.secret));
     assert.ok(!detail.body.last_used_at);
     assert.ok(!list.body.issued_api_keys[0].last_used_at);
+    assert.equal((await post(base, `${issued}/${id}:revoke`, {}, token)).status, 204);
+    const revoked = await get(base, `${issued}?filter=${encodeURIComponent('actor_id="inventory-actor" AND status=KEY_STATUS_REVOKED')}`, token);
+    assert.equal(revoked.status, 200);
+    assert.deepEqual(revoked.body.issued_api_keys.map(key => key.key_id), [id]);
     const invalid = await get(base, `${issued}?filter=${encodeURIComponent('status=KEY_STATUS_ACTIVE')}`, token);
     return { id, invalid: invalid.status, detailFields: Object.keys(detail.body).sort(), listFields: Object.keys(list.body.issued_api_keys[0]).sort() };
   }
