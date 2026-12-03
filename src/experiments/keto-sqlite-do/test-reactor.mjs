@@ -9,6 +9,7 @@ const build = resolve(root, ".mapi/keto-sqlite-do");
 const policy = readFileSync(resolve(build, "source/contrib/rewrites-example/namespaces.keto.ts"));
 const module = new WebAssembly.Module(readFileSync(resolve(build, "reactor.wasm")));
 let failReads = false;
+let malformedRow = false;
 const reactor = instantiateReactor(module, (memory) => ({
   read_tuples(ptr, length, out, capacity) {
     if (failReads) return -1;
@@ -16,6 +17,9 @@ const reactor = instantiateReactor(module, (memory) => ({
     const rows = tuples.filter((t) => t.namespace === q.namespace && t.object === q.object && t.relation === q.relation &&
       (q.subject_id === undefined || t.subject_id === q.subject_id) &&
       (q.subject_set === undefined || (t.subject_set && t.subject_set.namespace === q.subject_set.namespace && t.subject_set.object === q.subject_set.object && (t.subject_set.relation || "") === (q.subject_set.relation || ""))));
+    if (malformedRow && q.namespace === "File" && q.object === "design" && q.relation === "parents") {
+      rows.push({ namespace: "File", object: "design", relation: "parents", subject_set: { namespace: "MissingNamespace", object: "bad" } });
+    }
     const bytes = new TextEncoder().encode(JSON.stringify(rows));
     if (bytes.length > capacity) return -1;
     new Uint8Array(memory(), out, bytes.length).set(bytes);
@@ -76,3 +80,16 @@ new Uint8Array(overflowReactor.memory.buffer, overflowPointer, encoded.length).s
 overflowReactor.keto_check();
 assert.equal(overflowReader.failed(), true, "wide tuple-to-subject-set query must terminate with a sticky failure");
 console.log("Read budgets stop storage access after overflow and the evaluator terminates.");
+
+// A valid nested path and an invalid legacy row appear in the same selected
+// relation. The mapper failure must prevent an otherwise allowed decision.
+failReads = false;
+malformedRow = true;
+const malformedPointer = reactor.keto_alloc(encoded.length);
+new Uint8Array(reactor.memory.buffer, malformedPointer, encoded.length).set(encoded);
+assert.equal(reactor.keto_check(), 2, "a mapping failure must override an otherwise allowed check");
+malformedRow = false;
+const recoveredPointer = reactor.keto_alloc(encoded.length);
+new Uint8Array(reactor.memory.buffer, recoveredPointer, encoded.length).set(encoded);
+assert.equal(reactor.keto_check(), 1, "a later check must not inherit the failure");
+console.log("Malformed legacy tuples fail closed without contaminating later checks.");

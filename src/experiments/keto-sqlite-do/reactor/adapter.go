@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/gofrs/uuid"
@@ -31,6 +31,7 @@ type adapter struct {
 	network uuid.UUID
 	mu      sync.Mutex
 	strings map[uuid.UUID]string
+	failed  atomic.Bool
 }
 
 func (a *adapter) Config(context.Context) *config.Config { return a.config }
@@ -94,7 +95,16 @@ func newAdapter(namespaces []namespace.Namespace) (*adapter, error) {
 //go:wasmimport mapi read_tuples
 func readTuples(req unsafe.Pointer, reqLen uint32, out unsafe.Pointer, outLen uint32) int32
 
-func (a *adapter) read(ctx context.Context, q *rt.RelationQuery) ([]*rt.RelationTuple, error) {
+func (a *adapter) read(ctx context.Context, q *rt.RelationQuery) (result []*rt.RelationTuple, err error) {
+	if a.failed.Load() {
+		return nil, nil
+	}
+	defer func() {
+		if err != nil {
+			a.failed.Store(true)
+			result, err = nil, nil
+		}
+	}()
 	if q.Namespace == nil || q.Object == nil || q.Relation == nil {
 		return nil, errors.New("unbounded tuple query")
 	}
@@ -115,6 +125,11 @@ func (a *adapter) read(ctx context.Context, q *rt.RelationQuery) ([]*rt.Relation
 	if err = json.Unmarshal(out[:n], &rows); err != nil {
 		return nil, err
 	}
+	for _, row := range rows {
+		if row == nil {
+			return nil, errors.New("null tuple")
+		}
+	}
 	return a.Mapper().FromTuple(ctx, rows...)
 }
 func (a *adapter) ExistsRelationTuples(ctx context.Context, q *rt.RelationQuery) (bool, error) {
@@ -131,7 +146,9 @@ func (a *adapter) GetRelationTuples(ctx context.Context, q *rt.RelationQuery, op
 		return nil, nil, err
 	}
 	if len(rows) > p.Size() {
-		return nil, nil, fmt.Errorf("query exceeds supported page size")
+		a.failed.Store(true)
+		rows, next := page.Result([]*rt.RelationTuple(nil), p)
+		return rows, next, nil
 	}
 	rows, next := page.Result(rows, p)
 	return rows, next, nil

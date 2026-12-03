@@ -56,7 +56,7 @@ func runCheck() uint32 {
 		return 2
 	}
 	allowed, err := check.NewEngine(a).CheckIsMember(context.Background(), t[0], 16)
-	if err != nil {
+	if err != nil || a.failed.Load() {
 		return 2
 	}
 	if allowed {
