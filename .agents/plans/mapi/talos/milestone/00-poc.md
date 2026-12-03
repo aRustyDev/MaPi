@@ -18,6 +18,8 @@ Existing delivery authority and evidence come from [#139](https://github.com/aRu
 
 Provenance and local test-fixture reconciliation can begin while edition evidence is gathered.
 
+The pinned Go/Wasm candidate passed the four upstream lifecycle comparisons locally and the two-project smoke on private Woven staging. The staged upload exceeds the proposed 55 MiB project headroom target. Scoped list and detail, the full contract freeze, and the adoption decision remain open. [Local parity](https://github.com/aRustyDev/MaPi/pull/249) · [Staging deployment](https://github.com/aRustyDev/MaPi/pull/257) · [Hosted results](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-private-staging.md)
+
 ## Phase plans
 
 - [F-001 Issue, rotate and revoke machine keys](../phase/00-poc/f-001-issued-key-lifecycle.md)
