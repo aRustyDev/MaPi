@@ -18,7 +18,9 @@ export function syntheticHTTPS({origin,operation,handle,signal}) {
   if(!isSession)headers.origin=operation==='foreignLogout'?'https://foreign.invalid':origin;
   return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(unavailable());return;}
-    const req=request({hostname:'127.0.0.1',port:Number(url.port),servername:url.hostname,path:isSession?'/app/session':'/app/logout',method:isSession?'GET':'POST',headers,rejectUnauthorized:false,signal},res=>{
+    const deadline=AbortSignal.timeout(15000);
+    const boundedSignal=signal ? AbortSignal.any([signal,deadline]) : deadline;
+    const req=request({hostname:'127.0.0.1',port:Number(url.port),servername:url.hostname,path:isSession?'/app/session':'/app/logout',method:isSession?'GET':'POST',headers,rejectUnauthorized:false,signal:boundedSignal},res=>{
       const status=res.statusCode;res.resume();res.on('end',()=>resolve(status));res.on('error',()=>reject(unavailable()));res.on('aborted',()=>reject(unavailable()));
     });
     req.setTimeout(15000,()=>req.destroy());req.on('error',()=>reject(unavailable()));req.end();

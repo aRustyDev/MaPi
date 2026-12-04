@@ -16,7 +16,11 @@ try {
   const key=await readFile(join(temp,'key')),cert=await readFile(join(temp,'cert'));
   for(let i=0;i<2;i++){
     const server=createServer({key,cert},(req,res)=>{
-      assert.equal(req.socket.remoteAddress,'127.0.0.1');assert.equal(req.headers.host,new URL(origins[i]).host);assert.equal(req.headers.cookie,'__Host-mapi_session='+handle);
+      assert.equal(req.socket.remoteAddress,'127.0.0.1');assert.equal(req.headers.host,new URL(origins[i]).host);
+      if(req.headers.cookie==='__Host-mapi_session='+'b'.repeat(64)) {
+        res.writeHead(200);res.write('x');const timer=setInterval(()=>res.write('x'),100);res.on('close',()=>clearInterval(timer));return;
+      }
+      assert.equal(req.headers.cookie,'__Host-mapi_session='+handle);
       calls.push([i,req.method,req.url,req.headers.origin||'']);
       if(req.url==='/app/session' && req.method==='GET')return res.writeHead(200).end();
       if(req.url==='/app/logout' && req.method==='POST' && req.headers.origin===origins[i])return res.writeHead(303,{location:'https://unreachable.example.invalid/'}).end();
@@ -35,5 +39,7 @@ try {
   await assert.rejects(contextSessionHandle({cookies:async()=>[{name:'__Host-mapi_session',value:handle},{name:'__Host-mapi_session',value:handle}]},origins[0]));
   const stop=new AbortController();stop.abort();await assert.rejects(syntheticHTTPS({origin:origins[1],operation:'session',handle,signal:stop.signal}));
   assert.deepEqual(calls.map(([i,m,p])=>[i,m,p]),[[0,'GET','/app/session'],[1,'GET','/app/session'],[0,'POST','/app/logout'],[1,'POST','/app/logout'],[1,'POST','/app/logout']]);
+  const started=performance.now();await assert.rejects(syntheticHTTPS({origin:origins[0],operation:'session',handle:'b'.repeat(64)}));
+  assert.ok(performance.now()-started<18000,'slow response exceeded total deadline');
   console.log('PASS scoped HTTPS session/logout via literal loopback; secondary DNS '+(dnsError||dnsAddress));
 } finally {for(const server of servers)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}
