@@ -57,7 +57,7 @@ export default {
         return result.allowed ? 'allow' : 'deny';
       },
     });
-    const decision = await check(caller, input.target);
+    const decision = await check(caller, input.target, { signal: request.signal });
     return Response.json({ decision }, { status: decision === 'unavailable' ? 503 : 200 });
   },
 };

@@ -28,7 +28,7 @@ The browser harness also supports `MAPI_KRATOS_STORAGE=postgres` with Docker and
 
 ## Two isolated project backends
 
-The two-project test starts two separately migrated stock Kratos v26.2.0 SQLite processes with separate cookie secrets. Local workerd seeds both projects and resolves their original HTTPS origins through MaPi's ProjectRegistry and persisted scope bindings. The verified database binding selects each backend for password flows and fresh WhoAmI. Account admission uses synthetic fixture owners, and browser flow state is in memory.
+The two-project test starts two separately migrated stock Kratos v26.2.0 SQLite processes with separate cookie secrets. Local workerd seeds both projects and resolves their original HTTPS origins through MaPi's ProjectRegistry and persisted scope bindings. The verified database binding selects each backend for password flows and fresh WhoAmI. The fixture stores the account owner UUID in its private SQLite authority. Before password dispatch it verifies the owner against the selected stock Admin backend, including active state and schema. Both projects use the same identifier with independent UUIDs and passwords. A password from the other project fails in the selected backend. Browser flow state is in memory.
 
 Chromium completes both ZITADEL password sign-ins. On each origin an injected interruption before dispatch leaves the old flow unusable and a fresh flow succeeds. Both origins deny missing sessions. The second origin receives the copied flow and application cookies and denies them. Each inventory contains the exact live session ID and excludes the foreign identity. After revocation in the first database, its first application read returns 401 while the second project returns 200. Advancing the second origin's generation returns 403 with zero backend dispatch.
 
@@ -65,6 +65,10 @@ node src/workers/kratos/scoped-browser-test.mjs
 ```
 
 The final local binding check is the fixture's authorization point. Connecting authorized identity changes to stock Kratos, shared organization custody and hosted token release remains pilot work. [Session integration](https://github.com/aRustyDev/MaPi/issues/142)
+
+## Browser logout replay
+
+In the two-project Chromium fixture, a scoped MaPi handle closes and writes one durable cleanup intent. Stock Kratos processes its browser logout token, and the private Admin read confirms that the expected session is inactive or absent. The fixture discards the first application reply and repeats logout for the same handle. Replay observes completion and the intent count increases by one. Another session for the same identity and the other project's session both remain active. A separate direct Admin revoke still invalidates the targeted neighbor. [Logout reproduction and protocol tests](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/logout-fixture.md)
 
 ## Remaining gaps
 

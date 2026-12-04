@@ -150,6 +150,9 @@ try {
   await scoped("gamma", "/fixture/check", { target: target("tenant-b", "project-a") }, 200, "deny");
   await scoped("beta", "/fixture/check", { target: target("tenant-a", "project-a") }, 200, "deny");
   await scoped("alpha", "/fixture/check", { target: target("tenant-a", "project-a") }, 200, "allow");
+  // Native Keto treats this unknown namespace as a denial; the adapter rejects
+  // unmapped resource types as unavailable before invoking the candidate.
+  await request(`${address.read}/relation-tuples/check/openapi`, "POST", { ...check, namespace: "UnknownNamespace" }, 200, false);
   await scoped("alpha", "/fixture/check", { target: { ...target("tenant-a", "project-a"), resourceType: "unknown" } }, 503, "unavailable");
   await scoped("alpha", "/fixture/check", { target: target("tenant-a", "project-a"), fault: true }, 503, "unavailable");
   console.log("Pinned OPL decisions matched the native SQLite oracle through the scoped adapter and workerd graph binding.");

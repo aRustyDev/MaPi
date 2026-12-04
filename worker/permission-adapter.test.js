@@ -45,3 +45,24 @@ test('returns unavailable on missing, failed, or malformed backend decisions', a
     assert.equal(await check(caller, target), 'unavailable');
   }
 });
+
+
+test('does not release a decision after cancellation', async () => {
+  const controller = new AbortController();
+  let release;
+  let started;
+  const entered = new Promise(resolve => { started = resolve; });
+  const check = createPermissionAdapter({
+    actions: ['read'],
+    decide: () => {
+      started();
+      return new Promise(resolve => { release = resolve; });
+    },
+  });
+  const pending = check(caller, target, { signal: controller.signal });
+  await entered;
+  controller.abort();
+  release('allow');
+  assert.equal(await pending, 'unavailable');
+  assert.equal(await check(caller, target, { signal: controller.signal }), 'unavailable');
+});
