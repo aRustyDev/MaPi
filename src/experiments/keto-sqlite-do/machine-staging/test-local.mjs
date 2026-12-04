@@ -12,7 +12,7 @@ const state = mkdtempSync(resolve(tmpdir(), 'keto-machine-private-'));
 async function port() { const server = createServer().listen(0, '127.0.0.1'); await once(server, 'listening'); const p = server.address().port; await new Promise((done, reject) => server.close(error => error ? reject(error) : done())); return p; }
 const rows = [{ tenantId: 'tenant-a', projectId: 'proj_a', principalId: 'alice' }, { tenantId: 'tenant-b', projectId: 'proj_a', principalId: 'alice' }, { tenantId: 'tenant-a', projectId: 'proj_b', principalId: 'alice' }];
 const input = row => ({ ...row, action: 'project.read', resourceType: 'project', resourceId: row.projectId });
-let child, logs = '';
+let child, childClosed, logs = '';
 try {
   const config = resolve(state, 'wrangler.json'), envFile = resolve(state, 'empty.env');
   writeFileSync(envFile, '');
@@ -21,13 +21,20 @@ try {
   const p = await port(), inspector = await port(), base = `http://127.0.0.1:${p}`;
   const start = async () => {
     child = spawn(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', config, '--env-file', envFile, '--ip', '127.0.0.1', '--port', String(p), '--inspector-port', String(inspector), '--persist-to', resolve(state, 'storage')], { env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    childClosed = once(child, 'close');
     child.stdout.on('data', x => { logs += x; }); child.stderr.on('data', x => { logs += x; });
     for (let i = 0; i < 200; i++) { if (child.exitCode !== null) throw Error(logs); try { if ((await fetch(`${base}/health`)).ok) return; } catch {} await delay(100); }
     throw Error(logs);
   };
-  const stop = async () => { if (child && child.exitCode === null && child.signalCode === null) { const done = once(child, 'exit'); child.kill('SIGTERM'); await done; } };
+  const stop = async () => { if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); if (childClosed) await childClosed; };
   const events = () => [...logs.matchAll(/\{\"event\":\"mapi\.keto\.reactor\"[^}]*\}/g)].map(match => JSON.parse(match[0]));
   const call = async (path, body) => { const response = await fetch(`${base}/${path}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(20000) }); assert.equal(response.status, 200); return response.json(); };
+  const logFence = async label => {
+    assert.equal(await call('log-fence', { ...rows[0], label }), 'ok');
+    const marker = label === 'before' ? 'MAPI_KETO_TEST_FENCE_BEFORE' : 'MAPI_KETO_TEST_FENCE_AFTER';
+    for (let i = 0; i < 40 && !logs.includes(marker); i++) await delay(50);
+    assert.ok(logs.includes(marker), 'same-object log fence was not observed');
+  };
   await start();
   const fresh = await call('snapshot', rows[0]);
   assert.equal(await call('check', input(rows[0])), 'unavailable');
@@ -72,7 +79,7 @@ try {
     const elapsed = performance.now()-started; if (i >= 5 && i < 250) durations.push(elapsed); if (i>=253) boundary[i+2] = elapsed;
   }
   assert.deepEqual(await call('snapshot', rows[0]), warmSnapshot);
-  for (let i = 0; i < 20 && !events().some(event => event.phase === 'ready' && event.reason === 'initial'); i++) await delay(50);
+  await logFence('before');
   assert.equal(events().filter(event => event.phase === 'ready' && event.reason === 'initial').length, 1);
   assert.equal(events().filter(event => event.reason === 'quota').length, 0);
   // Revoke after the last permitted warm read. The very next read must both
@@ -83,7 +90,7 @@ try {
   assert.equal(await call('check', input(rows[0])), 'deny');
   boundary[257] = performance.now() - started;
   assert.deepEqual(await call('snapshot', rows[0]), afterRevoke);
-  for (let i = 0; i < 20 && !events().some(event => event.phase === 'ready' && event.reason === 'quota'); i++) await delay(50);
+  await logFence('after');
   assert.equal(events().filter(event => event.phase === 'start' && event.reason === 'quota').length, 1);
   assert.equal(events().filter(event => event.phase === 'ready' && event.reason === 'quota').length, 1);
   assert.equal(await call('grant', { index: 0, grant: true }), 'ok');
@@ -124,6 +131,7 @@ try {
   }
   console.log('Private named bindings, scoped OPL, revoke and restart passed locally.');
 } finally {
-  if (child && child.exitCode === null && child.signalCode === null) { const done = once(child, 'exit'); child.kill('SIGTERM'); await done; }
+  if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+  if (childClosed) await childClosed;
   rmSync(state, { recursive: true, force: true });
 }
