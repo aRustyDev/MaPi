@@ -29,9 +29,8 @@ export class PrivateAdminFixture extends KetoGraph {
     const sql = ctx.storage.sql;
     sql.exec('CREATE TABLE IF NOT EXISTS fixture_revision (singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL)');
     sql.exec('INSERT OR IGNORE INTO fixture_revision VALUES (1,0)');
-    sql.exec('CREATE TABLE IF NOT EXISTS fixture_resources (id TEXT PRIMARY KEY)');
     sql.exec('CREATE TABLE IF NOT EXISTS fixture_grants (id TEXT PRIMARY KEY, subject TEXT NOT NULL)');
-    sql.exec('CREATE TABLE IF NOT EXISTS fixture_audit (op TEXT PRIMARY KEY)');
+    sql.exec('CREATE TABLE IF NOT EXISTS fixture_audit (op TEXT PRIMARY KEY, action TEXT NOT NULL, grant_id TEXT NOT NULL)');
     sql.exec('CREATE TABLE IF NOT EXISTS fixture_receipts (op TEXT PRIMARY KEY, scope TEXT NOT NULL, result TEXT NOT NULL)');
   }
   decide() {
@@ -49,16 +48,20 @@ export class PrivateAdminFixture extends KetoGraph {
     else this.ctx.storage.sql.exec('DELETE FROM tuples WHERE key=?', key);
     this.ctx.storage.sql.exec('UPDATE fixture_revision SET version=version+1 WHERE singleton=1');
   }
-  write(run, op) {
+  write(run, op, action = 'create', grant = op, subject = 'synthetic-bob') {
     return withOwnerFence(this.ctx.storage, route(run), () => {
-      const sql = this.ctx.storage.sql, scope = JSON.stringify([run, 1, 'synthetic-alice', 'synthetic-bob', 'viewer']);
+      const sql = this.ctx.storage.sql, scope = JSON.stringify([run, 1, 'synthetic-alice', action, grant, subject, 'viewer']);
       const old = one(sql, 'SELECT * FROM fixture_receipts WHERE op=?', op);
       if (old) { must(old.scope === scope, 'receipt scope conflict'); return JSON.parse(old.result); }
       must(this.decide(), 'synthetic admin denied');
-      sql.exec('INSERT INTO fixture_grants VALUES (?,?)', op, 'synthetic-bob');
-      sql.exec('INSERT INTO fixture_audit VALUES (?)', op);
+      if (action === 'create') sql.exec('INSERT INTO fixture_grants VALUES (?,?)', grant, subject);
+      else if (action === 'delete') {
+        sql.exec('DELETE FROM fixture_grants WHERE id=? AND subject=?', grant, subject);
+        must(one(sql, 'SELECT changes() n').n === 1, 'grant missing');
+      } else throw Error('invalid grant action');
+      sql.exec('INSERT INTO fixture_audit VALUES (?,?,?)', op, action, grant);
       sql.exec('UPDATE fixture_revision SET version=version+1 WHERE singleton=1');
-      const receipt = {project: `fixture-${run}`, actor: 'synthetic-alice', op};
+      const receipt = {project: `fixture-${run}`, actor: 'synthetic-alice', op, action, grant, subject};
       sql.exec('INSERT INTO fixture_receipts VALUES (?,?,?)', op, scope, JSON.stringify(receipt));
       return receipt;
     });
@@ -75,7 +78,7 @@ export class PrivateAdminFixture extends KetoGraph {
       return tx(() => {
         const current = one(sql, 'SELECT version FROM fixture_revision WHERE singleton=1').version;
         must(revision === null || revision === current, 'stale list revision');
-        const rows = sql.exec('SELECT id FROM fixture_resources WHERE id > ? AND substr(id,1,?) = ? ORDER BY id LIMIT 2', after, prefix.length, prefix).toArray();
+        const rows = sql.exec('SELECT id FROM fixture_grants WHERE id > ? AND substr(id,1,?) = ? ORDER BY id LIMIT 2', after, prefix.length, prefix).toArray();
         return {decision:'allow', items:rows.map(row => row.id), revision:current};
       });
     };
@@ -85,28 +88,38 @@ export class PrivateAdminFixture extends KetoGraph {
       must((await list(target)).decision === 'deny', 'unauthorized list allowed');
       tx(() => { this.change(delegation, true); this.change(member, true); });
       must(await adapter(caller, target) === 'allow', 'nested allow failed');
-      tx(() => { for (const id of ['a','b','c']) sql.exec('INSERT INTO fixture_resources VALUES (?)', id); });
-      const empty = await list(target, '', null, 'missing');
+      const empty = await list(target);
       must(empty.decision === 'allow' && empty.items.length === 0, 'authorized empty list failed');
-      const first = await list(target), second = await list(target, first.items.at(-1), first.revision);
-      must(first.items.join(',') === 'a,b' && second.items.join(',') === 'c' && first.revision === second.revision, 'pagination failed');
       must(await adapter(caller, {...target, tenantId: 'tenant-b'}) === 'deny', 'foreign tenant allowed');
       must(await adapter(caller, {...target, projectId: 'foreign'}) === 'deny', 'foreign project allowed');
       const receipt = timed('grant commit', () => this.write(run, 'grant-1'));
       must(JSON.stringify(receipt) === JSON.stringify(this.write(run, 'grant-1')), 'receipt changed');
+      this.write(run, 'grant-2', 'create', 'grant-2', 'synthetic-carol');
+      this.write(run, 'grant-3', 'create', 'grant-3', 'synthetic-dave');
+      const first = await list(target), second = await list(target, first.items.at(-1), first.revision);
+      must(first.items.join(',') === 'grant-1,grant-2' && second.items.join(',') === 'grant-3' && first.revision === second.revision, 'pagination failed');
+      tx(() => this.change(member, false));
+      must(!timed('first fresh deny after revoke', () => tx(() => this.decide())), 'revocation failed');
+      let denied = false;
+      try { this.write(run, 'delete-1', 'delete', 'grant-1'); } catch (error) { denied = String(error).includes('synthetic admin denied'); }
+      must(denied && one(sql, "SELECT count(*) n FROM fixture_grants WHERE id='grant-1'").n === 1 && !one(sql, "SELECT op FROM fixture_audit WHERE op='delete-1'") && !one(sql, "SELECT op FROM fixture_receipts WHERE op='delete-1'"), 'revoked delete left effects');
+      tx(() => this.change(member, true));
+      const deleted = timed('authorized target deletion', () => this.write(run, 'delete-1', 'delete', 'grant-1'));
+      must(JSON.stringify(deleted) === JSON.stringify(this.write(run, 'delete-1', 'delete', 'grant-1')), 'delete receipt changed');
+      let conflict = false;
+      try { this.write(run, 'delete-1', 'create', 'grant-1'); } catch (error) { conflict = String(error).includes('receipt scope conflict'); }
+      must(conflict, 'receipt accepted a different action');
       let stale = false;
       try { await list(target, first.items.at(-1), first.revision); } catch (error) { stale = String(error).includes('stale list revision'); }
       must(stale, 'stale pagination accepted');
       tx(() => this.change(member, false));
-      must(!timed('first fresh deny after revoke', () => tx(() => this.decide())), 'revocation failed');
-      let denied = false;
-      try { this.write(run, 'denied'); } catch (error) { denied = String(error).includes('synthetic admin denied'); }
-      must(denied, 'revoked mutation not denied');
+      must(!tx(() => this.decide()), 'final delegation revoke failed');
     } else must(!timed('deny after redeploy', () => tx(() => this.decide())), 'denial did not survive');
     const receipt = this.write(run, 'grant-1');
-    must(one(sql, 'SELECT count(*) n FROM fixture_grants').n === 1 && one(sql, 'SELECT count(*) n FROM fixture_audit').n === 1, 'unexpected grant or audit count');
+    const deleteReceipt = this.write(run, 'delete-1', 'delete', 'grant-1');
+    must(one(sql, 'SELECT count(*) n FROM fixture_grants').n === 2 && !one(sql, "SELECT id FROM fixture_grants WHERE id='grant-1'") && one(sql, 'SELECT count(*) n FROM fixture_audit').n === 4 && one(sql, 'SELECT count(*) n FROM fixture_receipts').n === 4 && one(sql, "SELECT count(*) n FROM fixture_audit WHERE action='create'").n === 3 && one(sql, "SELECT count(*) n FROM fixture_audit WHERE action='delete' AND grant_id='grant-1'").n === 1, 'unexpected grant, audit, or receipt count');
     await this.ctx.storage.sync();
-    return {ok: true, run, phase, receipt, measurements};
+    return {ok: true, run, phase, receipt, deleteReceipt, measurements};
   }
 }
 export default { async fetch(request, env) {
