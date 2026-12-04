@@ -29,6 +29,7 @@
   - [Keto B1 create receipt qualification](reports/keto-b1-035a710.md)
   - [Keto B2 delete receipt qualification](reports/keto-b2-a6ab071.md)
   - [Keto C1 per-page administrator listing](reports/keto-c1-035a710.md)
+  - [Keto C2 signed Admin continuation](reports/keto-c2-4668ea0.md)
   - [Keto SQLite Prototype qualification](reports/keto-prototype-qualification.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto D1 local mixed runner](reports/keto-d1-c73b75d.md)
