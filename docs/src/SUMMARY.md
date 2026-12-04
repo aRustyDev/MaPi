@@ -7,10 +7,13 @@
 - [Kratos Cloudflare feasibility](reports/kratos-cloudflare-feasibility.md)
 - [Kratos Workers proof of concept](reports/kratos-workers-poc.md)
 - [Kratos and Nextgen for the password pilot](reports/kratos-pilot-comparison.md)
+- [Kratos private staging adoption](decisions/kratos-private-staging.md)
 - [ZITADEL frontend baseline](reports/zitadel-frontend-baseline.md)
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
+  - [Keto scoped adapter local integration](reports/keto-scoped-local.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
+  - [Keto private staging](reports/keto-private-staging.md)
   - [Keto private synthetic Admin fixture](reports/keto-private-admin-fixture.md)
   - [Keto PostgreSQL Check oracle](reports/keto-postgres-check-oracle.md)
   - [Keto service seams](diagrams/keto-cloudflare/production/index.md)
