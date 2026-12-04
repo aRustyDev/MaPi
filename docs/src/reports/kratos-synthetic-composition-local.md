@@ -159,4 +159,23 @@ The package contains `scope.json`, `owner.json`, and `browser.json` for private 
 
 To reuse the Stage A stock Admin and browser smoke, set `SYNTHETIC_STAGE_LANE=secondary`, `MAPI_STAGE_A_SYNTHETIC=dedicated-kratos-stage-a-143-secondary`, the exact secondary database and role references, and the secondary stock Admin and revoke-only proxy URLs. Both lane guards reject the other lane's reserved database. The test uses three independent browser contexts and verifies the unaffected session through the browser and direct PostgreSQL readback.
 
-Local workerd started both private registries and browsers, refused the primary bootstrap token on the secondary lane, and confirmed that each browser rejected the other origin. The secondary role and ownership setup also passed against stock Kratos v26.2.0 and disposable PostgreSQL. Wrangler dry runs measured 87.65 KiB for scope, 189.71 KiB for owner lookup, and 39.67 KiB for the browser before compression. The secondary browser deployment and positive hosted checks remain open. [Browser integration #143](https://github.com/aRustyDev/MaPi/issues/143) · [Capacity qualification #227](https://github.com/aRustyDev/MaPi/issues/227)
+Local workerd started both private registries and browsers, refused the primary bootstrap token on the secondary lane, and confirmed that each browser rejected the other origin. The secondary role and ownership setup also passed against stock Kratos v26.2.0 and disposable PostgreSQL. Wrangler dry runs measured 87.65 KiB for scope, 189.71 KiB for owner lookup, and 39.67 KiB for the browser before compression. The deployment and hosted browser observations follow below. [Browser integration #143](https://github.com/aRustyDev/MaPi/issues/143) · [Capacity qualification #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+## Positive hosted Stage A browser runs
+
+On December 4, 2026, both private Stage A lanes passed the credential-bound browser smoke. The primary browser ran from MaPi `79defcb688b734bc34c8405386a280abbf7c5e49` and the secondary package from `61c11a67670556fe6c1598d1530b7766b22dbf62`. Both retained the exact ZITADEL standalone component 0.7.0. The secondary browser used its own hostname, registry and PostgreSQL owner Hyperdrive. Cloudflare confirmed the separate secondary reader used the dedicated role, pinned CA, hostname-verified TLS and disabled query caching. workers.dev and previews were disabled and the secondary Workers had no custom domains.
+
+| Lane and service | Active version | Deployment |
+| --- | --- | --- |
+| Primary browser | `8848e850-8473-4855-848c-bcceb9658beb` | `f4034c97-dc80-4775-b3e8-860d25843bc0` |
+| Primary scope | `f61413f3-2039-4a73-8e53-8a82c271bfbb` | `afdef4bf-a179-47a4-911a-61ebe8393e41` |
+| Primary owner | `c1efb715-a2fd-40cc-9d81-f5cf80d53da1` | `cfbbac59-0a99-4b52-876b-132babfe9e0a` |
+| Secondary browser | `018cfc8c-61c6-4146-8244-ff59b87b0649` | `86b0d804-7832-47c0-8b45-e0936e165f85` |
+| Secondary scope | `e61c00d2-8cec-46c9-bd75-6f3b33813c8e` | `c6e68220-4196-4d1b-8bc0-95c2d348fda6` |
+| Secondary owner | `7777688c-b712-4cc4-99b2-b73656febbee` | `ca58eb6d-ee1e-418f-9b9d-487ad8517ebb` |
+
+Each lane completed three independent password sign-ins and reloads. The private Admin DELETE returned 204 and the target's next session check returned 401. A cross-origin sign-out returned 403 for the second session, which then signed out through the MaPi browser. Replaying its old application cookie returned 401. The third session remained active through both operations and PostgreSQL readback. Each run rechecked all five Worker deployments at 100% and verified the 338-entry stock migration ledger through `20260114175904000000`. Each database contained zero identities, sessions, and fixture ownership rows after cleanup.
+
+The primary engine and ingress remained at `f6f474f3-799b-4cde-8b94-65460549254d` and `dccf3339-5dc1-4b83-b73e-1c9f9e2f23a0`, with identity schema SHA-256 `5fb9d8106da2e29ccc362b43147148662668296e090ec6a4a9394d84053901bf`. The secondary engine and ingress remained at `db30e5fd-8aa4-4656-882f-89a754db5113` and `bc2dddb0-96fd-4d48-a0fe-d414b17bc233`, with identity schema SHA-256 `7b46df83b26688388afe1563bc5ec647e690dd3e539563871798855d6cb86081`.
+
+The secondary smoke used a process-scoped resolver to route the canonical secondary hostname to its IPv4 loopback relay while preserving its Host header and browser origin. This run covers password entry, session validation, Admin revocation, and self-service sign-out. Hosted expiry, Hydra login and consent composition, and a common exact pilot build across both lanes remain open. [Browser acceptance #143](https://github.com/aRustyDev/MaPi/issues/143) · [Session integration #142](https://github.com/aRustyDev/MaPi/issues/142)
