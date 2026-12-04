@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
-import { qualify } from './qualification-load.mjs';
+import { qualify, browserRuns } from './qualification-load.mjs';
 
 const sample = { identities: 4, seconds: 1, browsers: 4 };
 const argon = { algorithm: 'argon2id', version: 19, memoryKiB: 128 * 1024, iterations: 2, parallelism: 1, saltBytes: 16, keyBytes: 32 };
@@ -54,6 +54,37 @@ function fixture() {
 
 const reviewed = { deployment: pin(), stockArgon2: argon };
 const runShort = target => qualify(target, reviewed, { profile: sample });
+
+test('short preflight overlaps fast sign-ins with bounded management calls', async () => {
+  const active = [0, 0], peaks = [0, 0];
+  const runtime = { signal: new AbortController().signal, async call(action, { project }) {
+    if (action === 'management') {
+      peaks[project] = Math.max(peaks[project], ++active[project]);
+      await delay(2);
+      active[project]--;
+      return { status: 'ok' };
+    }
+    const signInStartedAtMs = performance.now();
+    await delay(120);
+    return { status: 'authenticated', warm: true, cleanupComplete: true, signInStartedAtMs, signInMs: performance.now() - signInStartedAtMs };
+  } };
+  const batches = await browserRuns(runtime, { seconds: 45, browsers: 8 }, true);
+  assert.deepEqual(peaks, [1, 1]);
+  assert.ok(batches.every(batch => batch.completed === 8 && batch.overlap === 8 && batch.errors === 0));
+});
+
+test('management errors fail the batch and sustained cadence stays at one second', async () => {
+  const calls = [0, 0];
+  const runtime = { signal: new AbortController().signal, async call(action, { project }) {
+    if (action === 'management') { calls[project]++; return { status: 'unavailable' }; }
+    const signInStartedAtMs = performance.now();
+    await delay(120);
+    return { status: 'authenticated', warm: true, cleanupComplete: true, signInStartedAtMs, signInMs: performance.now() - signInStartedAtMs };
+  } };
+  const batches = await browserRuns(runtime, { seconds: 1800, browsers: 4 }, true);
+  assert.deepEqual(calls, [1, 1]);
+  assert.ok(batches.every(batch => batch.errors === 1 && batch.overlap === 0));
+});
 
 test('runs independent load lanes and both browser modes without qualifying a short fixture', async () => {
   const target = fixture();

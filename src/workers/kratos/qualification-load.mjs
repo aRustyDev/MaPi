@@ -120,7 +120,7 @@ async function arrivals(runtime, deadline, { rate, seconds, parallel, action, pr
   return { action, project, rate, scheduled: rate * seconds, completed: samples.length, missed, errors, peak, p95Ms: p95(samples) };
 }
 
-async function browserRuns(runtime, profile, management) {
+export async function browserRuns(runtime, profile, management) {
   return Promise.all([0, 1].map(async project => {
     let cursor = 0;
     let errors = 0;
@@ -136,7 +136,10 @@ async function browserRuns(runtime, profile, management) {
           if (result?.status === 'ok') operatorCalls.push({ start: began, end: performance.now() });
           else errors++;
         } catch { errors++; }
-        if (!closed) await pause(Math.max(0, 1000 - (performance.now() - began)));
+        // The short preflight must observe management during every sign-in.
+        // Keep the sustained qualification's original one-second cadence.
+        const cadenceMs = profile.seconds === 45 ? 50 : 1000;
+        if (!closed) await pause(Math.max(0, cadenceMs - (performance.now() - began)));
       } while (!closed && !runtime.signal.aborted);
     })() : null;
     try {
