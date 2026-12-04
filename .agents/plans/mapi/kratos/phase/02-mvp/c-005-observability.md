@@ -37,4 +37,6 @@ Open question. Profiler overhead and collector policy.
 
 [Kratos Production](../../phase/03-production/c-005-observability.md)
 
+The read-only Cloudflare check verified the active primary browser and both dedicated runtime database bindings. The complete pilot still needs version-bound evidence and direct PostgreSQL schema checks for every qualified lane. [Deployment check](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#live-cloudflare-deployment-and-routing-checks)
+
 The collector returned query latency and pool contention from both dedicated staging Hyperdrive configurations. The hosted workload still requires its own exact deployment window. [Hyperdrive readback evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-private-staging.md#hyperdrive-analytics-readback)

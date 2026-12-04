@@ -66,3 +66,15 @@ The read-only collector observed both dedicated staging Hyperdrive configuration
 | Secondary | 1,468 | 0 | 0 | 2 ms | 0 |
 
 These are historical lane totals across prior staging fixtures. The sustained capacity report still needs the exact pilot interval, Worker versions, request outcomes and Worker-side timings. The pool count is a contention gauge. [Collector and fixture instructions](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#hyperdrive-metrics) · [Cloudflare metric definitions](https://developers.cloudflare.com/hyperdrive/observability/metrics/)
+
+## Live binding readback for qualification
+
+On December 4, 2026, the qualification collector compared the live primary browser and both engine deployments with reviewed version and routing pins. Each Worker served its pinned version at 100%. The Cloudflare version bindings identified two different engine Hyperdrive configurations. Their readback matched the separate Woven Neon databases, restricted runtime roles, pinned CAs, hostname-verified TLS, and disabled query caching. workers.dev and preview URLs were disabled, and the workers had no custom domains.
+
+| Worker | Active version | Deployment | Retained package size | Recorded upload startup |
+| --- | --- | --- | ---: | ---: |
+| Primary Stage A browser | `8848e850-8473-4855-848c-bcceb9658beb` | `f4034c97-dc80-4775-b3e8-860d25843bc0` | 40,042 bytes | 1 ms |
+| Primary engine | `f6f474f3-799b-4cde-8b94-65460549254d` | `19e71754-181a-4243-bbae-bb5a5cd73257` | 41,424,308 bytes | 378 ms |
+| Secondary engine | `db30e5fd-8aa4-4656-882f-89a754db5113` | `007a95d5-ff15-43a4-b3ff-3469904b2433` | 41,811,540 bytes | 124 ms |
+
+Deployment histories and routing were read live. Byte counts came from dry runs of the retained packages, and startup values came from the recorded uploads for those versions. The positive hosted browser test, complete component inventory, zone route review, and direct database schema readbacks remain part of the full qualification. [Live readback procedure](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#live-cloudflare-deployment-and-routing-checks)
