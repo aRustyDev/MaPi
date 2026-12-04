@@ -10,9 +10,11 @@ Dispatch began December 4, 2026 from `origin/main` at `c49ebe31891b5550dd2c16eaa
 
 ## Opening lane results
 
-### W-005-D · HOLD
+### W-005-D · initial hold, then pass
 
-The canonical issue was closed as completed. The historical qualification passed the repository verifier, and the timing successor's recorded hashes matched the historical and provenance files. Two read-only comparisons found zero matching OWNER comments for the exact timing successor. The one-line draft remains in protected local state. The independent authority review confirmed the need for the exact OWNER commitment and fresh authorized inventory. [Canonical #198](https://github.com/aRustyDev/MaPi/issues/198) · [Historical successor comment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7418291814)
+The canonical issue was closed as completed. The historical qualification passed the repository verifier, and the timing successor's recorded hashes matched the historical and provenance files. Two read-only comparisons found zero matching OWNER comments for the exact timing successor. A one-line draft was prepared in protected local state. The independent authority review confirmed the need for the exact OWNER commitment and fresh authorized inventory. [Canonical #198](https://github.com/aRustyDev/MaPi/issues/198) · [Historical successor comment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7418291814)
+
+On December 4 at 23:40 UTC, the canonical issue gained a matching OWNER commitment for the timing successor. The repository verifier authenticated the closed/completed issue, historical qualification, successor qualification, provenance and protected selector. The read-only Cloudflare collector then matched the seven active Worker versions, SQLite namespaces and bindings to that record. W-005-D passed for the selected successor. Keep the qualification inputs and inventory in protected storage. [Canonical #198](https://github.com/aRustyDev/MaPi/issues/198)
 
 ### W-006-A · local preparation PASS
 
@@ -28,6 +30,6 @@ Twelve synthetic tests passed for the telemetry sampler, reactor reducer and hos
 
 ## Hosted queue and MVP disposition
 
-W-006-B and live W-006-C are blocked. Authorize the exact commitment for canonical #198, authenticate the OWNER comment and verify the seven-Worker and seven-namespace pin under approved read-only access. Verify durable issue, rotation and revoke evidence with tracing disabled and retirement of all associated keys and grants on that pin. Reconcile prior journals. Approve the private region and workload and telemetry interval, with a single W-006-B writer and an approved read-only W-006-C observer. On deployment drift, return to W-005. [Private workload authorization](https://github.com/aRustyDev/MaPi/issues/145#issuecomment-7402681393) · [Hosted capacity #199](https://github.com/aRustyDev/MaPi/issues/199)
+W-006-B and live W-006-C await the approved workload and telemetry window. Recheck the authenticated canonical commitment and the seven-Worker and seven-namespace pin at preflight. Verify durable issue, rotation and revoke evidence with tracing disabled and retirement of all associated keys and grants on that pin. Reconcile prior journals. Approve the private region and workload and telemetry interval, with a single W-006-B writer and an approved read-only W-006-C observer. On deployment drift, return to W-005. [Private workload authorization](https://github.com/aRustyDev/MaPi/issues/145#issuecomment-7402681393) · [Hosted capacity #199](https://github.com/aRustyDev/MaPi/issues/199)
 
 The MVP disposition is HOLD pending the current candidate's W-006-B strict outcome and W-006-C evidence. No hosted measurement, relay startup or fixture mutation occurred during dispatch. W-007 and W-008 remain deferred. [Replacement-primary #200](https://github.com/aRustyDev/MaPi/issues/200) · [Release #201](https://github.com/aRustyDev/MaPi/issues/201)
