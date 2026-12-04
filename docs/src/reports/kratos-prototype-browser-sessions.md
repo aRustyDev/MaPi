@@ -66,6 +66,10 @@ node src/workers/kratos/scoped-browser-test.mjs
 
 The final local binding check is the fixture's authorization point. Connecting authorized identity changes to stock Kratos, shared organization custody and hosted token release remains pilot work. [Session integration](https://github.com/aRustyDev/MaPi/issues/142)
 
+## Browser logout replay
+
+In the two-project Chromium fixture, a scoped MaPi handle closes and writes one durable cleanup intent. Stock Kratos processes its browser logout token, and the private Admin read confirms that the expected session is inactive or absent. The fixture discards the first application reply and repeats logout for the same handle. Replay observes completion and the intent count increases by one. Another session for the same identity and the other project's session both remain active. A separate direct Admin revoke still invalidates the targeted neighbor. [Logout reproduction and protocol tests](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/logout-fixture.md)
+
 ## Remaining gaps
 
 The browser harness supplies scope selection and admission from fixture code and keeps flow state in memory. The workerd RPC shim and application endpoint are loopback fixtures. The inventory covers sessions consumed by this authority, positive live results and stored expiry. Complete active and inactive stock filters, hosted identity lifecycle, snapshot behavior across pages and hosted behavior remain open. The route fixtures still need a real authoritative owner lookup, separate Kratos backends, authorized binding provisioning and an atomic owner-level commit or release fence. They map an unavailable lookup to admission failure. [Browser contract](https://github.com/aRustyDev/MaPi/issues/216) · [Session checks](https://github.com/aRustyDev/MaPi/issues/219)
