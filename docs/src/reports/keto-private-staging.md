@@ -43,6 +43,27 @@ The component soak Worker version `05cf058d-8933-4a8b-85a9-2338f7bfc2c9` adds sy
 
 On synthetic run `2ef02140f0fd43db97cdcad09e0bb065`, one graph had a file with 101 parent tuples. Its permission check hit the indexed read bound and returned an empty HTTP 503. A separate three-tuple graph on another Durable Object authorized the same subject, resource and action before, concurrently with, and after the over-budget check. Both fixture deletions returned 204. This exercises the fail-closed bound and separation of the two synthetic objects through the private service binding.
 
+The timed run `5b3aeef37b344485af683ae7aa112ab3` seeded 25,000 tuples in each of four separate objects and completed 30 minutes with a target of 15 scheduled background checks per second. It completed 14,661 background checks (8.15/s) and skipped 12,337 scheduled checks (45.7%) when the in-flight limit was reached. There were 372 revoke/regrant cycles and 744 acknowledged mutations during the timed run. Every first single-attempt check of the revoked subject denied. The run recorded zero stale allows, errors, or retries. The separate project checks confirmed independence before load and continued throughout the timed run.
+
+| Client operation | Completed | p50 ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Hot background check | 13,250 | 1,487.29 | 2,383.80 | 2,681.17 |
+| Control background check | 1,411 | 186.11 | 447.12 | 936.91 |
+| Revoke | 372 | 1,381.93 | 2,296.99 | 2,589.69 |
+| First post-revoke check | 372 | 199.17 | 2,098.12 | 2,916.05 |
+| Regrant | 372 | 1,751.61 | 2,510.23 | 2,710.49 |
+| Post-regrant check | 372 | 195.41 | 2,115.87 | 2,802.09 |
+
+Client timings include the loopback caller, remote service binding, and network. A 10% Wrangler tail subscription scoped to this version emitted 3,092 sampled events from 03:33:13 through 04:03:37 UTC on December 4, 2026, spanning seeding and load. All had outcome `ok`. The collector retained only method, status, outcome, timestamp, CPU and wall time. [Cloudflare real-time logs](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/)
+
+| Sample class | Events | CPU p50 / p95 / p99 ms | Wall p50 / p95 / p99 ms |
+| --- | ---: | ---: | ---: |
+| Check POST (HTTP 200) | 1,562 | 0 / 1 / 1 | 1,332 / 2,267 / 2,600 |
+| Tuple PATCH (HTTP 204) | 94 | 0 / 1 / 2 | 1,502 / 2,310 / 2,700 |
+| Events without an HTTP method | 1,436 | 116 / 170 / 208 | 815 / 1,819 / 2,293 |
+
+The measured background rate was below the 15/s target. Hot-check and mutation latency also exceeded the proposed 125 ms and 400 ms p95 budgets in this test path. Same-region product latency, Admin lists under load, per-operation SQL work, and isolate memory headroom still need qualification. The synthetic run's four objects are retained. [Qualification #208](https://github.com/aRustyDev/MaPi/issues/208) · [Latency #291](https://github.com/aRustyDev/MaPi/issues/291) · [Fixture cleanup #290](https://github.com/aRustyDev/MaPi/issues/290)
+
 ## Hosted synthetic Admin
 
 The separate `mapi-keto-private-admin-fixture` Worker uses the `PrivateAdminFixture` SQLite class, migration `v1`, and a fixed synthetic actor and nested Project-to-Team OPL policy. It runs the indexed Keto evaluator and `withOwnerFence` on the same SQLite storage used for grants, receipts, and audits. Its private service binding uses the loopback caller. Wrangler reported no deployed targets. The public workers.dev probe returned 404. [Fixture implementation](https://github.com/aRustyDev/MaPi/pull/279) · [Exact-head CI](https://github.com/aRustyDev/MaPi/actions/runs/47260059535)

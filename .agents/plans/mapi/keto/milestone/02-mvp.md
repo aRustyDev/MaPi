@@ -14,6 +14,8 @@ SQLite Durable Objects are selected for private staging. The indexed candidate i
 
 The private Admin fixture exercised synthetic grant create/delete, scoped list and revision behavior, receipt replay, and the held-write race against an acknowledged revoke. Both receipts and the race proof survived redeployment. [Hosted synthetic Admin results](../../../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
 
+The 30-minute hosted component soak recorded 372 first post-revoke denials with zero stale allows. The candidate missed the planned check rate and latency targets. Product Admin load and memory qualification remain open. [Soak measurements](../../../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification) · [Latency follow-up #291](https://github.com/aRustyDev/MaPi/issues/291)
+
 ## Exit gate
 
 Pass the two-tenant, two-project hosted matrix, including empty lists, ambiguous replay, a held commit racing acknowledged revoke, one product audit per committed mutation, and redacted capacity evidence. Verify #148 and the project-owner gate in #67 for the exact candidate.
