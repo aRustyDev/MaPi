@@ -5,10 +5,10 @@ export { TestOwner, ProjectRegistry };
 export class TestTalos extends TalosProject {
   audit() { this.initialize(); return this.ctx.storage.sql.exec('SELECT operation, principal, key_id FROM mapi_lifecycle_audit ORDER BY id').toArray(); }
   testBadDigest(request, principal, result) {
-    const call = this.call;
-    this.call = (name, input) => name === 'talos_issue_digest' ? result : call.call(this, name, input);
+    const digest = this.issueDigest;
+    this.issueDigest = () => result;
     try { return this.handleAuthorizedIssue(request, principal); }
-    finally { this.call = call; }
+    finally { this.issueDigest = digest; }
   }
 }
 const check = (value, message) => { if (!value) throw Error(message); };

@@ -9,3 +9,7 @@ dry-run:
 
 smoke:
     cd "{{root}}" && node "{{worker}}/smoke.mjs"
+
+# Synthetic local-only fenced lifecycle, using the built pinned Talos artifact.
+fence-test:
+    cd "{{root}}" && node "{{worker}}/fence-test.mjs"
