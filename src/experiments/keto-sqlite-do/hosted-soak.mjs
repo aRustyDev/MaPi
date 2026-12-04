@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { maxAttempts } from "./soak-retry.js";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -43,7 +44,7 @@ async function call(label, project, path, method, body, expected) {
   inFlight++; peakInFlight = Math.max(peakInFlight, inFlight);
   try {
     // Mutations are never retried: a lost response leaves their outcome unknown.
-    const attempts = method === "POST" ? 3 : 1;
+    const attempts = maxAttempts(method, label);
     for (let attempt = 0; attempt < attempts; attempt++) {
       let response;
       try {
