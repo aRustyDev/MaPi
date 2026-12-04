@@ -31,7 +31,7 @@ function live(origin,cookie,signal) {
   return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(Error('Private capacity traffic interrupted'));return;}
     const req=httpsRequest(origin,{path:'/app/session',method:'GET',headers:{cookie},rejectUnauthorized:false,family:4,lookup:(_host,_opts,done)=>done(null,'127.0.0.1',4),signal},res=>{
-      const status=res.statusCode;res.resume();res.on('end',()=>resolve(status));res.on('error',()=>reject(Error('Private capacity traffic failed')));
+      const status=res.statusCode;res.resume();res.on('end',()=>resolve(status));res.on('error',()=>reject(Error('Private capacity traffic failed')));res.on('aborted',()=>reject(Error('Private capacity traffic failed')));
     });
     req.setTimeout(timeout,()=>req.destroy());req.on('error',()=>reject(Error('Private capacity traffic failed')));req.end();
   });
