@@ -1,0 +1,11 @@
+{
+  "name": "talos-machine-evidence-local-test",
+  "main": "machine-evidence-test-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {"enabled": false, "traces": {"enabled": false}},
+  "vars": {"TALOS_HMAC":"synthetic-only-hmac-for-local-tests", "TALOS_MACHINE_EVIDENCE":"1", "TALOS_MACHINE_EVIDENCE_PROJECT":"proj_a", "TALOS_MACHINE_EVIDENCE_TOKEN":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  "durable_objects": {"bindings":[{"name":"PROJECTS","class_name":"TalosProject"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["TalosProject"]}]
+}
