@@ -1,0 +1,22 @@
+# Private Kratos staging package
+
+This package reuses the optimized and memory-packed v26.2.0 Worker build described in the [PoC](../../experiments/kratos-workers-poc/README.md). Its private ingress serves the password fixture UI and binds only the engine's public entry point. The engine's separately bound `KratosAdmin` entry point permits only session revocation. No fixture entry point is bound and `KRATOS_FIXTURE` is false. These Workers have no workers.dev, preview URL, or route.
+
+Set `CLOUDFLARE_ACCOUNT_ID` to the authorized staging account. Prepare configs in a private directory using an existing durable PostgreSQL Hyperdrive configuration with caching disabled.
+
+```sh
+node src/workers/kratos/prepare.mjs <optimized-poc-build> <private-output-dir> <hyperdrive-id>
+```
+
+The generator copies the pinned runtime and verifier artifacts, and emits `verifier.json`, `engine.json`, and `ingress.json`. Supply `KRATOS_SECRET` as an existing stable Worker secret separately; never put it or a database URL in generated configuration. Deploy verifier, engine, then ingress using their explicit config paths. The service origin is fixed at `http://127.0.0.1:8788` for the local-only remote service-binding smoke proxy. Use this browser endpoint for private staging. The Hyperdrive ID alone does not prove the origin is durable or caching disabled; verify those properties separately before use.
+
+Start the local proxies in separate terminals, explicitly binding Wrangler to loopback:
+
+```sh
+npx wrangler dev --config src/workers/kratos/wrangler.browser-local.jsonc --ip 127.0.0.1 --port 8788
+npx wrangler dev --config src/workers/kratos/wrangler.admin-local.jsonc --ip 127.0.0.1 --port 8789
+```
+
+The admin proxy forwards only session revocation. It cannot provision identities; use a separate temporary stock Kratos admin server on loopback against the staging database for synthetic identity setup and cleanup. The generator fails if the pinned Worker adapter differs from the expected source. It removes raw runtime error messages from Worker logs and adds the `KRATOS_ENABLED` deployment variable: setting it to `false` and redeploying the private engine disables both browser and admin requests. This switch requires a deployment and does not revoke existing database sessions.
+
+Keep the generated `staging-manifest.json` and the packed-memory manifest with deployment evidence. To use an uploaded verifier image, set `KRATOS_VERIFIER_IMAGE` to its digest-pinned URI in the staging account registry. Run Wrangler dry runs for all three configs from the same generated package. Record the engine’s complete uncompressed upload and enforce the 55 MiB gate. Persisted Worker and Container logs are disabled in this staging lane.
