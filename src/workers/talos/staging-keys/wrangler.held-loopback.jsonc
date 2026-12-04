@@ -1,0 +1,8 @@
+{
+  "name": "mapi-talos-machine-held-keys-loopback",
+  "main": "loopback.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [{ "binding": "FIXTURE_KEYS", "service": "mapi-talos-machine-held-control-private-staging", "entrypoint": "FixtureKeys", "remote": true }]
+}
