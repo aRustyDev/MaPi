@@ -101,6 +101,43 @@ Timing boundary 15 records the proof call using numeric-only observations when
 the existing `KRATOS_TIMINGS` flag is enabled. Reproduction and qualification
 scope are recorded with the [local browser evidence](../../../docs/src/reports/kratos-private-staging.md#local-scoped-session-reader).
 
+#### Primary Stage A package
+
+From a clean reviewed revision, build the retained asset and generate the
+primary candidate into a new private directory.
+
+```sh
+npm run build:login-assets
+node src/workers/kratos/prepare-scoped-reader-stage.mjs /absolute/reviewed-pin.json /absolute/private-package
+npx wrangler deploy --dry-run --config /absolute/private-package/reader.json --outdir /absolute/private-reader-artifact
+npx wrangler deploy --dry-run --config /absolute/private-package/browser.json --outdir /absolute/private-browser-artifact
+```
+
+The pin contains the Worker account, source revision, four existing engine and
+owner Hyperdrive IDs, distinct reader Hyperdrive ID, exact primary engine
+version/deployment and Wasm/schema digests, and current browser
+version/deployment and four namespace IDs. The input shape and offline
+regression are in `prepare-scoped-reader-stage.test.mjs`. The generated
+browser retains the existing name, ingress and owner services, Durable
+Object classes and migrations. It adds only the scoped session-read variables
+and named reader and cookie service bindings. The separate reader has one
+explicit Hyperdrive and no public exposure. The package contains no key or
+database credentials.
+
+Before activation verify the previously active browser and engine pins,
+cookie Worker scope and key order, exact routine owner and grants, and the
+reader Hyperdrive's dedicated origin role, cache-disabled state, trusted CA
+and hostname verification. The manifest hashes the generated configs and
+retained asset. Record and compare the Worker module bytes from the reviewed
+build because the configs reference source files in the checkout. Use a
+version upload for the existing browser and
+read its bindings back before routing traffic. Require the recorded browser,
+sessions, registry and scope namespace IDs on the uploaded version and
+confirm the engine and secondary lane pins independently. The manifest
+records the exact prior browser version for restoring 100 percent traffic,
+then verifying browser login, immediate revocation and cleanup. Local package
+generation and dry runs do not perform those operations.
+
 ## Courier scan prerequisite
 
 Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
