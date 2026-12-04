@@ -13,6 +13,7 @@ import {dirname,join} from 'node:path';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {createCapacityTraffic} from './capacity-traffic.mjs';
+import {createQualificationFixture} from './qualification-fixture.mjs';
 import {item} from './capacity-seed-core.mjs';
 import operatorProxy from './capacity-operator-local-proxy.mjs';
 import {chromium} from 'playwright';
@@ -97,17 +98,21 @@ try {
   await assert.rejects(createCapacityTraffic({projects}),error=>error.message==='Private capacity traffic failed' && !error.message.includes('SECRET_SENTINEL'));
   await writeFile(paths[0],JSON.stringify(manifests[0]),{mode:0o600});
   await chmod(operatorPaths[0],0o644);await assert.rejects(createCapacityTraffic({projects,operatorCredentialPaths:operatorPaths}));await chmod(operatorPaths[0],0o600);
-  traffic=await createCapacityTraffic({projects,operatorCredentialPaths:operatorPaths,warmSessionsPerProject:1,maxContexts:10});
-  assert.deepEqual(await traffic.warm(),{bothReady:true});
+  // Synthetic adapters here exercise composition; stock seeding and independent
+  // inventory/Argon2 readback have their own PostgreSQL fixture.
+  const lanes=[0,1].map(()=>({seed:async()=>({count:4}),cleanup:async()=>({count:0})}));
+  const composed=createQualificationFixture({lanes,trafficOptions:{projects,operatorCredentialPaths:operatorPaths,warmSessionsPerProject:1,maxContexts:10},inspect:async({phase})=>phase==='prepared'?{counts:[4,4],isolationVerified:true,stockArgon2:{algorithm:'argon2id'},observedArgon2:{algorithm:'argon2id'}}:{verified:true},observe:async()=>({}),metrics:async()=>({}),originUnavailable:async()=>({}),characterize:async()=>({}),trafficFactory:async options=>(traffic=await createCapacityTraffic(options))});
+  await composed.prepare({identitiesPerProject:4});
+  assert.deepEqual(await composed.warm(),{bothReady:true});
   const preaborted=new AbortController();preaborted.abort();await assert.rejects(traffic.password({project:0,identity:0},preaborted.signal));
   assert.deepEqual(await traffic.management({project:0}),{status:'ok'});assert.deepEqual(await traffic.management({project:1}),{status:'ok'});
   operatorEnvs[0].PROJECT_ID='proj_wrong';await assert.rejects(traffic.management({project:0}));operatorEnvs[0].PROJECT_ID=manifests[0].project;
-  assert.deepEqual(await traffic.session({project:0,sequence:0}),{status:'active'});assert.deepEqual(await traffic.session({project:1,sequence:0}),{status:'active'});
+  assert.deepEqual(await composed.session({project:0,sequence:0}),{status:'active'});assert.deepEqual(await composed.session({project:1,sequence:0}),{status:'active'});
   const callbackStart=performance.now();const operations=await Promise.all([traffic.password({project:0,identity:123}),traffic.browser({project:1,identity:456})]);const callbackEnd=performance.now();for(const result of operations){assert.equal(result.status,'authenticated');assert.equal(result.warm,true);assert.equal(result.cleanupComplete,true);assert.ok(Number.isFinite(result.signInMs) && result.signInMs>=0);assert.ok(result.signInStartedAtMs>=callbackStart);assert.ok(result.signInStartedAtMs+result.signInMs<=callbackEnd);}
   // Abort a held live read without affecting the neighboring lane.
   const held={i:0,path:'/sessions/whoami',entered:Promise.withResolvers(),resume:Promise.withResolvers()};hold=held;const controller=new AbortController();const pending=traffic.session({project:0,sequence:1},controller.signal);await held.entered.promise;controller.abort();held.resume.resolve();await assert.rejects(pending);
   assert.deepEqual(await traffic.session({project:1,sequence:1}),{status:'active'});
-  const closed=traffic.close();assert.equal(traffic.close(),closed);assert.deepEqual(await closed,{contextsClosed:true,cleanupComplete:true});traffic=null;
+  assert.deepEqual(await composed.cleanup(),{verified:true});traffic=null;
   for(const backend of backends){const response=await fetch(backend.adminURL+'/identities/'+backend.identity.id+'/sessions');assert.equal(response.status,200);const sessions=await response.json();assert.ok(Array.isArray(sessions));assert.equal(sessions.filter(s=>s.active).length,0);}
   // A submit aborted after dispatch is uncertain even if Chromium exits.
   traffic=await createCapacityTraffic({projects,operatorCredentialPaths:operatorPaths,warmSessionsPerProject:1,maxContexts:10});assert.deepEqual(await traffic.warm(),{bothReady:true});

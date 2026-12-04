@@ -59,6 +59,28 @@ provides no `observe`, `prepare`, `metrics`, `originUnavailable`,
 produce a passing #227 qualification or a complete fixture for
 `qualification-load.mjs`.
 
+`qualification-fixture.mjs` composes the runner lifecycle with two injected
+guarded lane adapters, independent inventory/isolation/Argon2 inspection,
+private deployment readback and this traffic client. `createCapacitySeedLane`
+adapts the existing seeder using explicitly supplied database, Admin, private
+manifest and durable journal; the caller must perform the seed CLI's target,
+manifest permission and journal checks and supply a quiescence fence. It does
+not read ambient DSNs. `createQualificationObserver` joins the independent
+deployment inspection with `qualification-cloudflare.mjs` readback and checks
+the two explicitly selected ordered runtime Hyperdrive/database digests and
+Worker deployment observations against the complete reviewed Hyperdrive set,
+including owner and operator bindings.
+Callers must supply actual observations, not reviewed values as observations.
+Metrics, outage and characterization remain injected dependencies. Cleanup
+waits for any partial preparation and closes traffic before either lane's
+guarded cleanup; it refuses success on uncertain session cleanup, and each
+subsequent cleanup independently repeats database cleanup and verification.
+
+The local composition tests cover partial seed, abort, repeated cleanup and
+readback mismatch. The disposable PostgreSQL fixture exercises one real seeded
+lane and a stub lane; the Chromium fixture uses two real traffic lanes and stub
+seed/readback adapters. Neither fixture establishes hosted capacity evidence.
+
 The HTTPS client accepts a self-signed certificate only on the two fixed
 loopback names. Node session probes and logout connect directly to 127.0.0.1
 while retaining the canonical host, session cookie, and logout Origin; Chromium
