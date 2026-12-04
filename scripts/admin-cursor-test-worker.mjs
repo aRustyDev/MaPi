@@ -80,6 +80,7 @@ export default { async fetch(_request, env) {
   await owner.revokeGrant(projectId, 'asgn_fixture_a');
   check((await list(a)).status>=400, 'revoked actor admitted');
   await owner.breakRevision(); check((await list(b)).status===503, 'damaged revision schema did not fail closed');
+  await owner.freeze(route); check((await list(b)).status===503, 'frozen owner admitted list');
   return Response.json({ok:true});
  } catch (e) { return Response.json({error:String(e)}, {status:500}); }
 }};

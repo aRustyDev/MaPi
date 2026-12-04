@@ -259,7 +259,10 @@ ${identityAnchor}`);
       // Authenticate before installing revision tracking; then recapture the
       // snapshot so the external decision and transaction see the same era.
       if (request.method === "GET") {
-        installListRevision(this.ctx.storage);
+        await this.#withRoute(route, () => {
+          if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) throw new Error("Owner unavailable");
+          installListRevision(this.ctx.storage, route);
+        });
         capture = createCapture(params);
         preliminary = await run(capture.check);
         proof = capture.result();
