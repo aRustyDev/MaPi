@@ -89,3 +89,27 @@ denied and an unavailable request at the owner stage during the regression
 matrix. These values validate the instrumentation. Local bindings and their
 costs differ from staging, in particular the generic Keto fixture, its tenant
 control Durable Object and its extra owner RPC.
+
+## Local owner catalog read cost
+
+The owner fence now checks its five table names through `pragma_table_list`
+using name-specific lookups in the main schema. Both checks around the final
+Talos call still read the current catalog. The fence row, registry and recovery
+checks use their existing authority and ordering. [workerd SQL allowlist](https://github.com/cloudflare/workerd/blob/v1.20261118.1/src/workerd/util/sqlite.c%2B%2B#L1206)
+
+In local workerd `1.20261118.1`, the old fence catalog scan read 266 rows
+and the name-specific query read 4 via `cursor.rowsRead`. The synthetic schema
+had 260 unrelated tables, two requested tables, a requested name occupied by a
+view, a differently cased table, and one requested name absent. Both queries
+returned the same two exact names. The local composition command below passed
+fresh and held revocation, denied requests, outage, and owner move/freeze cases.
+The app owner harness passed stale and frozen route rejection. The recovery
+checkpoint harness reproduced the same `Invalid recovery scope checkpoint`
+failure on the unchanged `f04b9b7` baseline and on this change. The metered-row
+comparison covers a single query in local workerd. Hosted request and latency
+effects remain unmeasured. [Recovery fixture follow-up #320](https://github.com/aRustyDev/MaPi/issues/320)
+
+```sh
+node src/experiments/talos-machine-composition/test-local.mjs
+node scripts/test-app-owner-fence.mjs
+```
