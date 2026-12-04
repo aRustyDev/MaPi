@@ -1,13 +1,25 @@
 // Local-only test RPC: provisions the existing registry and binding fixtures.
+import { DurableObject } from 'cloudflare:workers';
 import session from './browser-session-test-worker.mjs';
 import { LogoutAuthority, LogoutStore } from './logout-authority.mjs';
 import { kratosBrowserCleanup } from './logout-kratos.mjs';
 import { FixtureRegistry, FixtureOwner, FixtureBindings } from './prototype-scope-fixture.mjs';
 import { resolvePrototypeScope } from './prototype-scope.mjs';
 export { LogoutStore, FixtureRegistry, FixtureOwner, FixtureBindings };
+// Synthetic fixture ownership. This test-only RPC is not a production API.
+export class FixtureIdentityOwners extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS owners (org TEXT NOT NULL, database_id TEXT NOT NULL, identifier TEXT NOT NULL, identity_id TEXT NOT NULL, PRIMARY KEY(org,database_id,identifier))');
+  }
+  seed(rows) { for (const row of rows) this.ctx.storage.sql.exec('INSERT INTO owners VALUES (?, ?, ?, ?)', ...row); }
+  lookup(org, database, identifier) { return this.ctx.storage.sql.exec('SELECT identity_id FROM owners WHERE org=? AND database_id=? AND identifier=?', org, database, identifier).toArray()[0] ?? null; }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method !== 'POST' || url.origin !== 'http://browser-session.test') return new Response(null, { status: 404 });
     if (url.pathname === '/logout') {
       const {scope, handle} = await request.json();
       const service = {fetch: request => fetch(request)};
@@ -19,7 +31,6 @@ export default {
       return Response.json(await env.SESSIONS.getByName(scope.projectId).intentCount());
     }
     if (url.pathname === '/rpc') return session.fetch(request, env);
-    if (request.method !== 'POST' || url.origin !== 'http://browser-session.test') return new Response(null, { status: 404 });
     const data = await request.json();
     const registry = env.REGISTRY.getByName('projects'), bindings = env.BINDINGS.getByName('private');
     try {
@@ -31,6 +42,24 @@ export default {
         }
         await bindings.seed(data.projects.map(row => [row.projectId, row.orgId, row.origin, row.objectName, 1]), data.organizations);
         return Response.json({ ok: true });
+      }
+      if (url.pathname === '/seed-owners') {
+        await env.OWNERS.getByName('private').seed(data.rows);
+        return Response.json({ok:true});
+      }
+      if (url.pathname === '/admit') {
+        const scope = await resolvePrototypeScope(new Request(data.origin), registry, bindings);
+        if (!['projectId','orgId','database','generation','origin','objectName','schemaId','schemaVersion'].every(key => data.scope?.[key] === scope[key])) return Response.json({allowed:false});
+        const owner = await env.OWNERS.getByName('private').lookup(scope.orgId, scope.database, data.identifier);
+        if (!owner) return Response.json({allowed:false});
+        const admin = env.KRATOS_ADMIN_ORIGINS[scope.database];
+        if (!admin) return Response.json({allowed:false});
+        const response = await fetch(admin + '/identities/' + encodeURIComponent(owner.identity_id));
+        if (!response.ok) return Response.json({allowed:false});
+        const identity = await response.json();
+        const current = await resolvePrototypeScope(new Request(data.origin), registry, bindings);
+        const unchanged = ['projectId','orgId','database','generation','origin','objectName','schemaId','schemaVersion'].every(key => current[key] === scope[key]);
+        return Response.json({allowed: unchanged && identity.id === owner.identity_id && identity.state === 'active' && identity.schema_id === scope.schemaId && identity.traits?.email === data.identifier, identityId:owner.identity_id});
       }
       if (url.pathname === '/bump') { await registry.bump(data.origin); return Response.json({ok:true}); }
       if (url.pathname === '/resolve') return Response.json(await resolvePrototypeScope(new Request(data.url), registry, bindings));
