@@ -50,6 +50,8 @@ test('mints in the configured synthetic scope and returns only one-time fields',
   assert.deepEqual(await changeFixtureKey(env, 'issue', { fixture: 1, kind: 'wrong-scope', requestId }), { status: 201, keyId });
   assert.equal(calls[2], projects[1].projectId);
   assert.deepEqual(JSON.parse(atob(calls[3].request.body)).scopes, ['fixture:unrelated']);
+  result.body = btoa(JSON.stringify({ issued_api_key: { key_id: keyId }, secret: '' }));
+  assert.deepEqual(await changeFixtureKey(env, 'issue', { fixture: 1, kind: 'wrong-scope', requestId }), { status: 201, keyId });
   assert.deepEqual(await changeFixtureKey(env, 'rotate', { fixture: 1, keyId }), { status: 503 });
 });
 

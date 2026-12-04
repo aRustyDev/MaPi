@@ -54,7 +54,7 @@ export async function changeFixtureKey(env, operation, input) {
       const response = JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(result.body)));
       const id = response?.issued_api_key?.key_id;
       if (typeof id !== 'string' || !uuid.test(id) ||
-          (response.secret !== undefined && (typeof response.secret !== 'string' || !response.secret)) ||
+          (response.secret !== undefined && typeof response.secret !== 'string') ||
           (operation === 'rotate' && !response.secret)) return unavailable;
       return response.secret ? { status: 201, keyId: id, secret: response.secret } : { status: 201, keyId: id };
     }
