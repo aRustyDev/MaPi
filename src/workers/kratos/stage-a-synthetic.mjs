@@ -45,3 +45,10 @@ export function prepareSQL(id,email,network,database) {
 }
 export function cleanupSQL(id,email,network) {check(id,email,network);return `DELETE FROM mapi_identity_owner WHERE external_id='${email}' AND identity_id='${id}'::uuid;`;}
 export function sessionSQL(id) {if(!uuid.test(id||'')) throw Error('invalid synthetic identity');return `SELECT id::text FROM sessions WHERE identity_id='${id}'::uuid AND active=true ORDER BY id;`;}
+// Chromium must not inherit database DSNs or other operator environment.
+export function stageABrowserEnvironment(env) {
+  return Object.fromEntries(['PATH','HOME','TMPDIR'].filter(key=>typeof env[key]==='string').map(key=>[key,env[key]]));
+}
+export const stageAAppURL='https://localhost:18476/app';
+export function assertStageAAppURL(value) { if(value!==stageAAppURL) throw Error('unexpected browser destination'); }
+export function stageASession(context) { return context.request.get('https://localhost:18476/app/session',{maxRedirects:0}); }
