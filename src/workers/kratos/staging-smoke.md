@@ -78,3 +78,15 @@ node src/workers/kratos/qualification-hyperdrive.mjs /absolute/private/window.js
 ```
 
 The input uses `account`, the runner's exact ISO UTC `startedAt` and `finishedAt`, and the two ordered `configurations` IDs. A fixture can call `collectHyperdrive` directly and include the result as `metrics.hyperdrive`. The runner requires the configuration digests to match the reviewed pin and fails the cache gate if any sampled query was a cache hit. Report the query and error counts as Cloudflare analytics estimates. The latency values describe query execution and new origin connections as observed by Hyperdrive. Peak waiting clients measures pool contention. The evidence still needs Worker timing, overloads, phase-specific failures and pool disposal. [Hyperdrive metrics and analytics](https://developers.cloudflare.com/hyperdrive/observability/metrics/)
+
+### Live Cloudflare deployment and routing checks
+
+Run the readback before fixture creation and after the load and outage checks. It observes the active deployment, named service and Durable Object bindings, Hyperdrive binding IDs, workers.dev and preview settings, and custom domains. It also verifies the expected PostgreSQL hostname, port, database, role, disabled cache and verified TLS CA for each reviewed Hyperdrive configuration.
+
+```sh
+node src/workers/kratos/qualification-cloudflare.mjs /absolute/private/cloudflare-pin.json /absolute/new/cloudflare-readback.json
+```
+
+Use the authorized read credential as `CLOUDFLARE_API_TOKEN`. The pin contains the `account`, a `workers` list, and a `hyperdrive` list. Each Worker entry uses the reviewed `name`, `role`, `version`, `deployment`, exact version-bound `uploadBytes` and `startupMs` from its deployment evidence, and its expected routing `bindings`. Binding records use the Cloudflare field names for the binding type, name, service and optional entry point, Hyperdrive ID, or Durable Object namespace and class. Review the configured zone routes before deployment.
+
+The Hyperdrive entries must cover exactly the configuration IDs referenced by the reviewed Workers. Each entry uses `id`, `host`, numeric `port`, `database`, runtime `user`, and `ca`. The output records Worker version and deployment IDs, the reviewed size and startup evidence, and scoped binding and origin digests. Use the topology digests in the reviewed deployment configuration. The exact PostgreSQL migration and identity schema readbacks remain separate observations. [Cloudflare deployment readback](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/)
