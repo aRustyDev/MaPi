@@ -35,6 +35,8 @@ Six shorter loopback trials showed similar process RSS growth at recycle interva
 
 Matched loopback controls completed all 4,500 reads at about 3 ms p95 for HTTP no-op and 11 ms p95 for each isolated wrapped service. The integrated repeats had higher RSS growth and p95s of 135 ms and 2.02 s. Exact hosted qualification remains open. [Loopback attribution evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#loopback-component-attribution) · [Workerd RSS follow-up #518](https://github.com/aRustyDev/MaPi/issues/518)
 
+Exact-name registry metadata lookup cut SQLite cursor reads from 43 to 16 on the ordinary schema. Four matched 4,500-read integrated runs passed the local state checks. Paired p95s differed by less than 1 ms, and RSS growth stayed near 21–23 MiB/s. [Paired registry evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#registry-catalog-cost-and-capacity) · [Registry change #523](https://github.com/aRustyDev/MaPi/pull/523)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
