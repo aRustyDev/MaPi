@@ -2,6 +2,19 @@
 const ident=/^[a-z_][a-z0-9_]{0,62}$/;
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const value=/^[A-Za-z0-9_.:-]{1,200}$/;
+// Run against the intended origin after installation and before binding credentials.
+// Effective CONNECT is deliberately conservative: provider-side authentication
+// restrictions do not make an effective catalog grant disappear.
+export function liveSessionPrebindingSQL({database,readerRole,requiredAal}={}) {
+  if (!ident.test(database||'') || !ident.test(readerRole||'') || !['aal1','highest_available'].includes(requiredAal)) throw Error('Invalid prebinding scope');
+  const routine=requiredAal==='highest_available' ? 'read_session_highest_available' : 'read_session';
+  return `DO $guard$ BEGIN
+ IF current_database()<>'${database}' OR NOT pg_catalog.has_database_privilege('${readerRole}',current_database(),'CONNECT') THEN RAISE EXCEPTION 'reader cannot connect to intended database'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.pg_database d WHERE d.datallowconn AND d.datname<>current_database() AND pg_catalog.has_database_privilege('${readerRole}',d.oid,'CONNECT')) THEN RAISE EXCEPTION 'reader can connect to another database'; END IF;
+ IF NOT pg_catalog.has_schema_privilege('${readerRole}','mapi_live_session','USAGE') OR NOT pg_catalog.has_function_privilege('${readerRole}','mapi_live_session.${routine}(uuid,uuid,bytea)','EXECUTE') THEN RAISE EXCEPTION 'reader cannot execute intended routine'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types','public.identity_credential_identifiers']) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+END $guard$;`;
+}
 export function liveSessionDigestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion,requiredAal,managed}={}) {
   if(!ident.test(database||'') || !ident.test(ownerRole||'') || !ident.test(readerRole||'') || ownerRole===readerRole ||
      (!uuid.test(network||'') || network.toLowerCase()==='00000000-0000-0000-0000-000000000000') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||

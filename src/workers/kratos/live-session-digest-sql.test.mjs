@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {liveSessionDigestSQL} from './live-session-digest-sql.mjs';
+import {liveSessionDigestSQL,liveSessionPrebindingSQL} from './live-session-digest-sql.mjs';
 const input={database:'kratos_stage',ownerRole:'mapi_digest_owner',readerRole:'mapi_digest_reader',network:'11111111-1111-1111-1111-111111111111',project:'proj-a',organization:'org-a',schemaId:'default',generation:1,schemaVersion:1,requiredAal:'aal1'};
 const text=liveSessionDigestSQL(input);
 assert.match(text,/SECURITY DEFINER SET search_path=pg_catalog/);assert.match(text,/s\.token<>''/);assert.match(text,/sha256\(pg_catalog.convert_to\(s.token,'UTF8'\)\)=p_digest/);assert.match(text,/REVOKE ALL ON FUNCTION .* FROM PUBLIC/);
@@ -29,3 +29,6 @@ assert.match(controlled,/rolreplication=true/);
 assert.match(controlled,/r.rolname='migration' AND u.rolname='provisioner'/);
 for(const bad of [{...trustedControl,acknowledgeUnrelatedMemberships:false},{...trustedControl,adminGrantor:input.ownerRole},{...trustedControl,adminGrantor:'bad;sql'},{...trustedControl,migrationInherit:'false'},{...trustedControl,provisionerFlags:{...trustedControl.provisionerFlags,createdb:'true'}},{...trustedControl,provisionerFlags:{...trustedControl.provisionerFlags,extra:true}}]) assert.throws(()=>liveSessionDigestSQL({...input,managed:{...managed,trustedControl:bad}}));
 console.log('PASS scoped digest routine installation guard');
+
+assert.match(liveSessionPrebindingSQL({database:input.database,readerRole:input.readerRole,requiredAal:'highest_available'}),/has_database_privilege/);
+assert.throws(()=>liveSessionPrebindingSQL({database:'bad;sql',readerRole:input.readerRole,requiredAal:'aal1'}));
