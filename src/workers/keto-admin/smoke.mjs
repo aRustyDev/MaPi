@@ -118,6 +118,14 @@ await bootstrap('b', adminB.id);
 const a = await login('a', adminA, 'admin A');
 const b = await login('b', adminB, 'admin B');
 const delegated = await login('a', delegate, 'delegate A');
+if (process.env.MAPI_KETO_SPLIT_PAUSE === '1') {
+  if (!process.stdin.isTTY) throw Error('Split pause requires an interactive terminal');
+  const { createInterface } = await import('node:readline/promises');
+  const prompt = createInterface({input:process.stdin,output:process.stdout});
+  try { await prompt.question('Native synthetic bootstrap complete. Switch the same private owner to the reviewed split build, then press Enter to continue. '); }
+  finally { prompt.close(); }
+}
+
 const { 'x-zitadel-csrf': csrf, ...noCsrf } = a;
 const wrongCsrf = { ...a, 'x-zitadel-csrf': 'invalid' };
 
