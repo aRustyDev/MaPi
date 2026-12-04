@@ -4,6 +4,7 @@ const projectId = /^proj_[A-Za-z0-9_-]{1,128}$/;
 const identifier = /^[A-Za-z0-9_-]{1,64}$/;
 const principal = 'synthetic-machine-staging-operator';
 const unavailable = { status: 503 };
+const auditOperations = ['issue', 'rotate', 'revoke'];
 
 function fixtureScope(configured) {
   const scope = typeof configured === 'string' ? JSON.parse(configured) : null;
@@ -60,6 +61,48 @@ export async function changeFixtureKey(env, operation, input) {
     }
     if (result?.status === 204 && operation === 'revoke') return { status: 204 };
     return [400, 403, 404, 409, 500, 503].includes(result?.status) ? { status: result.status } : unavailable;
+  } catch {
+    return unavailable;
+  }
+}
+
+function readInput(input) {
+  if (!input || Object.keys(input).sort().join(',') !== 'fixture,keyId' ||
+      (input.fixture !== 0 && input.fixture !== 1) ||
+      typeof input.keyId !== 'string' || !uuid.test(input.keyId)) return null;
+  return input;
+}
+
+export async function readFixtureAudit(env, input) {
+  const request = readInput(input);
+  if (!request) return { status: 400 };
+  try {
+    const selected = fixtureScope(env.TALOS_MACHINE_FIXTURES)[request.fixture];
+    const token = env.TALOS_MACHINE_EVIDENCE_TOKEN;
+    const project = env.TALOS_MACHINE_EVIDENCE_PROJECT;
+    if (typeof project !== 'string' || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return unavailable;
+    if (selected.projectId !== project) return { status: 404 };
+    const counts = await env.PROJECTS.getByName(project).machineFixtureAudit(project, token, request.keyId);
+    if (!counts || Object.keys(counts).sort().join(',') !== 'issue,revoke,rotate' ||
+        auditOperations.some(op => !Number.isSafeInteger(counts[op]) || counts[op] < 0)) return unavailable;
+    const { issue, rotate, revoke } = counts;
+    return { status: 200, counts: { issue, rotate, revoke } };
+  } catch {
+    return unavailable;
+  }
+}
+
+// A lost rotation reply can be reconciled once the predecessor is terminal.
+export async function readFixtureRotationReceipt(env, input) {
+  const request = readInput(input);
+  if (!request) return { status: 400 };
+  try {
+    const { projectId } = fixtureScope(env.TALOS_MACHINE_FIXTURES)[request.fixture];
+    const receipt = await env.PROJECTS.getByName(projectId).getAuthorizedRotationReceipt(projectId, principal, request.keyId);
+    if (receipt === null) return { status: 404 };
+    if (receipt?.predecessor !== request.keyId || typeof receipt.successor !== 'string' ||
+        !uuid.test(receipt.successor) || receipt.successor === request.keyId) return unavailable;
+    return { status: 200, keyId: receipt.successor };
   } catch {
     return unavailable;
   }
