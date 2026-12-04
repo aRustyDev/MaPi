@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from './talos-load-runner.mjs';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 
 const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging','mapi-machine-outage-private-staging'];
@@ -104,4 +107,25 @@ test('aggregate mode rejects anything except validated successful read-only comp
  const f=fixture();f.observationMode='aggregate-read-only';f.postflight=async()=>structuredClone(deployment);const sample={registry:{bootId:id,changes:0,schemaDigest:'a'.repeat(64)},owners:[0,1].map(()=>({bootId:id,changes:0,schemaDigest:'b'.repeat(64),handlerStarts:0,auditEvents:0}))};f.observe=async()=>sample;
  f.verify=async()=>({expected:'allow',decision:'allow',status:200,body:{ready:false}});
  const result=await run(f,opts);assert.equal(result.errors,10);assert.equal(result.passed,false);
+});
+
+test('failed postflight preserves unqualified schedule and cleans up', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-schedule-'));
+  try {
+    const path = join(dir, 'evidence.json'), f = fixture();
+    f.observationMode = 'aggregate-read-only';
+    const sample = { registry: { bootId: id, changes: 0, schemaDigest: 'a'.repeat(64) }, owners: [0, 1].map(() => ({ bootId: id, changes: 0, schemaDigest: 'b'.repeat(64), handlerStarts: 0, auditEvents: 0 })) };
+    let observations = 0;
+    f.observe = async () => { const result = structuredClone(sample); if (observations++) { result.owners[0].handlerStarts = 7; result.owners[1].handlerStarts = 3; } return result; };
+    f.verify = async () => ({ expected: 'allow', decision: 'allow', status: 200, body: { ready: true } });
+    f.postflight = async () => { throw Error('private diagnostic'); };
+    await assert.rejects(run(f, { ...opts, scheduleEvidencePath: path }));
+    assert.equal(f.calls.at(-1), 'cleanup');
+    const evidence = JSON.parse(await readFile(path, 'utf8'));
+    assert.equal(evidence.qualified, false); assert.equal(evidence.scheduled, 10); assert.equal(evidence.attempted, 10);
+    assert.equal(evidence.passed, undefined); assert.ok(!JSON.stringify(evidence).includes('private diagnostic'));
+    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    await assert.rejects(run(f, { ...opts, scheduleEvidencePath: path }), { code: 'EEXIST' });
+    assert.equal(f.calls.at(-1), 'cleanup');
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

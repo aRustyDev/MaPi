@@ -2,6 +2,7 @@
 // The trusted private fixture provides target-specific provisioning and observations.
 import { verifyDeploymentPin } from './talos-deployment-pin.mjs';
 import { performance } from 'node:perf_hooks';
+import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -24,9 +25,10 @@ function compareAggregate(before, after, successes) {
   }
 }
 
-export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000, qualificationTimeoutMs = timeoutMs } = {}) {
+export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000, qualificationTimeoutMs = timeoutMs, scheduleEvidencePath } = {}) {
   if (!integer(keyCount, 10, 10000) || keyCount % 10 || !integer(rate, 1, 100) ||
       !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000) || !integer(qualificationTimeoutMs, 100, 120000)) fail('Invalid load bounds');
+  if (scheduleEvidencePath !== undefined && (typeof scheduleEvidencePath !== 'string' || !scheduleEvidencePath)) fail('Invalid schedule evidence path');
   const target = fixture?.target, revision = fixture?.revision;
   if (typeof target !== 'string' || typeof revision !== 'string' || !/^[A-Za-z0-9_.-]{1,80}$/.test(target) || !/^[a-f0-9]{7,64}$/i.test(revision)) fail('Invalid target or revision');
   for (const name of ['preflight', 'prepare', 'verify', 'cleanup']) if (typeof fixture[name] !== 'function') fail(`Missing fixture operation: ${name}`);
@@ -101,8 +103,10 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     await Promise.all(active);
     const elapsedMs = performance.now() - start;
     const loadEndedAt = new Date().toISOString();
+    const schedule = { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets };
+    if (scheduleEvidencePath !== undefined) await writeFile(scheduleEvidencePath, JSON.stringify({ qualified: false, ...schedule }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     if (aggregate) { const after = await call('observe'); validateAggregate(after); compareAggregate(before, after, successes); verifyDeploymentPin(preflight.qualified, await call('postflight')); }
-    return { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
+    return { ...schedule, endedAt: new Date().toISOString(), passed: errors === 0 && falseAllows === 0 && missed === 0 };
   } finally {
     await Promise.all(active);
     await call('cleanup');
@@ -111,10 +115,10 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const [fixturePath] = process.argv.slice(2);
-    if (!fixturePath || process.argv.length !== 3) fail('Supply a private fixture module');
+    const [fixturePath, option, scheduleEvidencePath] = process.argv.slice(2);
+    if (!fixturePath || (process.argv.length !== 3 && (process.argv.length !== 5 || option !== '--schedule-evidence' || !scheduleEvidencePath))) fail('Supply a private fixture module and optional --schedule-evidence path');
     const fixture = (await import(pathToFileURL(resolve(fixturePath)).href)).default;
-    const result = await run(fixture, { qualificationTimeoutMs: 60_000 });
+    const result = await run(fixture, { qualificationTimeoutMs: 60_000, scheduleEvidencePath });
     console.log(JSON.stringify(result, null, 2));
     if (!result.passed) process.exitCode = 1;
   } catch {
