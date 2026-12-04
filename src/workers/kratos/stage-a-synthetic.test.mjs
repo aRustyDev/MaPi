@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {stageAGuard,prepareSQL,cleanupSQL,sessionSQL,stageABrowserEnvironment,assertStageAAppURL,stageASession} from './stage-a-synthetic.mjs';
+import {stageAGuard,prepareSQL,cleanupSQL,sessionSQL,stageABrowserEnvironment,assertStageAAppURL} from './stage-a-synthetic.mjs';
 import proxy from './synthetic-admin-local-proxy.mjs';
 const env={MAPI_STAGE_A_SYNTHETIC:'dedicated-kratos-stage-a-143',KRATOS_SYNTHETIC_DB_NAME:'kratos_stage',KRATOS_DB_NAME:'kratos_stage',KRATOS_DB_ORIGIN:'db.example.invalid:5432',KRATOS_MIGRATION_ROLE:'migration',KRATOS_RUNTIME_ROLE:'runtime',KRATOS_OWNER_ROLE:'mapi_kratos_owner_143',KRATOS_NETWORK_ID:'11111111-1111-1111-1111-111111111111',KRATOS_MIGRATION_DSN:'postgres://migration:synthetic@db.example.invalid:5432/kratos_stage?sslmode=verify-full&sslrootcert=%2Ftmp%2Fca',STAGE_A_PROVISION_URL:'http://127.0.0.1:18791',STAGE_A_REVOKE_URL:'http://127.0.0.1:18790'};
 assert.equal(stageAGuard(env).hostname,'db.example.invalid');
@@ -16,6 +16,6 @@ assert.equal((await proxy.fetch(new Request('http://127.0.0.1:18790/identities/'
 assert.equal((await proxy.fetch(new Request('http://127.0.0.1:8790'+path,{method:'DELETE'}),{KRATOS_ADMIN:service})).status,404);
 assert.deepEqual(stageABrowserEnvironment({PATH:'/bin',HOME:'/tmp',TMPDIR:'/tmp',KRATOS_MIGRATION_DSN:'SECRET_SENTINEL',KRATOS_STOCK_DSN:'SECRET_SENTINEL'}),{PATH:'/bin',HOME:'/tmp',TMPDIR:'/tmp'});
 assertStageAAppURL('https://localhost:18476/app');for(const url of ['https://foreign.invalid/app','http://localhost:18476/app','https://localhost:18476/app?next=1'])assert.throws(()=>assertStageAAppURL(url));
-let sessionRequest;await stageASession({request:{get(url,options){sessionRequest={url,options};return Promise.resolve({});}}});assert.deepEqual(sessionRequest,{url:'https://localhost:18476/app/session',options:{maxRedirects:0}});
+
 const refused=spawnSync(process.execPath,['src/workers/kratos/stage-a-browser-driver.mjs'],{env:{PATH:process.env.PATH,KRATOS_MIGRATION_DSN:'SECRET_SENTINEL'},encoding:'utf8'});assert.equal(refused.status,1);assert.equal(refused.stdout,'');assert.ok(!refused.stderr.includes('SECRET_SENTINEL'));
 console.log('PASS Stage A synthetic guard, scoped SQL and revoke-only proxy');

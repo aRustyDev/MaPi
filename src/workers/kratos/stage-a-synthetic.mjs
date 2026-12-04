@@ -1,6 +1,7 @@
 // Scope and SQL for the dedicated synthetic staging proof.
 import { validateDsn } from './stage-db-dsn.mjs';
 import { loopbackOrigin, stageALane } from './stage-a-lanes.mjs';
+import { contextSessionHandle, syntheticHTTPS } from './synthetic-https-client.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ident=/^[a-z_][a-z0-9_]{0,62}$/;
 const secondaryDatabase = stageALane('secondary').dedicatedDatabase;
@@ -64,4 +65,4 @@ export function stageABrowserEnvironment(env) {
   return Object.fromEntries(['PATH','HOME','TMPDIR'].filter(key=>typeof env[key]==='string').map(key=>[key,env[key]]));
 }
 export function assertStageAAppURL(value, laneName) { if (value !== stageALane(laneName).scope.origin + '/app') throw Error('unexpected browser destination'); }
-export function stageASession(context, laneName) { return context.request.get(stageALane(laneName).scope.origin + '/app/session',{maxRedirects:0}); }
+export async function stageASession(context, laneName) { const origin=stageALane(laneName).scope.origin;return syntheticHTTPS({origin,operation:'session',handle:await contextSessionHandle(context,origin)}); }
