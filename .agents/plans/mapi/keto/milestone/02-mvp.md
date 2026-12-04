@@ -10,6 +10,8 @@ Qualify createGrant, deleteGrant and listProjectAdmins against the hosted privat
 
 The local MaPi harnesses cover ownership reconciliation and scoped user reads. The Keto-backed Admin grant and administrator-list journeys still need hosted evidence, followed by the component soak. [Evidence ledger](../docs/assessment.md#implementation-evidence-and-remaining-work)
 
+SQLite Durable Objects are selected for private staging. The indexed candidate is deployed and passed the nested check, grant, revoke, and first fresh deny sequence against the pre-upgrade graph. [Private staging evidence](../../../../../docs/src/reports/keto-private-staging.md#in-place-indexed-upgrade)
+
 ## Exit gate
 
 Pass the two-tenant, two-project hosted matrix, including empty lists, ambiguous replay, a held commit racing acknowledged revoke, one product audit per committed mutation, and redacted capacity evidence. Verify #148 and the project-owner gate in #67 for the exact candidate.
