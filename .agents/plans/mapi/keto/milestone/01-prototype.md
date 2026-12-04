@@ -12,6 +12,8 @@ The SQLite profile has local evidence for atomic tuple writes, mixed rollback, r
 
 The pinned native oracle and scoped candidate agreed on tested direct and nested cases, union, intersection, and representative cycles. Policy replacement changed the expected decision after restart with the same persisted graph. Unsupported mappings, malformed policy, unavailable storage and exhausted read budgets produce unavailable. [Retained-graph comparison](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-scoped-local.md#policy-bundle-replacement-on-a-retained-graph)
 
+The private hosted qualification binding also matched native SQLite for the pinned nested relationship and empty adjacent scopes. A conflicting scope denied. The unsupported mapping and injected read fault stopped authorization. [Hosted scoped oracle comparison](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-prototype-qualification.md#hosted-scoped-oracle-comparison)
+
 ## Exit gate
 
 **Verified for the selected private SQLite profile.** W-003 verified mixed rollback, receipt replay after restart and caller disconnect, scope separation, pre-dispatch cancellation, a real deadline with a held decision, and hosted reads immediately after revoke. W-004 verified pinned native/scoped OPL decisions and policy bundle replacement on retained state. [Qualification results](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-prototype-qualification.md) · [Deadline and disconnect fixture](https://github.com/aRustyDev/MaPi/pull/344)
