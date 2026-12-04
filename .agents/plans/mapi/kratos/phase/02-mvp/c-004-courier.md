@@ -32,3 +32,7 @@
 - [W-007](../../docs/github-issues.md#w-007) · after [W-005](../../docs/github-issues.md#w-005), [W-006](../../docs/github-issues.md#w-006) · Existing related work [#143](https://github.com/aRustyDev/mapi/issues/143), [#147](https://github.com/aRustyDev/mapi/issues/147).
 
 Open question. Provider deduplication and chosen retry bounds.
+
+## Local prerequisite
+
+The bounded stock-table scan and synthetic checks are recorded in the [courier scan report](../../../../../../docs/src/reports/kratos-courier-scan.md). This does not close W-006 or W-007. Worker atomic claim and opaque Queue wakeups with bounded fallback remain open.

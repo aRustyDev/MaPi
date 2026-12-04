@@ -1,0 +1,9 @@
+# Kratos courier scan prerequisite
+
+At MaPi base revision `71c1db285e596c3cb657267351ac24249316db86`, this local synthetic check exercises a bounded scan for lost wakeups. The query reads only message IDs for one Kratos network and stock queued status from `courier_messages`. It does not claim or send messages. A new sweep is necessary to pick up concurrent inserts behind its cursor.
+
+The contract follows Kratos OSS v26.2.0 at `9d7085948039ffb8960160d4979f71527b5cf4d5`: `persistence/sql/persister_courier.go` sets network ID and queued status on insertion, while `courier/message.go` defines queued as 1. The existing Kratos transaction remains authoritative. This slice adds no schema or second message store.
+
+On Node 26.14.0, `node src/workers/kratos/courier-scan.test.mjs` passed against a temporary disk-backed SQLite fixture. It commits synthetic messages, rolls back another, closes and reopens the database, then checks pagination, network isolation and exclusion of nonqueued and rolled-back rows. `bash src/workers/kratos/courier-postgres-test.sh <stock-kratos-binary>` passed against a disposable local PostgreSQL 17 container migrated by Kratos v26.2.0. It runs the actual parameterized query on the stock schema and checks committed, rolled-back, foreign-network and nonqueued messages. Fixtures select only IDs and are deleted after the test. No Worker, hosted service, email provider or real identity was used.
+
+This is not Kratos flow or delivery conformance evidence. The query still needs integration with a cache-disabled Hyperdrive connection. A sender requires atomic ownership and duplicate handling, expiry and suspension checks, opaque Queue wakeups with scheduled fallback, delivery classification and a synthetic provider. The verification and reset flows, enumeration policy and identity-wide session revocation remain untested. The scan must not be connected directly to delivery as a claim mechanism.

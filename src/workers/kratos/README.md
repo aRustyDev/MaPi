@@ -39,3 +39,7 @@ do not dispatch to the backend or issue a handoff. It uses a synthetic backend;
 the separate `browser-component-kratos.test.mjs` checks the retained component
 against stock Kratos and a local workerd session authority. The matrix does not
 establish hosted behavior or complete issue #216.
+
+## Courier scan prerequisite
+
+Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
