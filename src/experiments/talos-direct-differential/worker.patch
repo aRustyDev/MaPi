@@ -1,0 +1,11 @@
+--- before
++++ after
+@@ -96,0 +97,8 @@
++      if (request.method === 'POST' && url.pathname === '/__test/machine-existing') {
++        const { credential, project: requestedProject } = await request.json();
++        return Response.json(await object.verifyMachine({ project: requestedProject ?? project, credential }));
++      }
++      if (request.method === 'POST' && url.pathname === '/__test/machine-direct') {
++        const { credential, project: requestedProject } = await request.json();
++        return Response.json(await object.verifyMachineDirect({ project: requestedProject ?? project, credential }));
++      }

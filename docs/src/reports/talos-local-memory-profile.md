@@ -138,3 +138,61 @@ gateway's effective context, compare direct and gateway decisions over a full
 differential matrix, measure per-call allocation and repeat controlled timings,
 and rerun the held-generation and owner-fence tests. This observation leaves
 [#199](https://github.com/aRustyDev/MaPi/issues/199) open.
+
+## Direct verification differential
+
+At MaPi `83d195e12bf67d53dcd19db2b9b956883bee7620` plus the local
+experiment, the pinned boot API permitted a single upstream `Public` and `Admin`
+instance to be wired through `NewAdminOnlyAdapter` and `PreBuiltAdmin`; both the
+gateway and direct call used that same adapter. The experiment rebuilt only a
+temporary local reactor and recreated the effective empty-request client IP,
+cache, gRPC transport and gateway path annotation context for the direct call.
+No upstream verifier or hash code was changed. The full procedure and limits
+are in the [local fixture](https://github.com/aRustyDev/MaPi/tree/main/src/experiments/talos-direct-differential).
+
+On macOS arm64, Go 1.26.9, Node 26.14.0 and Wrangler 4.165.0, the fixture
+passed the sequential synthetic matrix in local workerd using temporary SQLite
+storage. It compared valid, malformed, uninitialized and foreign project,
+expiry, rotation, revocation, wrong-IP restriction and injected verifier read
+failure outcomes. Both implementations returned unavailable for independent
+injected read failures; a mismatched project/owner denied in both. It compared
+SQLite change counters around the wrong-IP denial. The fixture used no hosted
+services. Its prior short timing comparison measured a separate prototype and
+cannot be attributed to this shared-context version.
+
+This is a bounded equivalence test, not proof of complete gateway context,
+all malformed inputs, concurrent behavior, end-to-end permission and owner
+fencing, or hosted performance. More exhaustive differential and held-revoke
+checks are required before considering a runtime change; #199 remains open.
+
+A follow-up at `9f000a612008be30e81aad09ac18bc5904f03e7e` plus the
+fixture correction repeated the local matrix. The initialized-project test now
+checks that project A's key allows in A both before and after its denial in B,
+then verifies B's own key. Both injected read-failure controls returned 204;
+each corresponding unavailable result was followed by an allow using the same
+key. The runner checked nine relevant generated upstream source preimages
+against pinned Talos commit `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`
+and the generated Wasm entry against the tracked overlay before the run. Those
+checks do not authenticate the entire generated tree or prebuilt native tools.
+The corrected local loopback matrix passed; the same limitations above apply.
+
+The shared-service experiment was sampled separately on macOS arm64 with Go
+1.26.9, Node 26.14.0 and Wrangler 4.165.0 at experiment revision `0963b78`.
+Two sequential local trials each interleaved 250 requests per path per project
+with the same warm keys and request shape, after 20 warmups per path and project.
+Both paths used the same unoptimized Wasm with the diagnostic heap export,
+SHA-256 `cf36fb41cf8d098506b39e44f2c961bb74c1187e241016dd134543ff9b096d44`.
+The measurements include localhost HTTP and Durable Object RPC.
+
+| Trial and project | Gateway p50 / p95 | Direct p50 / p95 |
+| --- | ---: | ---: |
+| 1 A | 2.919 / 4.028 ms | 2.734 / 4.133 ms |
+| 1 B | 2.896 / 4.178 ms | 2.713 / 3.920 ms |
+| 2 A | 2.609 / 3.910 ms | 2.488 / 4.028 ms |
+| 2 B | 2.655 / 4.143 ms | 2.466 / 3.819 ms |
+
+The two trials took 2,951 ms and 2,773 ms. The direct call saved 0.12–0.19 ms at
+the median, with mixed p95 results. This comparison provides no allocation
+counts or hosted evidence. The earlier 1,923-to-1,469 ms comparison included
+lifecycle and diagnostic work with a distinct prototype, so it cannot establish
+the shared-service path's request latency. The direct path remains experimental.
