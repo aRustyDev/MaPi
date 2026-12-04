@@ -343,6 +343,20 @@ export class TalosProject extends DurableObject {
 
   fixtureAudit(project, token, keyId) {
     this.#fixtureAuthorized(project, token);
+    return this.#auditCounts(keyId);
+  }
+
+  // Binding-only evidence for a separately configured synthetic machine candidate.
+  machineFixtureAudit(project, token, keyId) {
+    const expected = this.env.TALOS_MACHINE_EVIDENCE_TOKEN;
+    const scoped = this.env.TALOS_MACHINE_EVIDENCE_PROJECT;
+    if (this.env.TALOS_MACHINE_EVIDENCE !== '1' || typeof scoped !== 'string' || !/^proj_[A-Za-z0-9_-]{1,120}$/.test(scoped) || project !== scoped || project !== this.ctx.id.name || typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected) || [this.env.TALOS_ADMIN_EVIDENCE_TOKEN, this.env.PROJECT_A_TOKEN, this.env.PROJECT_B_TOKEN, this.env.TALOS_HMAC].includes(expected) || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw Error('Evidence unavailable');
+    const left = encoder.encode(token), right = encoder.encode(expected);
+    if (left.length !== right.length || !crypto.subtle.timingSafeEqual(left, right)) throw Error('Evidence unavailable');
+    return this.#auditCounts(keyId);
+  }
+
+  #auditCounts(keyId) {
     if (typeof keyId !== 'string' || !keyIdPattern.test(keyId)) throw Error('Evidence unavailable');
     if (!this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mapi_lifecycle_audit'").toArray().length) throw Error('Evidence unavailable');
     const rows = this.ctx.storage.sql.exec('SELECT operation, count(*) AS count FROM mapi_lifecycle_audit WHERE key_id = ? OR successor = ? GROUP BY operation',keyId,keyId).toArray();
