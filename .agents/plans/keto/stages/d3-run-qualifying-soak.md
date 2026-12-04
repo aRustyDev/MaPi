@@ -104,6 +104,10 @@ attempt uses a new run ID and a full continuous window.
 
 Sol owns these closeout actions for the tested candidate.
 
+The [blocked closeout](../../../../docs/src/reports/keto-d3-497b933.md)
+records the current functional and capacity verdicts, stage evidence,
+and outstanding tracker updates.
+
 1. Publish the redacted D3 report under `docs/src/reports/` and link the
    integrated functional report for the same revision. Include source commit,
    deployed Worker versions, policy and artifact digests, SQLite migration

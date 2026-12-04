@@ -18,6 +18,13 @@ The 30-minute hosted component soak recorded 372 first post-revoke denials with 
 
 ## Exit gate
 
+**Private-staging MVP remains open.** Integrated hosted functional acceptance
+and product capacity qualification are both blocked. Local A2, B1–B2,
+C1–C2, and D1–D2 evidence is available. A3 confirmed the ordinary private
+binding through deployment metadata. The exact active owner build and hosted
+product results for A3, B3, and C3 remain missing.
+[D3 closeout and gate owners](../../../../../docs/src/reports/keto-d3-497b933.md)
+
 Pass the two-tenant, two-project hosted matrix, including empty lists, ambiguous replay, a held commit racing acknowledged revoke, one product audit per committed mutation, and redacted capacity evidence. Verify #148 and the project-owner gate in #67 for the exact candidate.
 
 ## Issue sequence
