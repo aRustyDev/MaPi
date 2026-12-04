@@ -40,3 +40,52 @@ that fence while the Talos call waits returns 503 without a successful
 status read. Revocation tests still deny both the fresh and held requests.
 The broader recovery checkpoint harness currently has a baseline failure.
 [Recovery fixture follow-up](https://github.com/aRustyDev/MaPi/issues/320)
+
+## Local per-hop timing preparation
+
+At MaPi `eadc91d5e84228530a3ae9dffaea482e5bf0e5d8` plus this change,
+the private machine status path resolves the origin in the registry, resolves
+its project in the independently configured tenant service, verifies the key
+through Talos, checks the fresh resource decision through the permission
+adapter, then calls the project owner. The owner checks the registry again for
+an active moved fence, calls Talos for the final key generation, and rechecks
+the local owner fence before the status read. In the held profile the Talos and
+permission bindings traverse the outage wrapper, whose scoped check calls an
+outage Durable Object. The registry does not own the separately configured
+tenant mapping. Combining those authorities or starting verification before a
+failed tenant resolution would change the existing trust or rejection behavior;
+no such change is proposed here.
+
+`MAPI_MACHINE_TIMING=1` enables one ingress log with fixed stage names, an
+allow/deny/unavailable outcome and integer millisecond durations, and one
+owner log for the final generation RPC. It is absent by default. Events contain
+no credentials, project, tenant, actor, key, generation, URL or error text;
+they have no request correlation identifier. Sink errors do not alter the
+admission result. The ingress owner interval includes the owner RPC and its
+work, while the generation interval is logged separately; they must not be
+summed. Cloudflare's clock may advance only across I/O, so durations are
+wall-time diagnostics, not CPU measurements. Samples are not individually
+correlated and zero durations do not prove zero CPU. Log volume grows with
+requests; use a bounded diagnostic window and review the platform's log
+retention and redaction settings before enabling it.
+
+On local macOS/arm64, `node --test worker/machine-ingress.test.js
+worker/permission-adapter.test.js` passed ten synthetic tests, including
+success, denied and unavailable admission, stale generation, scope isolation,
+default-off timing, bounded redacted fields and logging failure. These tests
+use binding doubles and do not measure workerd or hosted latency. No hosted
+calls, deployment or credential access occurred. A future exact candidate
+requires the complete #198 qualification and separate approved #199 evidence;
+this diagnostic does not establish a latency improvement or close the gate.
+
+The optional `--timing-sample` run of `test-local.mjs` enabled the flag only
+in the scoped loopback fixture. The real local Talos, Keto, outage and owner
+composition passed the denial, outage and held-revocation checks with timing
+enabled. All 60 status reads in a separate 3/s sample returned `200` with
+`{"ready":true}` (42 in one project and 18 in the other). The harness checked 60
+allow and 60 generation events for the fixed schema, bounded durations and
+absence of the synthetic key, identity and operator values. It also observed a
+denied and an unavailable request at the owner stage during the regression
+matrix. These values validate the instrumentation. Local bindings and their
+costs differ from staging, in particular the generic Keto fixture, its tenant
+control Durable Object and its extra owner RPC.

@@ -30,3 +30,5 @@ fixture fence writes from machine requests and compares state again before and
 after releasing a stale request.
 
 For later hosted qualification, use a distinct private application and owner namespace bound to the named wrapper, with a separately trusted control relay and the scoped real Talos control. Supply the two known synthetic IDs through the wrapper's protected scope secret. The local fixture's HTTP controls are not hosted glue. A private, scoped owner-evidence reader must be reviewed separately; its ability to observe must not expose an app test endpoint. Hosted execution remains gated by #195 and #205 and must record deployed versions and binding targets.
+
+To exercise the optional admission timing logs, run `node src/experiments/talos-machine-composition/test-local.mjs --timing-sample`. The scoped local fixture checks the redacted ingress and final-generation events during the usual matrix and a 60-request sample at 3/s. The output reports local stage p95s and the generation p95 separately. The synthetic Keto, tenant, and owner fixture costs differ from the hosted profile.

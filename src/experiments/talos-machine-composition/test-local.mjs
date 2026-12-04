@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runHeldAdmission, machineStatus } from '../../workers/machine-held-app/run-admission.mjs';
 const dir = dirname(fileURLToPath(import.meta.url)), root = resolve(dir, '../../..');
+const sampleTiming = process.argv.includes('--timing-sample');
 const temp = mkdtempSync(resolve(tmpdir(), 'mapi-machine-'));
 async function port() { const s = createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(done => s.close(done)); return n; }
 let child, logs = '';
@@ -28,7 +29,7 @@ try {
  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 4096, privateKeyEncoding:{type:'pkcs1',format:'pem'}, publicKeyEncoding:{type:'spki',format:'pem'} });
  const master = Buffer.from(JSON.stringify({id:'master-key.pem',pem:privateKey})).toString('base64'), operator = randomBytes(32).toString('hex');
  const vars = resolve(temp,'vars'), hmac = randomBytes(32).toString('hex');
- const writeVars = (enabled, scope) => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\nMAPI_MACHINE_EVIDENCE=1\n' : ''}${scope ? `TALOS_MACHINE_FIXTURES='${JSON.stringify(scope)}'\n` : ''}`, {mode:0o600});
+ const writeVars = (enabled, scope) => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\nMAPI_MACHINE_EVIDENCE=1\n' : ''}${scope ? `${sampleTiming ? 'MAPI_MACHINE_TIMING=1\n' : ''}TALOS_MACHINE_FIXTURES='${JSON.stringify(scope)}'\n` : ''}`, {mode:0o600});
  const start = () => {
   child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--config',holdConfig,'--config',outageConfig,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',x=>logs+=x); child.stderr.on('data',x=>logs+=x);
@@ -137,5 +138,43 @@ try {
  });
  assert.equal(qualification.heldDeniedAfterRevoke, 2);
  assert.equal(qualification.injectedDependencyFailures, 4);
+ if (sampleTiming) {
+  const extract = (source, event) => source.split(/\r?\n/u).flatMap(line => {
+   const start = line.indexOf(`{"event":"${event}"`);
+   return start === -1 ? [] : [JSON.parse(line.slice(start, line.lastIndexOf('}') + 1))];
+  });
+  const ingressEvent = 'mapi.machine.timing', generationEvent = 'mapi.machine.generation_timing';
+  const suiteTimings = extract(logs, ingressEvent);
+  assert.ok(suiteTimings.some(row => row.outcome === 'deny' && 'owner_gate' in row.ms));
+  assert.ok(suiteTimings.some(row => row.outcome === 'unavailable' && 'owner_gate' in row.ms));
+  const freshA = await issue(projectA, 'alice', ['project:read']);
+  const startSample = performance.now();
+  const open = [];
+  logs = '';
+  for (let sequence = 0; sequence < 60; sequence++) {
+   await delay(Math.max(0, startSample + sequence * 1000 / 3 - performance.now()));
+   const useA = sequence % 10 < 7;
+   open.push(machine(useA ? originA : originB, useA ? freshA.secret : kb.secret));
+  }
+  const sample = await Promise.all(open);
+  for (const result of sample) assert.deepEqual(result, {status:200, body:{ready:true}});
+  for (let attempt = 0; attempt < 20; attempt++) {
+   if (extract(logs, ingressEvent).length >= 60 && extract(logs, generationEvent).length >= 60) break;
+   await delay(50);
+  }
+  const ingress = extract(logs, ingressEvent), generation = extract(logs, generationEvent);
+  assert.equal(ingress.length, 60); assert.equal(generation.length, 60);
+  const stageNames = ['credentials','maintenance','registry','tenant','verification','scope','permission','owner_gate'];
+  const duration = ms => assert.ok(Number.isSafeInteger(ms) && ms >= 0 && ms <= 3600000);
+  for (const row of ingress) {
+   assert.deepEqual(Object.keys(row), ['event','outcome','ms']); assert.equal(row.outcome, 'allow');
+   assert.deepEqual(Object.keys(row.ms), stageNames); Object.values(row.ms).forEach(duration);
+  }
+  for (const row of generation) { assert.deepEqual(Object.keys(row), ['event','ms']); duration(row.ms); }
+  const eventJson = JSON.stringify({suiteTimings, ingress, generation});
+  for (const value of [freshA.secret,kb.secret,projectA,projectB,'alice','bob',operator]) assert.ok(!eventJson.includes(value));
+  const p95 = values => values.sort((a,b)=>a-b)[Math.ceil(values.length * .95) - 1];
+  console.log(JSON.stringify({checks: sample.length, projectSplit:[42,18], timingSamples:ingress.length, generationSamples:generation.length, stageP95Ms:Object.fromEntries(stageNames.map(stage => [stage,p95(ingress.map(row => row.ms[stage]))])), generationP95Ms:p95(generation.map(row => row.ms))}));
+ }
  console.log('Actual MaPi owner, Talos verification and Keto OPL passed the local scoped and held-revocation cases.');
 } finally { if(child && child.exitCode===null && child.signalCode===null){const exited=once(child,'exit');child.kill('SIGTERM');await exited;} rmSync(temp,{recursive:true,force:true}); }
