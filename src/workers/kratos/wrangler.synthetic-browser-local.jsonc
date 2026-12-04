@@ -1,0 +1,5 @@
+{
+  "name":"mapi-kratos-synthetic-browser-local", "main":"synthetic-browser-local-proxy.mjs", "compatibility_date":"2026-11-25",
+  "workers_dev":false, "preview_urls":false,
+  "services":[{"binding":"BROWSER","service":"mapi-kratos-private-browser-staging","remote":true}]
+}

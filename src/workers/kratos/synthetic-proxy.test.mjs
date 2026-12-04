@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import browser from './synthetic-browser-local-proxy.mjs';
+import bootstrap from './synthetic-bootstrap-local-proxy.mjs';
+let target;
+const service={fetch(req){target=req;return new Response(null,{status:204});}};
+const sent=await browser.fetch(new Request('http://127.0.0.1:18788/__nextgen/flows?project_id=proj_mapi_synthetic_143',{method:'POST',headers:{origin:'https://localhost:18476'},body:'synthetic'}),{BROWSER:service});
+assert.equal(sent.status,204);assert.equal(target.url,'https://localhost:18476/__nextgen/flows?project_id=proj_mapi_synthetic_143');assert.equal(target.headers.get('origin'),'https://localhost:18476');assert.equal(await target.text(),'synthetic');
+assert.equal((await browser.fetch(new Request('http://127.0.0.1:18788//foreign.invalid/path'),{BROWSER:service})).status,404);
+assert.equal((await browser.fetch(new Request('http://localhost:18788/login'),{BROWSER:service})).status,404);
+const token='synthetic-token-0123456789-abcdef';let received;
+const boot={async initialize(value){received=value;if(value!==token)throw Error('denied');}};
+assert.equal((await bootstrap.fetch(new Request('http://127.0.0.1:18789/initialize',{method:'POST',headers:{authorization:token}}),{BOOTSTRAP:boot})).status,204);assert.equal(received,token);
+assert.equal((await bootstrap.fetch(new Request('http://127.0.0.1:18789/initialize',{method:'POST'}),{BOOTSTRAP:boot})).status,403);
+assert.equal((await bootstrap.fetch(new Request('http://127.0.0.1:18789/other',{method:'POST'}),{BOOTSTRAP:boot})).status,404);
+console.log('PASS local browser and bootstrap proxy boundaries');

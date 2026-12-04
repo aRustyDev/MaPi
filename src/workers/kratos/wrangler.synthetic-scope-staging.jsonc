@@ -1,0 +1,10 @@
+{
+  "name":"mapi-kratos-synthetic-scope-staging", "main":"synthetic-scope-staging.mjs", "compatibility_date":"2026-11-25",
+  "workers_dev":false, "preview_urls":false,
+  "durable_objects":{"bindings":[
+    {"name":"REGISTRY","class_name":"ProjectRegistry"},
+    {"name":"BINDINGS","class_name":"SyntheticScopeBindings"},
+    {"name":"NEXTGEN_APPLICATION","class_name":"SyntheticProjectOwner"}
+  ]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["ProjectRegistry","SyntheticScopeBindings","SyntheticProjectOwner"]}]
+}
