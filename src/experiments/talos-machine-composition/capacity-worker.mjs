@@ -6,7 +6,7 @@ export { NextgenApplication, ProjectRegistry } from '../../../worker/app.js';
 
 export default {
   async fetch(request, env, ctx) {
-    const control = capacityNoop(request, env);
+    const control = await capacityNoop(request, env);
     if (control) return control;
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/__fixture/')) return app.fetch(request, env, ctx);

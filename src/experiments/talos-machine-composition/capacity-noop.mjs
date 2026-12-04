@@ -1,5 +1,5 @@
 // Only the disposable capacity wrapper imports this synthetic control.
-export function capacityNoop(request, env) {
+export async function capacityNoop(request, env) {
   if (!request.headers.has('x-capacity-noop')) return null;
   const url = new URL(request.url);
   if (env.MAPI_LOCAL_TEST !== '1' || env.MAPI_CAPACITY_NOOP !== '1' ||
@@ -9,5 +9,23 @@ export function capacityNoop(request, env) {
       !/^Bearer \S+$/.test(request.headers.get('authorization') ?? '')) {
     return new Response(null, { status: 404 });
   }
-  return Response.json({ ready: true });
+  try {
+    const mode = env.MAPI_CAPACITY_ARM || 'noop';
+    if (mode !== 'noop') {
+      const scopes = JSON.parse(env.MAPI_CAPACITY_ORIGINS);
+      if (!Array.isArray(scopes) || scopes.length !== 2) throw Error();
+      const scope = scopes.find(item => item.origin === url.origin);
+      if (!scope || !scope.projectId || !scope.tenantId || !scope.principalId) throw Error();
+      if (mode === 'talos-only') {
+        const verified = await env.TALOS_MACHINE.verifyMachine({ project: scope.projectId, credential: request.headers.get('authorization').slice(7) });
+        if (verified?.decision !== 'allow' || verified.project !== scope.projectId || !verified.keyId || !verified.generation || !verified.scopes?.includes('project:read')) throw Error();
+        const fresh = await env.TALOS_MACHINE.checkMachineGeneration({ project: scope.projectId, keyId: verified.keyId, generation: verified.generation });
+        if (fresh?.decision !== 'allow') throw Error();
+      } else if (mode === 'keto-only') {
+        const decision = await env.MAPI_MACHINE_PERMISSION.decide({ tenantId: scope.tenantId, projectId: scope.projectId, principalId: scope.principalId, action: 'project.read', resourceType: 'project', resourceId: scope.projectId });
+        if (decision !== 'allow') throw Error();
+      } else throw Error();
+    }
+    return Response.json({ ready: true });
+  } catch { return new Response(null, { status: 503 }); }
 }

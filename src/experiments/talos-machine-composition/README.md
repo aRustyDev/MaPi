@@ -78,3 +78,11 @@ Add `--idle-sample` to keep the local runtime alive for 15 seconds after the
 final owner and registry snapshots. The report records the idle start and end
 timestamps for an external local process RSS sample. Interruptions cancel the
 wait and proceed to the normal disposable-state cleanup.
+
+In this scratch attribution variant, `--talos-only` calls the existing wrapped
+Talos verifier and fresh generation check; `--keto-only` calls the existing
+wrapped permission binding with the fixed synthetic host-selected fixture scope.
+Each retains the no-op control's authenticated wrapper, scheduled bearer keys,
+startup matrix and unchanged owner/registry requirement. These are component
+measurements, not end-to-end authorization or hosted evidence. Use neither
+with `--held-load`, and compare arms serially.

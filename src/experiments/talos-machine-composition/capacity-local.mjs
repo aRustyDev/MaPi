@@ -18,12 +18,15 @@ import { capacityEvidence } from './capacity-evidence.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load', '--noop', '--idle-sample'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop] [--idle-sample]');
+    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
-const noop = options.includes('--noop');
+const controls = ['noop', 'talos-only', 'keto-only'].filter(name => options.includes(`--${name}`));
+if (controls.length > 1) throw Error('Choose one control mode');
+const controlMode = controls[0];
+const noop = Boolean(controlMode);
 const idleSample = options.includes('--idle-sample');
 if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
 const projectKeys = [7_000, 3_000];
@@ -70,7 +73,7 @@ async function writeConfigs(scopes) {
     common('app', 'src/experiments/talos-machine-composition/capacity-worker.mjs', {
       MAPI_MASTER_KEY: master, MAPI_OPERATOR_TOKEN: operator, MAPI_APP_ORIGIN: origins[0], MAPI_LOCAL_TEST: '1',
       MAPI_MACHINE_ENABLED: '1', MAPI_MACHINE_EVIDENCE: '1', TALOS_MACHINE_FIXTURES: allowed,
-      ...(noop ? { MAPI_CAPACITY_NOOP: '1' } : {}),
+      ...(noop ? { MAPI_CAPACITY_NOOP: '1', MAPI_CAPACITY_ARM: controlMode, MAPI_CAPACITY_ORIGINS: JSON.stringify(scopes.map((scope, index) => ({ ...scope, origin: origins[index] }))) } : {}),
     }, [binding('NEXTGEN_APPLICATION', 'NextgenApplication'), binding('PROJECT_REGISTRY', 'ProjectRegistry'), binding('PROJECTS', 'TalosProject', 'talos')], [
       rpc('TALOS_MACHINE', 'outage', 'OutageTalos'), rpc('MAPI_MACHINE_PERMISSION', 'outage', 'OutagePermission'),
       rpc('MAPI_MACHINE_TENANTS', 'tenant'), rpc('GRANTS', 'keto', 'FixtureControl'),
@@ -290,7 +293,7 @@ try {
     await sleep(15_000, undefined, { signal: shutdown.signal });
     idle = { idleStartedAt, idleEndedAt: new Date().toISOString() };
   }
-  const report = { qualified: false, environment: 'loopback-workerd', ...(noop ? { measurementScope: 'loopback-noop-control' } : {}), source,
+  const report = { qualified: false, environment: 'loopback-workerd', ...(noop ? { measurementScope: `loopback-${controlMode}-control` } : {}), source,
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
