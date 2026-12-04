@@ -1,33 +1,98 @@
 # Keto MVP workstream C · Admin listing and cursors
 
-**Owner** Terra 6.1 implements C1 and C2 in one isolated worktree. Start C1 in parallel with commit authority and transactional receipts. Sol 6.2 owns shared staging and the composed qualification.
-
-**Goal** Each `listProjectAdmins` page uses current Keto authority and the project owner’s indexed read. Each signed continuation identifies the authorized view it can resume. Start from #380 and `scripts/test-admin-cursor.mjs`. Reuse relevant fixtures from predecessor draft #367 and confirm passing results at the reviewed SHA. [Listing contract #207](https://github.com/aRustyDev/MaPi/issues/207) · [Implementation #380](https://github.com/aRustyDev/MaPi/pull/380) · [Predecessor #367](https://github.com/aRustyDev/MaPi/pull/367)
+Every `listProjectAdmins` page uses current Keto authority and the project owner’s indexed read. A signed continuation identifies the authorized view it can resume. Terra 6.1 takes C1 and C2 in one isolated checkout. Sol 6.2 owns C3. Start C1 alongside authority and receipts. [Listing contract #207](https://github.com/aRustyDev/MaPi/issues/207) · [Implementation #380](https://github.com/aRustyDev/MaPi/pull/380) · [Predecessor #367](https://github.com/aRustyDev/MaPi/pull/367)
 
 ## C1. Qualify per-page authorization and membership
 
-Follow the normal MaPi Admin list route from the verified viewer through the pinned Keto evaluator to the scoped owner index. Verify authorization on every page, including continuations. Declare the expected member IDs and order in the synthetic fixture before testing. Include equal sort keys and overlapping IDs in separate scopes.
+```text
+Act as the MaPi Keto list implementer for issue #207.
 
-| Case | Required observation |
-| --- | --- |
-| Populated project | Traversing all pages yields the exact ordered manifest, with each member appearing once. |
-| Authorized empty project | The client receives `200`, zero rows, and no continuation. Record that the viewer was authorized. |
-| Viewer lacks project access | The normal client receives scoped denial and zero rows. An independent point check denies the known ungranted principal. |
-| Evaluator unavailable | The request releases zero rows. |
+Scope
+Own the normal listProjectAdmins route, scoped owner index, and local list
+fixture. Verify the pinned Keto evaluator authorizes every page, including
+continuation requests.
 
-Record the fixture manifest and each page’s expected and observed membership. Give C1 its own acceptance result even if it shares a PR with C2.
+Prerequisites
+Start from PR #380 or a reviewed successor containing it. Use
+scripts/test-admin-cursor.mjs and applicable fixtures from draft #367. Declare
+the synthetic fixture's ordered membership before testing. Include equal sort
+keys and overlapping IDs in separate projects or tenants.
 
-## C2. Qualify signed continuation and the restart response
+Acceptance criteria
+- Traversing all pages yields the exact ordered manifest with each expected
+  member appearing once.
+- An authorized empty project returns HTTP 200, zero rows, and no continuation.
+  Record the viewer's authorization independently.
+- A viewer without project access receives scoped denial and zero rows.
+  A separate point check denies the known ungranted fixture principal.
+- Evaluator unavailability releases zero rows.
 
-Bind the signed cursor to the viewer, tenant and project, filters and page bounds, position, owner generation, graph revision, and policy digest. Verify the recorded revision in the same owner read transaction that returns rows. Review the SQLite migration and restart, recovery, and relocation behavior before marking the slice ready for deployment.
+Stop point
+Return the candidate SHA, local test command, fixture manifest, and expected
+and observed page and denial results. Record C1 separately even if C1 and C2
+share a PR. Stop before cursor contract changes or hosted qualification.
+```
 
-| Case | Required observation |
-| --- | --- |
-| Valid continuation | The client receives the next expected page. |
-| Invalid or mismatched continuation | Malformed input and a mismatch in viewer, scope, or filter each return zero rows. |
-| Graph or policy revision changes | The client receives typed `409 list_restart_required` with zero rows. A grant change followed by restoration also requires restart. |
-| Owner generation changes | The old continuation cannot resume its view. |
+## C2. Qualify signed continuation and restart behavior
 
-Draft #380 reported `mapi.admin_list_restart`. Verify the mapping to `list_restart_required` at the normal client, cover it with the cursor fixture, and document the private extension’s wire contract. Keep the criterion open until that client assertion passes.
+```text
+Act as the MaPi Keto cursor implementer for issue #207.
 
-**Exit** Return the reviewed SHA, test commands, fixture manifest, page and error outcomes, and migration and lifecycle findings. Hand Sol a private-staging listing smoke and identify open criteria in #207. Coordinate owner and SQLite changes with the receipts lane before shared review. [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375)
+Scope
+Own signed continuation, its client-visible restart result, and validation
+inside the SQLite owner read transaction. Coordinate shared owner and schema
+changes with the receipts lane.
+
+Prerequisites
+Use the reviewed C1 path from PR #380 or its successor and the local fixture
+in scripts/test-admin-cursor.mjs. Review the migration and owner restart,
+recovery, and relocation behavior before proposing a deployable slice.
+
+Acceptance criteria
+- The cursor binds the viewer, tenant and project, filters and page bounds,
+  position, owner generation, graph revision, and policy digest. The owner
+  validates the revision within the transaction that returns rows.
+- A valid continuation returns the next expected page. Malformed input and
+  viewer, scope, or filter mismatches each return zero rows.
+- A graph or policy change returns typed HTTP 409 list_restart_required and zero
+  rows, including when a grant changes and is later restored. An old owner
+  generation cannot resume the view.
+- Verify the wire contract through the normal Admin client. PR #380 reported
+  mapi.admin_list_restart. Confirm the mapping required for the typed restart
+  result and document the private wire contract.
+
+Stop point
+Return the reviewed SHA, local cursor results, migration and lifecycle findings,
+and a staging smoke for C3. Leave the restart criterion open if the client
+assertion is missing. Stop before changing the shared staging environment.
+```
+
+## C3. Qualify the list contract on the composed candidate
+
+```text
+Act as the MaPi Keto release owner for the hosted list criteria in issues
+#207 and #148.
+
+Scope
+Use the normal Admin client on the reviewed private Woven candidate with
+synthetic viewers, lists, and expected membership.
+
+Prerequisites
+Require reviewed C1 and C2 results, migration and lifecycle findings, a
+serialized staging slot after A3, and the exact assembled candidate. Review
+docs/src/reports/keto-private-staging.md for earlier hosted list evidence.
+
+Acceptance criteria
+- Observe exact ordered membership, authorized empty HTTP 200 with zero rows
+  and no continuation, scoped denial, and fail-closed evaluator unavailability.
+- Verify the next expected page for a valid continuation and typed HTTP 409
+  list_restart_required with zero rows after graph or policy changes, including
+  a reverted grant change.
+
+Stop point
+Return the candidate SHA, Worker versions, migration revision, fixture manifest,
+and redacted page-by-page results. Link evidence to #207 and #148. Identify
+which criteria remain open and stop at the qualification report.
+```
+
+[Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375) · [Hosted synthetic Admin evidence](../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
