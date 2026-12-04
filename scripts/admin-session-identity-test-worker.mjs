@@ -1,0 +1,63 @@
+import { NextgenApplication, ProjectRegistry } from '../worker/generated/phase1-owner-app.js';
+import { initializeOwnerFence, freezeOwnerFence } from '../worker/owner-fence.js';
+export { ProjectRegistry };
+export class TestOwner extends NextgenApplication {
+  arm(route) { initializeOwnerFence(this.ctx.storage, route); }
+  freeze(route) { freezeOwnerFence(this.ctx.storage, route, 'test-move'); }
+  revokeGrant(project, id) {
+    this.ctx.storage.sql.exec("UPDATE authz_assignments SET revoked_at=1800000000000000001 WHERE id=? AND project_id=?", id, project);
+  }
+  grant(project, user, id) {
+    this.ctx.storage.sql.exec("INSERT INTO authz_assignments (id,project_id,catalog_id,principal_type,principal_id,object_type,relation,scope_kind,created_at,updated_at) VALUES (?,?,'cat_sys_1','user',?,'project','admin','project',1800000000000000000,1800000000000000000)", id, project, user);
+  }
+}
+const check = (v, message) => { if (!v) throw Error(message); };
+const rejects = async fn => { try { await fn(); } catch { return; } throw Error('expected unavailable'); };
+export default { async fetch(_request, env) {
+ try {
+  const origin = 'https://owner.example', owner = env.OWNER.getByName('application'), registry = env.PROJECT_REGISTRY.getByName('projects');
+  await registry.reserve(origin, 'application');
+  const projectId = (await owner.provision('Identity test', origin, {projectId:null, origin, objectName:'application', generation:1})).projectId;
+  await registry.activate(origin, 'application', projectId);
+  const route = {projectId, origin, objectName:'application', generation:1};
+  const foreignOrigin = 'https://foreign.example', foreign = env.OWNER.getByName('foreign');
+  await registry.reserve(foreignOrigin, 'foreign');
+  const foreignProject = (await foreign.provision('Foreign test', foreignOrigin, {projectId:null, origin:foreignOrigin, objectName:'foreign', generation:1})).projectId;
+  await registry.activate(foreignOrigin, 'foreign', foreignProject);
+  const foreignRoute = {projectId:foreignProject, origin:foreignOrigin, objectName:'foreign', generation:1};
+  await foreign.addUser('foreign@example.test', 'Password-foreign-123!', foreignRoute);
+  await foreign.arm(foreignRoute);
+  const foreignLogin = await foreign.login('foreign@example.test', 'Password-foreign-123!', '192.0.2.2', foreignRoute);
+  check(foreignLogin.status === 200 && foreignLogin.cookie, 'foreign login failed');
+  const foreignCookie = foreignLogin.cookie.split(';', 1)[0];
+  const first = await owner.addUser('first@example.test', 'Password-first-123!', route);
+  const second = await owner.addUser('second@example.test', 'Password-second-123!', route);
+  const ordinary = await owner.addUser('ordinary@example.test', 'Password-ordinary-123!', route);
+  await owner.arm(route);
+  const login = async (name, password) => { const r = await owner.login(name, password, '192.0.2.1', route); check(r.status === 200 && r.cookie, 'login failed'); return r.cookie.split(';', 1)[0]; };
+  const a = await login('first@example.test', 'Password-first-123!');
+  const b = await login('second@example.test', 'Password-second-123!');
+  const c = await login('ordinary@example.test', 'Password-ordinary-123!');
+  check(await owner.adminSessionIdentity(a, route) === null, 'ungranted session accepted');
+  await owner.grant(projectId, first.userId, 'asgn_fixture_a');
+  await owner.grant(projectId, second.userId, 'asgn_fixture_b');
+  const ia = await owner.adminSessionIdentity(a, route), ib = await owner.adminSessionIdentity(b, route);
+  check(ia?.principalId === first.userId && ib?.principalId === second.userId && ia.projectId === projectId && ib.projectId === projectId && ia.principalId !== ib.principalId, 'wrong admin identities');
+  check(await owner.adminSessionIdentity(c, route) === null, 'ordinary session accepted');
+  check(await owner.adminSessionIdentity(foreignCookie, route) === null, 'foreign session accepted');
+  check(await owner.adminSessionIdentity('zitadel_session=invalid', route) === null, 'invalid cookie accepted');
+  await rejects(() => owner.adminSessionIdentity(a, {...route, projectId:'proj_foreign'}));
+  await rejects(() => owner.adminSessionIdentity(a, {...route, generation:2}));
+  const csrf = await owner.session(a, 'csrf', '', route);
+  check(csrf.status === 200 && csrf.data?.csrf_token, 'csrf failed');
+  check((await owner.session(a, 'logout', csrf.data.csrf_token, route)).status === 204, 'logout failed');
+  check(await owner.adminSessionIdentity(a, route) === null, 'revoked session accepted');
+  check((await owner.adminSessionIdentity(b, route))?.principalId === second.userId, 'other admin affected');
+  await owner.revokeGrant(projectId, 'asgn_fixture_b');
+  check((await owner.session(b, 'read', '', route)).status === 200, 'grant revocation ended session');
+  check(await owner.adminSessionIdentity(b, route) === null, 'revoked grant accepted');
+  await owner.freeze(route);
+  await rejects(() => owner.adminSessionIdentity(b, route));
+  return Response.json({ok:true});
+ } catch { return Response.json({error:"Identity fixture failed"}, {status:500}); }
+}};
