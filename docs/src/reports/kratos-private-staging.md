@@ -12,6 +12,6 @@ The private Woven Worker `mapi-kratos-staging-verifier` was deployed as version 
 
 ## Database and session acceptance
 
-Woven's existing Neon origin passed direct PostgreSQL hostname and certificate verification. A dedicated Kratos database and separate migration and runtime roles are pending authorized provisioning access. The database schema version, engine and ingress deployments, and two-session login, restart, rollback, and revocation evidence belong to the completed #138 run.
+Woven's existing Neon origin passed direct PostgreSQL hostname and certificate verification. A dedicated Kratos database and separate migration and runtime roles are pending authorized provisioning access. Completing #138 requires deploying the engine and ingress, recording the database schema version, and passing the two-session login, restart, rollback, and revocation checks.
 
 The smoke driver validates explicit PostgreSQL connection and role settings and uses separate loopback surfaces for browser traffic, stock identity provisioning, and engine session revocation. It checks the active engine version before and after redeployment and rollback and verifies both browser state and PostgreSQL session rows. Five local tests passed for connection validation and the deployment checks. [Private staging issue #138](https://github.com/aRustyDev/MaPi/issues/138)
