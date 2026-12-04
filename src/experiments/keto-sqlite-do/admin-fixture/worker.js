@@ -27,10 +27,12 @@ export class PrivateAdminFixture extends KetoGraph {
   constructor(ctx, env) {
     super(ctx, env);
     const sql = ctx.storage.sql;
+    this.heldGate = null;
     sql.exec('CREATE TABLE IF NOT EXISTS fixture_revision (singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL)');
     sql.exec('INSERT OR IGNORE INTO fixture_revision VALUES (1,0)');
     sql.exec('CREATE TABLE IF NOT EXISTS fixture_grants (id TEXT PRIMARY KEY, subject TEXT NOT NULL)');
     sql.exec('CREATE TABLE IF NOT EXISTS fixture_audit (op TEXT PRIMARY KEY, action TEXT NOT NULL, grant_id TEXT NOT NULL)');
+    sql.exec('CREATE TABLE IF NOT EXISTS fixture_held_proof (singleton INTEGER PRIMARY KEY)');
     sql.exec('CREATE TABLE IF NOT EXISTS fixture_receipts (op TEXT PRIMARY KEY, scope TEXT NOT NULL, result TEXT NOT NULL)');
   }
   decide() {
@@ -64,6 +66,55 @@ export class PrivateAdminFixture extends KetoGraph {
       const receipt = {project: `fixture-${run}`, actor: 'synthetic-alice', op, action, grant, subject};
       sql.exec('INSERT INTO fixture_receipts VALUES (?,?,?)', op, scope, JSON.stringify(receipt));
       return receipt;
+    });
+  }
+  prepareHeld(run) {
+    return withOwnerFence(this.ctx.storage, route(run), () => {
+      this.change(member, true);
+      must(this.decide(), 'held mutation admission denied');
+    });
+  }
+  async heldMutation(run, op) {
+    must(['held-create', 'aborted-create'].includes(op), 'invalid held operation');
+    withOwnerFence(this.ctx.storage, route(run), () => must(this.decide(), 'held mutation admission denied'));
+    must(!this.heldGate, 'held mutation already pending');
+    let timer;
+    const disposition = await new Promise(resolve => {
+      this.heldGate = resolve;
+      timer = setTimeout(() => resolve('abort'), 10000);
+    });
+    clearTimeout(timer);
+    this.heldGate = null;
+    must(disposition === 'proceed', 'held mutation aborted');
+    return this.write(run, op, 'create', op === 'held-create' ? 'held-grant' : 'aborted-grant', 'synthetic-eve');
+  }
+  isHeld() { return !!this.heldGate; }
+  async revokeHeld(run) {
+    withOwnerFence(this.ctx.storage, route(run), () => this.change(member, false));
+    // The acknowledgment is emitted only after the revoke is durable.
+    await this.ctx.storage.sync();
+    return 'revoked';
+  }
+  releaseHeld(disposition) {
+    must(['abort', 'proceed'].includes(disposition), 'invalid gate disposition');
+    if (!this.heldGate) return false;
+    this.heldGate(disposition);
+    return true;
+  }
+  async recordHeld(run) {
+    withOwnerFence(this.ctx.storage, route(run), () => {
+      const sql = this.ctx.storage.sql;
+      must(!this.decide() && !one(sql, "SELECT id FROM fixture_grants WHERE id IN ('held-grant','aborted-grant')") && !one(sql, "SELECT op FROM fixture_audit WHERE op IN ('held-create','aborted-create')") && !one(sql, "SELECT op FROM fixture_receipts WHERE op IN ('held-create','aborted-create')"), 'held mutation left effects');
+      sql.exec('INSERT INTO fixture_held_proof VALUES (1)');
+    });
+    await this.ctx.storage.sync();
+  }
+  heldEffects(run) {
+    return withOwnerFence(this.ctx.storage, route(run), () => {
+      const sql = this.ctx.storage.sql;
+      return {completed: !!one(sql, 'SELECT singleton FROM fixture_held_proof WHERE singleton=1'), allowed: this.decide(), grant: !!one(sql, "SELECT id FROM fixture_grants WHERE id IN ('held-grant','aborted-grant')"),
+        audit: !!one(sql, "SELECT op FROM fixture_audit WHERE op IN ('held-create','aborted-create')"),
+        receipt: !!one(sql, "SELECT op FROM fixture_receipts WHERE op IN ('held-create','aborted-create')")};
     });
   }
   async exercise(run, phase) {
@@ -130,6 +181,47 @@ export default { async fetch(request, env) {
   if (request.method !== 'POST') return new Response(null, {status: 405});
   let input; try { input = await request.json(); } catch { return new Response(null, {status: 400}); }
   if (!/^[a-f0-9-]{36}$/.test(input.run) || !['initial','redeploy'].includes(input.phase)) return new Response(null, {status: 400});
-  try { return Response.json(await env.FIXTURE.getByName(`v2-${input.run}`).exercise(input.run, input.phase)); }
-  catch (error) { return Response.json({ok:false, error:String(error)}, {status:500}); }
+  try {
+    const stub = env.FIXTURE.getByName(`v2-${input.run}`);
+    const result = await stub.exercise(input.run, input.phase);
+    if (input.phase === 'initial') {
+      await stub.prepareHeld(input.run);
+      // Abort on any polling, revoke or acknowledgment failure. The gate has
+      // its own deadline, so even a failed release cannot strand the RPC.
+      async function race(op, simulateFailure) {
+        const held = stub.heldMutation(input.run, op).then(value => ({value}), error => ({error:String(error)}));
+        let disposition = 'abort', failure, outcome;
+        try {
+          let ready = false;
+          for (let i = 0; i < 100; i++) {
+            if (await stub.isHeld()) { ready = true; break; }
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          must(ready, 'held mutation not admitted');
+          if (simulateFailure) throw Error('simulated revoke failure');
+          must(await stub.revokeHeld(input.run) === 'revoked', 'revoke not acknowledged');
+          disposition = 'proceed';
+        } catch (error) { failure = error; }
+        finally {
+          try { await stub.releaseHeld(disposition); } catch (error) { failure ||= error; }
+          outcome = await held;
+        }
+        if (simulateFailure) {
+          must(String(failure).includes('simulated revoke failure') && outcome.error?.includes('held mutation aborted'), 'failure did not abort held mutation');
+        } else {
+          if (failure) throw failure;
+          must(outcome.error?.includes('synthetic admin denied'), `unexpected held result: ${JSON.stringify(outcome)}`);
+        }
+      }
+      await race('aborted-create', true);
+      await race('held-create', false);
+      await stub.recordHeld(input.run);
+      result.heldRace = await stub.heldEffects(input.run);
+      must(result.heldRace.completed && !result.heldRace.allowed && !result.heldRace.grant && !result.heldRace.audit && !result.heldRace.receipt, 'held mutation left effects');
+    } else {
+      result.heldRace = await stub.heldEffects(input.run);
+      must(result.heldRace.completed && !result.heldRace.allowed && !result.heldRace.grant && !result.heldRace.audit && !result.heldRace.receipt, 'held proof missing or effects appeared after restart');
+    }
+    return Response.json(result);
+  } catch (error) { return Response.json({ok:false, error:String(error)}, {status:500}); }
 } };
