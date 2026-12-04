@@ -4,6 +4,7 @@ import { createCapacityTraffic } from './capacity-traffic.mjs';
 import { observeQualificationCloudflare } from './qualification-cloudflare.mjs';
 import { runCapacity } from './capacity-seed-core.mjs';
 import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
 
 const actions=['warm','session','password','browser','management'];
 const generic=()=>new Error('Private qualification fixture failed');
@@ -16,7 +17,7 @@ export function createCapacitySeedLane({db,admin,manifest,journal,batchSize}={})
   const run=async(action,signal)=>runCapacity(db,admin,manifest,action,{
     ...(batchSize===undefined?{}:{batchSize}),
     async afterLock(){signal?.throwIfAborted();await journal.afterLock();signal?.throwIfAborted();},
-    async beforeDispatch(){signal?.throwIfAborted();await journal.beforeDispatch();},
+    async beforeDispatch(){signal?.throwIfAborted();await journal.beforeDispatch();signal?.throwIfAborted();},
     async afterDispatch(){await journal.afterDispatch();signal?.throwIfAborted();},
   });
   return {seed:(input,signal)=>{if(input?.identitiesPerProject!==manifest.count)throw generic();return run('seed',signal);},cleanup:(_input,signal)=>run('cleanup',signal)};
@@ -25,8 +26,11 @@ export function createCapacitySeedLane({db,admin,manifest,journal,batchSize}={})
 // `inspectDeployment` independently reads the private registry, database,
 // schema ledger and artifacts. Cloudflare readback verifies the exact routing
 // and origins, rather than replacing those observations with reviewed pins.
-export function createQualificationObserver({cloudflarePin,credentials,inspectDeployment,fetcher}={}) {
-  if(typeof inspectDeployment!=='function')throw generic();
+export function createQualificationObserver({cloudflarePin,runtimeHyperdriveIds,credentials,inspectDeployment,fetcher}={}) {
+  if(typeof inspectDeployment!=='function' || !Array.isArray(runtimeHyperdriveIds) || runtimeHyperdriveIds.length!==2 ||
+     runtimeHyperdriveIds.some(id=>typeof id!=='string' || !/^[a-f0-9]{32}$/.test(id)) || new Set(runtimeHyperdriveIds).size!==2 ||
+     !Array.isArray(cloudflarePin?.hyperdrive) || runtimeHyperdriveIds.some(id=>!cloudflarePin.hyperdrive.some(pin=>pin?.id===id)))throw generic();
+  const laneDigests=runtimeHyperdriveIds.map(id=>createHash('sha256').update(id).digest('hex'));
   return async (_input,signal)=>{
     try {
       const [deployment,cloudflare]=await Promise.all([
@@ -35,8 +39,9 @@ export function createQualificationObserver({cloudflarePin,credentials,inspectDe
       ]);
       const fields=({role,name,version,deployment,traffic,uploadBytes,startupMs})=>({role,name,version,deployment,traffic,uploadBytes,startupMs});
       const sort=values=>values.map(fields).sort((a,b)=>a.name.localeCompare(b.name));
-      if(deployment.account!==cloudflarePin.account || !Array.isArray(deployment.projects) || deployment.projects.length!==2 || cloudflare.hyperdrive.length!==2 ||
-         deployment.projects.some((project,i)=>project.hyperdrive!==cloudflare.hyperdrive[i].configuration || project.database!==cloudflare.hyperdrive[i].database) ||
+      const lanes=laneDigests.map(digest=>cloudflare.hyperdrive.filter(row=>row.configuration===digest));
+      if(deployment.account!==cloudflarePin.account || !Array.isArray(deployment.projects) || deployment.projects.length!==2 || lanes.some(matches=>matches.length!==1) ||
+         deployment.projects.some((project,i)=>project.hyperdrive!==lanes[i][0].configuration || project.database!==lanes[i][0].database) ||
          !Array.isArray(deployment.workers) || !isDeepStrictEqual(sort(deployment.workers),sort(cloudflare.workers))) throw generic();
       return deployment;
     } catch {throw generic();}

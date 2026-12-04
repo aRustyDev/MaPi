@@ -64,17 +64,23 @@ test('reads exact latest deployment, binding topology and redacted PostgreSQL de
 });
 
 test('composition joins live Cloudflare readback to independent ordered database observations', async () => {
-  const second='d'.repeat(32), secondHost='other.synthetic.invalid';
+  const second='d'.repeat(32), secondHost='other.synthetic.invalid', owner='e'.repeat(32), operator='f'.repeat(32);
   const extra={type:'hyperdrive',name:'OTHER_POSTGRES',id:second};
-  const two={...pin,workers:[{...pin.workers[0],bindings:[...bindings,extra]}],hyperdrive:[...pin.hyperdrive,{...pin.hyperdrive[0],id:second,host:secondHost}]};
-  const records=endpoints();records['/workers/scripts/private-fixture/versions/'+version].resources.bindings.push(extra);
+  const additional=[{type:'hyperdrive',name:'OWNER_POSTGRES',id:owner},{type:'hyperdrive',name:'OPERATOR_POSTGRES',id:operator}];
+  const two={...pin,workers:[{...pin.workers[0],bindings:[...bindings,extra,...additional]}],hyperdrive:[pin.hyperdrive[0],{...pin.hyperdrive[0],id:owner},{...pin.hyperdrive[0],id:second,host:secondHost},{...pin.hyperdrive[0],id:operator}]};
+  const records=endpoints();records['/workers/scripts/private-fixture/versions/'+version].resources.bindings.push(extra,...additional);
   records['/hyperdrive/configs/'+second]={...records['/hyperdrive/configs/'+configId],id:second,origin:{...records['/hyperdrive/configs/'+configId].origin,host:secondHost}};
+  for(const id of [owner,operator])records['/hyperdrive/configs/'+id]={...records['/hyperdrive/configs/'+configId],id};
   const readback=await observeQualificationCloudflare(two,{token,fetcher:read(records)});
-  const deployment={account,workers:readback.workers.map(({topology,...worker})=>worker),projects:readback.hyperdrive.map(row=>({hyperdrive:row.configuration,database:row.database}))};
-  const observe=createQualificationObserver({cloudflarePin:two,credentials:{token},fetcher:read(records),inspectDeployment:async()=>deployment});
+  const deployment={account,workers:readback.workers.map(({topology,...worker})=>worker),projects:[readback.hyperdrive[0],readback.hyperdrive[2]].map(row=>({hyperdrive:row.configuration,database:row.database}))};
+  const options={cloudflarePin:two,runtimeHyperdriveIds:[configId,second],credentials:{token},fetcher:read(records),inspectDeployment:async()=>deployment};
+  const observe=createQualificationObserver(options);
   assert.deepEqual(await observe(),deployment);
-  const changed=createQualificationObserver({cloudflarePin:two,credentials:{token},fetcher:read(records),inspectDeployment:async()=>({...deployment,projects:[...deployment.projects].reverse()})});
+  const changed=createQualificationObserver({...options,inspectDeployment:async()=>({...deployment,projects:[...deployment.projects].reverse()})});
   await assert.rejects(changed(),/Private qualification fixture failed/);
+  await assert.rejects(createQualificationObserver({...options,runtimeHyperdriveIds:[owner,second]})(),/Private qualification fixture failed/);
+  await assert.rejects(createQualificationObserver({...options,runtimeHyperdriveIds:[second,configId]})(),/Private qualification fixture failed/);
+  for(const ids of [[configId,configId],[configId,'0'.repeat(32)],[]])assert.throws(()=>createQualificationObserver({...options,runtimeHyperdriveIds:ids}));
 });
 
 test('refuses preview exposure, deployment drift, and a mixed version split', async () => {

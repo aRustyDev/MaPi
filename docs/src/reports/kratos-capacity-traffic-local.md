@@ -67,7 +67,9 @@ manifest and durable journal; the caller must perform the seed CLI's target,
 manifest permission and journal checks and supply a quiescence fence. It does
 not read ambient DSNs. `createQualificationObserver` joins the independent
 deployment inspection with `qualification-cloudflare.mjs` readback and checks
-ordered Hyperdrive/database digests and Worker deployment observations.
+the two explicitly selected ordered runtime Hyperdrive/database digests and
+Worker deployment observations against the complete reviewed Hyperdrive set,
+including owner and operator bindings.
 Callers must supply actual observations, not reviewed values as observations.
 Metrics, outage and characterization remain injected dependencies. Cleanup
 waits for any partial preparation and closes traffic before either lane's

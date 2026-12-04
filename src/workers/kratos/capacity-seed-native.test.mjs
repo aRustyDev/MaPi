@@ -66,6 +66,14 @@ try {
   assert.deepEqual(await runCapacity(db,actual,m,'cleanup',{...fence,batchSize:3}),{count:0,passwordEligible:0,background:0});
   assert.deepEqual(await runCapacity(db,actual,m,'cleanup',{...fence,batchSize:3}),{count:0,passwordEligible:0,background:0});
   assert.equal(sql("SELECT count(*) FROM mapi_identity_owner"),'0');assert.equal(sql("SELECT count(*) FROM identities WHERE external_id LIKE 'capacity-1234567890abcdef12345678-%'"),'0');
+  // Aborting while the durable predispatch marker is being persisted must not
+  // issue an Admin mutation or silently clear that conservative marker.
+  let entered,release,dispatched=0;const held=new Promise(resolve=>entered=resolve),controller=new AbortController();
+  const delayed={...fence,async beforeDispatch(){pending=true;entered();await new Promise(resolve=>release=resolve);}};
+  const guarded=createCapacitySeedLane({db,admin:{...actual,async create(records){dispatched++;return actual.create(records);}},manifest:m,journal:delayed,batchSize:3});
+  const interrupted=guarded.seed({identitiesPerProject:6},controller.signal);await held;controller.abort();release();await assert.rejects(interrupted);
+  assert.equal(dispatched,0);assert.equal(pending,true);assert.equal(sql('SELECT count(*) FROM mapi_identity_owner'),'0');
+  allow=false;await assert.rejects(guarded.cleanup());allow=true;
   // Exercise the composition with one real stock lane and one synthetic stub;
   // this is not two-project isolation or Argon2-cost evidence.
   const lane=createCapacitySeedLane({db,admin:actual,manifest:m,journal:fence,batchSize:3});
