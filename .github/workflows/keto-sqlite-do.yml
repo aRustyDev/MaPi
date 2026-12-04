@@ -66,6 +66,10 @@ jobs:
           node --check src/experiments/keto-sqlite-do/hosted-soak.mjs
           npx wrangler deploy --config src/experiments/keto-sqlite-do/wrangler.staging.jsonc --dry-run
           npx wrangler deploy --config src/experiments/keto-sqlite-do/wrangler.soak.jsonc --dry-run
+      - name: Verify the local indexed read cap and early-stop evidence
+        run: |
+          just -f src/experiments/keto-sqlite-do/.justfile verify-bounded-read-local
+          just -f src/experiments/keto-sqlite-do/.justfile verify-bounded-read-local baseline-only
       - name: Verify private Admin fixture and packaging
         run: |
           node src/experiments/keto-sqlite-do/admin-fixture/test-local.mjs

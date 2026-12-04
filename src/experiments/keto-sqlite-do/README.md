@@ -111,3 +111,17 @@ the native owner and switches to the split owner over the same temporary
 SQLite storage. Both relays bind to loopback and use local service bindings.
 The [D1 handoff](../../../docs/src/reports/keto-d1-c73b75d.md) has the fixture
 manifest, measured counters, evidence paths, and hosted telemetry sources.
+
+### Local indexed read-cap fixture
+
+After building the reactor, use the isolated workerd recipe for the fixed
+indexed reader cap and independent cold control. The second invocation stops
+at the baseline and preserves the partial evidence.
+
+```sh
+just -f src/experiments/keto-sqlite-do/.justfile verify-bounded-read-local
+just -f src/experiments/keto-sqlite-do/.justfile verify-bounded-read-local baseline-only
+```
+
+The [D2 handoff](../../../docs/src/reports/keto-d2-ca2b4b1.md) records the exact
+fixture case, accepted responses, row comparisons, and evidence paths.
