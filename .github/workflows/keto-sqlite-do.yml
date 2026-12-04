@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/keto-sqlite-do.yml'
       - 'src/experiments/keto-sqlite-do/**'
+      - 'worker/owner-fence.js'
       - 'worker/permission-adapter.js'
       - 'worker/permission-adapter.test.js'
       - 'package.json'
@@ -14,6 +15,7 @@ on:
     paths:
       - '.github/workflows/keto-sqlite-do.yml'
       - 'src/experiments/keto-sqlite-do/**'
+      - 'worker/owner-fence.js'
       - 'worker/permission-adapter.js'
       - 'worker/permission-adapter.test.js'
       - 'package.json'
@@ -51,3 +53,7 @@ jobs:
           node --check src/experiments/keto-sqlite-do/hosted-soak.mjs
           npx wrangler deploy --config src/experiments/keto-sqlite-do/wrangler.staging.jsonc --dry-run
           npx wrangler deploy --config src/experiments/keto-sqlite-do/wrangler.soak.jsonc --dry-run
+      - name: Verify private Admin fixture and packaging
+        run: |
+          node src/experiments/keto-sqlite-do/admin-fixture/test-local.mjs
+          npx wrangler deploy --config src/experiments/keto-sqlite-do/admin-fixture/wrangler.jsonc --dry-run

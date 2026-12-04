@@ -15,6 +15,6 @@ npx wrangler deploy --config src/experiments/keto-sqlite-do/admin-fixture/wrangl
 node src/experiments/keto-sqlite-do/admin-fixture/smoke.mjs redeploy RUN_UUID
 ```
 
-The caller Worker runs locally on loopback through Wrangler's authenticated remote service binding; never deploy the client. For a local restart check, set `ADMIN_FIXTURE_LOCAL=1` and `ADMIN_FIXTURE_STATE` to the same temporary directory for both smoke commands. Each UUID names a dedicated synthetic object. Do not use real identities or data. The output's initial and redeploy receipts should match.
+The caller Worker runs locally on loopback through Wrangler's authenticated remote service binding; never deploy the client. For the automated local restart check, run `node src/experiments/keto-sqlite-do/admin-fixture/test-local.mjs`; it creates and removes temporary state. To run phases separately, set `ADMIN_FIXTURE_LOCAL=1` and `ADMIN_FIXTURE_STATE` to the same temporary directory for both smoke commands. Each UUID names a dedicated synthetic object. Do not use real identities or data. The output's initial and redeploy receipts should match.
 
 Production integration still needs the actual session and CSRF path, target project and principal derived from verified credentials, real Nextgen create/revoke handlers and audit, owner relocation and recovery, held-commit race with the actual evaluator, independent tenant/project authorities, real scoped list semantics, and durable replay semantics. This fixture's synthetic identities and list records cannot establish any of those properties.
