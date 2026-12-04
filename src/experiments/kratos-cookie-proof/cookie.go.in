@@ -1,0 +1,31 @@
+package cookieproof
+
+import (
+ "crypto/sha256"
+ "net/http"
+ "time"
+
+ "github.com/gorilla/sessions"
+)
+
+// DigestCookie requires a trusted project's ordered session keys, configured
+// cookie name and persistence profile. It does not establish session activity.
+func DigestCookie(request *http.Request, name string, secrets [][]byte, persistent bool, lifespan time.Duration) ([32]byte, bool) {
+ var empty [32]byte
+ if request == nil || name == "" || len(secrets) == 0 || (persistent && (lifespan < time.Second || lifespan/time.Second > 2147483647)) { return empty, false }
+ matches := 0
+ for _, c := range request.Cookies() { if c.Name == name { matches++ } }
+ if matches != 1 { return empty, false }
+ keys := make([][]byte, 0, 2*len(secrets))
+ for _, key := range secrets { if len(key) == 0 { return empty,false }; encryption := sha256.Sum256(key); keys = append(keys,key,encryption[:]) }
+ store := sessions.NewCookieStore(keys...)
+ store.Options.MaxAge = 0
+ if persistent { store.Options.MaxAge = int(lifespan.Seconds()); store.MaxAge(store.Options.MaxAge) }
+ // New decodes directly; Get can return a previously cached session from a
+ // different store attached to the same request context.
+ cookie, err := store.New(request, name)
+ if err != nil || cookie == nil { return empty, false }
+ token, ok := cookie.Values["session_token"].(string)
+ if !ok || token == "" { return empty, false }
+ return sha256.Sum256([]byte(token)), true
+}

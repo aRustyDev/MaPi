@@ -1,0 +1,52 @@
+package cookieproof
+
+import (
+ "context"
+ "crypto/sha256"
+ "io"
+ "net/http"
+ "net/http/httptest"
+ "os"
+ "testing"
+ "time"
+
+ "github.com/ory/kratos/driver"
+ "github.com/ory/x/configx"
+)
+func registry(t *testing.T, keys []string) driver.Registry {
+ t.Helper()
+ r, err := driver.New(context.Background(),io.Discard,driver.WithConfigOptions(configx.WithValues(map[string]interface{}{
+  "dsn":os.Getenv("MAPI_COOKIE_DSN"), "secrets.cookie":keys, "secrets.cipher":[]string{"abcdefghijklmnopqrstuvwxyz012345"},
+  "serve.public.base_url":"http://localhost/", "serve.admin.base_url":"http://localhost/", "log.level":"panic",
+  "selfservice.default_browser_return_url":"http://localhost/", "selfservice.flows.login.ui_url":"http://localhost/login", "selfservice.flows.error.ui_url":"http://localhost/error", "selfservice.flows.registration.ui_url":"http://localhost/register", "selfservice.flows.settings.ui_url":"http://localhost/settings", "selfservice.flows.recovery.ui_url":"http://localhost/recovery", "selfservice.flows.verification.ui_url":"http://localhost/verification", "identity.schemas":[]map[string]string{{"id":"default","url":os.Getenv("MAPI_SCHEMA_URL")}}, "identity.default_schema_id":"default",
+ })))
+ if err != nil { t.Fatal(err) }; return r
+}
+func issued(t *testing.T, r driver.Registry, value any) *http.Cookie {
+ t.Helper(); req:=httptest.NewRequest("GET","http://localhost/",nil); w:=httptest.NewRecorder()
+ store:=r.CookieManager(context.Background()); c,err:=store.New(req,r.Config().SessionName(context.Background())); if err!=nil { t.Fatal(err) }
+ c.Values["session_token"]=value; if err=store.Save(req,w,c); err!=nil {t.Fatal(err)}
+ cookies:=w.Result().Cookies(); if len(cookies)!=1 {t.Fatal("cookie missing")}; return cookies[0]
+}
+func TestPinnedCookieCodec(t *testing.T) {
+ old:="synthetic-old-key-1234567890123456789"; newer:="synthetic-new-key-1234567890123456789"; other:="synthetic-foreign-key-123456789012345"
+ source:=registry(t,[]string{old})
+ c:=issued(t,source,"synthetic-token"); request:=httptest.NewRequest("GET","http://localhost/",nil);request.AddCookie(c)
+ expected:=sha256.Sum256([]byte("synthetic-token")); if got,ok:=DigestCookie(request,c.Name,[][]byte{[]byte(old)},false,0); !ok || got!=expected {t.Fatal("stock codec mismatch")}
+ request=httptest.NewRequest("GET","http://localhost/",nil);request.AddCookie(c)
+ if got,ok:=DigestCookie(request,c.Name,[][]byte{[]byte(newer),[]byte(old)},false,0); !ok || got!=expected {t.Fatal("old rotation key rejected")}
+ if _,ok:=DigestCookie(request,c.Name,[][]byte{[]byte(other)},false,0); ok {t.Fatal("foreign key accepted")}
+ malformed:=httptest.NewRequest("GET","http://localhost/",nil); malformed.AddCookie(&http.Cookie{Name:c.Name,Value:c.Value[:len(c.Value)-2]+"xx"}); if _,ok:=DigestCookie(malformed,c.Name,[][]byte{[]byte(old)},false,0); ok {t.Fatal("tampered cookie accepted")}
+ duplicate:=httptest.NewRequest("GET","http://localhost/",nil); duplicate.AddCookie(c);duplicate.AddCookie(c);if _,ok:=DigestCookie(duplicate,c.Name,[][]byte{[]byte(old)},false,0);ok {t.Fatal("duplicate accepted")}
+ wrongName:=httptest.NewRequest("GET","http://localhost/",nil);wrongName.AddCookie(&http.Cookie{Name:"foreign",Value:c.Value});if _,ok:=DigestCookie(wrongName,c.Name,[][]byte{[]byte(old)},false,0);ok {t.Fatal("wrong cookie name accepted")}
+ fresh:=httptest.NewRequest("GET","http://localhost/",nil); fresh.AddCookie(c)
+ if _,ok:=DigestCookie(fresh,c.Name,[][]byte{[]byte(old)},true,time.Second); !ok {t.Fatal("fresh persistent cookie rejected")}
+ time.Sleep(2200*time.Millisecond)
+ expired:=httptest.NewRequest("GET","http://localhost/",nil); expired.AddCookie(c)
+ if _,ok:=DigestCookie(expired,c.Name,[][]byte{[]byte(old)},true,time.Second); ok {t.Fatal("expired persistent cookie accepted")}
+ stillValid:=httptest.NewRequest("GET","http://localhost/",nil); stillValid.AddCookie(c)
+ if _,ok:=DigestCookie(stillValid,c.Name,[][]byte{[]byte(old)},false,0); !ok {t.Fatal("nonpersistent profile unexpectedly expired")}
+ changed:=httptest.NewRequest("GET","http://localhost/",nil); changed.AddCookie(issued(t,source,"synthetic-rotated-token"))
+ if got,ok:=DigestCookie(changed,c.Name,[][]byte{[]byte(old)},false,0); !ok || got==expected {t.Fatal("changed credential digest mismatch")}
+ for _,value:=range []any{"",42} {invalid:=httptest.NewRequest("GET","http://localhost/",nil);invalid.AddCookie(issued(t,source,value));if _,ok:=DigestCookie(invalid,c.Name,[][]byte{[]byte(old)},false,0);ok {t.Fatal("invalid token accepted")}}
+}
