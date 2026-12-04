@@ -264,7 +264,7 @@ ${identityAnchor}`);
       // Authenticate before installing revision tracking; then recapture the
       // snapshot so the external decision and transaction see the same era.
       const policyDigest = proof.binding.action === "list" ? await listPolicyDigest() : undefined;
-      const changed = policyDigest && this.#withRoute(route, () => {
+      const changed = policyDigest && await this.#withRoute(route, () => {
         if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) throw new Error("Owner unavailable");
         return installListRevision(this.ctx.storage, route, policyDigest);
       });
