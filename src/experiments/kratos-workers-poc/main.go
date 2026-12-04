@@ -97,6 +97,15 @@ func run(host js.Value) (reply, error) {
 	} else { return reply{}, errors.New("invalid storage configuration") }
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if signal := host.Get("signal"); signal.Truthy() {
+		onAbort := js.FuncOf(func(js.Value, []js.Value) any { cancel(); return nil })
+		signal.Call("addEventListener", "abort", onAbort)
+		defer func() {
+			signal.Call("removeEventListener", "abort", onAbort)
+			onAbort.Release()
+		}()
+		if signal.Get("aborted").Bool() { return reply{}, context.Canceled }
+	}
 	publicURL := host.Get("publicURL").String()
 	uiURL := host.Get("uiURL").String()
 	secret := host.Get("secret").String()

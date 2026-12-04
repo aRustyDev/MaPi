@@ -29,6 +29,8 @@ async function dispatch(request, env, admin = false) {
     dsn: env.KRATOS_POSTGRES.connectionString, publicURL: env.KRATOS_PUBLIC_URL,
     uiURL: env.KRATOS_UI_URL, schema, secret: env.KRATOS_SECRET,
     verifier: env.KRATOS_VERIFIER, dial: (hostname, port) => connect({ hostname, port }),
+    signal: request.signal,
+    abortBeforeDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-abort-before-device') === '1',
   }); } catch (error) {
     console.error('Kratos request failed:', error.message);
     return new Response('Kratos runtime unavailable', { status: 503 });
@@ -36,6 +38,10 @@ async function dispatch(request, env, admin = false) {
   const headers = new Headers();
   for (const [name, values] of Object.entries(result.headers || {})) for (const value of values) headers.append(name, value);
   if (env.KRATOS_FIXTURE === 'true' && result.faultTriggered) headers.set('x-mapi-fixture-fault-triggered', '1');
+  if (env.KRATOS_FIXTURE === 'true' && result.abortObserved) {
+    headers.set('x-mapi-fixture-abort-observed', '1');
+    headers.set('x-mapi-fixture-abort-sockets', String(result.abortSocketCount));
+  }
   const bodyless = [101, 204, 205, 304].includes(result.status);
   return new Response(bodyless ? null : result.body || null, { status: result.status, headers });
 }

@@ -38,6 +38,7 @@ const composeArgs = ['compose', '-p', project, '-f', 'compose.yml', ...(hostedPo
 const compose = (...args) => execFileSync('docker', [...composeArgs, ...args], { env, stdio: 'inherit' });
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 let runtime;
+let restartRuntime;
 let verifier;
 function fixtureFetch(path, options = {}) {
   if (hostedBase) {
@@ -115,12 +116,17 @@ async function run() {
     modules.push({ type: 'Text', path: 'identity.schema.txt', contents: await readFile(join(workerBuild, 'identity.schema.txt'), 'utf8') });
     modules.push({ type: 'Text', path: 'kratos.memory.txt', contents: await readFile(join(workerBuild, 'kratos.memory.txt'), 'utf8') });
     modules.push({ type: 'CompiledWasm', path: 'kratos.wasm', contents: await readFile(join(workerBuild, 'kratos.wasm')) });
-    runtime = new Miniflare(convertV4MiniflareOptions({ host: '127.0.0.1', port: 4456, telemetry: { enabled: false }, workers: [
-      { name: 'kratos-local-caller', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env) { try { const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req); } catch (error) { console.error('local caller failed:', error.message); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
+    const runtimeOptions = convertV4MiniflareOptions({ host: '127.0.0.1', port: 4456, telemetry: { enabled: false }, workers: [
+      { name: 'kratos-local-caller', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env) { try { const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req, { signal: AbortSignal.any([req.signal]) }); } catch (error) { console.error('local caller failed:', error.message); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
       { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true' } },
       { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'verifier.mjs', contents: `export default { fetch(req) { return fetch(new Request('http://127.0.0.1:18473' + new URL(req.url).pathname, req)); } };` }] },
-    ] }));
-    await runtime.ready;
+    ] });
+    restartRuntime = async () => {
+      await runtime?.dispose();
+      runtime = new Miniflare(runtimeOptions);
+      await runtime.ready;
+    };
+    await restartRuntime();
     if (sqliteMode) {
       const fixture = execFileSync('python3', ['export-sqlite.py', join(sqliteDir, 'kratos.sqlite')], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
       const init = await runtime.dispatchFetch(`${base}/__fixture/init`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: fixture });
@@ -148,10 +154,11 @@ async function run() {
   const browser = await chromium.launch();
   try {
     let contract;
-    async function login(pass = password, removeCsrf = false, failDevice = false) {
+    async function login(pass = password, removeCsrf = false, fault) {
       const headers = {};
       if (hostedBase) headers['x-mapi-fixture-gate'] = hostedGate;
-      if (failDevice) headers['x-mapi-fixture-device-fault'] = '1';
+      if (fault === 'device') headers['x-mapi-fixture-device-fault'] = '1';
+      if (fault === 'cancel') headers['x-mapi-fixture-abort-before-device'] = '1';
       const context = await browser.newContext({ extraHTTPHeaders: headers });
       const page = await context.newPage();
       const response = await page.goto(`${base}/self-service/login/browser`);
@@ -160,10 +167,14 @@ async function run() {
       await page.locator('input[name=password]').fill(pass);
       if (removeCsrf) await page.locator('input[name=csrf_token]').evaluate(node => node.remove());
       const [submission] = await Promise.all([page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/self-service/login'), page.locator('button').click()]);
-      if (contract && !contract.browserFormSubmit && pass === password && !removeCsrf && !failDevice) {
+      if (contract && !contract.browserFormSubmit && pass === password && !removeCsrf && !fault) {
         contract.browserFormSubmit = await normalizeResponse(submission);
       }
-      if (failDevice) assert.equal(submission.headers()['x-mapi-fixture-fault-triggered'], '1', 'device fault must occur inside session transaction');
+      if (fault === 'device') assert.equal(submission.headers()['x-mapi-fixture-fault-triggered'], '1', 'device fault must occur inside session transaction');
+      if (fault === 'cancel') {
+        assert.equal(submission.headers()['x-mapi-fixture-abort-observed'], '1', 'Go must observe cancellation after session insertion and before device insertion');
+        assert.ok(Number(submission.headers()['x-mapi-fixture-abort-sockets']) >= 1, 'abort must close the request-owned PostgreSQL transport');
+      }
       return context;
     }
     if (process.env.KRATOS_RECORD_CONTRACT) {
@@ -218,7 +229,7 @@ async function run() {
       }
       const beforeFault = await counts();
       assert.ok(beforeFault[1] > 0, 'successful login must create a device');
-      const fault = await login(password, false, true);
+      const fault = await login(password, false, 'device');
       assert.equal((await fault.request.get(`${base}/sessions/whoami`)).status(), 401);
       assert.deepEqual(await counts(), beforeFault, 'failed device write must roll back the session');
       await fault.close();
@@ -226,6 +237,31 @@ async function run() {
       assert.equal((await retry.request.get(`${base}/sessions/whoami`)).status(), 200);
       assert.deepEqual(await counts(), [beforeFault[0] + 1, beforeFault[1] + 1]);
       await retry.close();
+      if (workerBuild && !sqliteMode) {
+        const beforeAbort = await counts();
+        const canceled = await login(password, false, 'cancel');
+        assert.equal((await canceled.request.get(`${base}/sessions/whoami`)).status(), 401);
+        assert.deepEqual(await counts(), beforeAbort, 'canceled transaction must leave no partial session or device');
+        await canceled.close();
+
+        const currentCredential = await fetch(`${admin}/identities/${identity.id}?include_credential=password`);
+        assert.equal(currentCredential.status, 200);
+        assert.ok((await currentCredential.json()).credentials?.password?.config?.hashed_password === hash, 'cancellation must preserve the stored credential');
+
+        const fresh = await login();
+        const whoAmI = () => fresh.request.get(`${base}/sessions/whoami`);
+        const initial = await whoAmI();
+        assert.equal(initial.status(), 200);
+        const sessionId = (await initial.json()).id;
+        assert.deepEqual(await counts(), [beforeAbort[0] + 1, beforeAbort[1] + 1]);
+        await restartRuntime();
+        const restored = await whoAmI();
+        assert.equal(restored.status(), 200);
+        assert.ok((await restored.json()).id === sessionId, 'restart must preserve the committed session');
+        assert.deepEqual(await counts(), [beforeAbort[0] + 1, beforeAbort[1] + 1]);
+        await fresh.close();
+        console.log('PASS PostgreSQL pre-commit cancellation, clean retry and committed session after Worker restart');
+      }
     }
     const revoke = await fetch(`${revokeBase}/sessions/${session.id}`, { method: 'DELETE', headers: hostedBase ? { 'x-mapi-fixture-gate': hostedGate } : {} });
     if (revoke.status !== 204) {

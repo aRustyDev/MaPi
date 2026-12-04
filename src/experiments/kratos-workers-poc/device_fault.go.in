@@ -3,14 +3,27 @@
 package devices
 
 import (
+	"context"
+	"errors"
 	"os"
 	"syscall/js"
 )
 
 // The host only sets this flag for requests from the local fixture caller.
-func mapiFailDevice() bool {
+func mapiDeviceFailure(ctx context.Context) error {
 	host := js.Global().Get("mapiKratosRequests").Call("get", os.Getenv("MAPI_KRATOS_REQUEST"))
-	if host.IsUndefined() || !host.Get("faultDevice").Truthy() { return false }
-	host.Set("faultTriggered", true)
-	return true
+	if host.IsUndefined() { return nil }
+	if abort := host.Get("abortBeforeDevice"); abort.Truthy() {
+		abort.Invoke()
+		if err := ctx.Err(); err == context.Canceled {
+			host.Set("abortObserved", true)
+			return err
+		}
+		return errors.New("fixture did not cancel the Go context")
+	}
+	if host.Get("faultDevice").Truthy() {
+		host.Set("faultTriggered", true)
+		return errors.New("fixture device failure")
+	}
+	return nil
 }

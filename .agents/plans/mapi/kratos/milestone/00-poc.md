@@ -10,13 +10,15 @@ The [Cloudflare feasibility assessment](https://github.com/aRustyDev/mapi/blob/m
 
 The [PoC report](../docs/kratos-workers-poc.md) records passing stock, local and hosted password and immediate-revocation checks for PostgreSQL through Hyperdrive and SQLite Durable Objects. Both hosted backends used the same packed Wasm and private verifier Container and passed forced transaction rollback. The complete upload was 40,447.85 KiB, below the 55 MiB gate; platform startup was 88–90 ms. Whole-isolate peak memory, first-request decompression latency, concurrency and additional failure checks remain unqualified.
 
+The local PostgreSQL Worker fixture observes cancellation after session insertion and confirms no partial rows, one committed retry, and session survival after a Worker restart. Hosted transaction behavior and resource qualification remain in #213.
+
 ## Exit gate
 
 Publish separate stock, local workerd and hosted observations. The feasible candidate must build within the MaPi package gate, pass transactional/cancellation checks, and provide the hosted evidence needed for #144. Record the #147 disposition before authorized hosted delivery.
 
 ## Issue sequence
 
-1. [W-001](../docs/github-issues.md#w-001) Record a Kratos version-differential contract fixture · ready to start · [#212](https://github.com/aRustyDev/MaPi/issues/212)
+1. [W-001](../docs/github-issues.md#w-001) Record a Kratos version-differential contract fixture · stock and Worker results captured · [#212](https://github.com/aRustyDev/MaPi/issues/212)
 2. [W-002](../docs/github-issues.md#w-002) Qualify Kratos transaction and password-verifier seams · after [W-001](../docs/github-issues.md#w-001) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
 
 ## Existing tracking

@@ -22,7 +22,10 @@ async function deadline(work, timeout, close) {
   } finally { clearTimeout(timer); }
 }
 
-export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schema, secret, dial, verifier, storage = 'postgres', sqlite }) {
+export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schema, secret, dial, verifier, storage = 'postgres', sqlite, signal, abortBeforeDevice = false }) {
+  const fixtureAbort = abortBeforeDevice ? new AbortController() : undefined;
+  if (fixtureAbort) signal = signal ? AbortSignal.any([signal, fixtureAbort.signal]) : fixtureAbort.signal;
+  signal?.throwIfAborted();
   const key = crypto.randomUUID();
   const sockets = new Set();
   const target = storage === 'postgres' ? new URL(dsn) : null;
@@ -30,12 +33,15 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
   const host = {
     request: JSON.stringify(input), dsn, publicURL, uiURL, schema, secret, storage,
     faultDevice: input.faultDevice === true,
+    signal,
+    abortBeforeDevice: fixtureAbort ? () => fixtureAbort.abort() : undefined,
     sql: sqlite?.sql,
     transaction: sqlite?.transaction,
     async verify(password, hash) {
+      const timeout = AbortSignal.timeout(60000);
       const response = await verifier.fetch('http://verifier.internal/compare', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ password, hash }), signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({ password, hash }), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       if (response.status === 204) return true;
       if (response.status === 401) return false;
@@ -43,13 +49,14 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     },
     async dial(hostname, requestedPort, timeout) {
       if (hostname !== target.hostname || requestedPort !== port) throw new Error('database target outside binding');
+      signal?.throwIfAborted();
       const socket = dial(hostname, Number(port));
       let closed = false;
       function close() {
         if (closed) return;
         closed = true;
         sockets.delete(close);
-        void Promise.resolve(socket.close()).catch(() => {});
+        try { void Promise.resolve(socket.close()).catch(() => {}); } catch {}
       }
       sockets.add(close);
       await deadline(socket.opened, timeout, close);
@@ -62,6 +69,16 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
       };
     },
   };
+  const closeSockets = () => {
+    for (const close of sockets) close();
+  };
+  let abortSocketCount = 0;
+  const onAbort = () => {
+    requests.delete(key);
+    abortSocketCount = sockets.size;
+    closeSockets();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
   requests.set(key, host);
   try {
     const go = new globalThis.Go();
@@ -73,15 +90,17 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     };
     go.env = { MAPI_KRATOS_REQUEST: key };
     const image = await memoryImage();
+    signal?.throwIfAborted();
     const instance = await WebAssembly.instantiate(module, go.importObject);
     const memory = new Uint8Array(instance.exports.mem.buffer);
     if (image.length > memory.length) throw new Error('Kratos memory image exceeds initial memory');
     memory.set(image);
     await go.run(instance);
     if (exitCode !== 0 || host.failure || !host.response) throw new Error(host.failure || 'Kratos Wasm failed');
-    return { ...JSON.parse(host.response), faultTriggered: host.faultTriggered === true };
+    return { ...JSON.parse(host.response), faultTriggered: host.faultTriggered === true, abortObserved: host.abortObserved === true, abortSocketCount };
   } finally {
-    for (const close of sockets) close();
+    signal?.removeEventListener('abort', onAbort);
+    closeSockets();
     requests.delete(key);
   }
 }

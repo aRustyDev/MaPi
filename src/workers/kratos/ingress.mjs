@@ -23,6 +23,6 @@ export default {
     if (request.method === 'GET' && ['/welcome', '/error', '/login'].includes(url.pathname)) return new Response('<html><body>Fixture</body></html>', { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     const allowed = new Set(['GET /self-service/login/browser', 'GET /self-service/login/flows', 'POST /self-service/login', 'GET /sessions/whoami', 'GET /self-service/logout/browser', 'GET /self-service/logout']);
     if (!allowed.has(`${request.method} ${url.pathname}`)) return new Response(null, { status: 404 });
-    return env.KRATOS.fetch(request);
+    return env.KRATOS.fetch(request, { signal: AbortSignal.any([request.signal]) });
   },
 };

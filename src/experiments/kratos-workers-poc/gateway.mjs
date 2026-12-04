@@ -41,6 +41,6 @@ export default {
       return new Response(`<form method="${escape(flow.ui.method)}" action="${escape(flow.ui.action)}">${inputs}<button name="method" value="password">Sign in</button></form>`, { headers: { 'content-type': 'text/html' } });
     }
     if (['/welcome', '/error', '/login'].includes(url.pathname)) return new Response('<html><body>Fixture</body></html>', { headers: { 'content-type': 'text/html' } });
-    return env.KRATOS.fetch(request);
+    return env.KRATOS.fetch(request, { signal: AbortSignal.any([request.signal]) });
   },
 };
