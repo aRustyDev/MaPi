@@ -22,6 +22,9 @@ try {
  assert.equal((await call({action:'active'})).present,false);
  assert.equal((await call({action:'pin',proof:'synthetic-proof'})).ok,true);
  assert.equal((await call({action:'revoked'})).present,false);
+ assert.equal((await call({action:'active'})).present,false);
+ assert.equal((await call({action:'pin',proof:'synthetic-proof'})).ok,true);
+ assert.deepEqual(await call({action:'active'}),{present:true,keys:['handleDigest','identityId','scope','sessionId','synthetic']});
  await runtime.dispose(); runtime=start();
  assert.equal((await call({action:'active'})).present,false);
  assert.deepEqual(await call({action:'setup'}),{ok:true});
@@ -34,6 +37,15 @@ try {
  await runtime.dispose(); await rm(dir,{recursive:true,force:true}); runtime=start({CASE_MODE:'disabled'});
  assert.deepEqual(await call({action:'setup'}),{ok:true});
  assert.equal((await call({action:'pin',proof:'synthetic-proof'})).ok,false);
+ await runtime.dispose(); await rm(dir,{recursive:true,force:true}); runtime=start({CASE_PIN_TTL_MS:'4000'});
+ assert.deepEqual(await call({action:'setup'}),{ok:true});
+ assert.equal((await call({action:'pin',proof:'synthetic-proof'})).ok,true);
+ assert.equal((await call({action:'outage'})).present,false);
+ await new Promise(resolve=>setTimeout(resolve,2200));
+ assert.equal((await call({action:'active'})).present,false);
+ assert.equal((await call({action:'pin',proof:'synthetic-proof'})).ok,true);
+ await new Promise(resolve=>setTimeout(resolve,2000));
+ assert.equal((await call({action:'active'})).present,true);
  await runtime.dispose(); await rm(dir,{recursive:true,force:true}); runtime=start({CASE_PIN_TTL_MS:'200'});
  assert.deepEqual(await call({action:'setup'}),{ok:true});
  assert.equal((await call({action:'pin',proof:'synthetic-proof'})).ok,true);

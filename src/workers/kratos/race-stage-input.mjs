@@ -15,7 +15,7 @@ const deadline = async (operation, ms) => {
 // Private synthetic case only. The raw handle lives in this instance's memory,
 // never its SQLite storage; restart or eviction invalidates the pin.
 export class StageRaceInput extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); this.pinValue = null; }
+  constructor(ctx, env) { super(ctx, env); this.pinValue = null; this.pinSequence = 0; }
   async scope() {
     if (this.env.CASE_MODE !== 'synthetic' || !['primary', 'secondary'].includes(this.env.CASE_LANE)) return null;
     const expected = stageALane(this.env.CASE_LANE).scope;
@@ -39,9 +39,9 @@ export class StageRaceInput extends DurableObject {
       if (await deadline(() => this.env.INPUT_AUTH.authorize(proof, 'pin'),1000) !== true) return false;
       const scope = await this.verify(handle);
       if (!scope || this.pinValue) return false;
-      const pin = {scope, handle, expires:Date.now()+ttl};
-      this.pinValue = pin;
-      setTimeout(() => { if (this.pinValue === pin) this.pinValue = null; },ttl);
+      const identity = ++this.pinSequence;
+      this.pinValue = {identity, scope, handle, expires:Date.now()+ttl};
+      setTimeout(() => { if (this.pinValue?.identity === identity) this.pinValue = null; },ttl);
       return true;
     } catch { return false; }
   }
