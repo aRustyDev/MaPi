@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // The trusted private fixture provides target-specific provisioning and observations.
+import { verifyDeploymentPin } from './talos-deployment-pin.mjs';
 import { performance } from 'node:perf_hooks';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -29,7 +30,9 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   const active = new Set();
   const startWall = new Date().toISOString();
   let start;
-  if (await call('preflight') !== true) fail('Fixture did not verify the target');
+  const preflight = await call('preflight');
+  if (!preflight || preflight.verified !== true) fail('Fixture did not verify the target');
+  verifyDeploymentPin(preflight.qualified, preflight.live);
   try {
     const prepared = await call('prepare', { keyCount, projectKeys: [keyCount * 0.7, keyCount * 0.3] });
     if (!prepared || prepared.projectKeys?.[0] !== keyCount * 0.7 || prepared.projectKeys?.[1] !== keyCount * 0.3 || prepared.isolated !== true) fail('Fixture did not confirm isolated issued keys');
@@ -71,7 +74,7 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     }
     await Promise.all(active);
     const elapsedMs = performance.now() - start;
-    return { target, revision, startedAt: startWall, loadStartedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
+    return { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
   } finally {
     await Promise.all(active);
     await call('cleanup');

@@ -1,0 +1,18 @@
+{
+  "name": "mapi-admin-talos-fence-local",
+  "main": "admin-talos-fence-test-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "MAPI_LOCAL_TEST": "1", "MAPI_ADMIN_OWNER_ENABLED": "1", "MAPI_APP_ORIGIN": "https://a.talos-admin.invalid",
+    "MAPI_TALOS_ADMIN_FENCE": "1", "TALOS_ADMIN_FENCE": "1"
+  },
+  "services": [{ "binding": "MAPI_TALOS_KETO_LIFECYCLE", "service": "mapi-admin-talos-fence-local", "entrypoint": "TestEvaluator" }],
+  "durable_objects": { "bindings": [
+    { "name": "NEXTGEN_APPLICATION", "class_name": "TestOwner" },
+    { "name": "PROJECT_REGISTRY", "class_name": "ProjectRegistry" },
+    { "name": "TALOS_ADMIN_PROJECTS", "class_name": "TestTalos" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestOwner", "ProjectRegistry", "TestTalos"] }]
+}

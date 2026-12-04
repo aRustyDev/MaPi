@@ -80,3 +80,41 @@ CSRF cases. Split mode rejects project-secret bootstrap, so bootstrap must
 finish before the switch. This smoke does not establish a hosted held-write
 race or recovery behavior; record those results separately before considering
 release. Stop the local caller afterward.
+
+## Private held delegation race
+
+Use the same private staging account, secrets and synthetic bootstrap as the split
+procedure above. This is a separate opt-in test: the race evaluator has no HTTP
+control route, and the local relay must bind to `127.0.0.1`. The 30-second hold
+returns unavailable if it expires or the gate fails. Only the exact scoped
+project, principal and create decision can be held. Synthetic records persist.
+
+Build the native owner and deploy it with `wrangler.staging.jsonc`, retaining
+the existing owner secrets and namespace. If the pinned evaluator is absent,
+deploy it using its existing private config. Deploy `wrangler.race-evaluator.jsonc`
+before starting the loopback relay. Its gate stays closed until configured.
+Start `wrangler.race-loopback.jsonc` locally with a fresh 32-byte hex
+`MAPI_ADMIN_RACE_TOKEN` in a protected local env file and supply the same
+value in the runner environment. Start the runner with both
+`MAPI_KETO_SPLIT_PAUSE=1` and `MAPI_ADMIN_HELD_RACE=1`. At the first pause,
+build the split owner and deploy it with the ordinary split config and retained
+secrets. Resume. At the second pause the runner prints four synthetic scope
+values; retain them for this run only.
+
+Deploy `wrangler.race-evaluator.jsonc` with `MAPI_ADMIN_RACE_PROJECT` and
+`MAPI_ADMIN_RACE_PRINCIPAL` set to the printed project and delegate. Deploy
+`wrangler.race-owner.jsonc` using the split build and existing owner secrets,
+with `MAPI_ADMIN_RACE_ORIGIN` and `MAPI_ADMIN_RACE_TARGET` set to the printed
+origin and target. Deploy `wrangler.control.jsonc` with the existing control
+secrets and the same two scope variables (retain `MAPI_ADMIN_OWNER_ENABLED=1`).
+Pass these variables explicitly with Wrangler `--var` flags. Resume the runner
+immediately. It requires a held allow, a different administrator's revoke 204,
+one grant and one revoke audit for the delegate, denial of the held create,
+zero target assignment rows and target grant/revoke audits, and a valid delegate
+session. It reports statuses without cookies, CSRF tokens or credentials.
+
+Restore the ordinary split owner and control configs with their existing secrets
+when finished, and stop the loopback caller. The hold Worker has no public route;
+its scoped control is exposed only via the authenticated loopback relay. Do not
+interpret a timeout, an unavailable response, or a failed evidence query as a
+race pass.

@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { evaluateLifecycleGrant } from './lifecycle-policy.mjs';
+const wasm = new WebAssembly.Module(readFileSync(process.env.MAPI_KETO_WASM || '.mapi/keto-sqlite-do/reactor.wasm'));
+const route = {projectId:'p', origin:'https://p.example', objectName:'owner-p', generation:1};
+const grant = {projectId:'p', principal:'alice', action:'issue', revokedAt:null};
+const check = (overrides={}) => evaluateLifecycleGrant(wasm,{route, principal:'alice', action:'issue', grants:[grant], ...overrides});
+assert.equal(check(),true);
+assert.equal(check({principal:'bob'}),false);
+assert.equal(check({route:{...route,projectId:'q'}}),false);
+for (const action of ['rotate','revoke','rotationReceipt']) assert.equal(check({action}),false);
+assert.equal(check({grants:[{...grant,revokedAt:1}]}),false);
+assert.equal(check({grants:[]}),false);
+for (const action of ['issue','rotate','revoke','rotationReceipt']) assert.equal(check({action,grants:[{...grant,action}]}),true);
+assert.throws(()=>check({action:'admin'}),/invalid lifecycle check/);
+assert.throws(()=>check({grants:Array(101).fill(grant)}),/invalid lifecycle check/);
+console.log('Pinned Keto Wasm: dedicated lifecycle grant allows only matching project, user and action; revocation denies.');

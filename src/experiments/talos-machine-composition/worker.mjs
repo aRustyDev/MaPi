@@ -3,6 +3,7 @@ import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import app, { NextgenApplication as Application, ProjectRegistry } from '../../../worker/app.js';
 import { TalosProject } from '../../workers/talos/runtime.mjs';
 import { TalosMachine } from '../../workers/talos/machine.mjs';
+import { changeFixtureKey } from '../../workers/talos/staging-keys/control.mjs';
 import MachinePermission from '../keto-sqlite-do/machine-fixture/worker.js';
 import { KetoGraph } from '../keto-sqlite-do/worker.js';
 export { ProjectRegistry, TalosProject, MachinePermission, KetoGraph };
@@ -56,10 +57,14 @@ export default {
       if (path === '/__fixture/arm-generation') return Response.json(await env.HOLD_CONTROL.arm(body.project, body.keyId));
       if (path === '/__fixture/observe-generation') return Response.json(await env.HOLD_CONTROL.observe(body.project, body.receipt));
       if (path === '/__fixture/release-generation') return Response.json(await env.HOLD_CONTROL.release(body.project, body.receipt));
+      if (path === '/__fixture/keys') {
+        const result = await changeFixtureKey(env, body.operation, body.input);
+        return result.status === 204 ? new Response(null, { status: 204 }) : Response.json(result, { status: result.status });
+      }
       if (path === '/__fixture/state') return Response.json(await control.state());
       if (path === '/__fixture/grant') {
         const graph = env.GRAPH.getByName(JSON.stringify([body.tenant, body.project]));
-        const result = await graph.patch([{ action: 'insert', relation_tuple: { namespace: 'Project', object: body.project, relation: 'readers', subject_set: { namespace: 'User', object: body.actor } } }]);
+        const result = await graph.patch([{ action: body.grant === false ? 'delete' : 'insert', relation_tuple: { namespace: 'Project', object: body.project, relation: 'readers', subject_set: { namespace: 'User', object: body.actor } } }]);
         return new Response(null, { status: result.status });
       }
       if (path === '/__fixture/talos') {

@@ -1,0 +1,11 @@
+{
+  "name": "mapi-machine-held-app-loopback",
+  "main": "loopback.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [
+    { "binding": "APP", "service": "mapi-machine-held-private-staging", "remote": true },
+    { "binding": "EVIDENCE", "service": "mapi-machine-held-private-staging", "entrypoint": "MachineEvidence", "remote": true }
+  ]
+}
