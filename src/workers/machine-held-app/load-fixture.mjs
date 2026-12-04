@@ -14,7 +14,7 @@ const ensure=(ok)=>{if(!ok)throw Error('Private load fixture unavailable');};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i, hex=/^[a-f0-9]{64}$/;
 async function protectedText(path){const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);try{const st=await file.stat();ensure(st.isFile()&&(st.mode&0o777)===0o600&&st.size<=262144);return await file.readFile('utf8');}finally{await file.close();}}
 async function token(name,key){const parsed=parseEnv(await protectedText(resolve(directory,name)));ensure(hex.test(parsed[key]??''));return parsed[key];}
-async function gh(args,signal){const {stdout}=await execFileAsync('gh',args,{signal,maxBuffer:2*1024*1024,timeout:9000});return JSON.parse(stdout);}
+async function gh(args,signal){const {stdout}=await execFileAsync('gh',args,{signal,maxBuffer:2*1024*1024,timeout:30000});return JSON.parse(stdout);}
 export async function verifyQualification(raw,issue,comments){
  const qualified=JSON.parse(raw);ensure(qualified?.issue===198&&qualified.passed===true&&issue?.state==='closed'&&issue?.state_reason==='completed');
  const digest=createHash('sha256').update(raw).digest('hex');
@@ -36,7 +36,7 @@ async function retryLifecycle(operation, signal) {
  throw Error('Lifecycle relay unavailable');
 }
 export function createLoadFixture() {
- let qualified,qualificationRaw,provenance,app,talos,keto,journal,serial=Promise.resolve(),keys=[[],[]],unresolved=new Map(),issued=new Map(),grants=new Set();
+ let qualified,qualificationRaw,provenance,app,talos,keto,journal,preparing,serial=Promise.resolve(),keys=[[],[]],unresolved=new Map(),issued=new Map(),grants=new Set();
  const record=entry=>{serial=serial.then(async()=>{await journal.write(JSON.stringify(entry)+'\n');await journal.sync();});return serial;};
  const api=async(path,signal)=>{const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${provenance.accountId}${path}`,{headers:{authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`},redirect:'error',signal});ensure(response.ok);const value=await readBenchmarkJsonResponse(response);ensure(value.success===true);return value;};
  const key=(op,input,signal)=>retryLifecycle(attempt=>loopback(8795,'/'+op,{authorization:`Bearer ${talos}`},input,attempt),signal);
@@ -70,16 +70,18 @@ export function createLoadFixture() {
    const samples=await this.observe(signal);ensure(samples.registry&&samples.owners.length===2);return {verified:true,qualified,live};
   },
   async postflight(signal){const [issueInfo,comments,live]=await Promise.all([gh(['api','repos/aRustyDev/MaPi/issues/198'],signal),gh(['api','repos/aRustyDev/MaPi/issues/198/comments','--paginate','--slurp'],signal),collectHeldDeployment({accountId:provenance.accountId,provenance,qualified,get:path=>api(path,signal)})]);await verifyQualification(qualificationRaw,issueInfo,comments);return live;},
-  async prepare({keyCount,projectKeys},signal){ensure(keyCount===10000&&projectKeys[0]===7000&&projectKeys[1]===3000);journal=await open(resolve(directory,`load-recovery-${randomUUID()}.jsonl`),'wx',0o600);
+  async prepare({keyCount,projectKeys},signal){
+   preparing=(async()=>{ensure(keyCount===10000&&projectKeys[0]===7000&&projectKeys[1]===3000);journal=await open(resolve(directory,`load-recovery-${randomUUID()}.jsonl`),'wx',0o600);
    for(const i of [0,1]){await record({event:'grant-pending',fixture:i});grants.add(i);ensure((await grant(i,true,signal)).status===204);await record({event:'grant-set',fixture:i});}
    const tasks=Array.from({length:10000},(_,index)=>index%10<7?0:1);
    try { await bounded(tasks,4,i=>issue(i,signal),signal); }
    catch(error) { console.error(`Synthetic provisioning stopped at ${keys[0].length}/${keys[1].length}; retiring journaled keys.`); throw error; }
-   ensure(keys[0].length===7000&&keys[1].length===3000);console.error('Synthetic 7,000/3,000 key preparation finished at '+new Date().toISOString());return {projectKeys:[7000,3000],isolated:true};
+   ensure(keys[0].length===7000&&keys[1].length===3000);console.error('Synthetic 7,000/3,000 key preparation finished at '+new Date().toISOString());return {projectKeys:[7000,3000],isolated:true};})();
+   return preparing;
   },
   async verify({project,keyIndex},signal){const secret=keys[project]?.[keyIndex];ensure(secret);const result=await loopback(8788,`/${'ab'[project]}/_mapi/machine/project/status`,{'x-fixture-gate':app,authorization:`Bearer ${secret}`},undefined,signal);return {expected:'allow',decision:result.status===200?'allow':'unavailable',status:result.status,body:result.body};},
   async observe(signal){const samples=await Promise.all([0,1].map(i=>loopback(8788,`/${'ab'[i]}/evidence`,{'x-fixture-gate':app},undefined,signal)));ensure(samples.every(x=>x.status===200));ensure(JSON.stringify(samples[0].body.registry)===JSON.stringify(samples[1].body.registry));return {registry:samples[0].body.registry,owners:samples.map(x=>x.body.owner)};},
-  async cleanup(signal){if(!journal)return;let failed=false;for(const input of unresolved.values()){try{const r=await key('issue',input,signal);ensure(r.status===201&&uuid.test(r.body?.keyId??''));issued.set(`${input.fixture}:${r.body.keyId}`,{fixture:input.fixture,keyId:r.body.keyId});await record({event:'issued',fixture:input.fixture,requestId:input.requestId,keyId:r.body.keyId});}catch{failed=true;}}
+  async cleanup(signal){await preparing?.catch(()=>{});if(!journal)return;let failed=false;for(const input of unresolved.values()){try{const r=await key('issue',input,signal);ensure(r.status===201&&uuid.test(r.body?.keyId??''));issued.set(`${input.fixture}:${r.body.keyId}`,{fixture:input.fixture,keyId:r.body.keyId});await record({event:'issued',fixture:input.fixture,requestId:input.requestId,keyId:r.body.keyId});}catch{failed=true;}}
    await bounded([...issued.values()],8,async input=>{try{const r=await key('revoke',input,signal);ensure([204,409].includes(r.status));await record({event:'revoked',...input});}catch{failed=true;}},signal).catch(()=>{failed=true;});
    for(const i of grants){try{ensure((await grant(i,false,signal)).status===204);await record({event:'grant-cleared',fixture:i});}catch{failed=true;}}
    keys=[[],[]];await serial.catch(()=>{failed=true;});await journal.close();journal=null;if(failed)throw Error('Fixture cleanup incomplete');

@@ -24,9 +24,9 @@ function compareAggregate(before, after, successes) {
   }
 }
 
-export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000 } = {}) {
+export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000, qualificationTimeoutMs = timeoutMs } = {}) {
   if (!integer(keyCount, 10, 10000) || keyCount % 10 || !integer(rate, 1, 100) ||
-      !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000)) fail('Invalid load bounds');
+      !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000) || !integer(qualificationTimeoutMs, 100, 120000)) fail('Invalid load bounds');
   const target = fixture?.target, revision = fixture?.revision;
   if (typeof target !== 'string' || typeof revision !== 'string' || !/^[A-Za-z0-9_.-]{1,80}$/.test(target) || !/^[a-f0-9]{7,64}$/i.test(revision)) fail('Invalid target or revision');
   for (const name of ['preflight', 'prepare', 'verify', 'cleanup']) if (typeof fixture[name] !== 'function') fail(`Missing fixture operation: ${name}`);
@@ -35,7 +35,8 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   if (aggregate && (typeof fixture.observe !== 'function' || typeof fixture.postflight !== 'function')) fail('Missing aggregate observation or deployment recheck');
   const call = async (name, ...args) => {
     const controller = new AbortController(); let timer;
-    const deadline = name === 'prepare' || name === 'cleanup' ? lifecycleTimeoutMs : timeoutMs;
+    const deadline = name === 'prepare' || name === 'cleanup' ? lifecycleTimeoutMs :
+      ['preflight', 'postflight'].includes(name) ? qualificationTimeoutMs : timeoutMs;
     try {
       return await Promise.race([
         Promise.resolve().then(() => fixture[name](...args, controller.signal)),
@@ -99,8 +100,9 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     }
     await Promise.all(active);
     const elapsedMs = performance.now() - start;
+    const loadEndedAt = new Date().toISOString();
     if (aggregate) { const after = await call('observe'); validateAggregate(after); compareAggregate(before, after, successes); verifyDeploymentPin(preflight.qualified, await call('postflight')); }
-    return { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
+    return { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
   } finally {
     await Promise.all(active);
     await call('cleanup');
@@ -112,7 +114,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const [fixturePath] = process.argv.slice(2);
     if (!fixturePath || process.argv.length !== 3) fail('Supply a private fixture module');
     const fixture = (await import(pathToFileURL(resolve(fixturePath)).href)).default;
-    const result = await run(fixture);
+    const result = await run(fixture, { qualificationTimeoutMs: 60_000 });
     console.log(JSON.stringify(result, null, 2));
     if (!result.passed) process.exitCode = 1;
   } catch {
