@@ -301,3 +301,26 @@ The integrated comparison used clean baseline `99fd61fd10744999db20c268c865b6c8e
 The startup matrix included held and fresh denial after an acknowledged revoke and injected dependency failures, with zero rejected handler starts, SQLite changes, or audit events in the owners and registry. The final snapshots matched in all four runs. Each scheduled load recorded one owner start per completed read and zero SQLite row or audit deltas. The change reduced the storage rows read by the metadata query. Paired p95s differed by less than 1 ms, while p99 and process RSS growth moved in opposite directions across the two pairs. Process allocation remains tracked in #518, and hosted load qualification remains in #199. [RSS follow-up #518](https://github.com/aRustyDev/MaPi/issues/518) · [Hosted load #199](https://github.com/aRustyDev/MaPi/issues/199)
 
 Run `node scripts/test-registry-machine-read.mjs` from the candidate checkout to reproduce the catalog counts. Use the previous integrated-path command on each revision with fresh output files for the capacity comparison.
+
+### Issued-key SQL preparation
+
+On December 4, 2026, a local Talos probe counted 20 `GetIssuedAPIKey` bridge calls and zero other guest SQL calls across 20 successful machine verifications. It observed the exact pinned statement and two text bindings in both projects. The scope excludes the JavaScript generation reads. [SQL preparation PR #527](https://github.com/aRustyDev/MaPi/pull/527)
+
+An initial single-cursor version materialized the key row but returned lowercase names for columns declared uppercase. The existing bridge preserves those names through its metadata cursor. The revised candidate precomputes the same SQL texts for both existing cursors and keeps the shared lossless codec. Fresh SQLite metadata and row reads, fault handling, and generation checks still run. The local workerd comparison confirmed matching uppercase metadata, signed int64 extrema, integral and nonintegral REAL, binary values, nulls, missing rows and missing-column errors, with zero writes in the read test.
+
+A separate local SQLite probe timed the two bridge functions directly against the same synthetic row and object. It alternated the order across eight matched pairs of 2,000 reads per arm, after 500 warmup reads per arm. The precomputed path was faster in all eight pairs. Median client wall time per batch was 186.82 ms for the generic bridge and 103.40 ms for the precomputed bridge. The median paired time ratio was 0.579. Batch response timing includes loopback HTTP and Durable Object RPC and excludes Go, Talos verification, and MaPi permission checks. Each timed batch asserted the decoded row and a zero SQLite change delta.
+
+The loopback capacity comparison used clean stock revision `35e96ce9d8111598b63d8702e7b9668ca1fb39b3` and candidate `2773f6c48d77d66ced7a6fc356fafb5ec63ad723`. All four runs used identical Wasm artifacts, the runtime and process sampling method above, fresh synthetic state, and the same 7,000/3,000 population. Each run scheduled 4,500 reads at 100/s with the read-only observer. The observer recorded 24 successful snapshots per arm.
+
+| Path and query | Completed of 4,500 | Capacity / late misses | Successful p95 / p99 | Median sampled CPU | RSS growth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Talos only, generic | 4,500 | 0 / 0 | 10.32 / 17.89 ms | 57.4% | 9.01 MiB/s |
+| Talos only, precomputed | 4,500 | 0 / 0 | 10.60 / 20.55 ms | 63.2% | 8.94 MiB/s |
+| Integrated, generic | 4,496 | 0 / 4 | 95.60 / 314.47 ms | 101.2% | 22.89 MiB/s |
+| Integrated, precomputed | 4,500 | 0 / 0 | 73.50 / 124.83 ms | 103.4% | 22.12 MiB/s |
+
+All attempted reads succeeded. The stock integrated fixture exited unsuccessfully on four late slots. The isolated arms recorded zero owner handler starts. Both integrated arms passed the two in-load held revocations and independent state checks, with one start per successful scheduled read and zero SQLite row or audit deltas in the observed MaPi stores. The candidate also passed the pinned native and Worker SDK and lifecycle suite. One run per query variant and path leaves overall latency, CPU, and RSS impact unresolved. Hosted W-006 remains open.
+
+Run `node src/workers/talos/issued-query-local.test.mjs` from the candidate checkout for codec parity, and `node src/experiments/talos-poc/verify.mjs` with the usual pinned Talos artifacts for lifecycle. Repeat the previous 45-second capacity command with `--reactors --observe-during-load --idle-sample` on fresh output paths. Add `--talos-only` for the isolated arm or `--held-load` for the integrated arm.
+
+To reproduce the separate bridge measurement, use a private copy of the codec test Worker and seed its ordinary-schema row once. Add a loopback-only fixture method that calls the generic `execute` or the precomputed `executeIssuedQuery` against that row for a bounded batch. Have the caller time each batch around a single HTTP request. Run the warmups and alternate the batch order as above. Keep the same stored row, SQL statement, arguments, decoded-value assertion, and post-batch change check in both arms.
