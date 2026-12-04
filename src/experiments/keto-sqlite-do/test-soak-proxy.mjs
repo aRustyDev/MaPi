@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import proxy from "./soak-proxy.js";
+import { fixtureGraph } from "./fixture-project.js";
+assert.equal(fixtureGraph(null), "staging-smoke");
+assert.equal(fixtureGraph(`${"a".repeat(32)}-t0p1`), `soak-${"a".repeat(32)}-t0p1`);
+for (const value of ["", "staging-smoke", `${"a".repeat(32)}-t2p0`, `${"a".repeat(32)}-t0p0/extra`]) assert.equal(fixtureGraph(value), null);
 let calls = 0;
 const env = { KETO: { fetch: async (url, init) => { calls++; assert.equal(new URL(url).pathname, "/relation-tuples/check/openapi"); assert.equal(init.headers["x-keto-fixture-project"], `${"a".repeat(32)}-t0p1`); return new Response("ok"); } } };
 const path = "http://localhost/relation-tuples/check/openapi";

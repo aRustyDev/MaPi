@@ -1,4 +1,5 @@
 import { KetoGraph } from "./worker.js";
+import { fixtureGraph } from "./fixture-project.js";
 export { KetoGraph };
 
 // This entry point accepts only calls from a service binding. The graph name and
@@ -14,9 +15,9 @@ export default {
     try { body = await request.json(); } catch { return new Response(null, { status: 400 }); }
     // The selector is restricted to synthetic fixture objects. Calls without a
     // selector retain the original smoke namespace and storage identity.
-    const fixture = request.headers.get("x-keto-fixture-project");
-    if (fixture !== null && !/^[a-f0-9]{32}-t[01]p[01]$/.test(fixture)) return new Response(null, { status: 400 });
-    const graph = env.GRAPH.getByName(fixture === null ? "staging-smoke" : `soak-${fixture}`);
+    const name = fixtureGraph(request.headers.get("x-keto-fixture-project"));
+    if (name === null) return new Response(null, { status: 400 });
+    const graph = env.GRAPH.getByName(name);
     const result = request.method === "PATCH" ? await graph.patch(body) : await graph.check(body);
     return result.status === 200 ? Response.json({ allowed: result.allowed }) : new Response(null, { status: result.status });
   },
