@@ -1,0 +1,22 @@
+# Disposable origin only. A private directory contains the password file and
+# postgres-owned TLS key; see the qualification runbook before starting.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: mapi-outage-${MAPI_OUTAGE_RUN:?set a fresh 24-character lowercase hex run}
+    labels:
+      mapi.fixture: origin-outage-227
+      mapi.run: ${MAPI_OUTAGE_RUN:?set the reviewed run}
+    ports:
+      - "127.0.0.1:${MAPI_OUTAGE_PORT:?set the reviewed loopback port}:5432"
+    environment:
+      POSTGRES_USER: kratos_migration
+      POSTGRES_DB: kratos_outage
+      POSTGRES_PASSWORD_FILE: /run/mapi-secrets/password
+    volumes:
+      - "${MAPI_OUTAGE_DIR:?set the private fixture directory}/password:/run/mapi-secrets/password:ro"
+      - "${MAPI_OUTAGE_DIR:?set the private fixture directory}/tls:/run/mapi-tls:ro"
+      - outage-data:/var/lib/postgresql/data
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/run/mapi-tls/server.crt", "-c", "ssl_key_file=/run/mapi-tls/server.key"]
+volumes:
+  outage-data:
