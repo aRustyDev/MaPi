@@ -12,6 +12,14 @@ const operator = { authorization: `Bearer ${owner.MAPI_OPERATOR_TOKEN}` };
 const projects = new Map();
 const run = randomUUID().replaceAll('-', '');
 const statuses = {};
+const race = process.env.MAPI_ADMIN_HELD_RACE === '1';
+
+async function pauseForOperator(message) {
+  if (!process.stdin.isTTY) throw Error('Operator pause requires an interactive terminal');
+  const { createInterface } = await import('node:readline/promises');
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  try { await prompt.question(message); } finally { prompt.close(); }
+}
 
 async function send(path, { method = 'GET', headers = {}, json, form } = {}) {
   const options = { method, headers: new Headers(headers), redirect: 'manual', signal: AbortSignal.timeout(120_000) };
@@ -113,17 +121,14 @@ await provision('b');
 const adminA = await createUser('a', 'admin A');
 const delegate = await createUser('a', 'delegate A');
 const adminB = await createUser('b', 'admin B');
+const target = race ? await createUser('a', 'held target') : null;
 await bootstrap('a', adminA.id);
 await bootstrap('b', adminB.id);
 const a = await login('a', adminA, 'admin A');
 const b = await login('b', adminB, 'admin B');
 const delegated = await login('a', delegate, 'delegate A');
 if (process.env.MAPI_KETO_SPLIT_PAUSE === '1') {
-  if (!process.stdin.isTTY) throw Error('Split pause requires an interactive terminal');
-  const { createInterface } = await import('node:readline/promises');
-  const prompt = createInterface({input:process.stdin,output:process.stdout});
-  try { await prompt.question('Native synthetic bootstrap complete. Switch the same private owner to the reviewed split build, then press Enter to continue. '); }
-  finally { prompt.close(); }
+  await pauseForOperator('Native synthetic bootstrap complete. Switch the same private owner to the reviewed split build, then press Enter to continue. ');
 }
 
 const { 'x-zitadel-csrf': csrf, ...noCsrf } = a;
@@ -137,6 +142,46 @@ await grant('a', delegate.id, noCsrf, 'create without CSRF', 403);
 await grant('a', delegate.id, wrongCsrf, 'create with invalid CSRF', 403);
 const grantId = await grant('a', delegate.id, a, 'create with real session', 201);
 await grantAudit('audit after authorized create', 'a', grantId, { granted: 1, revoked: 0 });
+if (race) {
+  const token = process.env.MAPI_ADMIN_RACE_TOKEN;
+  assert.match(token ?? '', /^[a-f0-9]{64}$/, 'race token must be 32 random bytes in hex');
+  console.log(JSON.stringify({ raceScope: { project: projects.get('a').id, principal: delegate.id, target: target.id, origin: projects.get('a').origin } }));
+  await pauseForOperator('Configure the private race evaluator and owner/control scope, then press Enter to start the race. ');
+  async function gate(action, ticket) {
+    const response = await fetch(new URL(`/race/${action}`, origin), {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(ticket ? { ticket } : {}), signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 200, `race ${action} failed`);
+    return response.json();
+  }
+  const { ticket } = await gate('arm');
+  const held = grant('a', target.id, delegated, 'held delegated create after revoke', 404);
+  // Attach a handler immediately so an early failure does not become unhandled.
+  held.catch(() => {});
+  let seen = false;
+  for (let i = 0; i < 100; i++) {
+    const { phase } = await gate('state', ticket);
+    if (phase === 'held') { seen = true; break; }
+    assert.equal(phase, 'armed', `unexpected race phase ${phase}`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(seen, 'evaluator did not hold the original allow');
+  expect('revoke delegate while allow held', await send(grantPath('a', grantId), { method: 'DELETE', headers: a }), 204);
+  await grantAudit('delegate revoke audit', 'a', grantId, { granted: 1, revoked: 1 });
+  assert.equal((await gate('release', ticket)).phase, 'released');
+  await held;
+  expect('first fresh delegated list after revoke', await list('a', delegated), 404);
+  const evidence = expect('held target evidence', await send('/control', {
+    method: 'POST', headers: { authorization: `Bearer ${control.MAPI_OPERATOR_TOKEN}` },
+    json: { action: 'grant-target-evidence', origin: projects.get('a').origin, userId: target.id },
+  }), 200);
+  const targetEffects = JSON.parse(evidence.text).result;
+  assert.deepEqual(targetEffects, { assignments: 0, granted: 0, revoked: 0 });
+  expect('revoked delegate still has valid session', await send('/a/app', { headers: { cookie: delegated.cookie } }), 200);
+  console.log(JSON.stringify({ run, statuses, heldAllowReleased: true, targetEffects }));
+  process.exit(0);
+}
 await grantAudit('audit in foreign project', 'b', grantId, { granted: 0, revoked: 0 });
 
 const adminIds = response => JSON.parse(response.text).admins.map(({ user }) => user.user_id);
