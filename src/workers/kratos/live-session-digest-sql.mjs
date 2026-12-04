@@ -4,8 +4,9 @@ const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const value=/^[A-Za-z0-9_.:-]{1,200}$/;
 export function liveSessionDigestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion,requiredAal}={}) {
   if(!ident.test(database||'') || !ident.test(ownerRole||'') || !ident.test(readerRole||'') || ownerRole===readerRole ||
-     !uuid.test(network||'') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||
+     (!uuid.test(network||'') || network.toLowerCase()==='00000000-0000-0000-0000-000000000000') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||
      !Number.isSafeInteger(generation) || generation<1 || !Number.isSafeInteger(schemaVersion) || schemaVersion<1)throw Error('Invalid live-session installation scope');
+  const routine=requiredAal==='highest_available' ? 'read_session_highest_available' : 'read_session';
   const credentialTables=requiredAal==='highest_available' ? ", 'public.identity_credential_identifiers'" : '';
   const credentialGrants=requiredAal==='highest_available' ? `GRANT SELECT (id,config) ON public.identity_credentials TO ${ownerRole};
 GRANT SELECT (identity_credential_id,nid,identifier) ON public.identity_credential_identifiers TO ${ownerRole};` : '';
@@ -30,7 +31,7 @@ GRANT SELECT (organization,singleton) ON public.mapi_identity_database TO ${owne
 GRANT SELECT (identity_id,nid,identity_credential_type_id) ON public.identity_credentials TO ${ownerRole};
 GRANT SELECT (id,name) ON public.identity_credential_types TO ${ownerRole};
 ${credentialGrants}
-CREATE FUNCTION mapi_live_session.read_session(p_session uuid,p_identity uuid,p_digest bytea)
+CREATE FUNCTION mapi_live_session.${routine}(p_session uuid,p_identity uuid,p_digest bytea)
 RETURNS TABLE(status text, expires_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $function$
 DECLARE checked_at timestamptz := pg_catalog.clock_timestamp();
@@ -64,17 +65,17 @@ BEGIN
  JOIN public.mapi_identity_binding b ON b.project='${project}' AND b.organization='${organization}' AND b.generation=${generation} AND b.schema_id='${schemaId}' AND b.schema_version=${schemaVersion}
  JOIN public.mapi_identity_database d ON d.singleton=TRUE AND d.organization=b.organization
  WHERE s.id=p_session AND s.identity_id=p_identity AND s.nid='${network}'::uuid AND i.schema_id='${schemaId}'
- AND p_digest IS NOT NULL AND pg_catalog.octet_length(p_digest)=32 AND s.token IS NOT NULL AND pg_catalog.sha256(pg_catalog.convert_to(s.token,'UTF8'))=p_digest;
+ AND p_digest IS NOT NULL AND pg_catalog.octet_length(p_digest)=32 AND s.token IS NOT NULL AND s.token<>'' AND pg_catalog.sha256(pg_catalog.convert_to(s.token,'UTF8'))=p_digest;
  IF NOT FOUND THEN RETURN QUERY SELECT 'unauthenticated'::text, NULL::timestamptz; END IF;
 END $function$;
-ALTER FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) OWNER TO ${ownerRole};
-REVOKE ALL ON FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) FROM PUBLIC;
+ALTER FUNCTION mapi_live_session.${routine}(uuid,uuid,bytea) OWNER TO ${ownerRole};
+REVOKE ALL ON FUNCTION mapi_live_session.${routine}(uuid,uuid,bytea) FROM PUBLIC;
 GRANT USAGE ON SCHEMA mapi_live_session TO ${readerRole};
-GRANT EXECUTE ON FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) TO ${readerRole};
+GRANT EXECUTE ON FUNCTION mapi_live_session.${routine}(uuid,uuid,bytea) TO ${readerRole};
 DO $guard$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types'${credentialTables}]) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
  IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a WHERE n.nspname='mapi_live_session' AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'USAGE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected schema ACL'; END IF;
- IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE n.nspname='mapi_live_session' AND p.oid='mapi_live_session.read_session(uuid,uuid,bytea)'::regprocedure AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'EXECUTE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected function ACL'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE n.nspname='mapi_live_session' AND p.oid='mapi_live_session.${routine}(uuid,uuid,bytea)'::regprocedure AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'EXECUTE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected function ACL'; END IF;
 END $guard$;
 COMMIT;`;
 }

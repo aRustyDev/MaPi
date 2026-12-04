@@ -60,6 +60,7 @@ try {
   assert.equal((await whoami(first.session_token)).status,200);assert.equal((await whoami(neighbor.session_token)).status,200);
   sql("CREATE ROLE mapi_digest_owner NOLOGIN; CREATE ROLE mapi_digest_reader LOGIN PASSWORD 'synthetic-digest-reader'; CREATE ROLE mapi_digest_unrelated NOLOGIN");
   const setupDigest={database,ownerRole:'mapi_digest_owner',readerRole:'mapi_digest_reader',network:nid,project:lane.scope.projectId,organization:lane.scope.orgId,schemaId:lane.scope.schemaId,generation:lane.scope.generation,schemaVersion:lane.scope.schemaVersion,requiredAal:'aal1'};
+  assert.throws(()=>liveSessionDigestSQL({...setupDigest,network:'00000000-0000-0000-0000-000000000000'}));
   const rejectedInstall=input=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']});
   sql('GRANT mapi_digest_owner TO mapi_digest_unrelated');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('REVOKE mapi_digest_owner FROM mapi_digest_unrelated');
   sql('GRANT SELECT (token) ON sessions TO mapi_digest_reader');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('REVOKE SELECT (token) ON sessions FROM mapi_digest_reader');
@@ -72,7 +73,9 @@ try {
   sql(liveSessionDigestSQL(setupDigest));
   const digestClient=new pg.Client({connectionString:`postgres://mapi_digest_reader:synthetic-digest-reader@127.0.0.1:${dbPort}/${database}?sslmode=disable`});await digestClient.connect();
   const tokenHash=value=>createHash('sha256').update(value).digest();
-  const inspect=async(session=first.session.id,identityId=stageIdentity.id,digest=tokenHash(first.session_token))=>(await digestClient.query('SELECT * FROM mapi_live_session.read_session($1,$2,$3)',[session,identityId,digest])).rows[0];
+  let routine='read_session';
+  const inspect=async(session=first.session.id,identityId=stageIdentity.id,digest=tokenHash(first.session_token))=>(await digestClient.query(`SELECT * FROM mapi_live_session.${routine}($1,$2,$3)`,[session,identityId,digest])).rows[0];
+  await assert.rejects(digestClient.query('SELECT * FROM mapi_live_session.read_session_highest_available($1,$2,$3)',[first.session.id,stageIdentity.id,tokenHash(first.session_token)]));
   assert.equal((await inspect()).status,'active');
   await assert.rejects(digestClient.query('SELECT token FROM public.sessions LIMIT 1'));
   await assert.rejects(digestClient.query('SELECT config FROM public.identity_credentials LIMIT 1'));
@@ -100,9 +103,19 @@ try {
   assert.throws(()=>rejectedInstall(liveSessionDigestSQL({...setupDigest,requiredAal:'highest_available'})));
   sql('REVOKE SELECT (identifier) ON identity_credential_identifiers FROM mapi_digest_reader');
   sql(liveSessionDigestSQL({...setupDigest,requiredAal:'highest_available'}));
+  routine='read_session_highest_available';
+  await assert.rejects(digestClient.query('SELECT * FROM mapi_live_session.read_session($1,$2,$3)',[first.session.id,stageIdentity.id,tokenHash(first.session_token)]));
   const stockWhoami=token=>fetch(aalURL+'/sessions/whoami',{headers:{'X-Session-Token':token}});
   assert.equal((await stockWhoami(first.session_token)).status,200);
   assert.equal((await inspect()).status,'active');
+  // Stock rejects an empty session credential; its digest must never authenticate.
+  const tokenWriter=new pg.Client({connectionString:dsn});await tokenWriter.connect();
+  try {
+    await tokenWriter.query('UPDATE sessions SET token=$1 WHERE id=$2',['',first.session.id]);
+    assert.equal((await stockWhoami('')).status,401);
+    assert.equal((await inspect(first.session.id,stageIdentity.id,tokenHash(''))).status,'unauthenticated');
+    await tokenWriter.query('UPDATE sessions SET token=$1 WHERE id=$2',[first.session_token,first.session.id]);
+  } finally { await tokenWriter.end(); }
   assert.deepEqual(Object.keys(await inspect()).sort(),['expires_at','status']);
   // Kratos stores UTC in PostgreSQL timestamp without time zone. Reader session
   // settings must not reinterpret an expired timestamp as a future instant.
@@ -150,7 +163,7 @@ try {
   sql(`INSERT INTO identity_credential_types(id,name) VALUES ('30000000-0000-0000-0000-000000000002','synthetic_unknown'); INSERT INTO identity_credentials(id,nid,identity_id,identity_credential_type_id,config,created_at,updated_at) VALUES ('30000000-0000-0000-0000-000000000003','${nid}','${stageIdentity.id}','30000000-0000-0000-0000-000000000002','{}',now(),now())`);
   assert.equal((await inspect()).status,'fallback');
   sql("DELETE FROM identity_credentials WHERE id='30000000-0000-0000-0000-000000000003'; DELETE FROM identity_credential_types WHERE id='30000000-0000-0000-0000-000000000002'; DROP TABLE fixture_password_backup");
-  sql('DROP SCHEMA mapi_live_session CASCADE');sql(liveSessionDigestSQL(setupDigest));
+  sql('DROP SCHEMA mapi_live_session CASCADE');sql(liveSessionDigestSQL(setupDigest));routine='read_session';
   sql(`UPDATE sessions SET token='synthetic-rotated-token' WHERE id='${first.session.id}'`);
   assert.equal((await whoami(first.session_token)).status,401);assert.equal((await inspect()).status,'unauthenticated');
   const repair=new pg.Client({connectionString:dsn});await repair.connect();try{await repair.query('UPDATE sessions SET token=$1 WHERE id=$2',[first.session_token,first.session.id]);}finally{await repair.end();}
@@ -165,7 +178,7 @@ try {
   assert.equal((await whoami(first.session_token)).status,401);assert.equal((await whoami(neighbor.session_token)).status,200);
   assert.equal((await inspect()).status,'unauthenticated');assert.equal((await inspect(neighbor.session.id,stageIdentity.id,tokenHash(neighbor.session_token))).status,'active');
   for(const requiredAal of ['aal2','unknown']) {sql('DROP SCHEMA mapi_live_session CASCADE');sql(liveSessionDigestSQL({...setupDigest,requiredAal}));assert.equal((await inspect(neighbor.session.id,stageIdentity.id,tokenHash(neighbor.session_token))).status,'fallback');}
-  sql('DROP SCHEMA mapi_live_session CASCADE');sql(liveSessionDigestSQL({...setupDigest,network:'00000000-0000-0000-0000-000000000000'}));
+  sql('DROP SCHEMA mapi_live_session CASCADE');sql(liveSessionDigestSQL({...setupDigest,network:'ffffffff-ffff-ffff-ffff-ffffffffffff'}));
   assert.equal((await inspect(neighbor.session.id,stageIdentity.id,tokenHash(neighbor.session_token))).status,'unauthenticated');
   await digestClient.end();sql('DROP SCHEMA mapi_live_session CASCADE; DROP OWNED BY mapi_digest_owner; DROP OWNED BY mapi_digest_reader; DROP ROLE mapi_digest_owner,mapi_digest_reader,mapi_digest_unrelated');
   sql(cleanupSQL(stageIdentity.id,stageEmail,nid));
