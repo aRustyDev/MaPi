@@ -11,10 +11,18 @@ const publicRoutes = new Set([
   'POST /self-service/login', 'GET /sessions/whoami',
   'GET /self-service/logout/browser', 'GET /self-service/logout',
 ]);
+const accountRoutes = new Set([
+  'GET /self-service/recovery/browser', 'GET /self-service/recovery/flows', 'POST /self-service/recovery',
+  'GET /self-service/verification/browser', 'GET /self-service/verification/flows', 'POST /self-service/verification',
+  'GET /self-service/settings/browser', 'GET /self-service/settings/flows', 'POST /self-service/settings',
+]);
 
 async function dispatch(request, env, admin = false) {
   const url = new URL(request.url);
-  if (!admin && !publicRoutes.has(`${request.method} ${url.pathname}`)) return new Response(null, { status: 404 });
+  const route = `${request.method} ${url.pathname}`;
+  const emailFlows = env.KRATOS_EMAIL_FLOWS === 'true' && Boolean(env.KRATOS_POSTGRES) && !env.KRATOS_SQLITE;
+  if (!admin && !publicRoutes.has(route) && !(emailFlows && accountRoutes.has(route))) return new Response(null, { status: 404 });
+  if (accountRoutes.has(route) && (request.headers.has('x-session-token') || request.headers.has('authorization'))) return new Response(null, { status: 400 });
   if (admin && !(request.method === 'DELETE' && /^\/sessions\/[0-9a-f-]{36}$/.test(url.pathname))) return new Response(null, { status: 404 });
   if ((!env.KRATOS_POSTGRES && !env.KRATOS_SQLITE) || !env.KRATOS_VERIFIER || !env.KRATOS_SECRET || !env.KRATOS_PUBLIC_URL || !env.KRATOS_UI_URL) {
     return new Response('configuration unavailable', { status: 503 });
@@ -22,7 +30,8 @@ async function dispatch(request, env, admin = false) {
   const body = await request.text();
   if (body.length > 65536) return new Response(null, { status: 413 });
   let result;
-  const input = { method: request.method, path: url.pathname + url.search, headers: Object.fromEntries([...request.headers].map(([key, value]) => [key, [value]])), body, admin,
+  const input = { method: request.method, path: url.pathname + url.search, headers: Object.fromEntries([...request.headers].map(([key, value]) => [key, [value]])), body, admin, emailFlows,
+    fixture: env.KRATOS_FIXTURE === 'true',
     faultDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-device-fault') === '1' };
   try { result = env.KRATOS_SQLITE ? await env.KRATOS_SQLITE.getByName('fixture').handle(input) : await invokeKratos({
     module, input,

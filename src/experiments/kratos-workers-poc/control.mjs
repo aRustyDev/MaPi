@@ -9,12 +9,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { normalizeResponse, recordBrowserContract } from './stock-contract.mjs';
+import { testEmailFlows } from './email-flows.mjs';
 
 const workerBuild = process.env.KRATOS_WORKER_BUILD;
 const hostedBase = process.env.KRATOS_HOSTED_URL;
 const hostedGate = process.env.KRATOS_HOSTED_GATE;
 const hostedPostgres = process.env.KRATOS_HOSTED_PG_FIXTURE;
 const sqliteMode = process.env.KRATOS_STORAGE === 'sqlite';
+const emailFlows = process.env.KRATOS_TEST_EMAIL_FLOWS === 'true';
+if (emailFlows && (!workerBuild || hostedBase || sqliteMode)) throw new Error('Email flows require the local PostgreSQL Worker fixture');
 if (hostedBase && (!hostedGate || (!sqliteMode && !hostedPostgres))) throw new Error('hosted mode requires the gate and a configured storage backend');
 if (sqliteMode && !workerBuild && !hostedBase) throw new Error('SQLite mode requires a Worker build or hosted URL');
 const workerMode = Boolean(workerBuild || hostedBase);
@@ -116,14 +119,14 @@ async function run() {
     modules.push({ type: 'Text', path: 'identity.schema.txt', contents: await readFile(join(workerBuild, 'identity.schema.txt'), 'utf8') });
     modules.push({ type: 'Text', path: 'kratos.memory.txt', contents: await readFile(join(workerBuild, 'kratos.memory.txt'), 'utf8') });
     modules.push({ type: 'CompiledWasm', path: 'kratos.wasm', contents: await readFile(join(workerBuild, 'kratos.wasm')) });
-    const runtimeOptions = convertV4MiniflareOptions({ host: '127.0.0.1', port: 4456, telemetry: { enabled: false }, workers: [
+    const runtimeOptions = enableEmailFlows => convertV4MiniflareOptions({ host: '127.0.0.1', port: 4456, telemetry: { enabled: false }, workers: [
       { name: 'kratos-local-caller', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env) { try { const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req, { signal: AbortSignal.any([req.signal]) }); } catch (error) { console.error('local caller failed:', error.message); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
-      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true' } },
+      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows) } },
       { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'verifier.mjs', contents: `export default { fetch(req) { return fetch(new Request('http://127.0.0.1:18473' + new URL(req.url).pathname, req)); } };` }] },
     ] });
-    restartRuntime = async () => {
+    restartRuntime = async (enableEmailFlows = emailFlows) => {
       await runtime?.dispose();
-      runtime = new Miniflare(runtimeOptions);
+      runtime = new Miniflare(runtimeOptions(enableEmailFlows));
       await runtime.ready;
     };
     await restartRuntime();
@@ -176,6 +179,18 @@ async function run() {
         assert.ok(Number(submission.headers()['x-mapi-fixture-abort-sockets']) >= 1, 'abort must close the request-owned PostgreSQL transport');
       }
       return context;
+    }
+    if (emailFlows) {
+      const query = sql => execFileSync('docker', [...composeArgs, 'exec', '-T', 'postgres', 'psql', '-U', 'kratos', '-d', 'kratos', '-X', '-At', '-v', 'ON_ERROR_STOP=1'], { env, input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+      const readHash = async () => {
+        const response = await fetch(`${admin}/identities/${identity.id}?include_credential=password`);
+        assert.equal(response.status, 200, 'read active synthetic credential');
+        const current = (await response.json()).credentials?.password?.config?.hashed_password;
+        assert.ok(typeof current === 'string' && current.startsWith('$argon2id$'), 'credential must use Argon2id');
+        return current;
+      };
+      await testEmailFlows({ browser, login, password, query, readHash, stockHash: hash, restartRuntime });
+      return;
     }
     if (process.env.KRATOS_RECORD_CONTRACT) {
       const extraHTTPHeaders = hostedBase ? { 'x-mapi-fixture-gate': hostedGate } : {};

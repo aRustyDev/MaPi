@@ -23,6 +23,7 @@
 - [W-007](../../docs/github-issues.md#w-007). Record exact flow/state transitions for valid, consumed, expired and foreign context and measure whether public responses distinguish known and unknown addresses. Confirm expired recovery cannot change credentials.
   - **Redeem verification code once**. The authorized address changes once. Replay, wrong scope and expiry cause no second transition.
   - **Recover without turning the flow into a reusable login**. Public outcomes meet the approved enumeration policy. Only the valid flow grants restricted settings, expired/replayed codes cannot replace credentials, and old-session behavior matches the lifecycle contract.
+  - The code profile passed local PostgreSQL checks for verification, one-time and expired recovery codes, restricted settings, and existing-session revocation. Hosted frontend, invitation and courier qualification remain open. [Local browser code evidence](../../docs/kratos-workers-poc.md#postgresql-browser-code-flows)
 
 [Compatibility cases](../../docs/source-spec.md#compatibility-and-acceptance-cases)
 
