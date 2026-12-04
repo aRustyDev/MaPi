@@ -60,3 +60,12 @@ checks repeated identifiers across tenant and project graphs, a conflicting
 selector, an unsupported resource type, and an injected storage failure. Its
 identity headers represent trusted state only in this local test harness; this
 does not qualify production authentication, PostgreSQL, or intersection.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-policy-variants`
+to compare two immutable test policies against native Keto SQLite and the scoped
+workerd fixture. The first requires both viewer and owner relationships; the
+second accepts either. Alice has both and Bob only the viewer relationship.
+The test restarts and rebuilds the local Worker bundle for each policy. It uses
+an isolated generated Wrangler alias rather than changing the default policy
+artifact. These synthetic test policies do not establish production policy
+activation or PostgreSQL behavior.
