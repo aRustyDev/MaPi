@@ -14,7 +14,7 @@ The approved artifact passes the lifecycle cases, including lost replies and con
 
 Existing delivery authority and evidence come from [#145](https://github.com/aRustyDev/MaPi/issues/145).
 
-- [W-002](../docs/github-issues.md#w-002) Prove safe Talos issuance and rotation after ambiguous replies · after [W-001](../docs/github-issues.md#w-001) · [#195](https://github.com/aRustyDev/MaPi/issues/195) · [Local issuance ownership evidence](../../../../../docs/src/reports/talos-local-poc.md#private-issuance-ownership-increment); rotation recovery remains open.
+- [W-002](../docs/github-issues.md#w-002) Prove safe Talos issuance and rotation after ambiguous replies · after [W-001](../docs/github-issues.md#w-001) · [#195](https://github.com/aRustyDev/MaPi/issues/195) · [Local issuance ownership evidence](../../../../../docs/src/reports/talos-local-poc.md#private-issuance-ownership-increment) · [Local rotation response-loss evidence](../../../../../docs/src/reports/talos-local-poc.md#private-rotation-receipt-and-response-loss); production ingress and recovery remain open.
 
 - [W-003](../docs/github-issues.md#w-003) Verify Talos tenant-scoped list and detail contracts · after [W-001](../docs/github-issues.md#w-001) · [#196](https://github.com/aRustyDev/MaPi/issues/196)
 
