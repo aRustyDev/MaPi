@@ -1,4 +1,5 @@
 import { SessionAuthority, SessionStore } from './session-authority.mjs';
+import { checkReleaseAuthority } from './release-authority.mjs';
 export { SessionStore };
 
 function check(condition, label) {
@@ -94,6 +95,7 @@ export default { async fetch(request, env) {
     if (body.action === 'listSelf') return Response.json(await authority.listSelf(body.scope, body.token, body.options));
     if (body.action === 'listIdentity') return Response.json(await authority.listIdentity(body.scope, body.identityId, body.options));
     if (body.action === 'authenticate') return Response.json(await authority.authenticate(body.scope, body.token));
+    if (body.action === 'releaseCheck') return Response.json(await checkReleaseAuthority(authority, { scope: body.scope, handle: body.token, sessionId: body.sessionId, identityId: body.identityId }));
     if (body.action === 'revoke') return Response.json(await authority.revoke(body.scope, body.token));
   } catch (error) { return Response.json({ error: error.message }, {status: 500}); }
   return new Response(null, {status: 400});

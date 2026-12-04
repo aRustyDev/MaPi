@@ -71,3 +71,11 @@ not exercise this candidate's private entry point or prove hosted behavior.
 ## Courier scan prerequisite
 
 Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
+
+## Private Hydra session check foundation
+
+`release-authority.mjs` defines an internal client for an `authenticate(scope, handle)` private service binding backed by `SessionAuthority.authenticate`. Its caller supplies a trusted scope, opaque handle, expected Kratos session ID and identity ID from a durable mapping. It returns only `active`, `inactive`, or `unavailable`; no session or credential is returned. Unavailable, malformed, unknown and inactive observations do not authorize token release. An inactive result alone does not establish whether to schedule cleanup: the caller must first establish that the mapping is authoritative for the affected grant.
+
+This module is not mounted or connected to Hydra. The experimental Hydra build installs its refresh release callback after the mint transaction and before `WriteAccessResponse`; the callback currently settles and checks the Hydra session fence. Integration must establish a durable trusted mapping, perform a fresh Kratos check at that boundary, and order any required durable grant-scoped cleanup and final fence release. A live check is an observation, not an atomic guarantee against out-of-band changes immediately after it. Hosted race and recovery qualification remain open in [#142](https://github.com/aRustyDev/MaPi/issues/142).
+
+Run the synthetic contract test with `node src/workers/kratos/release-authority.test.mjs`. The loopback-only `session-test.wrangler.jsonc` fixture also exercises this client against the actual SQLite-backed SessionAuthority with synthetic WhoAmI responses; it does not exercise a deployed service binding or real Kratos.
