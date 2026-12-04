@@ -128,3 +128,43 @@ reproducing on a machine with the same DNS behavior.
 The #227 two-project 10,000-identity and 30-minute workload, exact Argon2 cost
 comparison, real private management traffic, telemetry, outages, and hosted
 cleanup remain open.
+
+## Restricted token-digest read preparation
+
+`live-session-digest-sql.mjs` generates installation SQL for a single reviewed
+project, organization, database, network, schema and generation. It creates a
+new private schema and a fixed-search-path `SECURITY DEFINER` function. The
+function compares a caller-supplied 32-byte digest to SHA-256 of the current
+stock session token in the same scoped statement that reads the session,
+identity, owner and binding. It returns only status and expiry. Revoked,
+expired, inactive, foreign, missing and token-mismatched rows return
+`unauthenticated`; profiles outside the narrow password AAL1 case return
+`fallback` and must use stock WhoAmI. The caller must separately validate the
+stock cookie before supplying the digest and must retain the final session
+fence. A digest supplied by an untrusted caller is not an authentication
+receipt.
+
+Installation is deliberately manual and is not connected to any Worker or
+browser. The migration principal must select the exact dedicated database and
+precreate two isolated roles: a non-login, non-administrative function owner
+and a separate non-administrative login reader, neither granted or inheriting
+other roles. The generator refuses an existing private schema, unexpected role
+attributes, any pre-existing reader SELECT access to the referenced tables,
+and unsafe scope values. The owner receives only the referenced table columns,
+including the stock token; the reader receives schema usage and function
+execution, not token or credential configuration selection. Inspect the role
+memberships, default/public privileges, resulting grants and ownership before
+and after any separately authorized installation. Revocation of function
+execution and the dedicated schema and role grants are part of a reviewed
+rollback; this local preparation installs nothing remotely.
+
+The disposable PostgreSQL 17 and stock Kratos v26.2.0 test checks live,
+revoked, expired, inactive, foreign binding/network/identity and malformed
+digest outcomes. Replacing the stored stock token makes both stock WhoAmI and
+the digest function reject the former token. The test checks that the reader
+cannot select token or credential configuration, an unrelated role cannot
+execute the function, and unknown assurance metadata returns `fallback`.
+These tests use a synthetic token digest, not the separately prototyped stock
+cookie codec. Browser-issued cookie equivalence, codec integration,
+assurance fallback, concurrent fencing, hosted role installation and memory
+qualification remain open. [Cookie codec prototype](https://github.com/aRustyDev/MaPi/pull/467) · [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
