@@ -39,6 +39,7 @@ jobs:
         run: |
           node --test \
             scripts/talos-admission-runner.test.mjs \
+            scripts/talos-hosted-analytics.test.mjs \
             scripts/talos-load-runner.test.mjs \
             scripts/talos-reactor-observations.test.mjs \
             scripts/talos-telemetry-sampler.test.mjs \
