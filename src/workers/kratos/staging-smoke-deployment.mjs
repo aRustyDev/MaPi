@@ -12,9 +12,9 @@ export function activeVersion(output) {
   if (active.length !== 1 || active[0].percentage !== 100 || typeof active[0].version_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(active[0].version_id)) throw new Error('Expected one active version at 100 percent');
   return active[0].version_id.toLowerCase();
 }
-export function observeVersion(binary, config) {
+export function observeVersion(binary, config, worker = 'mapi-kratos-staging-engine') {
   let output;
-  try { output = execFileSync(binary, ['deployments', 'list', '--config', config, '--name', 'mapi-kratos-staging-engine', '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch { throw new Error('Engine deployment observation failed'); }
+  try { output = execFileSync(binary, ['deployments', 'list', '--config', config, '--name', worker, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }); } catch { throw new Error('Worker deployment observation failed'); }
   return activeVersion(output);
 }
 export function assertTransition(before, after, expected) {
