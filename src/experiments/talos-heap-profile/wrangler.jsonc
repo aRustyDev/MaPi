@@ -1,0 +1,11 @@
+{
+  "name":"talos-heap-profile-local-only",
+  "main":"worker.mjs",
+  "compatibility_date":"2026-11-18",
+  "workers_dev":false,
+  "preview_urls":false,
+  "alias": {"../../workers/talos/runtime.mjs": "../../../.mapi/talos-heap-profile/tree/src/workers/talos/runtime.mjs"},
+  "vars":{"LOCAL_PROFILE":"1","TALOS_HMAC":"synthetic-only-hmac-for-local-profile"},
+  "durable_objects":{"bindings":[{"name":"PROJECTS","class_name":"TalosProject"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["TalosProject"]}]
+}
