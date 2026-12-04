@@ -10,9 +10,11 @@ Dispatch began December 4, 2026 from `origin/main` at `c49ebe31891b5550dd2c16eaa
 
 ## Opening lane results
 
-### W-005-D · HOLD
+### W-005-D · PASS
 
-The canonical issue was closed as completed. The historical qualification passed the repository verifier, and the timing successor's recorded hashes matched the historical and provenance files. Two read-only comparisons found zero matching OWNER comments for the exact timing successor. The one-line draft remains in protected local state. The independent authority review confirmed the need for the exact OWNER commitment and fresh authorized inventory. [Canonical #198](https://github.com/aRustyDev/MaPi/issues/198) · [Historical successor comment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7418291814)
+The canonical issue was closed as completed. The historical qualification passed the repository verifier, and the timing successor's recorded hashes matched the historical and provenance files. Two read-only comparisons found zero matching OWNER comments for the exact timing successor. The initial review retained the one-line draft in protected local state while awaiting approval. [Canonical #198](https://github.com/aRustyDev/MaPi/issues/198) · [Historical successor comment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7418291814)
+
+After explicit approval, the repository OWNER posted the exact line to canonical #198. The repository verifier authenticated the selected comment and both raw historical and provenance bindings. A fresh read-only inventory matched the qualification and archived pin across seven Workers and seven SQLite namespaces. Independent review confirmed the comment, protected selector and inventory match. [Verified OWNER commitment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7427344216)
 
 ### W-006-A · local preparation PASS
 
@@ -28,6 +30,6 @@ Twelve synthetic tests passed for the telemetry sampler, reactor reducer and hos
 
 ## Hosted queue and MVP disposition
 
-W-006-B and live W-006-C are blocked. Authorize the exact commitment for canonical #198, authenticate the OWNER comment and verify the seven-Worker and seven-namespace pin under approved read-only access. Verify durable issue, rotation and revoke evidence with tracing disabled and retirement of all associated keys and grants on that pin. Reconcile prior journals. Approve the private region and workload and telemetry interval, with a single W-006-B writer and an approved read-only W-006-C observer. On deployment drift, return to W-005. [Private workload authorization](https://github.com/aRustyDev/MaPi/issues/145#issuecomment-7402681393) · [Hosted capacity #199](https://github.com/aRustyDev/MaPi/issues/199)
+W-006-B and live W-006-C remain blocked on the approved workload and telemetry window, reviewed in-load probe integration and launch-time fixture reconciliation. Confirm the current deployment still matches the verified pin and tracing-disabled audit. Reconcile prior journals and confirm retirement of associated keys and grants across the current fixture scope. Assign a single W-006-B writer and an approved read-only W-006-C observer. On deployment drift, return to W-005. [Private workload authorization](https://github.com/aRustyDev/MaPi/issues/145#issuecomment-7402681393) · [Hosted capacity #199](https://github.com/aRustyDev/MaPi/issues/199)
 
 The MVP disposition is HOLD pending the current candidate's W-006-B strict outcome and W-006-C evidence. No hosted measurement, relay startup or fixture mutation occurred during dispatch. W-007 and W-008 remain deferred. [Replacement-primary #200](https://github.com/aRustyDev/MaPi/issues/200) · [Release #201](https://github.com/aRustyDev/MaPi/issues/201)
