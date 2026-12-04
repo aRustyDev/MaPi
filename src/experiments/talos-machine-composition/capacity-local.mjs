@@ -19,8 +19,8 @@ import { startCapacityObserver } from './capacity-observer.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--observe-during-load'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--observe-during-load]');
+    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--observe-during-load', '--authority-evidence'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--observe-during-load] [--authority-evidence]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
@@ -30,6 +30,7 @@ const controlMode = controls[0];
 const noop = Boolean(controlMode);
 const idleSample = options.includes('--idle-sample');
 const observeDuringLoad = options.includes('--observe-during-load');
+const authorityEvidence = options.includes('--authority-evidence');
 if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
 const projectKeys = [7_000, 3_000];
 const rate = 100;
@@ -75,14 +76,15 @@ async function writeConfigs(scopes) {
     common('app', 'src/experiments/talos-machine-composition/capacity-worker.mjs', {
       MAPI_MASTER_KEY: master, MAPI_OPERATOR_TOKEN: operator, MAPI_APP_ORIGIN: origins[0], MAPI_LOCAL_TEST: '1',
       MAPI_MACHINE_ENABLED: '1', MAPI_MACHINE_EVIDENCE: '1', TALOS_MACHINE_FIXTURES: allowed,
+      ...(authorityEvidence ? { MAPI_CAPACITY_AUTHORITY_EVIDENCE: '1' } : {}),
       ...(noop ? { MAPI_CAPACITY_NOOP: '1', MAPI_CAPACITY_ARM: controlMode, MAPI_CAPACITY_ORIGINS: JSON.stringify(scopes.map((scope, index) => ({ ...scope, origin: origins[index] }))) } : {}),
-    }, [binding('NEXTGEN_APPLICATION', 'NextgenApplication'), binding('PROJECT_REGISTRY', 'ProjectRegistry'), binding('PROJECTS', 'TalosProject', 'talos')], [
+    }, [binding('NEXTGEN_APPLICATION', 'NextgenApplication'), binding('PROJECT_REGISTRY', 'ProjectRegistry'), binding('PROJECTS', 'TalosProject', 'talos'), ...(authorityEvidence ? [binding('AUTHORITY_GRAPHS', 'MachineGraph', 'keto')] : [])], [
       rpc('TALOS_MACHINE', 'outage', 'OutageTalos'), rpc('MAPI_MACHINE_PERMISSION', 'outage', 'OutagePermission'),
       rpc('MAPI_MACHINE_TENANTS', 'tenant'), rpc('GRANTS', 'keto', 'FixtureControl'),
       rpc('HOLD_CONTROL', 'hold', 'HoldControl'), rpc('OUTAGE_CONTROL', 'outage', 'OutageControl'),
     ]),
-    common('talos', 'src/workers/talos/worker.mjs', { TALOS_HMAC: hmac, TALOS_REACTOR_OBSERVATION: mode ? '1' : '0' }, [binding('PROJECTS', 'TalosProject')]),
-    common('keto', 'src/experiments/keto-sqlite-do/machine-staging/worker.js', {
+    common('talos', authorityEvidence ? 'src/experiments/talos-machine-composition/authority-talos-worker.mjs' : 'src/workers/talos/worker.mjs', { TALOS_HMAC: hmac, TALOS_REACTOR_OBSERVATION: mode ? '1' : '0' }, [binding('PROJECTS', 'TalosProject')]),
+    common('keto', authorityEvidence ? 'src/experiments/talos-machine-composition/authority-keto-worker.mjs' : 'src/experiments/keto-sqlite-do/machine-staging/worker.js', {
       MAPI_KETO_FIXTURES: allowed, MAPI_KETO_LIFECYCLE_DIAGNOSTICS: mode ? '1' : '0',
     }, [binding('GRAPH', 'MachineGraph')]),
     common('tenant', 'src/workers/machine-stage/tenant-worker.js', {
@@ -214,7 +216,11 @@ try {
     machine: async (index, token, headers) => machineStatus(await machine(index, token, headers)),
     hold: (operation, input) => scopedControl('hold', operation, input),
     outage: (operation, input) => scopedControl('outage', operation, input),
-  });
+  }, undefined, undefined, authorityEvidence ? async fixture => {
+    const result = await control('authority-evidence', null, { fixture });
+    ensure(result.status === 200, 'Authority evidence unavailable');
+    return result.body;
+  } : undefined);
   console.log('Local held-revoke and dependency-outage checks passed.');
 
   step = 'key preparation';

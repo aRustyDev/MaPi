@@ -1,6 +1,6 @@
 # MaPi Talos fenced workstream plans
 
-**Current dispatch** W-005-D private commitment review, W-006-A local load preparation and W-006-C offline observation planning can run in parallel. [Stage-by-stage readiness](phase/INDEX.md) · [MVP evidence used](refs/mvp-evidence.md)
+**Current dispatch** W-005-D passed. W-006-A local preparation and W-006-C offline preparation passed. Hosted W-006 remains on HOLD. [Stage-by-stage readiness](phase/INDEX.md) · [MVP evidence used](refs/mvp-evidence.md)
 
 This package turns the eight existing Talos workstreams into **21 standalone Markdown stages**. Each stage contains context, goals, non-goals, prerequisites, steps, an example, acceptance and failure criteria, a stop point and a copyable agent prompt. This is a planning and handoff package dated December 4, 2026.
 

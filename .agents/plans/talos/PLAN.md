@@ -1,6 +1,6 @@
 # Talos program execution plan
 
-**Current dispatch** W-005-D authenticated the canonical timing successor commitment and verified the live deployment pin. W-006-A local preparation and W-006-C offline preparation are covered. Hosted W-006 awaits the approved window and single-writer handoff. The MVP decision remains on HOLD. [Stage-by-stage readiness](phase/INDEX.md) · [MVP evidence used](refs/mvp-evidence.md)
+**Current dispatch** W-005-D passed canonical OWNER authentication and fresh pin verification. W-006-A local preparation and W-006-C offline preparation are covered. Hosted W-006 and the MVP decision remain on HOLD. [Stage-by-stage readiness](phase/INDEX.md) · [MVP evidence used](refs/mvp-evidence.md)
 
 ## Goals
 
