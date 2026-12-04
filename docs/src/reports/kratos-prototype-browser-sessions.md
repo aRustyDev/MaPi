@@ -26,6 +26,18 @@ MAPI_KRATOS_STORAGE=sqlite MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos nod
 
 The browser harness also supports `MAPI_KRATOS_STORAGE=postgres` with Docker and the `postgres:17-alpine` image. The session fixture instructions cover the separate run against a native Kratos server and restarting the workerd session store. [Session fixture instructions](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/session-live.md)
 
+## Two isolated project backends
+
+The two-project test starts two separately migrated stock Kratos v26.2.0 SQLite processes with separate cookie secrets. Local workerd seeds both projects and resolves their original HTTPS origins through MaPi's ProjectRegistry and persisted scope bindings. The verified database binding selects each backend for password flows and fresh WhoAmI. Account admission uses synthetic fixture owners, and browser flow state is in memory.
+
+Chromium completes both ZITADEL password sign-ins. On each origin an injected interruption before dispatch leaves the old flow unusable and a fresh flow succeeds. Both origins deny missing sessions. The second origin receives the copied flow and application cookies and denies them. Each inventory contains the exact live session ID and excludes the foreign identity. After revocation in the first database, its first application read returns 401 while the second project returns 200. Advancing the second origin's generation returns 403 with zero backend dispatch.
+
+```sh
+MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos node src/workers/kratos/browser-two-project-kratos.test.mjs
+```
+
+The run used Node 26.14.0, the checksum-verified SQLite-enabled binary, and the pinned component listed above. Post-submit cleanup is tracked for the pilot. [Unreleased session cleanup](https://github.com/aRustyDev/MaPi/issues/306)
+
 ## Verified route and owner admission
 
 A separate local workerd fixture uses the MaPi `ProjectRegistry.reserve`, `activate` and `resolve` methods and persists project bindings in SQLite. It derives the organization, database identifier and schema version from the verified origin and current generation. It covers sibling projects, independent organizations, request-supplied scope fields, missing and pending routes, stale generations, a route change during lookup and persistence after restart.

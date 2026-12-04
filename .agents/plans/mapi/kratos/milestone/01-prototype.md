@@ -32,6 +32,8 @@ The retained ZITADEL component passed against stock Kratos v26.2.0 and the worke
 
 The local workerd route fixture verifies the origin, project, generation, organization and schema binding via MaPi's registry. Its separate synthetic browser backend proves that denied routes and owners dispatch no password submit. The real browser run and verified route fixture use different backend setups. [Verified route and owner admission](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#verified-route-and-owner-admission)
 
+The two-project Chromium fixture uses MaPi's ProjectRegistry and persisted bindings to select independent stock Kratos databases. Both sign-ins passed along with interruption recovery, missing-session denial, exact inventory, copied-cookie rejection, and revocation isolation. The local run uses fixture account admission. [Two-project browser and registry evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#two-isolated-project-backends)
+
 ## Phase plans
 
 - [F-001 Identity, schema and owner mapping](../phase/01-prototype/f-001-identities.md)
