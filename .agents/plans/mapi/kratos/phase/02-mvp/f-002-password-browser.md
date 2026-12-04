@@ -16,6 +16,8 @@
 
 ## Acceptance evidence
 
+The [local exact-entry browser proof](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#exact-private-entry-with-native-kratos) covers two native Kratos sessions and scoped revocation. Hosted composition and capacity remain open.
+
 - [W-009](../../docs/github-issues.md#w-009). Run 2 projects with 10,000 synthetic identities each. For a 30-minute proposed pilot profile at 20 session reads/s and 2 password attempts/s on the hot project, record warm p95, CPU, memory, pending verification and DB failures. Run 20 browser journeys per project at concurrency four with and without concurrent management. Meet the MaPi #49 limits of 55 MiB per Worker, 750 ms startup, 3.5 s warm sign-in p95 and zero CPU, memory or overload errors with unchanged Argon2. Exercise an unavailable Postgres origin and observe typed closed results.
 
 [Compatibility cases](../../docs/source-spec.md#compatibility-and-acceptance-cases)
