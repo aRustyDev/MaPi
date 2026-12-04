@@ -1,12 +1,12 @@
 // Local-only traffic operations for qualification-load.mjs. The enclosing
 // fixture owns seeding, deployment pinning, telemetry, outage and DB cleanup.
-import { request as httpsRequest } from 'node:https';
 import { performance } from 'node:perf_hooks';
 import { request as httpRequest } from 'node:http';
 import { readFile,lstat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { chromium } from 'playwright';
 import { item,validateManifest } from './capacity-seed-core.mjs';
+import {contextSessionHandle,syntheticHTTPS} from './synthetic-https-client.mjs';
 
 const timeout=15000;
 const origins=['https://localhost:18476','https://kratos-secondary.localhost:18477'];
@@ -28,15 +28,7 @@ function operatorRead(project,expectedProject,credential,signal) {
     });req.setTimeout(timeout,()=>req.destroy());req.on('error',()=>reject(Error('Private capacity traffic failed')));req.end();
   });
 }
-function live(origin,cookie,signal) {
-  return new Promise((resolve,reject)=>{
-    if(signal?.aborted){reject(Error('Private capacity traffic interrupted'));return;}
-    const req=httpsRequest(origin,{path:'/app/session',method:'GET',headers:{cookie},rejectUnauthorized:false,family:4,lookup:(_host,_opts,done)=>done(null,'127.0.0.1',4),signal},res=>{
-      const status=res.statusCode;res.resume();res.on('end',()=>resolve(status));res.on('error',()=>reject(Error('Private capacity traffic failed')));res.on('aborted',()=>reject(Error('Private capacity traffic failed')));
-    });
-    req.setTimeout(timeout,()=>req.destroy());req.on('error',()=>reject(Error('Private capacity traffic failed')));req.end();
-  });
-}
+
 class Gate {
   constructor(limit) {this.free=limit;this.waiters=[];}
   async acquire(signal) {
@@ -59,8 +51,8 @@ export async function createCapacityTraffic({projects,operatorCredentialPaths,wa
   const signalFor=s=>s?AbortSignal.any([stop.signal,s]):stop.signal;
   const run=fn=>{if(closed)return Promise.reject(Error('Private capacity traffic closed'));const p=Promise.resolve().then(fn);running.add(p);p.then(()=>running.delete(p),()=>running.delete(p));return p;};
   async function logout(context,origin) {
-    try {const cookies=await context.cookies(origin);const handles=cookies.filter(c=>c.name==='__Host-mapi_session');if(handles.length===0)return true;if(handles.length!==1)return false;
-      const response=await context.request.post(origin+'/app/logout',{headers:{origin},maxRedirects:0,timeout});return response.status()===303;
+    try {const cookies=await context.cookies(origin);const handles=cookies.filter(c=>c.name==='__Host-mapi_session');if(handles.length===0)return true;
+      const handle=await contextSessionHandle(context,origin);return await syntheticHTTPS({origin,operation:'logout',handle})===303;
     }catch{return false;}
   }
   async function dispose(entry) {
@@ -80,19 +72,17 @@ export async function createCapacityTraffic({projects,operatorCredentialPaths,wa
       await page.getByLabel('Email').fill(account.email);await page.getByTestId('zitadel-input-password').fill(lane.m.passwords[selected]);
       submitted=true;await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL(lane.origin+'/app',{timeout});
       if(page.url()!==lane.origin+'/app' || signal.aborted)fail();
-      const handles=(await context.cookies(lane.origin)).filter(c=>c.name==='__Host-mapi_session');
-      if(handles.length!==1 || !/^[0-9a-f]{64}$/.test(handles[0].value))fail();
-      entry.cookie='__Host-mapi_session='+handles[0].value;
-      if(await live(lane.origin,entry.cookie,signal)!==200 || signal.aborted)fail();
+      entry.handle=await contextSessionHandle(context,lane.origin);
+      if(await syntheticHTTPS({origin:lane.origin,operation:'session',handle:entry.handle,signal})!==200 || signal.aborted)fail();
       const signInMs=performance.now()-signInStartedAtMs;
       if(keep){lane.pool.push(entry);retained=true;}result={status:'authenticated',warm:true,signInStartedAtMs,signInMs,cleanupComplete:true};
-    } catch {if(submitted && !entry?.cookie)dirty=true;throw Error('Private capacity traffic failed');}
+    } catch {if(submitted && !entry?.handle)dirty=true;throw Error('Private capacity traffic failed');}
     finally {if(abort)signal.removeEventListener('abort',abort);if(abortClose)await abortClose;if(!retained){if(entry){if(!await dispose(entry))fail();}else gate.release();}}
     return result;
   }
   return {
     warm(_input,signal) {return run(async()=>{if(warmed || warming || lanes.some(l=>l.pool.length))fail();warming=true;try{for(let p=0;p<2;p++)for(let i=0;i<warmSessionsPerProject;i++)await signin(p,i,signalFor(signal),true);warmed=true;return {bothReady:true};}catch{for(const lane of lanes)for(const entry of lane.pool.splice(0))await dispose(entry);throw Error('Private capacity traffic failed');}finally{warming=false;}});},
-    session(input,signal) {return run(async()=>{const lane=lanes[input?.project],s=signalFor(signal);if(!warmed || !lane || !Number.isSafeInteger(input?.sequence) || input.sequence<0 || s.aborted)fail();const entry=lane.pool[input.sequence%lane.pool.length];const status=await live(lane.origin,entry.cookie,s);return {status:status===200?'active':status===401?'unauthenticated':'unavailable'};});},
+    session(input,signal) {return run(async()=>{const lane=lanes[input?.project],s=signalFor(signal);if(!warmed || !lane || !Number.isSafeInteger(input?.sequence) || input.sequence<0 || s.aborted)fail();const entry=lane.pool[input.sequence%lane.pool.length];const status=await syntheticHTTPS({origin:lane.origin,operation:'session',handle:entry.handle,signal:s});return {status:status===200?'active':status===401?'unauthenticated':'unavailable'};});},
     management(input,signal) {return run(async()=>{if(!warmed || !operators || ![0,1].includes(input?.project))return {status:'unavailable'};return operatorRead(input.project,lanes[input.project].m.project,operators[input.project],signalFor(signal));});},
     password(input,signal) {return run(()=>{if(!warmed)fail();return signin(input?.project,input?.identity,signalFor(signal));});},
     browser(input,signal) {return run(()=>{if(!warmed)fail();return signin(input?.project,input?.identity,signalFor(signal));});},

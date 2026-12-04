@@ -60,7 +60,9 @@ produce a passing #227 qualification or a complete fixture for
 `qualification-load.mjs`.
 
 The HTTPS client accepts a self-signed certificate only on the two fixed
-loopback names and explicitly resolves the secondary name to 127.0.0.1. Run
+loopback names. Node session probes and logout connect directly to 127.0.0.1
+while retaining the canonical host, session cookie, and logout Origin; Chromium
+uses its own pinned secondary host resolver. Run
 only trusted loopback relays and verify their ports and private bindings before
 use. The first relay's existing upstream is 18788; the second lane composition
 must supply its separately reviewed upstream. This test does not establish
@@ -90,8 +92,16 @@ The test listens only on loopback and uses disposable files and processes.
 ```sh
 node src/workers/kratos/capacity-operator-local-proxy.test.mjs
 node src/workers/kratos/capacity-operator-workerd.test.mjs
+node src/workers/kratos/synthetic-https-client.test.mjs
 MAPI_KRATOS_BINARY=/path/to/kratos node src/workers/kratos/capacity-traffic-native.test.mjs
 ```
+
+The HTTPS client test verifies both canonical hosts against IPv4-only TLS
+listeners without changing system DNS. On the local test machine, ordinary
+secondary lookup returned `::1` outside the sandbox and `ENOTFOUND` inside it;
+the client reached the IPv4 listener in either environment. Set
+`MAPI_EXPECT_SECONDARY_NON_IPV4=1` to assert that local DNS result when
+reproducing on a machine with the same DNS behavior.
 
 The #227 two-project 10,000-identity and 30-minute workload, exact Argon2 cost
 comparison, real private management traffic, telemetry, outages, and hosted
