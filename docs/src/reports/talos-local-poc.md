@@ -30,7 +30,13 @@ For each target, the harness raced two rotations of a verified active key: exact
 
 On December 3, 2026, the existing local native and Worker harness passed an expiry check using a five-second issued key on each target. Each key verified before its returned expiry time, then the first verification after that time returned `VERIFICATION_ERROR_EXPIRED`. A direct read of each backing SQLite row showed its stored status had not changed, so that denial did not require an expiry status update by a sweeper. The Worker build's last-used tracker was disabled; the native oracle remained unmodified. The test waits until each server-reported expiry and adds 50 milliseconds for clock precision; it does not wait for maintenance.
 
-This is a local boundary check, not a proof of hosted timing or an exact nanosecond boundary. It does not implement or test the project- and generation-scoped last-used flush, stale wake-up fencing, expiry maintenance, or restart scenarios in #197; those remain deferred.
+The local fixture measures the first post-expiry check at millisecond precision.
+
+### Delayed last-used maintenance
+
+The Workers fixture enables `TALOS_LAST_USED=1` and holds the alarm. Successful verification queues an observation with the project, key ID, and row generation. The test injects a scheduling failure and verifies that a later check retries scheduling without changing the verification decision. It then revokes one queued key, removes another, and restarts workerd with the same data directory.
+
+Two invocations of the same alarm handler update the eligible active key’s `last_used_time` once. The revoked key retains its complete metadata and still denies verification. The missing key remains absent and the other project is unchanged. The test drives the alarm handler deterministically through a loopback fixture. Hosted schedule delivery and load overhead remain measurements for the integrated candidate. [Maintenance tracking](https://github.com/aRustyDev/MaPi/issues/197)
 
 ## Generated SDK and route contract
 
