@@ -90,3 +90,25 @@ pre-dispatch cancelled request leaves the graph and marker untouched. A
 separate simulated lost reply after a completed real transaction resolves via
 the existing operation ID; a held test double checks suppression of an allow
 after cancellation. This does not interrupt a dispatched Durable Object RPC.
+### Mixed-load scheduler
+
+`just -f src/experiments/keto-sqlite-do/.justfile verify-mixed-scheduler`
+checks the local, network-free scheduler. An integration can run the aggregate
+profile with `node src/experiments/keto-sqlite-do/mixed-load.mjs ADAPTER_MODULE
+[SECONDS] [MAX_OUTSTANDING]` (defaults: 1800 seconds and 16 outstanding). The
+ES module must export async `pointCheck`, `adminList`, `mutation`, and
+`coldControl` functions. They must provision or reference their own explicitly
+identified fixture, reject incorrect responses, and suppress sensitive output.
+The cold control must use a separate unaffected project. The scheduler invokes
+these at 15, 2, 1, and 1 per second respectively; mutation calls do not overlap.
+It records offered, successful, skipped, and failed arrivals and nearest-rank
+p50/p95/p99 for completed calls, including failures. Arrivals missed by a full
+queue or a delayed event loop are skipped rather than replayed. It drains active
+calls after the offer window, so adapters must impose their own timeouts. Any
+skipped or failed arrival makes the command exit nonzero. The scheduler itself
+never emits adapter errors or credentials.
+
+This is scheduling infrastructure, not hosted qualification. No integrated
+four-project Admin and graph fixture is supplied. Supply and validate one before
+using this profile as component evidence; the existing hosted soak is a separate
+fixture and does not establish Admin-list behavior.
