@@ -4,6 +4,12 @@ import { TalosProject } from '../src/workers/talos/runtime.mjs';
 export { TestOwner, ProjectRegistry };
 export class TestTalos extends TalosProject {
   audit() { this.initialize(); return this.ctx.storage.sql.exec('SELECT operation, principal, key_id FROM mapi_lifecycle_audit ORDER BY id').toArray(); }
+  testBadDigest(request, principal, result) {
+    const call = this.call;
+    this.call = (name, input) => name === 'talos_issue_digest' ? result : call.call(this, name, input);
+    try { return this.handleAuthorizedIssue(request, principal); }
+    finally { this.call = call; }
+  }
 }
 const check = (value, message) => { if (!value) throw Error(message); };
 const body = result => JSON.parse(atob(result.body));
@@ -42,6 +48,12 @@ export default { async fetch(_request, env) {
    return env.TALOS_PROJECTS.getByName(fixture.route.projectId).handleAuthorizedIssue(input, identity.principalId);
   }
   const talosA = env.TALOS_PROJECTS.getByName(a.route.projectId), talosB = env.TALOS_PROJECTS.getByName(b.route.projectId);
+  // Simulate a decoder disagreement with a valid, mutating handler input.
+  // No error path may dispatch that handler without the receipt transaction.
+  for (const [digest, status] of [[{invalid:true}, 400], [{decode_error:true}, 400], [{}, 503], [null, 503]]) {
+   check((await talosA.testBadDigest(request(a.route), a.created[0].userId, digest)).status === status, 'bad digest accepted');
+  }
+  check((await talosA.audit()).length === 0, 'bad digest produced audit');
   // The test caller drops a complete committed response before observing it.
   const lostResponse = Symbol('lost response');
   let committedLocation;
