@@ -5,7 +5,7 @@ import { initializeOwnerFence } from '../worker/owner-fence.js';
 import evaluator from '../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs';
 import { projectSnapshot } from '../src/experiments/keto-sqlite-do/owner-snapshot/projection.mjs';
 import { installListRevision } from '../src/experiments/keto-sqlite-do/owner-snapshot/list-revision.mjs';
-import { decisionPolicy, listPolicyDigest } from '../src/experiments/keto-sqlite-do/owner-snapshot/keto-policy.mjs';
+import { decisionPolicy } from '../src/experiments/keto-sqlite-do/owner-snapshot/keto-policy.mjs';
 import { decodeProjectAdminList } from '../src/workers/keto-admin/list-client.mjs';
 import { classifyEvaluation } from '../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs';
 
@@ -125,14 +125,13 @@ function expectDecision(decisions, scoped, actor, expected) {
 
 async function point(env, scoped, actor, expected) {
   const snapshot = await scoped.owner.pointProjection(scoped.route, actor.userId);
-  const policyDigest = await listPolicyDigest();
-  const binding = { project: scoped.route.projectId, principalType: 'user', principal: actor.userId, action: 'list', route: scoped.route, policyDigest };
+  const binding = { project: scoped.route.projectId, principalType: 'user', principal: actor.userId, action: 'list', route: scoped.route };
   const body = JSON.stringify({ nonce: crypto.randomUUID(), binding, snapshot });
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))).toHex();
   const response = await env.MAPI_KETO_EVALUATOR.fetch('https://keto-evaluator.internal/check', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body,
   });
-  const decision = response.ok ? classifyEvaluation(await response.json(), digest, policyDigest) : 'unavailable';
+  const decision = response.ok ? classifyEvaluation(await response.json(), digest) : 'unavailable';
   assert(decision === expected, `${actor.alias} independent point decision expected ${expected}, observed ${decision}`);
   expectDecision(await env.DECISIONS.getByName('c1').take(), scoped, actor, expected);
   return { viewer: actor.alias, decision };

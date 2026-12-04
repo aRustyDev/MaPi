@@ -18,9 +18,15 @@ export default {
       const p=JSON.parse(body.snapshot);
       if(p.principal!==body.binding.principal || JSON.stringify(p.route)!==JSON.stringify(body.binding.route) || p.route.projectId!==body.binding.project || body.binding.principalType!=='user' || !['create','delete','list'].includes(body.binding.action))throw Error('binding mismatch');
       const { action, policyDigest } = body.binding;
-      if (action === 'list' && policyDigest !== await listPolicyDigest()) throw Error('list policy mismatch');
+      // Existing C1 owners can keep serving while the evaluator is upgraded.
+      // C2 owners require a matching pin in the response before replay.
+      const pinnedList = action === 'list' && policyDigest !== undefined;
+      if (action === 'list' && (p.policyDigest !== policyDigest ||
+          (pinnedList ? policyDigest !== await listPolicyDigest() : p.adminRevision !== undefined))) {
+        throw Error('list policy mismatch');
+      }
       const allowed = evaluateSnapshot(wasm, body.snapshot, action);
-      return Response.json(action === 'list' ? {digest, allowed, policyDigest} : {digest, allowed});
+      return Response.json(pinnedList ? {digest, allowed, policyDigest} : {digest, allowed});
     } catch {return new Response(null,{status:503});}
   }
 };
