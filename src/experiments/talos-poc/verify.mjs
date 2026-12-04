@@ -239,25 +239,43 @@ try {
   assert.deepEqual(await generationCheck(heldMachine), machineDenied);
   const activeMachine = await machineVerify(foreignMachineKey.secret, tokenB);
   assert.equal(activeMachine.decision, 'allow');
-  async function pages(base, token) {
+  async function pages(base, token, nativeDatabase) {
     const actor = `pages-${randomBytes(8).toString('hex')}`;
-    const secrets = [];
-    for (let i = 0; i < 4; i++) { const r = await post(base, issued, { name: 'page', actor_id: actor, scopes: ['read'], ttl: '3600s' }, token); assert.equal(r.status, 201); secrets.push(r.body.secret); }
-    const filter = `actor_id="${actor}"`;
+    const issuedKeys = [];
+    for (let i = 0; i < 4; i++) {
+      const result = await post(base, issued, { name: 'page', actor_id: actor, scopes: ['read'], ttl: '3600s' }, token);
+      assert.equal(result.status, 201);
+      issuedKeys.push(result.body);
+    }
+    const expectedIds = issuedKeys.map(key => key.issued_api_key.key_id).sort().reverse();
+    // The highest key ID is the oldest. Pagination must follow ID, not creation time.
+    if (token) {
+      assert.equal((await post(base, '/__test/inventory-order', { keyIds: expectedIds }, token)).status, 204);
+    } else {
+      execFileSync('python3', ['-c', `
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.executemany("UPDATE issued_api_keys SET created_at = ? WHERE key_id = ?",
+                   [(f"2026-01-0{index + 1}T00:00:00Z", key_id) for index, key_id in enumerate(sys.argv[2:])])
+`, nativeDatabase, ...expectedIds]);
+    }
+    const filter = `actor_id="${actor}" AND status=KEY_STATUS_ACTIVE`;
     const query = `?page_size=2&filter=${encodeURIComponent(filter)}`;
     const first = await get(base, issued + query, token); assert.equal(first.status, 200); assert.equal(first.body.issued_api_keys.length, 2); assert.ok(first.body.next_page_token);
     const second = await get(base, issued + query + `&page_token=${encodeURIComponent(first.body.next_page_token)}`, token); assert.equal(second.status, 200); assert.equal(second.body.issued_api_keys.length, 2); assert.ok(!second.body.next_page_token);
-    const ids = [...first.body.issued_api_keys, ...second.body.issued_api_keys].map(k => k.key_id); assert.deepEqual(ids, [...ids].sort().reverse()); assert.equal(new Set(ids).size, 4);
-    for (const secret of secrets) assert.ok(!JSON.stringify([first.body, second.body]).includes(secret));
+    const list = [...first.body.issued_api_keys, ...second.body.issued_api_keys];
+    assert.deepEqual(list.map(key => key.key_id), expectedIds);
+    assert.deepEqual(list.map(key => Date.parse(key.create_time)), [1, 2, 3, 4].map(day => Date.UTC(2026, 0, day)));
+    for (const key of issuedKeys) assert.ok(!JSON.stringify([first.body, second.body]).includes(key.secret));
     return { token: first.body.next_page_token, query, actor };
   }
-  await pages(`http://127.0.0.1:${nativePorts[0]}`);
+  await pages(`http://127.0.0.1:${nativePorts[0]}`, undefined, resolve(temp, 'native-0.db'));
   const page = await pages(workerBase, tokenA);
   assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(page.token)}`, tokenB)).status, 400);
-  assert.equal((await get(workerBase, issued + `?filter=${encodeURIComponent('actor_id="other"')}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
-  const activeFilter = encodeURIComponent(`actor_id="${page.actor}" AND status=KEY_STATUS_ACTIVE`);
-  assert.equal((await get(workerBase, issued + `?filter=${activeFilter}`, tokenA)).status, 200);
-  assert.equal((await get(workerBase, issued + `?filter=${activeFilter}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
+  assert.equal((await get(workerBase, issued + `?filter=${encodeURIComponent('actor_id="other" AND status=KEY_STATUS_ACTIVE')}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
+  const changedStatus = encodeURIComponent(`actor_id="${page.actor}" AND status=KEY_STATUS_REVOKED`);
+  assert.equal((await get(workerBase, issued + `?filter=${changedStatus}`, tokenA)).status, 200);
+  assert.equal((await get(workerBase, issued + `?filter=${changedStatus}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
   const tampered = page.token.slice(0, -2) + (page.token.endsWith('AA') ? 'BB' : 'AA');
   assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(tampered)}`, tokenA)).status, 400);
   const wrongProject = await post(workerBase, '/__test/wrong-project', {}, adminA1);

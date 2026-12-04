@@ -27,6 +27,14 @@ export class TalosProject extends Runtime {
   countKeys() { this.initialize(); return this.ctx.storage.sql.exec('SELECT count(*) AS count FROM issued_api_keys').one().count; }
   keyStatus(keyId) { this.initialize(); return this.ctx.storage.sql.exec('SELECT status FROM issued_api_keys WHERE key_id = ?', keyId).one().status; }
 
+  setFixtureCreateTimes(keyIds) {
+    this.ctx.storage.transactionSync(() => {
+      for (const [i, keyId] of keyIds.entries()) {
+        this.ctx.storage.sql.exec('UPDATE issued_api_keys SET created_at = ? WHERE key_id = ?', `2026-01-0${i + 1}T00:00:00Z`, keyId);
+      }
+    });
+  }
+
   // Hold automatic batches in the loopback harness so pending work crosses a restart.
   lastUsedSchedules = 0;
   failSchedule = false;
@@ -94,6 +102,12 @@ export default {
         const { keyId, generation } = await request.json();
         return Response.json(await env.TALOS_MACHINE.checkMachineGeneration({ project, keyId, generation }));
       }
+    }
+    if (env.TALOS_TEST === '1' && request.method === 'POST' && url.pathname === '/__test/inventory-order') {
+      const { keyIds } = await request.json();
+      if (!Array.isArray(keyIds) || keyIds.length !== 4 || keyIds.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))) return new Response(null, { status: 400 });
+      await object.setFixtureCreateTimes(keyIds);
+      return new Response(null, { status: 204 });
     }
     if (env.TALOS_TEST === '1' && env.TALOS_LAST_USED === '1') {
       if (request.method === 'GET' && url.pathname === '/__test/pending-last-used') return Response.json(await object.pendingLastUsed());

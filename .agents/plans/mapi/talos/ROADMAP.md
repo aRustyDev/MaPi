@@ -2,7 +2,7 @@
 
 Talos is MaPi's API-key workstream. The target is a Workers-first key authority and private verification binding for scoped machine routes. ZITADEL supplies the frontend. Hydra, Kratos and Keto remain separate workstreams, with the permission adapter as a Talos integration dependency. The first qualified route set runs with Oathkeeper disabled.
 
-MaPi already tracks the Talos port in [#131](https://github.com/aRustyDev/MaPi/issues/131), with qualification, adoption, runtime and integration split across existing work. This roadmap starts with the reported in-flight implementation and establishes its observable release evidence. The December 1 provenance review confirmed the MaPi design baseline at `a02dceee98eae1d1d5a1036d2885776f91423f03`. The available MaPi chats, worktrees and GitHub records did not identify the reported implementation revision or a build tied to it. Capturing both remains the first gate. [Provenance review](docs/assessment.md#implementation-provenance) · [#194](https://github.com/aRustyDev/MaPi/issues/194)
+MaPi already tracks the Talos port in [#131](https://github.com/aRustyDev/MaPi/issues/131), with qualification, adoption, runtime and integration split across existing work. This roadmap starts with the reported in-flight implementation and establishes its observable release evidence. The December 1 review recorded the earlier design baseline at `a02dceee98eae1d1d5a1036d2885776f91423f03`. The prototype report now records the implemented source revision, test environment, build digest and contract comparison. [Provenance review](docs/assessment.md#implementation-provenance) · [Prototype evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-prototype.md)
 
 | Milestone | Outcome |
 | --- | --- |
