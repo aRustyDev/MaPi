@@ -78,3 +78,18 @@ On December 4, 2026, the qualification collector compared the live primary brows
 | Secondary engine | `db30e5fd-8aa4-4656-882f-89a754db5113` | `007a95d5-ff15-43a4-b3ff-3469904b2433` | 41,811,540 bytes | 124 ms |
 
 Deployment histories and routing were read live. Byte counts came from dry runs of the retained packages, and startup values came from the recorded uploads for those versions. The positive hosted browser test, complete component inventory, zone route review, and direct database schema readbacks remain part of the full qualification. [Live readback procedure](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#live-cloudflare-deployment-and-routing-checks)
+
+## Common engine build in private staging
+
+On December 4, 2026, both private staging engines were pinned at 100% to the same optimized Kratos v26.2.0 runtime and identity schema. The build source was MaPi `692a4e0b747f531fbb90f8514ca0851404bb90f1` with the upstream pin, Go and Binaryen versions above. Its Wasm SHA-256 is `1059334fd7f44721bdef08e4e4c68d6a241ffaf1a57b0816783e682138638e11` and its identity schema SHA-256 is `7b46df83b26688388afe1563bc5ec647e690dd3e539563871798855d6cb86081`. The engine packages kept their separate existing Hyperdrive and secret bindings and used the existing stock Argon2 verifier.
+
+| Staging engine | Active version | Deployment | Upload | Platform startup |
+| --- | --- | --- | ---: | ---: |
+| Primary | `e4ba7a70-58b0-4608-a187-b22c40438345` | `989b7f88-4ca3-4edc-a253-50be36015236` | 41,817,731 bytes | 113 ms |
+| Secondary | `ac8cffd4-a045-4a08-a06b-68b21eafd22b` | `d31fb1c0-86b2-4fe2-8764-65f95a180eff` | 41,817,731 bytes | 94 ms |
+
+Each uncompressed upload was 39.88 MiB, below the 55 MiB gate. Cloudflare reported startup below 750 ms when each version was uploaded. The readback confirmed both active versions, disabled workers.dev and previews, and no custom domains. The two runtime origins matched previously verified Woven Neon databases and dedicated roles, with caching disabled and pinned CA and TLS hostname verification. The standard local checks passed against both the PostgreSQL Hyperdrive and SQLite Durable Object packages from this build.
+
+The existing hosted Stage A browser and ingress bindings in each lane exercised the new engine without changing the ZITADEL component. Four Chromium contexts signed in and reloaded, and the immediate Admin revocation, expiry and sign-out checks each invalidated the expected session while the separate neighbor stayed active. Direct PostgreSQL readback confirmed 338 stock migration entries through `20260114175904000000` and zero identities, sessions and synthetic ownership rows after both runs. The first secondary attempt failed with a generic message and confirmed clean teardown. A diagnostic rerun and then the unchanged fixture both passed. [Stage A reproduction and pins](kratos-synthetic-composition-local.md#hosted-session-expiry) · [Diagnostic follow-up #450](https://github.com/aRustyDev/MaPi/issues/450)
+
+The size, platform startup and hosted lifecycle checks qualify the common engine build for further staging tests. The hosted warm sign-in p95 under load, sustained capacity, origin outage and Hydra grant lifecycle remain open. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227) · [Session integration #142](https://github.com/aRustyDev/MaPi/issues/142)
