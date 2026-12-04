@@ -15,7 +15,7 @@ const manifest = {
   nextgenCommit: 'b0b74cd4a198428ea9b82910c217259ffc62b65c',
   node: process.version,
   go: execFileSync('go', ['version'], { encoding: 'utf8', env: { ...process.env, GOTOOLCHAIN: 'go1.26.9' } }).trim(),
-  tags: ['mapi_flow', 'mapi_oauth', 'mapi_management', ...(process.env.MAPI_ADMIN_OWNER_ENABLED === '1' ? ['mapi_admin_owner'] : [])],
+  tags: ['mapi_flow', 'mapi_oauth', 'mapi_management', ...(process.env.MAPI_ADMIN_OWNER_ENABLED === '1' ? ['mapi_admin_owner'] : []), ...(process.env.MAPI_KETO_OWNER_EXPERIMENT === '1' ? ['mapi_keto_owner'] : [])],
   wasmBytes: wasm.length,
   wasmSha256: createHash('sha256').update(wasm).digest('hex'),
   routes: ['flow', 'session', 'oauth', 'users/get', 'users/query', ...(process.env.MAPI_ADMIN_OWNER_ENABLED === '1' ? ['grants/create', 'grants/delete', 'projects/admins'] : [])],

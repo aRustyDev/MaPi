@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 
 const production = process.env.MAPI_MANAGEMENT_PRODUCTION === '1';
 const adminOwner = process.env.MAPI_ADMIN_OWNER_ENABLED === '1';
+const ketoOwner = process.env.MAPI_KETO_OWNER_EXPERIMENT === '1';
+if (ketoOwner && !adminOwner) throw Error('Keto experiment requires admin owner');
 const combined = process.env.MAPI_MANAGEMENT_COMBINED === '1';
 const phase1 = process.env.MAPI_PHASE1_OWNER === '1';
 if (phase1 && (!production || !combined)) throw Error('Phase 1 owner requires the production combined build');
@@ -140,7 +142,7 @@ try {
   code = code.replace(anchor, anchor + '\n\tconfigureMaPiManagement(h, server, mux)' + (adminOwner ? '\n\tconfigureMaPiAdminOwner(h, server, mux)' : '') + (events && graphDiagnostic !== 'no-mount' ? '\n\tconfigureMaPiEvents(h, server, mux)' : ''));
   await writeFile(adapter, code);
   const out = resolve('worker/generated', wasmName);
-  const tags = ['mapi_management', ...(adminOwner ? ['mapi_admin_owner'] : []), ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
+  const tags = ['mapi_management', ...(adminOwner ? ['mapi_admin_owner'] : []), ...(ketoOwner ? ['mapi_keto_owner'] : []), ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
   execFileSync('go', ['build', `-tags=${tags}`, ...(noinline ? [noinlineTarget === 'generated' ? '-gcflags=github.com/zitadel/nextgen/internal/api/generated=-l' : '-gcflags=all=-l'] : []), '-trimpath', graphDump ? '-ldflags=-s -w -dumpdep' : '-ldflags=-s -w', '-buildmode=c-shared', '-o', out, './cmd/mapi-wasm'], { cwd: resolve(source, 'apps/api'), stdio: 'inherit', env: { ...process.env, GOWORK: 'off', GOOS: 'wasip1', GOARCH: 'wasm', CGO_ENABLED: '0', GOTOOLCHAIN: 'go1.26.9' } });
   if (!production && !combined) {
   let object = await readFile('worker/index.js', 'utf8');
@@ -149,6 +151,18 @@ try {
   }
   let app = await readFile('worker/app.js', 'utf8');
   app = app.replace('"./generated/baseline.json"', '"./baseline.json"').replace('"./wasm-module.js"', `"./${wasmName}"`).replace(/from "\.\/([^"/]+\.js)"/g, 'from "../$1"');
+  if (ketoOwner) {
+    app = 'import ketoWasm from "../../.mapi/keto-sqlite-do/reactor.wasm";\nimport { createOwnerKetoCheck } from "../../src/experiments/keto-sqlite-do/owner-snapshot/owner-host.mjs";\n' + app;
+    const field = '  #failAudit = 0;';
+    if (!app.includes(field)) throw Error('Owner field anchor missing');
+    app = app.replace(field, field + '\n  #ketoOwnerCheck;');
+    const imports = '        return {\n          sql: (ptr, size) => {';
+    if (!app.includes(imports)) throw Error('Owner import anchor missing');
+    app = app.replace(imports, `        this.#ketoOwnerCheck = createOwnerKetoCheck({sql: this.ctx.storage.sql, wasm: ketoWasm, route: () => this.#authority, inTransaction: () => this.#insideTransaction});
+        return {
+          keto_owner_check: (ptr, size) => this.#ketoOwnerCheck(memory, ptr, size),
+          sql: (ptr, size) => {`);
+  }
   if (phase1 && adminOwner) {
     app = 'import { isAdminManagementRoute } from "../management-proxy.js";\n' + app;
     const requestAnchor = '    const route = arguments[1];\n    return this.#withRoute(route, () => this.#handleRequest(request));';

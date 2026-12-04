@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { evaluateSnapshot } from './keto-profile.mjs';
+import { createOwnerKetoCheck } from './owner-host.mjs';
 import { execFileSync } from 'node:child_process';
 import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
 const source=process.env.MAPI_NEXTGEN_SOURCE || '.mapi/nextgen';
@@ -16,6 +17,15 @@ const take=()=>projectSnapshot(db,route,'alice');
 const wasm=new WebAssembly.Module(readFileSync('.mapi/keto-sqlite-do/reactor.wasm'));
 const snapshot=take();
 assert.equal(evaluateSnapshot(wasm,snapshot),true);
+let tx=false;
+const host=createOwnerKetoCheck({sql:{exec:(statement,...args)=>({toArray:()=>db.prepare(statement).all(...args)})},wasm,route:()=>route,inTransaction:()=>tx});
+function hostCall(phase, action='create', user='alice') { const bytes=new TextEncoder().encode(JSON.stringify({phase,project:'p',principalType:'user',principal:user,action}));return host(()=>bytes.buffer,0,bytes.length); }
+assert.equal(hostCall('begin'),1); tx=true; assert.equal(hostCall('commit','delete'),0,'action must match'); tx=false;
+assert.equal(hostCall('begin'),1);tx=true;assert.equal(hostCall('commit','create','mallory'),0,'principal must match');tx=false;
+assert.equal(hostCall('begin'),1);db.exec("UPDATE mapi_owner_fence SET generation=2");tx=true;assert.equal(hostCall('commit'),0,'generation must match');tx=false;db.exec("UPDATE mapi_owner_fence SET generation=1");
+assert.equal(hostCall('begin'),1); tx=true;assert.equal(hostCall('commit'),1);assert.equal(hostCall('commit'),0,'one shot');tx=false;
+assert.equal(hostCall('begin'),1);db.exec("UPDATE authz_assignments SET revoked_at=5 WHERE id='direct'");tx=true;assert.equal(hostCall('commit'),0,'revocation invalidates admitted check');tx=false;db.exec("UPDATE authz_assignments SET revoked_at=NULL WHERE id='direct'");
+
 assert.equal(JSON.parse(snapshot).assignments.length,2);assert.equal(JSON.parse(snapshot).members.length,1);
 db.exec('BEGIN IMMEDIATE');assertSnapshotUnchanged(db,route,'alice',snapshot);db.exec('COMMIT');
 db.exec("UPDATE authz_assignments SET revoked_at=2 WHERE id='direct'");
