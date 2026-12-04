@@ -26,7 +26,15 @@ export default {
         const result = await actual.patch(...args);
         assert(result.status === 204, `transport patch failed: ${result.status}`);
         transportCommitted = true;
-        await new Promise(resolve => { releaseTransport = resolve; });
+        // Keep an actual event pending while the client observes the commit.
+        // An unresolved promise alone can be treated as a deadlocked request.
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            releaseTransport = undefined;
+            reject(new Error('transport hold timed out'));
+          }, 30000);
+          releaseTransport = () => { clearTimeout(timer); releaseTransport = undefined; resolve(); };
+        });
         return result;
       } }) } };
       return handler.fetch(new Request('https://private/admin/relation-tuples', {

@@ -44,7 +44,7 @@ try {
   const abort = new AbortController();
   const held = fetch(`${base}/transport/hold`, { signal: abort.signal });
   // Attach the rejection handler before aborting so it cannot become unhandled.
-  const result = held.then(() => 'response', error => error.name);
+  const result = held.then(response => ({ kind: 'response', status: response.status }), error => ({ kind: 'error', name: error.name }));
   let committed = false;
   for (let n = 0; n < 100; n++) {
     const status = await (await fetch(`${base}/transport/status`, { signal: AbortSignal.timeout(1000) })).json();
@@ -52,8 +52,10 @@ try {
     await delay(50);
   }
   assert.ok(committed, 'transport transaction did not commit');
+  // Allow workerd to detect a hold with no pending event before aborting.
+  await delay(1000);
   abort.abort();
-  assert.equal(await result, 'AbortError');
+  assert.deepEqual(await result, { kind: 'error', name: 'AbortError' }, 'held request must abort before any response');
   assert.equal((await fetch(`${base}/transport/release`)).status, 204);
   const check = await fetch(`${base}/transport/check`);
   assert.equal(check.status, 200);
