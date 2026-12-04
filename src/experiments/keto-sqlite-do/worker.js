@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import wasm from "../../../.mapi/keto-sqlite-do/reactor.wasm";
 import policy from "../../../.mapi/keto-sqlite-do/policy.js";
 import { instantiateReactor } from "./wasi.js";
+import { tupleReader } from "./tuple-reader.js";
 
 const encoder = new TextEncoder();
 
@@ -27,6 +28,13 @@ export class KetoGraph extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuples (key TEXT PRIMARY KEY, tuple TEXT NOT NULL)");
+    this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_lookup ON tuples (
+      json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'))`);
+    this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_subject_id ON tuples (
+      json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'), json_extract(tuple, '$.subject_id'))`);
+    this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_subject_set ON tuples (
+      json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'),
+      json_extract(tuple, '$.subject_set.namespace'), json_extract(tuple, '$.subject_set.object'), coalesce(json_extract(tuple, '$.subject_set.relation'), ''))`);
   }
   async patch(body, fault) {
     let deltas;
@@ -59,15 +67,16 @@ export class KetoGraph extends DurableObject {
     catch { return { status: 400 }; }
     try {
       if (fault === "read") throw new Error("injected storage failure");
-      const rows = this.ctx.storage.sql.exec("SELECT tuple FROM tuples ORDER BY key LIMIT 101").toArray();
-      if (rows.length > 100) throw new Error("graph exceeds proof limit");
-      const tuples = rows.map((row) => JSON.parse(row.tuple));
-      const input = encoder.encode(JSON.stringify({ policy, tuples, check }));
-      const reactor = instantiateReactor(wasm, () => ({}));
+      const input = encoder.encode(JSON.stringify({ policy, check }));
+      let reader;
+      const reactor = instantiateReactor(wasm, (memory) => {
+        reader = tupleReader(this.ctx.storage.sql, memory);
+        return { read_tuples: reader.read };
+      });
       const pointer = reactor.keto_alloc(input.length);
       new Uint8Array(reactor.memory.buffer, pointer, input.length).set(input);
       const result = reactor.keto_check();
-      if (result > 1) throw new Error("evaluation failed");
+      if (reader.failed() || result > 1) throw new Error("evaluation failed");
       return { status: 200, allowed: result === 1 };
     } catch { return { status: 503 }; }
   }

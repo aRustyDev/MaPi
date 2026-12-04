@@ -12,12 +12,14 @@ const rejected = Symbol('transaction failed');
 export class TalosProject extends DurableObject {
   reactor;
   memory;
+  enclosingIssue = false;
 
   initialize() {
     if (this.reactor) return;
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_talos_schema (version INTEGER PRIMARY KEY)');
       if (this.env.TALOS_LAST_USED === '1') prepareLastUsed(this.ctx.storage.sql);
+      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_issue_receipts (project TEXT NOT NULL, request_id TEXT NOT NULL, owner TEXT NOT NULL, digest_version INTEGER NOT NULL, digest TEXT NOT NULL, key_id TEXT NOT NULL, PRIMARY KEY (project, request_id))');
       if (this.ctx.storage.sql.exec('SELECT version FROM mapi_talos_schema WHERE version = 1').toArray().length) return;
       for (const statement of schema) this.ctx.storage.sql.exec(statement);
       this.ctx.storage.sql.exec("INSERT OR IGNORE INTO networks (id, created_at, updated_at) VALUES ('00000000-0000-0000-0000-000000000000', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')");
@@ -41,6 +43,7 @@ export class TalosProject extends DurableObject {
         },
         result: (ptr, len) => { new Uint8Array(memory(), ptr, len).set(output); output.fill(0); output = undefined; },
         transaction: () => {
+          if (this.enclosingIssue) return this.reactor.mapi_transaction_body() === 0 ? 0 : 1;
           try { this.ctx.storage.transactionSync(() => { if (this.reactor.mapi_transaction_body() !== 0) throw rejected; }); return 0; }
           catch (error) { return error === rejected ? 1 : 2; }
         },
@@ -68,9 +71,17 @@ export class TalosProject extends DurableObject {
   }
 
   beforeQuery(_query) {}
+  beforeReceipt() {}
 
   handle(request) {
     this.initialize();
+    if (request.method === 'POST' && new URL(request.url, 'https://private.invalid').pathname === '/v2alpha1/admin/issuedApiKeys') {
+      let canonical;
+      try { canonical = this.call('talos_issue_digest', request); } catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
+      if (canonical?.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) {
+        return { status: 409, body: btoa('{"error":"request conflict"}') };
+      }
+    }
     const response = this.call('talos_request', request);
     if (this.env.TALOS_LAST_USED === '1' && request.method === 'POST' &&
         request.url === '/v2alpha1/admin/apiKeys:verify' && response.status === 200 &&
@@ -96,6 +107,46 @@ export class TalosProject extends DurableObject {
     if (this.env.TALOS_LAST_USED !== '1' || !this.ctx.id.name) return;
     this.initialize();
     flushLastUsed(this.ctx.storage, this.ctx.id.name);
+  }
+  // Private RPC contract: the caller MUST authenticate and authorize this principal
+  // for this project before invoking this method. Never derive it from HTTP input.
+  handleAuthorizedIssue(request, principal) {
+    if (typeof principal !== 'string' || !principal || principal.length > 512 ||
+        typeof request.project !== 'string' || !request.project ||
+        request.method !== 'POST' || request.url !== '/v2alpha1/admin/issuedApiKeys') {
+      return { status: 403, body: btoa('{"error":"unauthorized"}') };
+    }
+    this.initialize();
+    let canonical;
+    try { canonical = this.call('talos_issue_digest', request); }
+    catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
+    if (canonical.invalid && canonical.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) return { status: 409, body: btoa('{"error":"request conflict"}') };
+    if (canonical.invalid || canonical.decode_error) return this.call('talos_request', request);
+    if (!canonical.request_id) return this.call('talos_request', request);
+    const conflict = { status: 409, body: btoa('{"error":"request conflict"}') };
+    const sql = this.ctx.storage.sql;
+    let response;
+    try {
+      this.ctx.storage.transactionSync(() => {
+        const receipt = sql.exec('SELECT owner, digest_version, digest, key_id FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray()[0];
+        const prior = sql.exec('SELECT key_id FROM issued_api_keys WHERE request_id = ?', canonical.request_id).toArray()[0];
+        if ((receipt && (receipt.owner !== principal || receipt.digest_version !== 1 || receipt.digest !== canonical.digest || !prior || prior.key_id !== receipt.key_id)) || (!receipt && prior)) {
+          response = conflict; return;
+        }
+        this.enclosingIssue = true;
+        try { response = this.call('talos_request', request); }
+        finally { this.enclosingIssue = false; }
+        if (response.status !== 201) throw rejected;
+        const body = JSON.parse(atob(response.body));
+        const key = body.issued_api_key?.key_id;
+        if (!key || (receipt && (body.secret || key !== receipt.key_id)) || (!receipt && !body.secret)) throw rejected;
+        if (!receipt) { this.beforeReceipt(); sql.exec('INSERT INTO mapi_issue_receipts (project, request_id, owner, digest_version, digest, key_id) VALUES (?, ?, ?, 1, ?, ?)', request.project, canonical.request_id, principal, canonical.digest, key); }
+      });
+    } catch (error) {
+      if (error !== rejected) throw error;
+      if (!response || response.status === 201) return { status: 500, body: btoa('{"error":"issuance failed"}') };
+    }
+    return response;
   }
 
 }

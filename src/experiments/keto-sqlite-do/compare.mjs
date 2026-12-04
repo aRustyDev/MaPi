@@ -131,6 +131,13 @@ try {
     await request(`${address.read}/relation-tuples/check/openapi`, "POST", body, 200, expected);
     if (!oracleOnly) await candidate("/relation-tuples/check/openapi", "POST", body, 200, expected);
   };
+  if (!oracleOnly) {
+    // Unrelated rows must not consume the evaluator's per-check read budget.
+    for (let start = 0; start < 25000; start += 500) {
+      const unrelated = Array.from({ length: 500 }, (_, i) => delta("insert", tuple("File", `unrelated-${start + i}`, "owners", user("nobody"))));
+      await candidate("/admin/relation-tuples", "PATCH", unrelated, 204);
+    }
+  }
   await patch(structure.map((item) => delta("insert", item)));
   await check("alice", false);
   await check("bob", true);
@@ -144,6 +151,9 @@ try {
   await check("bob", true);
   if (!oracleOnly) {
     await candidate("/relation-tuples/check/openapi", "POST", tuple("File", "design", "view", user("bob")), 200, false, { "x-test-graph": "beta" });
+    const wideGraph = Array.from({ length: 101 }, (_, i) => delta("insert", tuple("File", "wide", "parents", { namespace: "Folder", object: `parent-${i}` })));
+    await candidate("/admin/relation-tuples", "PATCH", wideGraph, 204, undefined, { "x-test-graph": "beta" });
+    await candidate("/relation-tuples/check/openapi", "POST", tuple("File", "wide", "view", user("alice")), 503, undefined, { "x-test-graph": "beta" });
     await candidate("/admin/relation-tuples", "PATCH", [delta("delete", alice), delta("insert", alice)], 503, undefined, { "x-test-fault": "mutation" });
     await candidate("/relation-tuples/check/openapi", "POST", tuple("File", "design", "view", user("alice")), 200, false);
     await candidate("/relation-tuples/check/openapi", "POST", tuple("File", "design", "view", user("bob")), 503, undefined, { "x-test-fault": "read" });

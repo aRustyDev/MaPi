@@ -24,3 +24,9 @@ The smoke creates and revokes synthetic keys in both projects and checks invalid
 `TALOS_LAST_USED=1` enables optional last-used observations from successful direct verification. Each named project object holds at most 128 observations and schedules a 30-second batch. An update requires the same lifecycle generation and a currently active, unexpired row. A batch writes only `last_used_at`. The local parity recipe enables and checks this option with deterministic alarm delivery across restart. Staging leaves the option disabled pending hosted measurements.
 
 The smoke proxy uses a remote service binding and must only run locally; do not deploy it. Wrangler authentication, a workers.dev subdomain, and applicable Cloudflare Access credentials may be required for the remote binding.
+
+## Private issuance RPC
+
+`TalosProject.handleAuthorizedIssue(request, principal)` is a Durable Object binding RPC for an already authenticated and project-authorized caller. The caller must select the project object and supply a stable principal from its authentication context; request fields, headers and the staging project bearer token are not administrator identities. The production ingress adapter is not implemented. The loopback experiment maps distinct synthetic bearer secrets to principals and exercises this RPC.
+
+For requests with an ID, the object retains a versioned normalized request digest, principal and key ID in the same SQLite transaction as issuance. Receipts have no expiry in this prototype, including after the key expires. Matching retries return Talos metadata without the secret; changed requests, different owners, missing legacy receipts and inconsistent records conflict. Existing staging requests remain a separate compatibility surface and cannot replay an RPC-owned receipt. Rotation recovery receipts and production recovery guarantees remain open.

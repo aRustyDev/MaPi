@@ -20,16 +20,35 @@ databases and processes. Source, private dependency copies, and build artifacts
 are kept under `.mapi/keto-sqlite-do/`. `verify-oracle` runs only the native
 fixture.
 
-Each candidate check synchronously reads a complete graph snapshot from its
-Durable Object SQLite database before starting the Go evaluator. Graphs are
-limited to 100 tuples for this proof. Mutation batches commit through
-`transactionSync` and acknowledge after storage synchronization. The fixture
-selectors and fault-injection headers are local test interfaces.
+Each candidate check uses synchronous indexed SQLite reads from its Durable
+Object during Go evaluation. The original `tuples(key, tuple)` table and its
+rows remain unchanged; JSON expression indexes are created in place. Each
+query returns at most 100 tuples, and a check may read at most 1,000 tuples
+across 512 calls. Exceeding a limit or a storage failure returns 503. The
+comparison adds 25,000 unrelated tuples before checking the grant and revoke
+path. Mutation batches commit through `transactionSync` and acknowledge after
+storage synchronization. The fixture selectors and fault-injection headers are
+local test interfaces.
 
 See the [evidence report](../../../docs/src/reports/keto-sqlite-do-poc.md) for
 the tested versions, results, and remaining qualification work.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-scoped` to
+exercise the shared permission adapter against the local SQLite Durable Object.
+The separate test Worker uses fixed synthetic identity selectors and a temporary
+storage directory; it is not an authenticated production ingress. See the
+[scoped integration report](../../../docs/src/reports/keto-scoped-local.md).
 
 Run `just -f src/experiments/keto-sqlite-do/.justfile verify-contract` for
 the native SQLite HTTP contract and the shared permission adapter tests. See
 the [MaPi permission adapter contract](../../../docs/src/reference/permission-adapter.md)
 for semantics and limitations.
+
+The local OPL truth table compares the upstream example policy in both native
+SQLite Keto and the SQLite Durable Object candidate. After building the reactor
+with `just -f src/experiments/keto-sqlite-do/.justfile reactor`, run
+`node src/experiments/keto-sqlite-do/compare-opl.mjs`. It checks a pinned policy
+digest, direct and nested subjects, union branches, a cycle, and denials. The
+local test selector is not a trusted private binding. The example policy has no
+intersection; PostgreSQL, project isolation, policy changes and fault cases
+remain separate qualification work.

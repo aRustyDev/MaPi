@@ -16,6 +16,8 @@ Start from [E-02](../../docs/assessment.md#e-02) · [E-05](../../docs/assessment
 
 ## Acceptance evidence
 
+The [local scoped adapter report](../../../../../../docs/src/reports/keto-scoped-local.md) records synthetic workerd evidence and its limits. Hosted and product policy validation remain open.
+
 - [W-002](../../docs/github-issues.md#w-002) Record deterministic normalized goldens for the advertised contract. Include GET and POST status variants, an atomic patch fixture, no-matching tuples, cursor behavior and a reproducible invocation.
   - **Call all four Check routes**. Allow yields 200 with allowed true. Deny yields 403 with allowed false on the status-mirroring route and 200 with allowed false on the OpenAPI route
   - **Test path variants without redirects**. Record exact native statuses and redirects. The target private adapter accepts only declared routes and never redirects a write or exposes these paths at the public frontend
