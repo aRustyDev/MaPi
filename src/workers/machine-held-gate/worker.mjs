@@ -95,3 +95,7 @@ export class HoldControl extends WorkerEntrypoint {
     return this.env.HOLD.getByName(project).release(receipt);
   }
 }
+
+// Named RPC entrypoints are private; a default handler supports direct Worker
+// startup without providing an HTTP control surface.
+export default { fetch() { return new Response(null, { status: 404 }); } };
