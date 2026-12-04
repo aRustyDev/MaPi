@@ -2,30 +2,17 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import app, { NextgenApplication as Application, ProjectRegistry } from '../../../worker/app.js';
 import { TalosProject } from '../../workers/talos/runtime.mjs';
-import { TalosMachine as BaseTalosMachine } from '../../workers/talos/machine.mjs';
+import { TalosMachine } from '../../workers/talos/machine.mjs';
 import MachinePermission from '../keto-sqlite-do/machine-fixture/worker.js';
 import { KetoGraph } from '../keto-sqlite-do/worker.js';
 export { ProjectRegistry, TalosProject, MachinePermission, KetoGraph };
-export class TalosMachine extends BaseTalosMachine {
-  async checkMachineGeneration(input) { await this.env.CONTROL.getByName('fixture').beforeGeneration(); return super.checkMachineGeneration(input); }
-}
+export { TalosMachine };
 
 export class Control extends DurableObject {
-  tenants = new Map(); armed = false; waiting = false; release = null; reads = 0; generationArmed = false; generationWaiting = false; generationRelease = null;
+  tenants = new Map(); reads = 0;
   set(project, tenant) { this.tenants.set(project, tenant); }
   resolve(projectId) { const tenantId = this.tenants.get(projectId); return tenantId ? { projectId, tenantId } : null; }
-  arm() { this.armed = true; }
-  state() { return { waiting: this.waiting, generationWaiting: this.generationWaiting, reads: this.reads }; }
-  armGeneration() { this.generationArmed = true; }
-  async beforeGeneration() { if (!this.generationArmed) return; this.generationArmed = false; this.generationWaiting = true; await new Promise(resolve => { this.generationRelease = resolve; }); this.generationWaiting = false; }
-  unblockGeneration() { this.generationRelease?.(); this.generationRelease = null; }
-  async beforeCheck() {
-    if (!this.armed) return;
-    this.armed = false; this.waiting = true;
-    await new Promise(resolve => { this.release = resolve; });
-    this.waiting = false;
-  }
-  unblock() { this.release?.(); this.release = null; }
+  state() { return { reads: this.reads }; }
   read() { this.reads++; }
 }
 export class TenantFixture extends WorkerEntrypoint {
@@ -40,7 +27,6 @@ export class NextgenApplication extends Application {
   }
   async machineProjectStatus(route, eligibility) {
     const control = this.env.CONTROL.getByName('fixture');
-    await control.beforeCheck();
     const result = await super.machineProjectStatus(route, eligibility);
     if (result.decision === 'allow') await control.read();
     return result;
@@ -67,10 +53,9 @@ export default {
       const body = request.method === 'POST' ? await request.json() : {};
       if (path === '/__fixture/mark-moved') { await env.NEXTGEN_APPLICATION.getByName('application').markMoved(body.moveId ?? 'fixture-move', body.state ?? 'active'); return new Response(null, { status: 204 }); }
       if (path === '/__fixture/map') { await control.set(body.project, body.tenant); return new Response(null, { status: 204 }); }
-      if (path === '/__fixture/arm-generation') { await control.armGeneration(); return new Response(null, { status: 204 }); }
-      if (path === '/__fixture/release-generation') { await control.unblockGeneration(); return new Response(null, { status: 204 }); }
-      if (path === '/__fixture/arm') { await control.arm(); return new Response(null, { status: 204 }); }
-      if (path === '/__fixture/release') { await control.unblock(); return new Response(null, { status: 204 }); }
+      if (path === '/__fixture/arm-generation') return Response.json(await env.HOLD_CONTROL.arm(body.project, body.keyId));
+      if (path === '/__fixture/observe-generation') return Response.json(await env.HOLD_CONTROL.observe(body.project, body.receipt));
+      if (path === '/__fixture/release-generation') return Response.json(await env.HOLD_CONTROL.release(body.project, body.receipt));
       if (path === '/__fixture/state') return Response.json(await control.state());
       if (path === '/__fixture/grant') {
         const graph = env.GRAPH.getByName(JSON.stringify([body.tenant, body.project]));

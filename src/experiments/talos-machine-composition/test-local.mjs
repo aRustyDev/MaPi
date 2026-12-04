@@ -15,17 +15,20 @@ async function port() { const s = createServer().listen(0, '127.0.0.1'); await o
 let child, logs = '';
 try {
  const p = await port(), inspector = await port(), originA = `http://localhost:${p}`, originB = `http://localhost:${p + 1}`;
- const policy = resolve(temp, 'policy.js'), config = resolve(temp, 'wrangler.json');
+ const policy = resolve(temp, 'policy.js'), config = resolve(temp, 'wrangler.json'), holdConfig = resolve(temp, 'hold.json');
  writeFileSync(policy, `export default ${JSON.stringify(readFileSync(resolve(dir, '../keto-sqlite-do/machine-fixture/policy.keto.ts'), 'utf8'))};\n`);
  const bindings = [['NEXTGEN_APPLICATION','NextgenApplication'],['PROJECT_REGISTRY','ProjectRegistry'],['TALOS_PROJECTS','TalosProject'],['PROJECTS','TalosProject'],['GRAPH','KetoGraph'],['CONTROL','Control']].map(([name, class_name]) => ({name,class_name}));
- const services = [['TALOS_MACHINE','TalosMachine'],['MAPI_MACHINE_PERMISSION','MachinePermission'],['MAPI_MACHINE_TENANTS','TenantFixture']].map(([binding,entrypoint]) => ({binding,entrypoint,service:'mapi-machine-local'}));
+ const services = [['MAPI_MACHINE_PERMISSION','MachinePermission'],['MAPI_MACHINE_TENANTS','TenantFixture']].map(([binding,entrypoint]) => ({binding,entrypoint,service:'mapi-machine-local'}));
+ services.push({binding:'TALOS_MACHINE',entrypoint:'HeldTalosMachine',service:'mapi-held-local'}, {binding:'HOLD_CONTROL',entrypoint:'HoldControl',service:'mapi-held-local'});
+ const writeHoldConfig = projects => writeFileSync(holdConfig, JSON.stringify({name:'mapi-held-local', main:resolve(dir,'held-worker.mjs'), compatibility_date:'2026-11-18', workers_dev:false, vars:{SYNTHETIC_PROJECTS:JSON.stringify(projects)}, services:[{binding:'TALOS_MACHINE',service:'mapi-machine-local',entrypoint:'TalosMachine'}], durable_objects:{bindings:[{name:'HOLD',class_name:'HoldCoordinator'}]}, migrations:[{tag:'v1',new_sqlite_classes:['HoldCoordinator']}]}));
+ writeHoldConfig([]);
  writeFileSync(config, JSON.stringify({name:'mapi-machine-local', main:resolve(dir,'worker.mjs'), compatibility_date:'2026-11-18', workers_dev:false, alias:{'../../../.mapi/keto-sqlite-do/policy.js':policy}, services, durable_objects:{bindings}, migrations:[{tag:'v1',new_sqlite_classes:['NextgenApplication','ProjectRegistry','TalosProject','KetoGraph','Control']}]}));
  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 4096, privateKeyEncoding:{type:'pkcs1',format:'pem'}, publicKeyEncoding:{type:'spki',format:'pem'} });
  const master = Buffer.from(JSON.stringify({id:'master-key.pem',pem:privateKey})).toString('base64'), operator = randomBytes(32).toString('hex');
  const vars = resolve(temp,'vars'), hmac = randomBytes(32).toString('hex');
  const writeVars = enabled => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\nMAPI_MACHINE_EVIDENCE=1\n' : ''}`, {mode:0o600});
  const start = () => {
-  child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
+  child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--config',holdConfig,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',x=>logs+=x); child.stderr.on('data',x=>logs+=x);
  };
  writeVars(false); start();
@@ -33,7 +36,7 @@ try {
    const req = http.request({hostname:'127.0.0.1',port:p,path,method,headers:{host:new URL(origin).host,...(token?{authorization:`Bearer ${token}`} : {}),...headers}},res=>{ const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{const text=Buffer.concat(chunks).toString();let body;try{body=JSON.parse(text)}catch{}done({status:res.statusCode,body});}); });
    req.on('error',reject);req.setTimeout(30000,()=>req.destroy(Error('request timed out')));if(data!==undefined) req.write(JSON.stringify(data));req.end();
  });
- const ready = async () => { for(let i=0;;i++){ if(child.exitCode!==null || i===150) throw Error(`workerd failed: ${logs}`); try{if((await call(originA,'/__fixture/health')).status===200)break;}catch{} await delay(100); } };
+ const ready = async () => { for(let i=0;;i++){ if(child.exitCode!==null || i===150) throw Error('workerd failed to start'); try{if((await call(originA,'/__fixture/health')).status===200)break;}catch{} await delay(100); } };
  await ready();
  assert.equal((await call(originA, '/__fixture/evidence')).status, 503);
  assert.equal((await call(originA, '/_mapi/machine/project/status', {token:'synthetic'})).status, 404);
@@ -49,8 +52,10 @@ try {
  assert.equal((await call(originA, '/__fixture/route')).body, null);
  const admin=(origin,path,data)=>call(origin,path,{method:data?'POST':'GET',data,token:operator});
  const control=(path,data={})=>call(originA,`/__fixture/${path}`,{method:'POST',data});
- const a=await admin(originA,'/_mapi/admin/init',{name:'Machine A'}); assert.equal(a.status,200, logs); const projectA=a.body.projectId;
+ const a=await admin(originA,'/_mapi/admin/init',{name:'Machine A'}); assert.equal(a.status,200); const projectA=a.body.projectId;
  const b=await admin(originA,'/_mapi/admin/projects',{name:'Machine B',origin:originB}); assert.equal(b.status,200); const projectB=b.body.projectId; assert.notEqual(projectA,projectB);
+ const stopForScope = once(child, 'exit'); child.kill('SIGTERM'); await stopForScope;
+ writeHoldConfig([projectA,projectB]); start(); await ready();
  for(const [project,tenant] of [[projectA,'tenant-a'],[projectB,'tenant-b']]) assert.equal((await control('map',{project,tenant})).status,204);
  const issue=async(project,actor,scopes)=>{const r=await control('talos',{project,path:'/v2alpha1/admin/issuedApiKeys',payload:{name:'synthetic',actor_id:actor,scopes,ttl:'3600s'}});assert.equal(r.status,201);return r.body;};
  const ka=await issue(projectA,'alice',['project:read']), kb=await issue(projectB,'bob',['project:read']), limited=await issue(projectA,'alice',['other:read']), ungranted=await issue(projectA,'mallory',['project:read']);
@@ -72,13 +77,15 @@ try {
  const before=(await call(originA,'/__fixture/state')).body.reads; assert.equal(before, 2);
  // Change or freeze the local owner fence while the final Talos RPC is held.
  for (const change of [{ moveId: 'fixture-move-two' }, { state: 'frozen' }]) {
-  assert.equal((await control('arm-generation')).status, 204);
+  const arm = (await control('arm-generation',{project:projectA,keyId:ka.issued_api_key.key_id})).body;
+  const gate = {project:projectA,receipt:arm.receipt};
   const changing = machine(originA,ka.secret).then(value => ({value}), error => ({error}));
   try {
-   for(let i=0;;i++){if((await call(originA,'/__fixture/state')).body.generationWaiting)break; if(i===100)throw Error('generation check did not pause');await delay(50);}
+   for(let i=0;;i++){if((await control('observe-generation',gate)).body.state === 'held')break; if(i===100)throw Error('generation check did not pause');await delay(50);}
    assert.equal((await control('mark-moved',change)).status, 204);
-  } finally { await control('release-generation'); }
+  } finally { assert.deepEqual(await control('release-generation',gate), {status:200, body:{state:'released'}}); }
   const changed = await changing; if (changed.error) throw changed.error;
+  assert.deepEqual(await control('observe-generation',gate), {status:200, body:{state:'done'}});
   assert.equal(changed.value.status,503);
   assert.equal((await call(originA,'/__fixture/state')).body.reads,before);
   assert.equal((await control('mark-moved')).status, 204);
@@ -91,16 +98,18 @@ try {
  assert.equal((await machine(originA,ka.secret)).status,503);
  assert.equal((await control('map',{project:projectA,tenant:'tenant-a'})).status,204);
  assert.equal((await call(originA,'/_mapi/admin/status',{token:ka.secret})).status,404); assert.equal((await call(originA,'/__fixture/state')).body.reads,before);
- await control('arm');
+ const arm = (await control('arm-generation',{project:projectA,keyId:ka.issued_api_key.key_id})).body;
+ const gate = {project:projectA,receipt:arm.receipt};
  const held = machine(originA,ka.secret).then(value => ({value}), error => ({error}));
  try {
-  for(let i=0;;i++){if((await call(originA,'/__fixture/state')).body.waiting)break; if(i===100)throw Error('request did not reach owner gate');await delay(50);}
+  for(let i=0;;i++){if((await control('observe-generation',gate)).body.state === 'held')break; if(i===100)throw Error('request did not reach owner gate');await delay(50);}
   const revoked=await control('talos',{project:projectA,path:`/v2alpha1/admin/issuedApiKeys/${ka.issued_api_key.key_id}:revoke`}); assert.equal(revoked.status,204);
   assert.equal((await machine(originA,ka.secret)).status,401);
   assert.deepEqual(await evidence(originA), deniedA);
   assert.deepEqual(await evidence(originB), deniedB);
- } finally { await control('release'); }
+ } finally { assert.deepEqual(await control('release-generation',gate), {status:200, body:{state:'released'}}); }
  const heldResult = await held; if (heldResult.error) throw heldResult.error;
+ assert.deepEqual(await control('observe-generation',gate), {status:200, body:{state:'done'}});
  assert.equal(heldResult.value.status,401);
  assert.equal((await call(originA,'/__fixture/state')).body.reads,before);
  assert.deepEqual(await evidence(originA), deniedA);
