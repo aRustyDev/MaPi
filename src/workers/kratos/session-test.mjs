@@ -10,6 +10,12 @@ const results = await Promise.all([call('consume', scope, continuation), call('c
 const handle = results.find(Boolean);
 assert.equal(results.filter(Boolean).length, 1);
 assert.equal((await call('authenticate', scope, handle)).status, 'active');
+const expected = {sessionId:'synthetic-session-1', identityId:'identity-1'};
+assert.equal((await call('releaseCheck', scope, handle, expected)).status, 'active');
+assert.equal((await call('releaseCheck', {...scope, generation:2}, handle, expected)).status, 'inactive');
+assert.equal((await call('releaseCheck', scope, '0'.repeat(64), expected)).status, 'inactive');
+assert.equal((await call('releaseCheck', scope, handle, {...expected, failure:503})).status, 'unavailable');
+assert.equal((await call('releaseCheck', scope, handle, {...expected, failure:401})).status, 'inactive');
 for (const changed of [{origin:'https://other.example'}, {generation:2}, {orgId:'org-b'}]) assert.equal((await call('authenticate', {...scope,...changed}, handle)).status, 'unauthenticated');
 assert.equal((await call('authenticate', scope, handle, {failure:503})).status, 'unavailable');
 assert.equal((await call('authenticate', scope, handle, {failure:401})).status, 'unauthenticated');

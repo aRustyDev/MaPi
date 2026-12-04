@@ -31,6 +31,7 @@ const claim = (scope, seconds = 2) => claimCourierMessage(db, { networkId: scope
 assert.equal(await claim(other), null);
 // Hold the stock row in another transaction until the claim times out.
 const holder = spawn('docker', args);
+const holderClosed = new Promise((resolve) => holder.on('close', resolve));
 let held = '';
 const ready = new Promise((resolve, reject) => {
   holder.stdout.on('data', chunk => { held += chunk; if (held.includes(messageId)) resolve(); });
@@ -42,7 +43,7 @@ await ready;
 const start = Date.now();
 await assert.rejects(claim(networkId), /lock timeout/);
 assert.ok(Date.now() - start < 2500);
-await new Promise((resolve, reject) => holder.on('close', code => code === 0 ? resolve() : reject(new Error(`holder failed ${code}`))));
+assert.equal(await holderClosed, 0, 'holder process failed');
 assert.equal(run('SELECT count(*) FROM mapi_courier_leases'), '0');
 const contenders = await Promise.all([claim(networkId), claim(networkId)]);
 assert.equal(contenders.filter(Boolean).length, 1);
