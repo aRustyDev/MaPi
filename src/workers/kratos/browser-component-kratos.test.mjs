@@ -80,7 +80,7 @@ try {
   assert.equal(createdIdentity.status, 201); const identity = await createdIdentity.json();
   const service = { async fetch(req) { const path = new URL(req.url).pathname; calls.push(path); const response = await fetch(req); console.log('Kratos', req.method, path, response.status); return response; } };
   // The harness invokes the loopback fixture through Miniflare dispatchFetch.
-  const modules = await Promise.all(['browser-session-test-worker.mjs', 'session-authority.mjs'].map(async path => ({ type: 'ESModule', path, contents: await readFile(new URL('./' + path, import.meta.url), 'utf8') })));
+  const modules = await Promise.all(['browser-session-test-worker.mjs', 'session-authority.mjs', 'telemetry.mjs'].map(async path => ({ type: 'ESModule', path, contents: await readFile(new URL('./' + path, import.meta.url), 'utf8') })));
   runtime = new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port: 0, durableObjectsPersist: join(temporary, 'workerd-state'), telemetry: { enabled: false },
     workers: [{ name: 'browser-session-fixture', compatibilityDate: '2026-11-25', modules,

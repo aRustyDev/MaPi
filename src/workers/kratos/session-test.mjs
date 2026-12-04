@@ -10,6 +10,16 @@ const results = await Promise.all([call('consume', scope, continuation), call('c
 const handle = results.find(Boolean);
 assert.equal(results.filter(Boolean).length, 1);
 assert.equal((await call('authenticate', scope, handle)).status, 'active');
+const timing = await call('timingCheck', scope, handle);
+assert.deepEqual([timing.active,timing.missing,timing.failed],['active','unauthenticated','unavailable']);
+assert.equal(timing.records.length,6);
+assert.deepEqual(timing.records.map(r => [r.boundary,r.observed,r.failed,r.rejected]), [[13,1,0,0],[14,1,0,0],[13,1,0,1],[14,0,0,0],[13,1,1,0],[14,0,0,0]]);
+for (const record of timing.records) {
+ assert.deepEqual(Object.keys(record).sort(), ['boundary','count','duration_ms','event','failed','observed','rejected','supported']);
+ assert.equal(record.event,'mapi.kratos.timing.v1');
+ for (const [key,value] of Object.entries(record)) if (key !== 'event') assert(Number.isFinite(value));
+}
+assert(!JSON.stringify(timing.records).includes('synthetic'));
 const expected = {sessionId:'synthetic-session-1', identityId:'identity-1'};
 assert.equal((await call('releaseCheck', scope, handle, expected)).status, 'active');
 assert.equal((await call('releaseCheck', {...scope, generation:2}, handle, expected)).status, 'inactive');

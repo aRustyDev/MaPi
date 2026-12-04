@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { timing } from './telemetry.mjs';
 
 // Internal-only authority. Callers must resolve scope and provide a project-scoped
 // private WhoAmI binding; never derive either from an untrusted request body.
@@ -10,7 +11,7 @@ const digest = async value => Array.from(new Uint8Array(await crypto.subtle.dige
 const validToken = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
 export class SessionAuthority {
-  constructor(namespace, whoami) { this.namespace = namespace; this.whoami = whoami; }
+  constructor(namespace, whoami, options = {}) { this.namespace = namespace; this.whoami = whoami; this.timings = options.timings === true; this.timingSink = options.timingSink; }
   object(scope) { return this.namespace.get(this.namespace.idFromName(scope.projectId)); }
   async read(scope, cookie) {
     try {
@@ -52,21 +53,27 @@ export class SessionAuthority {
     return ok ? handle : null;
   }
   async authenticate(scope, handle) {
-    if (!validScope(scope) || !validToken(handle)) return { status: 'unauthenticated' };
-    const key = scopeKey(scope);
-    const handleDigest = await digest(handle);
-    let binding;
-    try { binding = await this.object(scope).lookup(key, handleDigest); }
-    catch { return { status: 'unavailable' }; }
-    if (!binding) return { status: 'unauthenticated' };
-    const result = await this.read(scope, binding.cookie);
-    if (result.status !== 'active') return result;
-    if (result.session.id !== binding.sessionId || result.session.identity.id !== binding.identityId) return { status: 'unauthenticated' };
-    // Release against the current local binding after the live read completes.
+    const observations = timing(this.timings, [13, 14], this.timingSink);
     try {
-      return await this.object(scope).hasBinding(key, handleDigest) ? result : { status: 'unauthenticated' };
-    } catch { return { status: 'unavailable' }; }
+      if (!validScope(scope) || !validToken(handle)) return { status: 'unauthenticated' };
+      const key = scopeKey(scope);
+      const handleDigest = await digest(handle);
+      let binding;
+      try { binding = await observations.measure(13, () => this.object(scope).lookup(key, handleDigest)); }
+      catch { return { status: 'unavailable' }; }
+      if (!binding) { observations.reject(13); return { status: 'unauthenticated' }; }
+      const result = await this.read(scope, binding.cookie);
+      if (result.status !== 'active') return result;
+      if (result.session.id !== binding.sessionId || result.session.identity.id !== binding.identityId) return { status: 'unauthenticated' };
+      // The final lookup is a separate fence after the live WhoAmI call.
+      try {
+        const retained = await observations.measure(14, () => this.object(scope).hasBinding(key, handleDigest));
+        if (!retained) observations.reject(14);
+        return retained ? result : { status: 'unauthenticated' };
+      } catch { return { status: 'unavailable' }; }
+    } finally { observations.flush(); }
   }
+
   // Identity and scope for this private method must be authorized by the caller.
   // Inventory contains only sessions admitted through this authority.
   async listIdentity(scope, identityId, options = {}) {
