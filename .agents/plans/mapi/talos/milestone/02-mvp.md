@@ -39,6 +39,8 @@ Exact-name registry metadata lookup cut SQLite cursor reads from 43 to 16 on the
 
 Local Go linker attribution identified a 12.35 MiB function lookup table. A scratch runtime and linker pair lowered initialized Talos linear memory from 42.5 to 31 MiB per project and passed the pinned lifecycle suite. The supported build and hosted W-006 measurement remain open. [Function-table evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-local-memory-profile.md#go-function-table-attribution-and-scratch-comparison) · [Toolchain follow-up #525](https://github.com/aRustyDev/MaPi/issues/525)
 
+Precomputing the pinned issued-key SQL reduced median local bridge batch time from 187 to 103 ms while preserving both fresh SQLite cursors and the lossless value codec. The integrated candidate completed 4,500 reads and passed both held-revoke probes. Hosted capacity remains open. [SQL bridge evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#issued-key-sql-preparation) · [SQL preparation #527](https://github.com/aRustyDev/MaPi/pull/527)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
