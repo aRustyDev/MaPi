@@ -9,7 +9,10 @@
     "MAPI_LOCAL_TEST": "1",
     "MAPI_ADMIN_OWNER_ENABLED": "1",
     "MAPI_ADMIN_INTAKE_ENABLED": "1",
-    "MAPI_MANAGEMENT_ENABLED": "1"
+    "MAPI_MANAGEMENT_ENABLED": "1",
+    "MAPI_SCHEMA_TARGET": "2",
+    "MAPI_SCHEMA_MIGRATION_ENABLED": "1",
+    "MAPI_FENCE_WRITERS_DRAINED": "1"
   },
   "durable_objects": {
     "bindings": [

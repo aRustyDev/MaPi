@@ -1,3 +1,5 @@
+import { installListRevision } from '../src/experiments/keto-sqlite-do/owner-snapshot/list-revision.mjs';
+import { listPolicyDigest } from '../src/experiments/keto-sqlite-do/owner-snapshot/keto-policy.mjs';
 import { DurableObject } from "cloudflare:workers";
 import baseline from "../worker/generated/baseline.json";
 import { execute } from "../worker/sql.js";
@@ -77,7 +79,8 @@ export class NextgenRelocation extends DurableObject {
     });
   }
 
-  finishSeed() {
+  async finishSeed() {
+    installListRevision(this.storage, route, await listPolicyDigest());
     this.storage.transactionSync(() => {
       const sql = this.storage.sql;
       sql.exec("INSERT INTO user_attributes (project_id, user_id, key, value) VALUES ('proj_fixture', 'user_00000000', 'large', ?)", JSON.stringify('x'.repeat(180000)));
@@ -90,6 +93,10 @@ export class NextgenRelocation extends DurableObject {
     });
     freezeOwnerFence(this.storage, route, 'move_fixture');
     const manifest = inspectRelocationSource(this.storage, route, 'move_fixture');
+    if (manifest.tables.includes('mapi_admin_list_revision') ||
+        manifest.schema.some(item => item.name.startsWith('mapi_admin_list_revision') || item.name.startsWith('mapi_admin_revision_'))) {
+      throw Error('Relocation included owner-local Admin list state');
+    }
     beginChunkExport(this.storage, "proj_fixture", 1, "move_fixture", manifest.tables);
     return manifest;
   }
@@ -98,7 +105,14 @@ export class NextgenRelocation extends DurableObject {
   chunk(index, fail) { return exportChunk(this.storage, "proj_fixture", 1, "move_fixture", index, fail); }
   receive(part, fail) { return importChunk(this.storage, "proj_fixture", part, fail); }
   status() { return { source: chunkExportStatus(this.storage, "proj_fixture"), destination: chunkImportStatus(this.storage, "proj_fixture"), fence: projectFenceStatus(this.storage, "proj_fixture"), owner: this.storage.sql.exec("SELECT name FROM sqlite_schema WHERE type='table' AND name='mapi_owner_fence'").toArray().length ? this.storage.sql.exec('SELECT digest FROM mapi_owner_fence').one() : null }; }
-  reconcile(manifest) { restoreRelocationMetadata(this.storage, manifest); return inspectRelocationDestination(this.storage, manifest); }
+  reconcile(manifest) {
+    restoreRelocationMetadata(this.storage, manifest);
+    const result = inspectRelocationDestination(this.storage, manifest);
+    if (this.storage.sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'mapi_admin_list_revision'").toArray().length) {
+      throw Error('Relocation destination imported the prior Admin cursor state');
+    }
+    return result;
+  }
   digest(manifest, role, table, cursor) { return digestRelocationPage(this.storage, manifest, role, table, cursor); }
   page(table, cursor) {
     const info = this.storage.sql.exec(`PRAGMA table_xinfo(${quote(table)})`).toArray();

@@ -8,6 +8,7 @@ import { assertNoForeignKeyViolations } from './foreign-keys.js';
 import { sourceIdentityMatches } from './relocation-source-identity.js';
 import { encodeRelocationRow, relocationSQLArgument, RELOCATION_RECONCILIATION_VERSION } from './relocation-values.js';
 import { readOwnerRecoveryScopes, validRecoveryStamp } from './recovery-scopes.js';
+import { adminListSchema } from './admin-list-schema.js';
 import { readRelocationSequences } from './relocation-sequences.js';
 
 const SHARED_TABLES = new Set([
@@ -35,6 +36,7 @@ const CONTROL_TABLES = new Set([
   'mapi_chunk_import', 'mapi_chunk_import_data', 'mapi_chunk_import_fragment',
   'mapi_chunk_import_fragment_data', 'mapi_chunk_format',
 ]);
+const ADMIN_LIST_SCHEMA = new Map(adminListSchema.map(item => [item.name, item]));
 const OPTIONAL_SCHEMA = [...issuerSchema, grantReceiptSchema];
 const ISSUER_SINGLETONS = new Set(['mapi_oauth_schema', 'mapi_private_par_schema', 'mapi_fapi_prompts']);
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
@@ -55,11 +57,11 @@ function pinnedSchema() {
   return expected;
 }
 
-function schemaObjects(storage, expected) {
+function schemaObjects(storage, expected, includeAdminListState) {
   // Bound data returned to JS even when a corrupt or unreviewed schema has
   // many objects or unusually large definitions. The count accommodates all
   // reviewed object names, including optional product and control objects.
-  const maxObjects = expected.length + OPTIONAL_SCHEMA.length + RUNTIME_TABLES.size + CONTROL_TABLES.size;
+  const maxObjects = expected.length + OPTIONAL_SCHEMA.length + RUNTIME_TABLES.size + CONTROL_TABLES.size + (includeAdminListState ? ADMIN_LIST_SCHEMA.size : 0);
   const encoder = new TextEncoder();
   const maxDefinitionBytes = Math.max(16 * 1024, ...expected.map(item => encoder.encode(item.sql).length), ...OPTIONAL_SCHEMA.map(item => encoder.encode(item.sql).length), ...Object.values(RUNTIME_SCHEMA).map(sql => encoder.encode(sql).length));
   const maxIdentifierBytes = 1024;
@@ -73,9 +75,9 @@ function schemaObjects(storage, expected) {
   return rows;
 }
 
-function schemaInventory(storage) {
+function schemaInventory(storage, { includeAdminListState = false } = {}) {
   const expected = pinnedSchema();
-  const actual = schemaObjects(storage, expected);
+  const actual = schemaObjects(storage, expected, includeAdminListState);
   const expectedNames = new Set(expected.map(item => item.name));
   const optionalObjects = new Map(OPTIONAL_SCHEMA.map(item => [item.name, item]));
   const objects = new Map(actual.map(item => [item.name, item]));
@@ -83,8 +85,17 @@ function schemaInventory(storage) {
     const found = objects.get(item.name);
     if (!found || found.type !== item.type || found.sql !== item.sql) throw Error(`Pinned schema differs: ${item.name}`);
   }
+  let adminListObjects = 0;
   for (const item of actual) {
     if (expectedNames.has(item.name)) continue;
+    const localListObject = includeAdminListState && ADMIN_LIST_SCHEMA.get(item.name);
+    if (localListObject) {
+      if (item.type !== localListObject.type || item.tbl_name !== localListObject.tbl_name || item.sql !== localListObject.sql) {
+        throw Error('Admin list revision schema differs');
+      }
+      adminListObjects += 1;
+      continue;
+    }
     const optional = optionalObjects.get(item.name);
     if (optional) {
       if (optional.type !== item.type || optional.tbl_name !== item.tbl_name || optional.sql !== item.sql) {
@@ -101,6 +112,9 @@ function schemaInventory(storage) {
     if (item.type === 'index' && (RUNTIME_TABLES.has(item.tbl_name) || CONTROL_TABLES.has(item.tbl_name))) throw Error(`Unexpected runtime index: ${item.name}`);
     throw Error(`Unreviewed schema object: ${item.name}`);
   }
+  if (adminListObjects !== 0 && adminListObjects !== ADMIN_LIST_SCHEMA.size) {
+    throw Error('Admin list revision schema is incomplete');
+  }
   for (const name of RUNTIME_TABLES) {
     if (!['mapi_schema_history', 'mapi_revision_clock', 'mapi_revision_scopes'].includes(name) && !objects.has(name)) throw Error(`Missing runtime table: ${name}`);
   }
@@ -112,7 +126,7 @@ function schemaInventory(storage) {
 
 // Advisory schema check before the fence; full inspection repeats after freezing.
 export function validateRelocationSourceSchema(storage, route) {
-  const metadata = readSourceSchemaMetadata(storage, schemaInventory(storage));
+  const metadata = readSourceSchemaMetadata(storage, schemaInventory(storage, { includeAdminListState: true }));
   validateSourceRecoveryEpoch(storage);
   validateSourceOrigin(storage, route.origin);
   validateSourceProjectIdentity(storage, route.projectId);
@@ -300,7 +314,8 @@ export function prepareRelocationDestination(storage, manifest, route) {
 export function inspectRelocationSource(storage, route, moveId) {
   return storage.transactionSync(() => {
     assertSourceFence(storage, route, moveId);
-    const schema = schemaInventory(storage);
+    // The destination initializes fresh cursor state after taking ownership.
+    const schema = schemaInventory(storage, { includeAdminListState: true });
     const pinnedTables = schema.filter(item => item.type === 'table' && !RUNTIME_TABLES.has(item.name)).map(item => item.name);
     validateOwnership(storage, route.projectId, pinnedTables);
     const { schemaVersion, historyPresent, clockPresent, scopesPresent } = readSourceSchemaMetadata(storage, schema);

@@ -92,7 +92,7 @@ func (r cloudflareRoutes) ListProjectAdmins(ctx context.Context, p generated.Lis
 		handler.pool = pool
 		handler.grantService = service.NewGrantService(pool, service.StatementsUserRefResolver{Pool: pool}, "")
 		var err error
-		page, err = handler.ListProjectAdmins(ctx, p)
+		page, err = handler.listAdminPage(ctx, p, scope.PrincipalID)
 		return err
 	})
 	if err != nil {

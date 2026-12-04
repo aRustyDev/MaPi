@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { decodeProjectAdminList } from './list-client.mjs';
 
 const origin = new URL(process.argv[2] ?? 'http://127.0.0.1:8787');
 assert.equal(origin.hostname, '127.0.0.1', 'use the loopback smoke caller');
@@ -112,8 +113,9 @@ async function grantAudit(label, lane, grantId, expected) {
   assert.deepEqual(JSON.parse(response.text).result, expected);
 }
 
-function list(lane, headers, targetLane = lane, params = '') {
-  return send(`/${lane}/api/v1/projects/${encodeURIComponent(projects.get(targetLane).id)}/admins${params}`, { headers });
+async function list(lane, headers, targetLane = lane, params = '') {
+  const response = await send(`/${lane}/api/v1/projects/${encodeURIComponent(projects.get(targetLane).id)}/admins${params}`, { headers });
+  return { ...response, list: decodeProjectAdminList(response.status, response.text) };
 }
 
 await provision('a');
@@ -184,7 +186,7 @@ if (race) {
 }
 await grantAudit('audit in foreign project', 'b', grantId, { granted: 0, revoked: 0 });
 
-const adminIds = response => JSON.parse(response.text).admins.map(({ user }) => user.user_id);
+const adminIds = response => response.list.admins.map(({ user }) => user.user_id);
 const first = expect('list authorized project A', await list('a', a), 200);
 assert.deepEqual(adminIds(first).sort(), [adminA.id, delegate.id].sort());
 assert.deepEqual(adminIds(expect('list authorized project B', await list('b', b), 200)), [adminB.id]);
