@@ -11,7 +11,7 @@ export function stockCodeGrant(pool, scope) {
     try {
       const result=await pool.query(`SELECT request_id FROM hydra_oauth2_code
         WHERE nid=$1 AND signature=$2 AND client_id=$3 AND subject=$4
-          AND active=TRUE AND (expires_at IS NULL OR expires_at>timezone('UTC',clock_timestamp()))`,[network,signature,client,subject]);
+          AND active=TRUE AND expires_at IS NOT NULL AND expires_at>timezone('UTC',clock_timestamp())`,[network,signature,client,subject]);
       const grant=result.rows[0]?.request_id;
       return result.rowCount===1 && id(grant) ? grant : null;
     } catch { return null; }

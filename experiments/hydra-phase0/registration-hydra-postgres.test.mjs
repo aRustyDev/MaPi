@@ -52,6 +52,14 @@ try {
   const fixed = {network,client:'mapi-registration-test',subject:'synthetic-subject'};
   const derive = stockCodeGrant(pool,fixed);
   assert.equal(await derive(signature),grantA);
+  const savedExpiry=await pool.query('SELECT expires_at::text AS expiry FROM hydra_oauth2_code WHERE nid=$1 AND signature=$2',[network,signature]);
+  assert.equal(savedExpiry.rowCount,1); assert(savedExpiry.rows[0].expiry);
+  for (const expiry of [null,'2000-01-01 00:00:00']) {
+    await pool.query('UPDATE hydra_oauth2_code SET expires_at=$3 WHERE nid=$1 AND signature=$2',[network,signature,expiry]);
+    assert.equal(await derive(signature),null);
+  }
+  await pool.query('UPDATE hydra_oauth2_code SET expires_at=$3 WHERE nid=$1 AND signature=$2',[network,signature,savedExpiry.rows[0].expiry]);
+  assert.equal(await derive(signature),grantA);
   assert.equal(await derive('not-a-real-signature'),null);
   for (const changed of [{client:'foreign-client'},{subject:'foreign-subject'},{network:'11111111-1111-1111-1111-111111111111'}])
     assert.equal(await stockCodeGrant(pool,{...fixed,...changed})(signature),null);
