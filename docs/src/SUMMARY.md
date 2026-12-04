@@ -17,6 +17,7 @@
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto private staging](reports/keto-private-staging.md)
+  - [Keto private staging storage decision](decisions/keto-private-staging.md)
   - [Delegated grant owner-boundary proof](reports/grant-owner-boundary-proof.md)
   - [Keto private synthetic Admin fixture](reports/keto-private-admin-fixture.md)
   - [Keto PostgreSQL Check oracle](reports/keto-postgres-check-oracle.md)
