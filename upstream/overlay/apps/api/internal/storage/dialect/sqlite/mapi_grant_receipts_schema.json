@@ -1,0 +1,6 @@
+{
+  "type": "table",
+  "name": "mapi_grant_receipts",
+  "tbl_name": "mapi_grant_receipts",
+  "sql": "CREATE TABLE mapi_grant_receipts (project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'sk_proj')), actor_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('create', 'delete')), key_hash TEXT NOT NULL CHECK (length(key_hash) = 64), fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64), owner_generation INTEGER NOT NULL CHECK (owner_generation > 0), status INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, actor_type, actor_id, action, key_hash), CHECK ((action = 'create' AND status = 201 AND length(body) > 0) OR (action = 'create' AND status = 202 AND body = '') OR (action = 'delete' AND status = 204 AND body = ''))) WITHOUT ROWID"
+}

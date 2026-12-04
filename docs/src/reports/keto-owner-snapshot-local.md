@@ -60,3 +60,28 @@ Hosted run `0b9ee7c024ca4ed0bc4e8c9fa8808c98` provisioned two fresh synthetic pr
 The split applies the pinned Keto decision to grant writes and keeps the native Admin authorization and SQLite owner fence. The exact projection is checked inside the grant transaction. Administrator lists use the native owner path. The controlled held-write case above ran locally. A hosted held-write race, product receipts, cursor qualification, and recovery remain open in [#148](https://github.com/aRustyDev/MaPi/issues/148).
 
 Expiry and catalog-derived grant behavior outside the bounded profile remain in [#358](https://github.com/aRustyDev/MaPi/issues/358).
+
+## Product grant receipts
+
+The native and split Admin owners accept an optional `Idempotency-Key` on create and delete. A key contains 1–128 ASCII letters, digits or characters from `._~-`. The registry-bound project identifies the SQLite data set. Within it, the authenticated principal type and ID, operation, and key identify a receipt. The owner stores hashes of the key and decoded request, the originating authority generation, and the original response. It checks the current route fence and current Admin authority before looking up a receipt. The split owner also checks its current Keto decision in that transaction. A valid cookie still needs CSRF. A changed request for an existing scoped key returns 409. A caller whose delegation was revoked receives the ordinary concealed denial.
+
+For ID- or team-based create, a replay returns the original 201 body. Identifier-based create keeps an empty 202 on hit, duplicate, and unresolved lookup. Delete keeps an empty 204. The owner commits the terminal outcome, any grant or revoke, and its product audit in one SQLite transaction. A denied or failed mutation leaves no terminal receipt. The relocation manifest copies receipt rows with project data while preserving the originating generation. A destination checks its own current generation before allowing a replay.
+
+From the repository root, generate the pinned Nextgen baseline, build the owner, and run the loopback test.
+
+```sh
+npm run build
+npm run baseline
+MAPI_ADMIN_OWNER_ENABLED=1 npm run build:phase1-owner
+node scripts/test-admin-grant-receipts.mjs
+just -f src/experiments/keto-sqlite-do/.justfile reactor
+MAPI_ADMIN_OWNER_ENABLED=1 MAPI_KETO_OWNER_SPLIT_EXPERIMENT=1 npm run build:phase1-owner
+node scripts/test-admin-grant-receipts.mjs --split
+npm run test:relocation-nextgen
+```
+
+The fixture uses disposable local workerd SQLite state and synthetic users in two projects. It seeds initial administrator roles and exercises the product ingress, authenticated Nextgen Admin handlers, and owner transaction. It discards committed create and delete replies, retries the same keys, tests actor and project scope, and checks the audit counts. It injects an audit failure and a receipt insert failure after an identifier resolves, verifies both roll back, then retries successfully. It also resolves an earlier empty 202 after the missing user is created and verifies the replay leaves the new user ungranted. It restarts the owner over persisted state and checks both original replies. In split mode it holds a Keto-allowed operation, revokes the actor through product Admin, and verifies the resumed operation creates zero assignments, zero success audits, and zero receipts. The relocation fixture independently checks row reconciliation for the receipt table.
+
+The local run used MaPi base `5fb9bcd`, Nextgen `b0b74cd4a198428ea9b82910c217259ffc62b65c`, Keto `e4393662cd2e744deeb79de77669e07b6ccf51f3`, Node 26.14.0, Go 1.26.9, and Wrangler 4.165.0. The fixture selects `scripts/admin-grant-receipts-test.wrangler.jsonc` and, for the split run, adds the service binding to `scripts/admin-grant-receipts-evaluator-test.wrangler.jsonc`. It selects no named or hosted environment. The relocation fixture selects `scripts/relocation-nextgen-test.wrangler.jsonc`. Hosted lost-reply evidence, live destination replay, and post-backup recovery remain open. [Scoped receipt issue #206](https://github.com/aRustyDev/MaPi/issues/206) · [Hosted Admin issue #148](https://github.com/aRustyDev/MaPi/issues/148)
+
+The test built the native owner with SHA-256 `7cbd59983a7b69611ac0fd4a8bf9ec4b4668984cab808ff27db60662a4c64dbe` and split owner with SHA-256 `3993757b7ce58c3526e231ce188ef997abfdd3628b539c3607dc6552286a7f21`. The evaluator reactor SHA-256 was `236e1f8bd6451d4e0bfe242e31a7b64be6f7ae97bbdd495bf53ec28565f578e4` and its embedded Admin OPL SHA-256 was `3637bdb60879e1a284087a7708399f580b6ca4b84dc9b445ef3158e35d69ca0d`. The migration creates `mapi_grant_receipts` inside the first successful keyed transaction. The relocation run matched the source and destination receipt row digest and found zero foreign-key violations.

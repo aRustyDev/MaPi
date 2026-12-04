@@ -1,0 +1,8 @@
+{
+  "name": "mapi-admin-grant-receipts-test-evaluator",
+  "main": "../src/workers/keto-admin/held-evaluator.local.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "MAPI_SYNTHETIC_HELD_TEST": "1" }
+}

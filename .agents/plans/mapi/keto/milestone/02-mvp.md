@@ -12,6 +12,8 @@ The local MaPi harnesses cover ownership reconciliation and scoped user reads. H
 
 SQLite Durable Objects are selected for private staging. The indexed candidate is deployed and passed the nested check, grant, revoke, and first fresh deny sequence against the pre-upgrade graph. [Private staging evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-private-staging.md#in-place-indexed-upgrade)
 
+The real Admin create and delete routes commit scoped receipts with the product grant and audit in local workerd. The native and split owner tests cover lost replies, current-authority replay, rollback, and restart. The local split test covers the held-write race. The hosted composed candidate still needs these checks. [Product grant receipts](../../../../../docs/src/reports/keto-owner-snapshot-local.md#product-grant-receipts)
+
 The private Admin fixture exercised synthetic grant create/delete, scoped list and revision behavior, receipt replay, and the held-write race against an acknowledged revoke. Both receipts and the race proof survived redeployment. [Hosted synthetic Admin results](../../../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
 
 The 30-minute hosted component soak recorded 372 first post-revoke denials with zero stale allows. The candidate missed the planned check rate and latency targets. Product Admin load and memory qualification remain open. [Soak measurements](../../../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification) · [Latency follow-up #291](https://github.com/aRustyDev/MaPi/issues/291)
