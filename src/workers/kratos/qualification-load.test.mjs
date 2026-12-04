@@ -10,7 +10,7 @@ const pin = () => ({
   account: 'a'.repeat(32),
   configuration: 'a'.repeat(64),
   revision: 'a'.repeat(40), browserAsset: 'd'.repeat(64), kratos: '9d7085948039ffb8960160d4979f71527b5cf4d5',
-  projects: ['b', 'c'].map(letter => ({ binding: letter.repeat(64), database: letter.repeat(64), schema: 'a'.repeat(64), migrationHead: '20260114175904000000', migrations: 338 })),
+  projects: ['b', 'c'].map(letter => ({ binding: letter.repeat(64), database: letter.repeat(64), hyperdrive: letter.repeat(64), schema: 'a'.repeat(64), migrationHead: '20260114175904000000', migrations: 338 })),
   workers: ['engine', 'ingress', 'verifier', 'operator'].map((role, index) => ({
     role, name: `pilot-${role}`, version: uuid(index), deployment: uuid(index + 4), traffic: 100, uploadBytes: 123456, startupMs: 376,
   })),
@@ -37,6 +37,11 @@ function fixture() {
       assert.ok(startedAt < sustainedFinishedAt && sustainedFinishedAt <= finishedAt);
       return { window, versions: deployment.workers.map(worker => worker.version), requestSamples: 45,
         cpuLimit: 0, memoryLimit: 0, overload: 0, pendingVerificationPeak: 2, databaseFailures: 0, memoryPeakBytes: 12_000, cpuP95Ms: 32,
+        hyperdrive: { startedAt, finishedAt, lanes: deployment.projects.map(project => ({
+          configuration: project.hyperdrive, queries: 34, errors: 0, cacheHits: 0, successfulQuerySamples: 34,
+          averageQueryMs: 3.2, averageOriginConnectMs: 9, poolLocations: 1, openConnections: 2,
+          maxPoolSize: 5, waitingClients: 0,
+        })) },
         timingSamples: { ingress: 10, wasm: 20, verifier: 30, pool: 40, sql: 50, sessionFence: 60 },
         timings: { ingress: 10, wasm: 20, verifier: 30, pool: 40, sql: 50, sessionFence: 60 } };
     },
@@ -81,6 +86,45 @@ test('keeps partial scheduled evidence when measurements are missing and runs cl
   assert.equal(result.outagePassed, true);
   assert.equal(result.qualified, false);
   assert.equal(result.cleanup, true);
+});
+
+test('rejects missing measurements for either Hyperdrive lane', async () => {
+  const target = fixture();
+  const measured = target.metrics.bind(target);
+  target.metrics = async input => {
+    const result = await measured(input);
+    delete result.hyperdrive.lanes[1];
+    return result;
+  };
+  const result = await runShort(target);
+  assert.equal(result.failedPhase, 'diagnostics');
+  assert.equal(result.cleanup, true);
+});
+
+test('rejects analytics measured for a different lane order', async () => {
+  const target = fixture();
+  const measured = target.metrics.bind(target);
+  target.metrics = async input => {
+    const result = await measured(input);
+    result.hyperdrive.lanes.reverse();
+    return result;
+  };
+  const result = await runShort(target);
+  assert.equal(result.failedPhase, 'diagnostics');
+  assert.equal(result.cleanup, true);
+});
+
+test('records an observed Hyperdrive cache hit as a failed gate', async () => {
+  const target = fixture();
+  const measured = target.metrics.bind(target);
+  target.metrics = async input => {
+    const result = await measured(input);
+    result.hyperdrive.lanes[0].cacheHits = 1;
+    return result;
+  };
+  const result = await runShort(target);
+  assert.equal(result.gates.cache, false);
+  assert.equal(result.diagnostics.hyperdrive[0].cacheHits, 1);
 });
 
 test('cleans up a synthetic project when the Argon2 stock control differs', async () => {
