@@ -8,8 +8,10 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const phase = process.argv[2];
-const run = process.argv[3] || (phase === "initial" ? randomUUID() : "");
-if (!["initial", "redeploy"].includes(phase) || !/^[a-f0-9-]{36}$/.test(run)) throw new Error("Usage: node staging-smoke.mjs initial [run-uuid] | redeploy run-uuid");
+const run = process.argv[3] || (phase === "redeploy" ? "" : randomUUID());
+if (!["initial", "redeploy", "receipts"].includes(phase) || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(run)) {
+  throw new Error("Usage: node staging-smoke.mjs initial [run-uuid] | redeploy run-uuid | receipts [run-uuid]");
+}
 async function port() {
   const server = createServer().listen(0, "127.0.0.1");
   await once(server, "listening");
