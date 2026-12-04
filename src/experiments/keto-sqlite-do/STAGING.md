@@ -31,8 +31,8 @@ The default runs for 30 seconds at two scheduled checks per second with 100
 rows in each of four separate synthetic Durable Objects. A run seeds its own
 four objects; the run UUID and those objects persist after the run. The upper
 bounds are 30 minutes, 15 checks per second and 25,000 rows per object.
-Mutations are sequential and never retried after ambiguous failures. Periodic checks
-retry at most twice on transport errors or 503; the first post-revoke check
+Mutations are sequential and never retried after ambiguous failures. Other checks
+retry at most twice on transport errors or 503; every first post-revoke check
 never retries. Metrics report retries and skipped checks. The first check after each acknowledged revoke must deny.
 Each synthetic graph has a stable control subject, and a separate object's
 revocation is checked against the hot object's still-allowed membership.

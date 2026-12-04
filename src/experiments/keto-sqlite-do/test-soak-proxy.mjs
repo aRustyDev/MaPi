@@ -6,6 +6,7 @@ assert.equal(fixtureGraph(null), "staging-smoke");
 assert.equal(fixtureGraph(`${"a".repeat(32)}-t0p1`), `soak-${"a".repeat(32)}-t0p1`);
 for (const value of ["", "staging-smoke", `${"a".repeat(32)}-t2p0`, `${"a".repeat(32)}-t0p0/extra`]) assert.equal(fixtureGraph(value), null);
 assert.equal(maxAttempts("POST", "freshDeny"), 1);
+assert.equal(maxAttempts("POST", "isolationDeny"), 1);
 assert.equal(maxAttempts("POST", "hotCheck"), 3);
 assert.equal(maxAttempts("PATCH", "revoke"), 1);
 let calls = 0;
