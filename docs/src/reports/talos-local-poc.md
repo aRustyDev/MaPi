@@ -50,4 +50,14 @@ On December 3, 2026, the full local recipe passed for the candidate based on MaP
 
 An identical normalized replay returned the original ID and Location without a secret; changed input and another principal conflicted. The same request ID in another project created a separate key. Legacy rows without receipts failed closed, and legacy ingress could not replay a receipt owned by the private RPC. Concurrent retries produced one secret. The receipt survived key expiry and workerd restart. An injected failure immediately before receipt insertion rolled back the key insert, and a retry succeeded.
 
-This is local evidence for the private RPC, not production administrator authentication or hosted durability. The existing staging bearer token identifies a project only. A production caller must authenticate and authorize a principal before invoking the RPC. Redacted rotation recovery and actual post-commit transport loss remain open under #195.
+This is local evidence for the private RPC, not production administrator authentication or hosted durability. The existing staging bearer token identifies a project only. A production caller must authenticate and authorize a principal before invoking the RPC. The subsequent rotation receipt increment is described below.
+
+## Private rotation receipt and response loss
+
+On December 3, 2026, the full local recipe passed for the candidate based on MaPi `647004e` and pinned Talos `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`, on macOS arm64 with Go 1.26.9, Node 26.14.0 and local workerd using `src/experiments/talos-poc/wrangler.jsonc` (no named environment). The native oracle remained unmodified. The local adapter authenticated synthetic project-bound principals before calling the private Durable Object RPC.
+
+Two concurrent rotations produced one success and one terminal conflict, with one secret; the old key denied and the successor verified. The receipt lookup returned only predecessor and successor IDs to the authorized principal. A second principal, a different project, and the shared project token could not read it. An injected receipt-write failure rolled back both rotation and receipt, leaving the old key valid.
+
+For response loss, a loopback proxy read the complete successful Worker response and then destroyed the downstream socket before sending any response bytes. The client observed a transport failure, and the same authorized principal recovered the successor ID from the redacted receipt. A repeat rotation was terminal, the predecessor denied, and the successor could be revoked; the repeated revoke returned 409 and retained detail showed revoked. The receipt survived a workerd restart. The lost successor secret was not recovered.
+
+This demonstrates a committed response lost between the loopback proxy and client, not every network failure or hosted durability scenario. Production authentication, private ingress wiring and external recovery remain unimplemented; #195 is not closed by this evidence alone.

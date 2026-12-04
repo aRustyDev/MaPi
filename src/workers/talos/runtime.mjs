@@ -12,13 +12,14 @@ const rejected = Symbol('transaction failed');
 export class TalosProject extends DurableObject {
   reactor;
   memory;
-  enclosingIssue = false;
+  enclosingMutation = false;
 
   initialize() {
     if (this.reactor) return;
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_talos_schema (version INTEGER PRIMARY KEY)');
       if (this.env.TALOS_LAST_USED === '1') prepareLastUsed(this.ctx.storage.sql);
+      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_rotation_receipts (project TEXT NOT NULL, predecessor TEXT NOT NULL, owner TEXT NOT NULL, successor TEXT NOT NULL, PRIMARY KEY (project, predecessor))');
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_issue_receipts (project TEXT NOT NULL, request_id TEXT NOT NULL, owner TEXT NOT NULL, digest_version INTEGER NOT NULL, digest TEXT NOT NULL, key_id TEXT NOT NULL, PRIMARY KEY (project, request_id))');
       if (this.ctx.storage.sql.exec('SELECT version FROM mapi_talos_schema WHERE version = 1').toArray().length) return;
       for (const statement of schema) this.ctx.storage.sql.exec(statement);
@@ -43,7 +44,7 @@ export class TalosProject extends DurableObject {
         },
         result: (ptr, len) => { new Uint8Array(memory(), ptr, len).set(output); output.fill(0); output = undefined; },
         transaction: () => {
-          if (this.enclosingIssue) return this.reactor.mapi_transaction_body() === 0 ? 0 : 1;
+          if (this.enclosingMutation) return this.reactor.mapi_transaction_body() === 0 ? 0 : 1;
           try { this.ctx.storage.transactionSync(() => { if (this.reactor.mapi_transaction_body() !== 0) throw rejected; }); return 0; }
           catch (error) { return error === rejected ? 1 : 2; }
         },
@@ -108,6 +109,46 @@ export class TalosProject extends DurableObject {
     this.initialize();
     flushLastUsed(this.ctx.storage, this.ctx.id.name);
   }
+  // Both methods are binding RPCs for a caller that has authenticated and
+  // authorized the principal for the selected project object.
+  handleAuthorizedRotation(request, principal) {
+    const match = typeof request.url === 'string' && /^\/v2alpha1\/admin\/issuedApiKeys\/([a-f0-9-]+):rotate$/.exec(request.url);
+    if (typeof principal !== 'string' || !principal || principal.length > 512 ||
+        typeof request.project !== 'string' || !request.project || request.method !== 'POST' || !match) {
+      return { status: 403, body: btoa('{"error":"unauthorized"}') };
+    }
+    this.initialize();
+    const sql = this.ctx.storage.sql;
+    let response;
+    try {
+      this.ctx.storage.transactionSync(() => {
+        const prior = sql.exec('SELECT 1 FROM mapi_rotation_receipts WHERE project = ? AND predecessor = ?', request.project, match[1]).toArray();
+        if (prior.length) { response = { status: 409, body: btoa('{"error":"rotation already completed"}') }; return; }
+        this.enclosingMutation = true;
+        try { response = this.call('talos_request', request); }
+        finally { this.enclosingMutation = false; }
+        if (response.status !== 201) throw rejected;
+        const body = JSON.parse(atob(response.body));
+        const successor = body.issued_api_key?.key_id;
+        if (!body.secret || !successor || successor === match[1] || body.old_issued_api_key?.key_id !== match[1]) throw rejected;
+        this.beforeReceipt();
+        sql.exec('INSERT INTO mapi_rotation_receipts (project, predecessor, owner, successor) VALUES (?, ?, ?, ?)', request.project, match[1], principal, successor);
+      });
+    } catch (error) {
+      if (error !== rejected) throw error;
+      if (!response || response.status === 201) return { status: 500, body: btoa('{"error":"rotation failed"}') };
+    }
+    return response;
+  }
+
+  getAuthorizedRotationReceipt(project, principal, predecessor) {
+    if (typeof project !== 'string' || !project || typeof principal !== 'string' || !principal || principal.length > 512 ||
+        typeof predecessor !== 'string' || !/^[a-f0-9-]+$/.test(predecessor)) return null;
+    this.initialize();
+    const row = this.ctx.storage.sql.exec('SELECT predecessor, successor FROM mapi_rotation_receipts WHERE project = ? AND owner = ? AND predecessor = ?', project, principal, predecessor).toArray()[0];
+    return row ? { predecessor: row.predecessor, successor: row.successor } : null;
+  }
+
   // Private RPC contract: the caller MUST authenticate and authorize this principal
   // for this project before invoking this method. Never derive it from HTTP input.
   handleAuthorizedIssue(request, principal) {
@@ -133,9 +174,9 @@ export class TalosProject extends DurableObject {
         if ((receipt && (receipt.owner !== principal || receipt.digest_version !== 1 || receipt.digest !== canonical.digest || !prior || prior.key_id !== receipt.key_id)) || (!receipt && prior)) {
           response = conflict; return;
         }
-        this.enclosingIssue = true;
+        this.enclosingMutation = true;
         try { response = this.call('talos_request', request); }
-        finally { this.enclosingIssue = false; }
+        finally { this.enclosingMutation = false; }
         if (response.status !== 201) throw rejected;
         const body = JSON.parse(atob(response.body));
         const key = body.issued_api_key?.key_id;

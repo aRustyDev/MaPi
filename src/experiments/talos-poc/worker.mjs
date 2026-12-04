@@ -79,6 +79,12 @@ export default {
         return new Response(null, { status: 204 });
       }
     }
+    const receiptMatch = /^\/__test\/rotation-receipt\/([a-f0-9-]+)$/.exec(url.pathname);
+    if (env.TALOS_TEST === '1' && request.method === 'GET' && receiptMatch) {
+      if (!testPrincipal) return new Response('Not found', { status: 404 });
+      const receipt = await object.getAuthorizedRotationReceipt(project, testPrincipal, receiptMatch[1]);
+      return receipt ? Response.json(receipt) : new Response('Not found', { status: 404 });
+    }
     if (env.TALOS_TEST === '1' && request.method === 'GET' && /^\/__test\/key-status\/[a-f0-9-]+$/.test(url.pathname)) return Response.json({ status: await object.keyStatus(url.pathname.split('/').pop()) });
     if (env.TALOS_TEST === '1' && request.method === 'POST' && url.pathname === '/__test/fail-receipt') { await object.injectReceiptFailure(); return new Response(null, { status: 204 }); }
     if (env.TALOS_TEST === '1' && request.method === 'GET' && url.pathname === '/__test/key-count') return Response.json({ count: await object.countKeys() });
@@ -89,7 +95,8 @@ export default {
     if (!inventory && (request.method !== 'POST' || (!routes.has(url.pathname) && !/^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+:(rotate|revoke)$/.test(url.pathname)))) return new Response('Not found', { status: 404 });
     const bytes = new Uint8Array(await request.arrayBuffer());
     const input = { project: project, method: request.method, url: inventory ? url.pathname + url.search : url.pathname, body: bytes.toBase64() };
-    const result = testPrincipal && input.method === 'POST' && input.url === '/v2alpha1/admin/issuedApiKeys' ? await object.handleAuthorizedIssue(input, testPrincipal) : await object.handle(input);
+    const result = testPrincipal && input.method === 'POST' && input.url === '/v2alpha1/admin/issuedApiKeys' ? await object.handleAuthorizedIssue(input, testPrincipal) :
+      testPrincipal && input.method === 'POST' && /:rotate$/.test(input.url) ? await object.handleAuthorizedRotation(input, testPrincipal) : await object.handle(input);
     return new Response(result.status === 204 ? null : Uint8Array.fromBase64(result.body), { status: result.status, headers: result.headers ?? {} });
   },
 };

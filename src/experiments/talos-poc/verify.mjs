@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -269,6 +270,63 @@ try {
   const oldPayload = { ...ownedPayload, request_id: randomUUID() };
   assert.equal((await post(workerBase, issued, oldPayload, tokenA)).status, 201);
   assert.equal((await owned(oldPayload, tokenA, 'synthetic-admin-one')).status, 409);
+  // Race two authorized rotations; only the winner may emit a secret.
+  const rotateSource = await owned({ ...ownedPayload, request_id: randomUUID() }, tokenA, 'synthetic-admin-one');
+  const predecessor = rotateSource.body.issued_api_key.key_id;
+  const rotations = await Promise.all([post(workerBase, `${issued}/${predecessor}:rotate`, {}, adminA1), post(workerBase, `${issued}/${predecessor}:rotate`, {}, adminA1)]);
+  assert.equal(rotations.filter(r => r.status === 201).length, 1);
+  assert.equal(rotations.filter(r => r.status === 409).length, 1);
+  assert.equal(rotations.filter(r => r.body.secret).length, 1);
+  const winner = rotations.find(r => r.status === 201);
+  assert.equal((await post(workerBase, verify, { credential: rotateSource.body.secret }, tokenA)).body.is_valid, false);
+  assert.equal((await post(workerBase, verify, { credential: winner.body.secret }, tokenA)).body.is_valid, true);
+  async function receipt(id, token) { const r = await fetch(`${workerBase}/__test/rotation-receipt/${id}`, { headers: { authorization: `Bearer ${token}` } }); return { status: r.status, body: r.status === 200 ? await r.json() : null }; }
+  const rotationReceipt = await receipt(predecessor, adminA1);
+  assert.deepEqual(rotationReceipt, { status: 200, body: { predecessor, successor: winner.body.issued_api_key.key_id } });
+  assert.equal((await receipt(predecessor, adminA2)).status, 404);
+  assert.equal((await receipt(predecessor, adminB2)).status, 404);
+  assert.equal((await receipt(predecessor, tokenA)).status, 404);
+  assert.notEqual((await post(workerBase, `${issued}/${predecessor}:rotate`, {}, adminA1)).status, 201);
+
+  // Inject a receipt write failure after rotation and prove both writes rolled back.
+  const rollbackSource = await owned({ ...ownedPayload, request_id: randomUUID() }, tokenA, 'synthetic-admin-one');
+  const rollbackId = rollbackSource.body.issued_api_key.key_id;
+  const beforeRotationFailure = await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenA}` } })).json();
+  assert.equal((await post(workerBase, '/__test/fail-receipt', {}, tokenA)).status, 204);
+  const rotationFailure = await fetch(workerBase + `${issued}/${rollbackId}:rotate`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminA1}` }, body: '{}' });
+  assert.equal(rotationFailure.status, 500);
+  assert.deepEqual(await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenA}` } })).json(), beforeRotationFailure);
+  assert.equal((await receipt(rollbackId, adminA1)).status, 404);
+  assert.equal((await post(workerBase, verify, { credential: rollbackSource.body.secret }, tokenA)).body.is_valid, true);
+  assert.equal((await post(workerBase, `${issued}/${rollbackId}:rotate`, {}, adminA1)).status, 201);
+
+  // The proxy consumes the committed upstream success then closes the downstream
+  // socket without delivering any response bytes to the client.
+  const lostSource = await owned({ ...ownedPayload, request_id: randomUUID() }, tokenA, 'synthetic-admin-one');
+  const lostId = lostSource.body.issued_api_key.key_id;
+  let upstreamStatus;
+  const proxy = createHttpServer(async (req, res) => {
+    try {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      const upstream = await fetch(workerBase + req.url, { method: req.method, headers: { 'content-type': 'application/json', authorization: `Bearer ${adminA1}` }, body: Buffer.concat(chunks) });
+      upstreamStatus = upstream.status; await upstream.arrayBuffer();
+      res.socket.destroy();
+    } catch (error) { res.socket?.destroy(error); }
+  });
+  await new Promise((resolve, reject) => proxy.listen(0, '127.0.0.1', resolve).once('error', reject));
+  try {
+    await assert.rejects(fetch(`http://127.0.0.1:${proxy.address().port}${issued}/${lostId}:rotate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
+    assert.equal(upstreamStatus, 201);
+  } finally { await new Promise(resolve => proxy.close(resolve)); }
+  const lostReceipt = await receipt(lostId, adminA1);
+  assert.equal(lostReceipt.status, 200); assert.equal(lostReceipt.body.predecessor, lostId); assert.ok(lostReceipt.body.successor); assert.deepEqual(Object.keys(lostReceipt.body).sort(), ['predecessor', 'successor']);
+  assert.equal((await receipt(lostId, adminA2)).status, 404); assert.equal((await receipt(lostId, adminB2)).status, 404);
+  assert.notEqual((await post(workerBase, `${issued}/${lostId}:rotate`, {}, adminA1)).status, 201);
+  assert.equal((await post(workerBase, verify, { credential: lostSource.body.secret }, tokenA)).body.is_valid, false);
+  const successorId = lostReceipt.body.successor;
+  assert.equal((await post(workerBase, `${issued}/${successorId}:revoke`, {}, tokenA)).status, 204);
+  assert.equal((await post(workerBase, `${issued}/${successorId}:revoke`, {}, tokenA)).status, 409);
+  const retained = await get(workerBase, `${issued}/${successorId}`, tokenA); assert.equal(retained.status, 200); assert.equal(retained.body.status, 'KEY_STATUS_REVOKED');
   const other = await post(workerBase, issued, { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId }, tokenB); assert.equal(other.status, 201);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
@@ -301,6 +359,7 @@ try {
   })).status, 204);
 
   await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
+  assert.deepEqual(await receipt(lostId, adminA1), lostReceipt);
   const afterRestart = await owned(ownedPayload, tokenA, 'synthetic-admin-one');
   assert.equal(afterRestart.status, 201); assert.equal(afterRestart.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!afterRestart.body.secret);
   assert.equal((await owned(ownedPayload, tokenA, 'synthetic-admin-two')).status, 409);
