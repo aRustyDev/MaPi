@@ -21,6 +21,7 @@ test('copies exact reviewed engine artifacts and emits isolated route-free bindi
     assert.equal(engine.name,'mapi-kratos-fault-'+x.pin.run);assert.equal(engine.hyperdrive[0].id,x.pin.hyperdrive);
     assert.deepEqual({...engine,name:x.config.name,hyperdrive:x.config.hyperdrive},x.config);
     assert.equal(local.services[0].service,engine.name);assert.equal(local.services[0].remote,true);assert.equal(local.workers_dev,false);assert.equal(local.preview_urls,false);assert.equal(local.main,'./fault-engine-local.mjs');assert.equal(local.routes,undefined);
+    assert.deepEqual(local.dev,{ip:'127.0.0.1',port:18882});
     for(const file of files)assert.equal(hash(await readFile(join(x.output,file))),x.pin.artifacts[file]);
     await assert.rejects(prepareFaultEngine(x));
   }finally{await rm(x.dir,{recursive:true,force:true});}

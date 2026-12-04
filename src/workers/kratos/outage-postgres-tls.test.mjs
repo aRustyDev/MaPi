@@ -21,6 +21,6 @@ try {
   const ca=await readFile(join(root,'tls/server.crt'),'utf8');
   const client=servername=>{const value=new pg.Client({host:'127.0.0.1',port,user:'kratos_migration',database:'kratos_outage',password,ssl:{ca,servername,rejectUnauthorized:true},connectionTimeoutMillis:3000});value.on('error',()=>{});return value;};
   let verified=false;for(let i=0;i<40;i++){const good=client(hostname);try{await good.connect();verified=(await good.query('SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()')).rows[0].ssl===true;if(verified)break;}catch{}finally{await good.end().catch(()=>{});}await new Promise(r=>setTimeout(r,150));}assert.equal(verified,true);
-  const bad=client('foreign.outage.invalid');try{await assert.rejects(bad.connect());}finally{await bad.end().catch(()=>{});}
+  const bad=client('foreign.outage.invalid');try{await assert.rejects(bad.connect(),error=>error.code==='ERR_TLS_CERT_ALTNAME_INVALID');}finally{await bad.end().catch(()=>{});}
   console.log('PASS disposable PostgreSQL TLS and hostname verification');
 } finally {if(created)docker('down','--volumes','--remove-orphans');await rm(root,{recursive:true,force:true});}

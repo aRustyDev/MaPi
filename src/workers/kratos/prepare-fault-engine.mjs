@@ -36,7 +36,7 @@ export async function prepareFaultEngine({source,output,pin}) {
      config.services[0].binding!=='KRATOS_VERIFIER' || config.services[0].service!==pin.verifier)throw failed();
   const engineName='mapi-kratos-fault-'+pin.run;
   const engine={...config,name:engineName,hyperdrive:[{binding:'KRATOS_POSTGRES',id:pin.hyperdrive}]};
-  const local={name:'mapi-kratos-fault-local-'+pin.run,main:'./fault-engine-local.mjs',compatibility_date:'2026-11-25',workers_dev:false,preview_urls:false,vars:{PROJECT:'proj_fault_'+pin.run,ORIGIN:'https://localhost:18478'},services:[{binding:'ENGINE',service:engineName,remote:true}],durable_objects:{bindings:[{name:'BROWSER',class_name:'OutageBrowser'},{name:'SESSIONS',class_name:'SessionStore'}]},migrations:[{tag:'v1',new_sqlite_classes:['OutageBrowser','SessionStore']}]};
+  const local={name:'mapi-kratos-fault-local-'+pin.run,main:'./fault-engine-local.mjs',compatibility_date:'2026-11-25',workers_dev:false,preview_urls:false,dev:{ip:'127.0.0.1',port:18882},vars:{PROJECT:'proj_fault_'+pin.run,ORIGIN:'https://localhost:18478'},services:[{binding:'ENGINE',service:engineName,remote:true}],durable_objects:{bindings:[{name:'BROWSER',class_name:'OutageBrowser'},{name:'SESSIONS',class_name:'SessionStore'}]},migrations:[{tag:'v1',new_sqlite_classes:['OutageBrowser','SessionStore']}]};
   const root=fileURLToPath(new URL('.',import.meta.url));
   for(const file of localFiles)data[file]=await readFile(join(root,file));
   // telemetry.mjs is already reviewed as an engine artifact; it is also used
