@@ -175,3 +175,24 @@ against pinned Talos commit `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`
 and the generated Wasm entry against the tracked overlay before the run. Those
 checks do not authenticate the entire generated tree or prebuilt native tools.
 The corrected local loopback matrix passed; the same limitations above apply.
+
+The shared-service experiment was sampled separately on macOS arm64 with Go
+1.26.9, Node 26.14.0 and Wrangler 4.165.0 at experiment revision `0963b78`.
+Two sequential local trials each interleaved 250 requests per path per project
+with the same warm keys and request shape, after 20 warmups per path and project.
+Both paths used the same unoptimized Wasm with the diagnostic heap export,
+SHA-256 `cf36fb41cf8d098506b39e44f2c961bb74c1187e241016dd134543ff9b096d44`.
+The measurements include localhost HTTP and Durable Object RPC.
+
+| Trial and project | Gateway p50 / p95 | Direct p50 / p95 |
+| --- | ---: | ---: |
+| 1 A | 2.919 / 4.028 ms | 2.734 / 4.133 ms |
+| 1 B | 2.896 / 4.178 ms | 2.713 / 3.920 ms |
+| 2 A | 2.609 / 3.910 ms | 2.488 / 4.028 ms |
+| 2 B | 2.655 / 4.143 ms | 2.466 / 3.819 ms |
+
+The two trials took 2,951 ms and 2,773 ms. The direct call saved 0.12–0.19 ms at
+the median, with mixed p95 results. This comparison provides no allocation
+counts or hosted evidence. The earlier 1,923-to-1,469 ms comparison included
+lifecycle and diagnostic work with a distinct prototype, so it cannot establish
+the shared-service path's request latency. The direct path remains experimental.
