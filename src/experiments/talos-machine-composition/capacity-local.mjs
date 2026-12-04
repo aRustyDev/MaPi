@@ -18,12 +18,13 @@ import { capacityEvidence } from './capacity-evidence.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load', '--noop'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop]');
+    options.some(option => !['--reactors', '--held-load', '--noop', '--idle-sample'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop] [--idle-sample]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
 const noop = options.includes('--noop');
+const idleSample = options.includes('--idle-sample');
 if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
 const projectKeys = [7_000, 3_000];
 const rate = 100;
@@ -283,10 +284,17 @@ try {
     if (observation.status !== 'fulfilled') return { stableStateAndExpectedStarts: false, observationUnavailable: true };
     return capacityEvidence(before[index], observation.value, noop ? 0 : successful[index]);
   });
+  let idle;
+  if (idleSample) {
+    const idleStartedAt = new Date().toISOString();
+    await sleep(15_000, undefined, { signal: shutdown.signal });
+    idle = { idleStartedAt, idleEndedAt: new Date().toISOString() };
+  }
   const report = { qualified: false, environment: 'loopback-workerd', ...(noop ? { measurementScope: 'loopback-noop-control' } : {}), source,
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
+    ...(idleSample ? { idle } : {}),
     ...(mode ? { reactorLoad, reactorObservations: reactors } : {}) };
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify(report));

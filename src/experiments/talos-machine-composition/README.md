@@ -73,3 +73,8 @@ it is not an authorization or hosted performance measurement. The owner and
 registry snapshots must match exactly, including zero owner handler starts.
 The control cannot be combined with `--held-load`, whose probe requires real
 scheduled owner traffic.
+
+Add `--idle-sample` to keep the local runtime alive for 15 seconds after the
+final owner and registry snapshots. The report records the idle start and end
+timestamps for an external local process RSS sample. Interruptions cancel the
+wait and proceed to the normal disposable-state cleanup.
