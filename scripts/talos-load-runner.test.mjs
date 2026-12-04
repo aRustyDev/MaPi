@@ -213,3 +213,53 @@ test('monotonic scheduler distinguishes a stall from a concurrency cap', async (
   assert.equal(capacity.attempted, capacity.completed + capacity.errors);
   assert.equal(saturated.calls.at(-1), 'cleanup');
 });
+
+test('final observation failures do not suppress the authenticated deployment postflight', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'talos-postflight-'));
+  const base = { registry: { bootId: id, changes: 0, schemaDigest: 'a'.repeat(64) }, owners: [0, 1].map(() => ({ bootId: id, changes: 0, schemaDigest: 'b'.repeat(64), handlerStarts: 0, auditEvents: 0 })) };
+  const fakeClock = () => {
+    let now = 0;
+    return { now: () => now, sleep: async ms => { now += ms; } };
+  };
+  try {
+    for (const [name, expectedReason, finalObservation] of [
+      ['unavailable', 'observation-unavailable', () => { throw Error('private-observation-canary'); }],
+      ['invalid', 'observation-invalid', () => ({ owners: 'private-observation-canary' })],
+      ['mismatch', 'owner-handler-count-mismatch', () => { const x = structuredClone(base); x.owners[0].handlerStarts = 6; x.owners[1].handlerStarts = 3; return x; }],
+    ]) for (const badPostflight of [false, true]) {
+      const f = fixture(), path = join(directory, `${name}-${badPostflight}.json`);
+      f.observationMode = 'aggregate-read-only';
+      let observations = 0;
+      f.observe = async () => { f.calls.push('observe'); return observations++ ? finalObservation() : structuredClone(base); };
+      f.verify = async () => ({ expected: 'allow', decision: 'allow', status: 200, body: { ready: true } });
+      f.postflight = async signal => {
+        f.calls.push('postflight');
+        assert.ok(signal instanceof AbortSignal);
+        const schedule = JSON.parse(await readFile(path, 'utf8'));
+        assert.equal(schedule.qualified, false);
+        assert.equal(schedule.scheduled, 10);
+        if (badPostflight) throw Error('private-postflight-canary');
+        return structuredClone(deployment);
+      };
+      await assert.rejects(run(f, { ...opts, scheduleEvidencePath: path }, fakeClock()), error => {
+        const reasons = badPostflight ? `${expectedReason}, deployment-postflight-unverified` : expectedReason;
+        assert.equal(formatLoadFailure(error), `Load run failed [${reasons}]. Check the private fixture and diagnostics.`);
+        assert.doesNotMatch(formatLoadFailure(error), /private-/);
+        return true;
+      });
+      assert.deepEqual(f.calls.slice(-3), ['observe', 'postflight', 'cleanup']);
+      assert.equal((await stat(path)).mode & 0o777, 0o600);
+    }
+
+    const f = fixture(); f.observationMode = 'aggregate-read-only'; let observations = 0;
+    f.observe = async () => { if (observations++) throw Error('private observation'); return structuredClone(base); };
+    f.verify = async () => ({ expected: 'allow', decision: 'allow', status: 200, body: { ready: true } });
+    f.postflight = async () => { f.calls.push('postflight'); throw Error('private deployment'); };
+    f.cleanup = async () => { f.calls.push('cleanup'); throw Error('private cleanup'); };
+    await assert.rejects(run(f, opts, fakeClock()), error => {
+      assert.equal(formatLoadFailure(error), 'Load run failed [observation-unavailable, deployment-postflight-unverified, cleanup-unverified]. Check the private fixture and diagnostics.');
+      return true;
+    });
+    assert.deepEqual(f.calls.slice(-2), ['postflight', 'cleanup']);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
