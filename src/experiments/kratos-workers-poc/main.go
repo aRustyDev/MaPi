@@ -22,7 +22,9 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/ory/jsonschema/v3"
 	"github.com/ory/kratos/driver"
+	"github.com/ory/kratos/identity"
 	"github.com/ory/kratos/internal/mapi/cloudflarewasm"
+	"github.com/ory/kratos/session"
 	"github.com/ory/kratos/x"
 	"github.com/ory/kratos/x/nosurfx"
 	"github.com/ory/pop/v6"
@@ -40,6 +42,8 @@ type exchange struct {
 	Headers http.Header `json:"headers"`
 	Body string `json:"body"`
 	Admin bool `json:"admin"`
+	EmailFlows bool `json:"emailFlows"`
+	Fixture bool `json:"fixture"`
 }
 
 type reply struct {
@@ -115,8 +119,7 @@ func run(host js.Value) (reply, error) {
 		if uri != "mapi://identity-schema" { return nil, errors.New("unknown identity schema") }
 		return io.NopCloser(strings.NewReader(schema)), nil
 	}
-	registry, err := driver.New(ctx, io.Discard,
-		driver.WithConfigOptions(configx.WithValues(map[string]interface{}{
+	values := map[string]interface{}{
 			"dsn": dsn,
 			"serve.public.base_url": publicURL,
 			"serve.admin.base_url": publicURL,
@@ -136,7 +139,25 @@ func run(host js.Value) (reply, error) {
 			"identity.schemas": []map[string]string{{"id": "default", "url": "mapi://identity-schema"}},
 			"identity.default_schema_id": "default",
 			"log.level": "panic",
-		})),
+	}
+	if request.EmailFlows {
+		values["selfservice.methods.code.enabled"] = true
+		values["selfservice.methods.code.config.passwordless_enabled"] = false
+		values["selfservice.methods.code.config.mfa_enabled"] = false
+		values["selfservice.methods.profile.enabled"] = false
+		values["selfservice.flows.verification.enabled"] = true
+		values["selfservice.flows.verification.use"] = "code"
+		values["selfservice.flows.verification.notify_unknown_recipients"] = false
+		values["selfservice.flows.recovery.enabled"] = true
+		values["selfservice.flows.recovery.use"] = "code"
+		values["selfservice.flows.recovery.notify_unknown_recipients"] = false
+		revoke := []map[string]string{{"hook": "revoke_active_sessions"}}
+		values["selfservice.flows.recovery.after.hooks"] = revoke
+		values["selfservice.flows.settings.after.password.hooks"] = revoke
+		if request.Fixture { values["selfservice.methods.password.config.haveibeenpwned_enabled"] = false }
+	}
+	registry, err := driver.New(ctx, io.Discard,
+		driver.WithConfigOptions(configx.WithValues(values)),
 		driver.WithDBOptions(func(details *pop.ConnectionDetails) { details.Driver = databaseDriver; details.Pool = 1; details.IdlePool = 1 }),
 	)
 	if err != nil {
@@ -159,6 +180,11 @@ func run(host js.Value) (reply, error) {
 		registry.LogoutHandler().RegisterPublicRoutes(publicRouter)
 		registry.SessionHandler().RegisterPublicRoutes(publicRouter)
 		registry.SelfServiceErrorHandler().RegisterPublicRoutes(publicRouter)
+		if request.EmailFlows {
+			registry.RecoveryHandler().RegisterPublicRoutes(publicRouter)
+			registry.VerificationHandler().RegisterPublicRoutes(publicRouter)
+			registry.SettingsHandler().RegisterPublicRoutes(publicRouter)
+		}
 		chain := negroni.New()
 		chain.Use(x.HTTPLoaderContextMiddleware(registry))
 		chain.UseFunc(httprouterx.NoCacheNegroni)
@@ -173,5 +199,16 @@ func run(host js.Value) (reply, error) {
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
 	if err != nil { return reply{}, errors.New("read Kratos response") }
+	if req.URL.Path == session.RouteWhoami && response.StatusCode == http.StatusOK {
+		var observed struct { Methods session.AuthenticationMethods `json:"authentication_methods"` }
+		if json.Unmarshal(body, &observed) != nil { return reply{}, errors.New("read session authentication methods") }
+		var passwordAuthenticated bool
+		for _, method := range observed.Methods {
+			if method.Method == identity.CredentialsTypePassword { passwordAuthenticated = true; break }
+		}
+		if !passwordAuthenticated {
+			return reply{Status: http.StatusUnauthorized, Headers: http.Header{"Cache-Control": {"no-store"}}}, nil
+		}
+	}
 	return reply{Status: response.StatusCode, Headers: response.Header, Body: string(body)}, nil
 }

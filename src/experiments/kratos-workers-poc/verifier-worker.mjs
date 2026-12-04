@@ -31,7 +31,8 @@ export class VerifierContainer extends DurableObject {
 // Bind this entry point privately from the Kratos Worker.
 export default {
   fetch(request, env) {
-    if (request.method !== 'POST' || new URL(request.url).pathname !== '/compare') return new Response(null, { status: 404 });
+    const url = new URL(request.url);
+    if (request.method !== 'POST' || url.search || (url.pathname !== '/compare' && url.pathname !== '/generate')) return new Response(null, { status: 404 });
     return env.VERIFIER_CONTAINER.getByName('kratos-verifier').fetch(request);
   },
 };

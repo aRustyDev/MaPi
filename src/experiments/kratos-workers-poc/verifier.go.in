@@ -1,21 +1,38 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/ory/kratos/driver/config"
 	"github.com/ory/kratos/hash"
+	"github.com/ory/x/configx"
+	"github.com/ory/x/contextx"
+	"github.com/ory/x/logrusx"
 )
 
+type verifierConfig struct{ value *config.Config }
+
+func (c verifierConfig) Config() *config.Config { return c.value }
+
 func main() {
+	conf, err := config.New(context.Background(), logrusx.New("mapi-kratos-verifier", ""), io.Discard, &contextx.Default{}, configx.SkipValidation())
+	if err != nil { panic("verifier configuration unavailable") }
+	hasher := hash.NewHasherArgon2(verifierConfig{value: conf})
 	mux := http.NewServeMux()
 	slot := make(chan struct{}, 1)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	mux.HandleFunc("POST /compare", func(w http.ResponseWriter, r *http.Request) {
+	passwordOperation := func(w http.ResponseWriter, r *http.Request) {
 		var input struct { Password string `json:"password"`; Hash string `json:"hash"` }
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&input) != nil || input.Password == "" || input.Hash == "" {
+		generate := r.URL.Path == "/generate"
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.Password == "" ||
+			(generate && input.Hash != "") || (!generate && input.Hash == "") {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -25,12 +42,22 @@ func main() {
 		case <-r.Context().Done():
 			return
 		}
+		if generate {
+			encoded, err := hasher.Generate(r.Context(), []byte(input.Password))
+			if err != nil { w.WriteHeader(http.StatusServiceUnavailable); return }
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write(encoded)
+			return
+		}
 		if hash.Compare(r.Context(), []byte(input.Password), []byte(input.Hash)) != nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}
+	mux.HandleFunc("POST /compare", passwordOperation)
+	mux.HandleFunc("POST /generate", passwordOperation)
 	address := os.Getenv("VERIFIER_ADDRESS")
 	if address == "" { address = ":8080" }
 	server := &http.Server{Addr: address, Handler: mux, ReadHeaderTimeout: 5 * time.Second}

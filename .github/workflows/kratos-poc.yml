@@ -72,3 +72,6 @@ jobs:
           KRATOS_RECORD_CONTRACT: '1'
         working-directory: src/experiments/kratos-workers-poc
         run: just -f .justfile test-sqlite "$RUNNER_TEMP/kratos-worker-build"
+      - name: Local browser code flows on PostgreSQL
+        working-directory: src/experiments/kratos-workers-poc
+        run: just -f .justfile test-email-flows "$RUNNER_TEMP/kratos-worker-build"
