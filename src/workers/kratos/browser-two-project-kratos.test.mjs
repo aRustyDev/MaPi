@@ -23,6 +23,12 @@ assert.equal(createHash('sha256').update(asset).digest('hex'), '4cd4ca98f561ef8d
 const temporary = await mkdtemp(join(tmpdir(), 'mapi-component-'));
 let server, browser, runtime;
 const processes = [];
+async function stopKratos(process) {
+  if (process.exitCode !== null || process.signalCode !== null) return;
+  const exited = new Promise(resolve => process.once('exit', resolve));
+  process.kill('SIGTERM');
+  await exited;
+}
 try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(temporary, 'key.pem'), '-out', join(temporary, 'cert.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
   const store = new Map(), calls = [], operations = [];
@@ -69,7 +75,7 @@ try {
   const createdIdentity = await fetch(adminURL + '/identities', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ schema_id: 'default', traits: { email: 'member@example.invalid' }, credentials: { password: { config: { password } } } }) });
   assert.equal(createdIdentity.status, 201); const identity = await createdIdentity.json();
   const service = { async fetch(req) { const path = new URL(req.url).pathname; if (interrupt && path === '/self-service/login' && req.method === 'POST') { interrupt = false; interrupted++; throw Error('injected before dispatch'); } calls.push([name, path]); return fetch(req); } };
-  return { publicURL, adminURL, identity, service, password };
+  return { publicURL, adminURL, identity, service, password, process: kratos };
   }
   const A = await startKratos('a'), B = await startKratos('b');
   // The harness invokes the loopback fixture through Miniflare dispatchFetch.
@@ -314,6 +320,9 @@ try {
   assert.equal(await appCheck(), 401, 'application authentication after browser logout and reply replay');
   assert.equal((await selfList()).status, 401, 'revoked handle cannot list sessions');
   assert.equal(await checkB(), 200, 'other project remains active');
+  await stopKratos(B.process);
+  assert.equal(await checkB(), 503, 'an unavailable backend cannot authorize a known handle');
+  assert.equal(await pageB.evaluate(() => fetch('/sessions', { credentials: 'include' }).then(response => response.status)), 503);
   // A known-live route is invalidated in the registry while its private binding remains stale.
   const beforeStale = calls.length;
   const whoamiBeforeStale = await rpc('whoamiCalls', scopeB, null);
@@ -332,7 +341,7 @@ try {
 } finally {
   await browser?.close();
   await runtime?.dispose();
-  for (const process of processes) if (process.exitCode === null) { process.kill('SIGTERM'); await new Promise(resolve => process.once('exit', resolve)); }
+  await Promise.all(processes.map(stopKratos));
   if (server) await new Promise(resolve => server.close(resolve));
   await rm(temporary, { recursive: true, force: true });
 }
