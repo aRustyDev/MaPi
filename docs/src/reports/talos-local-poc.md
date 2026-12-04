@@ -30,10 +30,24 @@ For each target, the harness raced two rotations of a verified active key: exact
 
 On December 3, 2026, the existing local native and Worker harness passed an expiry check using a five-second issued key on each target. Each key verified before its returned expiry time, then the first verification after that time returned `VERIFICATION_ERROR_EXPIRED`. A direct read of each backing SQLite row showed its stored status had not changed, so that denial did not require an expiry status update by a sweeper. The Worker build's last-used tracker was disabled; the native oracle remained unmodified. The test waits until each server-reported expiry and adds 50 milliseconds for clock precision; it does not wait for maintenance.
 
-This is a local boundary check, not a proof of hosted timing or an exact nanosecond boundary. It does not implement or test the project- and generation-scoped last-used flush, stale wake-up fencing, expiry maintenance, or restart scenarios in #197; those remain deferred.
+The local fixture measures the first post-expiry check at millisecond precision.
+
+### Delayed last-used maintenance
+
+The Workers fixture enables `TALOS_LAST_USED=1` and holds the alarm. Successful verification queues an observation with the project, key ID, and row generation. The test injects a scheduling failure and verifies that a later check retries scheduling without changing the verification decision. It then revokes one queued key, removes another, and restarts workerd with the same data directory.
+
+Two invocations of the same alarm handler update the eligible active key’s `last_used_time` once. The revoked key retains its complete metadata and still denies verification. The missing key remains absent and the other project is unchanged. The test drives the alarm handler deterministically through a loopback fixture. Hosted schedule delivery and load overhead remain measurements for the integrated candidate. [Maintenance tracking](https://github.com/aRustyDev/MaPi/issues/197)
 
 ## Generated SDK and route contract
 
 On December 3, 2026, the local harness ran the pinned generated Go SDK against the native OSS server and the local inventory candidate. Both issued a key, fetched its detail, found it in an actor-filtered list, verified it, rotated it, and revoked the successor. The SDK asserted HTTP statuses and the key ID and actor in detail. This is local synthetic evidence for the selected routes, not a hosted adoption or full provenance gate.
 
 With redirects disabled, native Talos and the local Worker both returned 404 for an issue path with a trailing slash, PUT or DELETE on the issue path, and an unknown POST route. For a POST with a doubled slash, native Talos returned 307 with the canonical issue path in `Location`; the Worker returned 404 without a redirect. The Worker returned no redirect for every tested variant, and its key count was unchanged. This matrix does not establish the response envelope for all methods or routes; the private staging candidate and project-scoped authorization limitations remain as described above.
+
+## Private issuance ownership increment
+
+On December 3, 2026, the full local recipe passed for the candidate based on MaPi `cb02433` and pinned Talos `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`, on macOS arm64 with Go 1.26.9, Node 26.14.0 and local workerd using `src/experiments/talos-poc/wrangler.jsonc` (no named environment). The native oracle remained unmodified. The private Durable Object RPC was called through a loopback fixture that maps distinct synthetic bearer secrets to two project-authorized principals.
+
+An identical normalized replay returned the original ID and Location without a secret; changed input and another principal conflicted. The same request ID in another project created a separate key. Legacy rows without receipts failed closed, and legacy ingress could not replay a receipt owned by the private RPC. Concurrent retries produced one secret. The receipt survived key expiry and workerd restart. An injected failure immediately before receipt insertion rolled back the key insert, and a retry succeeded.
+
+This is local evidence for the private RPC, not production administrator authentication or hosted durability. The existing staging bearer token identifies a project only. A production caller must authenticate and authorize a principal before invoking the RPC. Redacted rotation recovery and actual post-commit transport loss remain open under #195.

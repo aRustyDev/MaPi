@@ -17,6 +17,8 @@ Prerequisite work uses talos service binding and approved permission adapter.
 1. Add a MaPi-level cross-project conformance matrix to the existing integration. Separate credential parsing, Talos secret validation and local scope checks from resource authorization. Test Admin, OAuth and webhook routing separately.
 2. Exercise warm and cold requests on two isolated projects, with OTel correlation and bounded metrics. Measure the real ingress-to-policy path, SQLite owner or database behavior, and recovery fencing under load.
 
+[Admission runner preparation](../../../../../../docs/src/reports/talos-admission-runner.md) describes the fixture interface and outstanding live integration.
+
 ## Acceptance evidence
 
 - [W-005](../../docs/github-issues.md#w-005) The hosted candidate with Oathkeeper disabled dispatches only when a same-project key, required scope and resource decision all allow. Missing, unavailable, revoked and ambiguous credential paths produce zero dispatch and zero mutation. Admin retains the session/operator path.

@@ -96,7 +96,7 @@ export class PrivateAdminFixture extends KetoGraph {
       must(JSON.stringify(receipt) === JSON.stringify(this.write(run, 'grant-1')), 'receipt changed');
       this.write(run, 'grant-2', 'create', 'grant-2', 'synthetic-carol');
       this.write(run, 'grant-3', 'create', 'grant-3', 'synthetic-dave');
-      const first = await list(target), second = await list(target, first.items.at(-1), first.revision);
+      const first = await list(target), second = await list(target, beforeDelete.items.at(-1), beforeDelete.revision);
       must(first.items.join(',') === 'grant-1,grant-2' && second.items.join(',') === 'grant-3' && first.revision === second.revision, 'pagination failed');
       tx(() => this.change(member, false));
       must(!timed('first fresh deny after revoke', () => tx(() => this.decide())), 'revocation failed');
@@ -104,14 +104,18 @@ export class PrivateAdminFixture extends KetoGraph {
       try { this.write(run, 'delete-1', 'delete', 'grant-1'); } catch (error) { denied = String(error).includes('synthetic admin denied'); }
       must(denied && one(sql, "SELECT count(*) n FROM fixture_grants WHERE id='grant-1'").n === 1 && !one(sql, "SELECT op FROM fixture_audit WHERE op='delete-1'") && !one(sql, "SELECT op FROM fixture_receipts WHERE op='delete-1'"), 'revoked delete left effects');
       tx(() => this.change(member, true));
+      const beforeDelete = await list(target);
+      must(beforeDelete.items.join(',') === 'grant-1,grant-2', 'pre-delete listing failed');
       const deleted = timed('authorized target deletion', () => this.write(run, 'delete-1', 'delete', 'grant-1'));
       must(JSON.stringify(deleted) === JSON.stringify(this.write(run, 'delete-1', 'delete', 'grant-1')), 'delete receipt changed');
       let conflict = false;
       try { this.write(run, 'delete-1', 'create', 'grant-1'); } catch (error) { conflict = String(error).includes('receipt scope conflict'); }
       must(conflict, 'receipt accepted a different action');
       let stale = false;
-      try { await list(target, first.items.at(-1), first.revision); } catch (error) { stale = String(error).includes('stale list revision'); }
-      must(stale, 'stale pagination accepted');
+      try { await list(target, beforeDelete.items.at(-1), beforeDelete.revision); } catch (error) { stale = String(error).includes('stale list revision'); }
+      must(stale, 'delete did not invalidate pagination');
+      const afterDelete = await list(target);
+      must(afterDelete.items.join(',') === 'grant-2,grant-3', 'fresh list retained deleted grant');
       tx(() => this.change(member, false));
       must(!tx(() => this.decide()), 'final delegation revoke failed');
     } else must(!timed('deny after redeploy', () => tx(() => this.decide())), 'denial did not survive');

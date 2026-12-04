@@ -38,3 +38,5 @@ The exact build and schema pass adopted browser and real-origin revocation evide
 - [C-004 Durable courier and worker delivery](../phase/02-mvp/c-004-courier.md)
 - [C-005 Operational evidence and upgrade qualification](../phase/02-mvp/c-005-observability.md)
 - [C-006 Credential continuity, recovery and authority transfer](../phase/02-mvp/c-006-recovery-cutover.md)
+
+The [private staging preparation report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-private-staging.md) records the deployed verifier, package validation, and the remaining #138 database and session checks.
