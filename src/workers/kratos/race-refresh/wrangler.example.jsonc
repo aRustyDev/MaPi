@@ -1,0 +1,7 @@
+{
+  // Template only. Supply reviewed route-free named authorities; no deployment implied.
+  "name":"mapi-fixed-refresh-candidate", "main":"worker.mjs", "compatibility_date":"2026-11-25",
+  "workers_dev":false, "preview_urls":false,
+  "vars":{"RACE_MODE":"off"},
+  "services":[{"binding":"AUTH","service":"replace-private-auth"},{"binding":"CASE","service":"replace-private-case"},{"binding":"INPUT","service":"replace-private-fixed-request"},{"binding":"HYDRA","service":"replace-private-hydra","entrypoint":"HydraPhase0"}]
+}
