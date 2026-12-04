@@ -37,4 +37,26 @@ Both hosted runs passed on those versions on December 4, 2026 UTC. Run `7200b3ff
 | Revoked delegate's session still valid at `/app` | 200 |
 | Logout for each session | 303 |
 
-These hosted steps exercise the real native MaPi session, CSRF and owner-fenced Nextgen grant path on isolated staging data. They leave Keto-backed authorization, a real held-write revocation race, product audit counts, and recovery under failure open. [Product Admin #148](https://github.com/aRustyDev/MaPi/issues/148) · [Owner fence #67](https://github.com/aRustyDev/MaPi/issues/67)
+These hosted steps exercise the real native MaPi session, CSRF and owner-fenced Nextgen grant path on isolated staging data. Keto-backed authorization, a real held-write revocation race, and recovery under failure still require separate evidence. [Product Admin #148](https://github.com/aRustyDev/MaPi/issues/148) · [Owner fence #67](https://github.com/aRustyDev/MaPi/issues/67)
+
+### Hosted grant audit
+
+The audit observer from [PR #328](https://github.com/aRustyDev/MaPi/pull/328) ran on the same private staging lane and SQLite migrations from merged source `1ac73646a26ab5d45cfad65ce2797717f5caf585`. The Admin-enabled owner build used the same pinned Nextgen source, Go, Node, reactor digest and baseline. The generated owner JavaScript SHA-256 was `93ced9beeb17bf5ae08c289c77150c37e55efc21c8ba68d8ac7204a5bf3bfa05`.
+
+| Evidence | Value |
+| --- | --- |
+| Staging owner version | `11087c97-1243-4833-a5b4-cd9e75e08619`, 55,803.86 KiB uncompressed, 11,186.04 KiB gzip, 164 ms Wrangler startup |
+| Private control version | `b4ed5144-2f22-4e61-a422-c33b1850f147`, 2.06 KiB uncompressed and 0.93 KiB gzip |
+| Route isolation | Wrangler reported no deployed targets for either Worker. |
+
+Hosted run `81656beee50f4f03b7d91b8aba49d75e` passed on December 4, 2026 UTC. It repeated the real session, CSRF, project isolation, and authorized grant cases. The request immediately after the 204 revoke was the delegate's Admin list, which returned 404. The delegate's session still returned 200 at `/app`.
+
+| Audit observation for the created grant | Grant events | Revoke events |
+| --- | ---: | ---: |
+| Authorized grant create | 1 | 0 |
+| Same grant ID looked up in the other project | 0 | 0 |
+| After missing and invalid CSRF delete attempts | 1 | 0 |
+| After the authorized delete | 1 | 1 |
+| After a repeated denied delete | 1 | 1 |
+
+All five count reads returned 200 and matched the runner's assertions. The observer counts the pinned `authz_assignment` events for the specific grant. Broader audit effects and idempotent product receipts are outside this test.
