@@ -2,6 +2,7 @@
 // baseline. Control calls that use it must be private and authenticated.
 import baseline from './generated/baseline.json';
 import issuerSchema from './relocation-issuer-schema.json';
+import grantReceiptSchema from '../upstream/overlay/apps/api/internal/storage/dialect/sqlite/mapi_grant_receipts_schema.json';
 import { execute } from './sql.js';
 import { assertNoForeignKeyViolations } from './foreign-keys.js';
 import { sourceIdentityMatches } from './relocation-source-identity.js';
@@ -34,6 +35,7 @@ const CONTROL_TABLES = new Set([
   'mapi_chunk_import', 'mapi_chunk_import_data', 'mapi_chunk_import_fragment',
   'mapi_chunk_import_fragment_data', 'mapi_chunk_format',
 ]);
+const OPTIONAL_SCHEMA = [...issuerSchema, grantReceiptSchema];
 const ISSUER_SINGLETONS = new Set(['mapi_oauth_schema', 'mapi_private_par_schema', 'mapi_fapi_prompts']);
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 const first = (storage, sql, ...args) => storage.sql.exec(sql, ...args).toArray()[0];
@@ -56,10 +58,10 @@ function pinnedSchema() {
 function schemaObjects(storage, expected) {
   // Bound data returned to JS even when a corrupt or unreviewed schema has
   // many objects or unusually large definitions. The count accommodates all
-  // reviewed object names, including optional issuer and control objects.
-  const maxObjects = expected.length + issuerSchema.length + RUNTIME_TABLES.size + CONTROL_TABLES.size;
+  // reviewed object names, including optional product and control objects.
+  const maxObjects = expected.length + OPTIONAL_SCHEMA.length + RUNTIME_TABLES.size + CONTROL_TABLES.size;
   const encoder = new TextEncoder();
-  const maxDefinitionBytes = Math.max(16 * 1024, ...expected.map(item => encoder.encode(item.sql).length), ...issuerSchema.map(item => encoder.encode(item.sql).length), ...Object.values(RUNTIME_SCHEMA).map(sql => encoder.encode(sql).length));
+  const maxDefinitionBytes = Math.max(16 * 1024, ...expected.map(item => encoder.encode(item.sql).length), ...OPTIONAL_SCHEMA.map(item => encoder.encode(item.sql).length), ...Object.values(RUNTIME_SCHEMA).map(sql => encoder.encode(sql).length));
   const maxIdentifierBytes = 1024;
   const rows = storage.sql.exec(`SELECT type,
     CASE WHEN length(CAST(name AS BLOB)) <= ? THEN name END AS name,
@@ -75,7 +77,7 @@ function schemaInventory(storage) {
   const expected = pinnedSchema();
   const actual = schemaObjects(storage, expected);
   const expectedNames = new Set(expected.map(item => item.name));
-  const issuerObjects = new Map(issuerSchema.map(item => [item.name, item]));
+  const optionalObjects = new Map(OPTIONAL_SCHEMA.map(item => [item.name, item]));
   const objects = new Map(actual.map(item => [item.name, item]));
   for (const item of expected) {
     const found = objects.get(item.name);
@@ -83,9 +85,12 @@ function schemaInventory(storage) {
   }
   for (const item of actual) {
     if (expectedNames.has(item.name)) continue;
-    const issuer = issuerObjects.get(item.name);
-    if (issuer) {
-      if (issuer.type !== item.type || issuer.tbl_name !== item.tbl_name || issuer.sql !== item.sql) throw Error(`Issuer schema differs: ${item.name}`);
+    const optional = optionalObjects.get(item.name);
+    if (optional) {
+      if (optional.type !== item.type || optional.tbl_name !== item.tbl_name || optional.sql !== item.sql) {
+        const category = optional === grantReceiptSchema ? 'Grant receipt' : 'Issuer';
+        throw Error(`${category} schema differs: ${item.name}`);
+      }
       continue;
     }
     if (item.type === 'table' && RUNTIME_TABLES.has(item.name)) {
@@ -102,7 +107,7 @@ function schemaInventory(storage) {
   for (const item of issuerSchema) {
     if (item.type === 'index' && objects.has(item.tbl_name) && !objects.has(item.name)) throw Error(`Missing issuer index: ${item.name}`);
   }
-  return actual.filter(item => expectedNames.has(item.name) || RUNTIME_TABLES.has(item.name) || issuerObjects.has(item.name));
+  return actual.filter(item => expectedNames.has(item.name) || RUNTIME_TABLES.has(item.name) || optionalObjects.has(item.name));
 }
 
 // Advisory schema check before the fence; full inspection repeats after freezing.
@@ -259,8 +264,8 @@ export function prepareRelocationDestination(storage, manifest, route) {
     const requested = new Set(manifest.schema.map(item => item.name));
     if (requested.has('mapi_revision_clock') && !existingNames.has('mapi_revision_clock')) storage.sql.exec(RUNTIME_SCHEMA.mapi_revision_clock);
     if (requested.has('mapi_revision_scopes') && !existingNames.has('mapi_revision_scopes')) storage.sql.exec(RUNTIME_SCHEMA.mapi_revision_scopes);
-    for (const item of issuerSchema.filter(item => requested.has(item.name) && item.type === 'table' && !existingNames.has(item.name))) storage.sql.exec(item.sql);
-    for (const item of issuerSchema.filter(item => requested.has(item.name) && item.type === 'index' && !existingNames.has(item.name))) storage.sql.exec(item.sql);
+    for (const item of OPTIONAL_SCHEMA.filter(item => requested.has(item.name) && item.type === 'table' && !existingNames.has(item.name))) storage.sql.exec(item.sql);
+    for (const item of OPTIONAL_SCHEMA.filter(item => requested.has(item.name) && item.type === 'index' && !existingNames.has(item.name))) storage.sql.exec(item.sql);
     const versions = storage.sql.exec('SELECT version FROM mapi_schema_version').toArray();
     if (versions.length !== 1 || versions[0].version !== baseline.version) throw Error('Destination application schema version differs');
     if (manifest.schemaVersion === 2) {

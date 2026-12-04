@@ -58,6 +58,8 @@ jobs:
           node src/experiments/keto-sqlite-do/test-scoped-local.mjs
           node src/experiments/keto-sqlite-do/test-cancellation-local.mjs
           node src/experiments/keto-sqlite-do/compare-policy-activation.mjs
+      - name: Verify bounded mixed scheduler and local adapter contracts
+        run: just -f src/experiments/keto-sqlite-do/.justfile verify-mixed-scheduler
       - name: Verify private soak closure and packaging
         run: |
           node src/experiments/keto-sqlite-do/test-soak-proxy.mjs

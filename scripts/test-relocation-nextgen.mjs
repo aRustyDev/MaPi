@@ -92,7 +92,7 @@ try {
   for (let start = 0; start < events; start += 256) await call("source", "events", { start, count: Math.min(256, events - start) });
   const manifest = await call("source", "finish");
   tables = manifest.tables;
-  assert.equal(tables.length, 83);
+  assert.equal(tables.length, 84);
   const seedSeconds = (performance.now() - seedStarted) / 1000;
   console.log(`Seeded ${users} users and ${events} events in ${seedSeconds.toFixed(2)} seconds.`);
   assert.ok((await call("source", "plan")).some((detail) => detail.includes("SEARCH") && detail.includes("INDEX")), "events keyset must seek on an index");
@@ -102,6 +102,7 @@ try {
   assert.equal(source.user_attributes.count, users + 1);
   assert.equal(source.user_passwords.count, users);
   assert.equal(source.events.count, events);
+  assert.equal(source.mapi_grant_receipts.count, 1);
   await call("source", "chunk", { index: 0, fail: true }, true);
   assert.equal((await call("source", "status")).source.next_chunk, 0);
   await call("source", "evict", {}, true);
