@@ -86,3 +86,11 @@ Each retains the no-op control's authenticated wrapper, scheduled bearer keys,
 startup matrix and unchanged owner/registry requirement. These are component
 measurements, not end-to-end authorization or hosted evidence. Use neither
 with `--held-load`, and compare arms serially.
+
+Add `--observe-during-load` to poll the same read-only evidence endpoint for
+both projects every 3.5 seconds during the offer window. Each request is
+bounded to 1.5 seconds; the report includes only attempt and failure counts.
+The observer stops and settles before final snapshots and idle sampling. It
+adds local control traffic and may affect latency, resource use, and object
+lifetime; use the same setting across all compared arms. Final snapshot
+comparison remains strict, with only owner/registry mismatch flags on failure.

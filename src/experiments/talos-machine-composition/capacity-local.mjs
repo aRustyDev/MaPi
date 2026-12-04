@@ -14,12 +14,13 @@ import { runMixedLoad, MixedLoadFailure } from '../keto-sqlite-do/mixed-schedule
 import { machineStatus, runHeldAdmission } from '../../workers/machine-held-app/run-admission.mjs';
 import { runCapacityHeldProbe } from './capacity-held.mjs';
 import { capacityEvidence } from './capacity-evidence.mjs';
+import { startCapacityObserver } from './capacity-observer.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample]');
+    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--observe-during-load'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--observe-during-load]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
@@ -28,6 +29,7 @@ if (controls.length > 1) throw Error('Choose one control mode');
 const controlMode = controls[0];
 const noop = Boolean(controlMode);
 const idleSample = options.includes('--idle-sample');
+const observeDuringLoad = options.includes('--observe-during-load');
 if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
 const projectKeys = [7_000, 3_000];
 const rate = 100;
@@ -169,8 +171,8 @@ async function ready() {
 
 const control = (route, operation, input) => call(0, `/__fixture/${route}`, { method: 'POST', fixture: true, data: { operation, input } });
 const machine = (index, token, headers) => call(index, pathname, { token, headers, timeoutMs: 10_000 });
-async function evidence(index) {
-  const result = await call(index, '/__fixture/evidence', { fixture: true });
+async function evidence(index, timeoutMs = 30_000) {
+  const result = await call(index, '/__fixture/evidence', { fixture: true, timeoutMs });
   ensure(result.status === 200 && result.body?.owner && result.body?.registry, 'Missing owner or registry evidence');
   return result.body;
 }
@@ -249,6 +251,7 @@ try {
   const statuses = {};
   const loadStartedAt = new Date().toISOString();
   const offerDeadline = performance.now() + +seconds * 1000;
+  const observer = observeDuringLoad ? startCapacityObserver(index => evidence(index, 1500), { signal: shutdown.signal, deadline: offerDeadline }) : null;
   const loadPromise = runMixedLoad({ durationMs: +seconds * 1000, maxOutstanding: 128, signal: shutdown.signal, operations: {
     verify: { rate, async run({ sequence }) {
       const slot = sequence % 10;
@@ -264,7 +267,7 @@ try {
       successful[index]++;
     } },
   } });
-  const timedLoad = loadPromise.then(load => ({
+  const timedLoad = loadPromise.finally(() => { if (observer) void observer.stop(); }).then(load => ({
     load, drainedAt: new Date().toISOString(),
     reactorLoad: Object.fromEntries(Object.entries(reactors).map(([key, value]) => [key, value.count - (starts[key]?.count ?? 0)])),
   }));
@@ -278,6 +281,7 @@ try {
     successCount: fixture => successful[fixture],
   }))) : Promise.resolve(null);
   const [loadResult, probeResult] = await Promise.allSettled([timedLoad, probePromise]);
+  const observerCounts = observer ? await observer.stop() : null;
   if (probeResult.status === 'fulfilled' && probeResult.value) probeResult.value.forEach((result, fixture) => { if (result.cleanup) probes[fixture].needsRetirement = false; });
   if (loadResult.status !== 'fulfilled' || probeResult.status !== 'fulfilled') throw Error('Load or probe failed');
   const { load, drainedAt: loadDrainedAt, reactorLoad } = loadResult.value;
@@ -302,6 +306,7 @@ try {
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
+    ...(observer ? { duringLoadObserver: observerCounts } : {}),
     ...(idleSample ? { idle } : {}),
     ...(mode ? { reactorLoad, reactorObservations: reactors } : {}) };
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
