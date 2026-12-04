@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run } from './talos-load-runner.mjs';
+import { formatLoadFailure, run } from './talos-load-runner.mjs';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -98,9 +98,21 @@ test('aggregate read-only mode compares actual owner and registry observations',
   f.observe=async()=>{const result=structuredClone(base);if(calls++) {result.owners[0].handlerStarts+=7;result.owners[1].handlerStarts+=3;}return result;};
   f.verify=async()=>({expected:'allow',decision:'allow',status:200,body:{ready:true}});
   assert.equal((await run(f,opts)).passed,true);
-  for(const modify of [x=>x.owners[0].changes++,x=>x.owners[1].handlerStarts++,x=>x.owners[0].bootId='11111111-1111-4111-8111-111111111111',x=>x.owners[0].auditEvents++]) {
+  const restarted = '11111111-1111-4111-8111-111111111111';
+  for (const [reason, modify] of [
+    ['owner-state-changed', x => x.owners[0].changes++],
+    ['owner-handler-count-mismatch', x => x.owners[1].handlerStarts++],
+    ['owner-restarted', x => { x.owners[0].bootId = restarted; }],
+    ['owner-state-changed', x => x.owners[0].auditEvents++],
+    ['registry-restarted', x => { x.registry.bootId = restarted; }],
+    ['registry-state-changed', x => x.registry.changes++],
+  ]) {
     calls=0;f.observe=async()=>{const result=structuredClone(base);if(calls++){result.owners[0].handlerStarts+=7;result.owners[1].handlerStarts+=3;modify(result);}return result;};
-    await assert.rejects(run(f,opts));assert.equal(f.calls.at(-1),'cleanup');
+    await assert.rejects(run(f, opts), error => {
+      assert.equal(formatLoadFailure(error), `Load run failed [${reason}]. Check the private fixture and diagnostics.`);
+      return true;
+    });
+    assert.equal(f.calls.at(-1), 'cleanup');
   }
 });
 test('aggregate mode rejects anything except validated successful read-only completion',async()=>{
@@ -119,7 +131,10 @@ test('failed postflight preserves unqualified schedule and cleans up', async () 
     f.observe = async () => { const result = structuredClone(sample); if (observations++) { result.owners[0].handlerStarts = 7; result.owners[1].handlerStarts = 3; } return result; };
     f.verify = async () => ({ expected: 'allow', decision: 'allow', status: 200, body: { ready: true } });
     f.postflight = async () => { throw Error('private diagnostic'); };
-    await assert.rejects(run(f, { ...opts, scheduleEvidencePath: path }));
+    await assert.rejects(run(f, { ...opts, scheduleEvidencePath: path }), error => {
+      assert.equal(formatLoadFailure(error), 'Load run failed [deployment-postflight-unverified]. Check the private fixture and diagnostics.');
+      return true;
+    });
     assert.equal(f.calls.at(-1), 'cleanup');
     const evidence = JSON.parse(await readFile(path, 'utf8'));
     assert.equal(evidence.qualified, false); assert.equal(evidence.scheduled, 10); assert.equal(evidence.attempted, 10);
@@ -130,7 +145,41 @@ test('failed postflight preserves unqualified schedule and cleans up', async () 
     assert.equal((await stat(path)).mode & 0o777, 0o600);
     await assert.rejects(run(f, { ...opts, scheduleEvidencePath: path }), { code: 'EEXIST' });
     assert.equal(f.calls.at(-1), 'cleanup');
+    observations = 0;
+    f.postflight = async () => {
+      const drifted = structuredClone(deployment);
+      drifted.workers[0].versionId = '11111111-1111-4111-8111-111111111111';
+      return drifted;
+    };
+    await assert.rejects(run(f, opts), error => {
+      assert.equal(formatLoadFailure(error), 'Load run failed [deployment-postflight-unverified]. Check the private fixture and diagnostics.');
+      return true;
+    });
+    assert.equal(f.calls.at(-1), 'cleanup');
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('diagnostics redact fixture errors and retain an independent cleanup failure', async () => {
+  const f = fixture();
+  f.observationMode = 'aggregate-read-only';
+  f.postflight = async () => structuredClone(deployment);
+  const privateError = Error('private-observation-canary');
+  privateError.code = 'private-code-canary';
+  f.observe = async () => { throw privateError; };
+  f.cleanup = async () => { f.calls.push('cleanup'); throw Error('private-cleanup-canary'); };
+  assert.equal(formatLoadFailure(privateError), 'Load run failed. Check the private fixture and diagnostics.');
+  await assert.rejects(run(f, opts), error => {
+    assert.equal(formatLoadFailure(error), 'Load run failed [observation-unavailable, cleanup-unverified]. Check the private fixture and diagnostics.');
+    return true;
+  });
+  assert.deepEqual(f.calls, ['preflight', 'prepare', 'cleanup']);
+
+  f.observe = async () => ({ owners: 'private-observation-canary' });
+  f.cleanup = async () => { f.calls.push('cleanup'); };
+  await assert.rejects(run(f, opts), error => {
+    assert.equal(formatLoadFailure(error), 'Load run failed [observation-invalid]. Check the private fixture and diagnostics.');
+    return true;
+  });
 });
 
 test('monotonic scheduler distinguishes a stall from a concurrency cap', async () => {
