@@ -31,3 +31,4 @@
 - [Talos private staging smoke](reports/talos-private-staging.md)
 - [Talos prototype qualification](reports/talos-prototype.md)
 - [Talos admission runner preparation](reports/talos-admission-runner.md)
+- [Talos machine project status candidate](reports/talos-machine-route.md)

@@ -1221,6 +1221,24 @@ export class NextgenApplication extends DurableObject {
     return this.#upstream("DELETE", `/sessions/me?project_id=${project}`, undefined, headers);
   }
 
+  // The last key-generation check precedes the owner-fenced read.
+  async machineProjectStatus(route, eligibility) {
+    if (!route?.projectId || eligibility?.project !== route.projectId ||
+        typeof eligibility.keyId !== "string" || !eligibility.keyId ||
+        typeof eligibility.generation !== "string" || !eligibility.generation || eligibility.generation.length > 64) return { decision: "unavailable" };
+    try {
+      const checked = await this.env.TALOS_MACHINE.checkMachineGeneration(eligibility);
+      if (checked?.decision === "deny") return { decision: "deny" };
+      if (checked?.decision !== "allow") return { decision: "unavailable" };
+      return await this.#withRoute(route, () => {
+        if (!this.#admitRoute(route)) return { decision: "unavailable" };
+        const state = this.#status(false);
+        if (!state.fenceReady || !state.recoveryReady || state.maintenance) return { decision: "unavailable" };
+        return { decision: "allow", ready: state.ready };
+      });
+    } catch { return { decision: "unavailable" }; }
+  }
+
   status(verifyRuntime = false, route) {
     const sql = this.ctx.storage.sql;
     const schema = sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_schema_version'").toArray().length;
