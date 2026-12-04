@@ -35,7 +35,9 @@ async function retryLifecycle(operation, signal) {
  }
  throw Error('Lifecycle relay unavailable');
 }
-export function createLoadFixture() {
+export function createLoadFixture({ configuredKeyCount = 10000 } = {}) {
+ ensure([1000,10000].includes(configuredKeyCount));
+ const targetCounts=[configuredKeyCount*0.7,configuredKeyCount*0.3];
  let qualified,qualificationRaw,provenance,app,talos,keto,journal,preparing,serial=Promise.resolve(),keys=[[],[]],unresolved=new Map(),issued=new Map(),grants=new Set();
  const record=entry=>{serial=serial.then(async()=>{await journal.write(JSON.stringify(entry)+'\n');await journal.sync();});return serial;};
  const api=async(path,signal)=>{const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${provenance.accountId}${path}`,{headers:{authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`},redirect:'error',signal});ensure(response.ok);const value=await readBenchmarkJsonResponse(response);ensure(value.success===true);return value;};
@@ -71,13 +73,14 @@ export function createLoadFixture() {
   },
   async postflight(signal){const [issueInfo,comments,live]=await Promise.all([gh(['api','repos/aRustyDev/MaPi/issues/198'],signal),gh(['api','repos/aRustyDev/MaPi/issues/198/comments','--paginate','--slurp'],signal),collectHeldDeployment({accountId:provenance.accountId,provenance,qualified,get:path=>api(path,signal)})]);await verifyQualification(qualificationRaw,issueInfo,comments);return live;},
   async prepare({keyCount,projectKeys},signal){
-   preparing=(async()=>{ensure(keyCount===10000&&projectKeys[0]===7000&&projectKeys[1]===3000);journal=await open(resolve(directory,`load-recovery-${randomUUID()}.jsonl`),'wx',0o600);
+   preparing=(async()=>{ensure(keyCount===configuredKeyCount&&projectKeys[0]===targetCounts[0]&&projectKeys[1]===targetCounts[1]);journal=await open(resolve(directory,`load-recovery-${randomUUID()}.jsonl`),'wx',0o600);
    await record({event:'profile',qualificationSha256:createHash('sha256').update(qualificationRaw).digest('hex')});
    for(const i of [0,1]){await record({event:'grant-pending',fixture:i});grants.add(i);ensure((await grant(i,true,signal)).status===204);await record({event:'grant-set',fixture:i});}
-   const tasks=Array.from({length:10000},(_,index)=>index%10<7?0:1);
+   const tasks=Array.from({length:configuredKeyCount},(_,index)=>index%10<7?0:1);
    try { await bounded(tasks,4,i=>issue(i,signal),signal); }
    catch(error) { console.error(`Synthetic provisioning stopped at ${keys[0].length}/${keys[1].length}; retiring journaled keys.`); throw error; }
-   ensure(keys[0].length===7000&&keys[1].length===3000);console.error('Synthetic 7,000/3,000 key preparation finished at '+new Date().toISOString());return {projectKeys:[7000,3000],isolated:true};})();
+   ensure(keys[0].length===targetCounts[0]&&keys[1].length===targetCounts[1]);
+   console.error(`Synthetic ${targetCounts.join('/')} key preparation finished at ${new Date().toISOString()}`);return {projectKeys:targetCounts,isolated:true};})();
    return preparing;
   },
   async verify({project,keyIndex},signal){const secret=keys[project]?.[keyIndex];ensure(secret);const result=await loopback(8788,`/${'ab'[project]}/_mapi/machine/project/status`,{'x-fixture-gate':app,authorization:`Bearer ${secret}`},undefined,signal);return {expected:'allow',decision:result.status===200?'allow':'unavailable',status:result.status,body:result.body};},
