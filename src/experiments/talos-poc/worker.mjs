@@ -5,6 +5,10 @@ export class TalosProject extends Runtime {
   failRotation = false;
   failReceipt = false;
   failVerification = false;
+  failAudit = false;
+  beforeAudit() { if (this.failAudit) { this.failAudit = false; throw new Error("Injected audit failure"); } }
+  injectAuditFailure() { this.failAudit = true; }
+  auditRows() { this.initialize(); return this.ctx.storage.sql.exec("SELECT operation, principal, key_id, successor FROM mapi_lifecycle_audit ORDER BY id").toArray(); }
   beforeReceipt() { if (this.failReceipt) { this.failReceipt = false; throw new Error('Injected receipt failure'); } }
   injectReceiptFailure() { this.failReceipt = true; }
   beforeQuery(query) {
@@ -75,6 +79,8 @@ export default {
     const url = new URL(request.url);
     const object = env.PROJECTS.getByName(project);
     if (env.TALOS_TEST === '1') {
+      if (request.method === 'GET' && url.pathname === '/__test/audit') return Response.json(await object.auditRows());
+      if (request.method === 'POST' && url.pathname === '/__test/fail-audit') { await object.injectAuditFailure(); return new Response(null, { status: 204 }); }
       if (request.method === 'GET' && url.pathname === '/__test/storage-changes') return Response.json(await object.countChanges());
       if (request.method === 'POST' && url.pathname === '/__test/fail-verification') {
         await object.injectVerificationFailure();
@@ -127,7 +133,8 @@ export default {
     const bytes = new Uint8Array(await request.arrayBuffer());
     const input = { project: project, method: request.method, url: inventory ? url.pathname + url.search : url.pathname, body: bytes.toBase64() };
     const result = testPrincipal && input.method === 'POST' && input.url === '/v2alpha1/admin/issuedApiKeys' ? await object.handleAuthorizedIssue(input, testPrincipal) :
-      testPrincipal && input.method === 'POST' && /:rotate$/.test(input.url) ? await object.handleAuthorizedRotation(input, testPrincipal) : await object.handle(input);
+      testPrincipal && input.method === 'POST' && /:rotate$/.test(input.url) ? await object.handleAuthorizedRotation(input, testPrincipal) :
+      testPrincipal && input.method === 'POST' && /:revoke$/.test(input.url) ? await object.handleAuthorizedRevoke(input, testPrincipal) : await object.handle(input);
     return new Response(result.status === 204 ? null : Uint8Array.fromBase64(result.body), { status: result.status, headers: result.headers ?? {} });
   },
 };
