@@ -20,7 +20,7 @@ try {
     assert.equal(result.ok, true);
     assert.equal(result.run, run);
     assert.equal(result.phase, phase);
-    return result.receipt;
+    return {receipt: result.receipt, deleteReceipt: result.deleteReceipt};
   };
   const initial = execute('initial');
   assert.deepEqual(execute('redeploy'), initial);
