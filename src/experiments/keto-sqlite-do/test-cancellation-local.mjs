@@ -55,13 +55,13 @@ try {
   abort.abort();
   assert.equal(await result, 'AbortError');
   assert.equal((await fetch(`${base}/transport/release`)).status, 204);
+  const check = await fetch(`${base}/transport/check`);
+  assert.equal(check.status, 200);
+  assert.equal((await check.json()).allowed, true, 'committed graph before replay');
   const replay = await fetch(`${base}/transport/replay`);
   assert.equal(replay.status, 204, 'same operation replay');
   const conflict = await fetch(`${base}/transport/replay?changed=1`);
   assert.equal(conflict.status, 409, 'different operation body');
-  const check = await fetch(`${base}/transport/check`);
-  assert.equal(check.status, 200);
-  assert.equal((await check.json()).allowed, true, 'committed graph');
   const observed = await (await fetch(`${base}/transport/status`)).json();
   console.log(`Loopback caller aborted after commit; incoming abort observed: ${observed.aborted}. Receipt and graph survived.`);
 } finally {

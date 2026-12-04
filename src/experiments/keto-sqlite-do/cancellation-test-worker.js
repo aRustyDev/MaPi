@@ -24,6 +24,7 @@ export default {
       requestIn.signal.addEventListener('abort', () => { transportSignalAborted = true; });
       const proxy = { GRAPH: { getByName: () => ({ patch: async (...args) => {
         const result = await actual.patch(...args);
+        assert(result.status === 204, `transport patch failed: ${result.status}`);
         transportCommitted = true;
         await new Promise(resolve => { releaseTransport = resolve; });
         return result;
