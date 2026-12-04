@@ -25,7 +25,7 @@ function compareAggregate(before, after, successes) {
   }
 }
 
-export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000, qualificationTimeoutMs = timeoutMs, scheduleEvidencePath } = {}) {
+export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000, qualificationTimeoutMs = timeoutMs, scheduleEvidencePath } = {}, clock = { now: () => performance.now(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   if (!integer(keyCount, 10, 10000) || keyCount % 10 || !integer(rate, 1, 100) ||
       !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000) || !integer(qualificationTimeoutMs, 100, 120000)) fail('Invalid load bounds');
   if (scheduleEvidencePath !== undefined && (typeof scheduleEvidencePath !== 'string' || !scheduleEvidencePath)) fail('Invalid schedule evidence path');
@@ -47,7 +47,8 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     } finally { clearTimeout(timer); }
   };
   const total = rate * durationSeconds, latencies = [], buckets = [];
-  let attempted = 0, completed = 0, errors = 0, falseAllows = 0, missed = 0, peakConcurrency = 0;
+  let attempted = 0, completed = 0, errors = 0, falseAllows = 0, missed = 0, lateMissed = 0, capacityMissed = 0, peakConcurrency = 0;
+  let maxScheduleLagMs = 0, maxSchedulerGapMs = 0, previousScheduleCheck;
   const successes = [0, 0];
   const active = new Set();
   const startWall = new Date().toISOString();
@@ -62,23 +63,30 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     const before = aggregate ? await call('observe') : null;
     if (aggregate) validateAggregate(before);
     const loadStartedAt = new Date().toISOString();
-    start = performance.now();
+    start = clock.now();
+    previousScheduleCheck = start;
     for (let i = 0; i < total; i++) {
       const scheduled = start + i * 1000 / rate;
-      const delay = scheduled - performance.now();
-      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+      const delay = scheduled - clock.now();
+      if (delay > 0) await clock.sleep(delay);
+      const checkedAt = clock.now();
+      const lag = Math.max(0, checkedAt - scheduled);
+      maxScheduleLagMs = Math.max(maxScheduleLagMs, lag);
+      maxSchedulerGapMs = Math.max(maxSchedulerGapMs, checkedAt - previousScheduleCheck);
+      previousScheduleCheck = checkedAt;
       const second = Math.floor(i / rate);
-      const bucket = buckets[second] ??= { second, scheduled: 0, attempted: 0, completed: 0, errors: 0, falseAllows: 0, missed: 0 };
+      const bucket = buckets[second] ??= { second, scheduled: 0, attempted: 0, completed: 0, errors: 0, falseAllows: 0, missed: 0, lateMissed: 0, capacityMissed: 0 };
       bucket.scheduled++;
-      // Do not make up late arrivals with a burst or queue beyond the cap.
-      if (performance.now() - scheduled >= 1000 / rate || active.size >= concurrency) { missed++; bucket.missed++; continue; }
+      // Drop expired arrivals and do not queue beyond the cap.
+      if (lag >= 1000 / rate) { missed++; lateMissed++; bucket.missed++; bucket.lateMissed++; continue; }
+      if (active.size >= concurrency) { missed++; capacityMissed++; bucket.missed++; bucket.capacityMissed++; continue; }
       const slot = i % 10;
       const project = slot < 7 ? 0 : 1;
       const group = Math.floor(i / 10);
       const projectIndex = project === 0 ? 7 * group + slot : 3 * group + slot - 7;
       const keyIndex = projectIndex % projectKeys[project];
       attempted++; bucket.attempted++;
-      const began = performance.now();
+      const began = clock.now();
       const task = (async () => {
         try {
           const result = await call('verify', { project, keyIndex, sequence: i });
@@ -92,18 +100,19 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
           if (result.decision !== result.expected || (result.expected === 'allow' && result.dispatches !== 1)) { errors++; bucket.errors++; }
           completed++; bucket.completed++;
         } catch { errors++; bucket.errors++; }
-        finally { latencies.push(performance.now() - began); }
+        finally { latencies.push(clock.now() - began); }
       })();
       active.add(task); peakConcurrency = Math.max(peakConcurrency, active.size);
       task.finally(() => active.delete(task));
     }
-    while (performance.now() < start + durationSeconds * 1000) {
-      await new Promise(resolve => setTimeout(resolve, start + durationSeconds * 1000 - performance.now()));
+    while (clock.now() < start + durationSeconds * 1000) {
+      await clock.sleep(start + durationSeconds * 1000 - clock.now());
     }
+    maxSchedulerGapMs = Math.max(maxSchedulerGapMs, clock.now() - previousScheduleCheck);
     await Promise.all(active);
-    const elapsedMs = performance.now() - start;
+    const elapsedMs = clock.now() - start;
     const loadEndedAt = new Date().toISOString();
-    const schedule = { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets };
+    const schedule = { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed, maxScheduleLagMs, maxSchedulerGapMs, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets };
     if (scheduleEvidencePath !== undefined) await writeFile(scheduleEvidencePath, JSON.stringify({ qualified: false, ...schedule }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     if (aggregate) { const after = await call('observe'); validateAggregate(after); compareAggregate(before, after, successes); verifyDeploymentPin(preflight.qualified, await call('postflight')); }
     return { ...schedule, endedAt: new Date().toISOString(), passed: errors === 0 && falseAllows === 0 && missed === 0 };
