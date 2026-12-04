@@ -19,7 +19,7 @@ const secret = randomBytes(32).toString('hex');
 const account = '4d90c2d31b480584f8f878d2f62848ab';
 const wrangler = resolve('../../../node_modules/.bin/wrangler');
 
-for (const file of ['worker.mjs', 'runtime.mjs', 'telemetry.mjs', 'sql.js', 'wasm_exec.js', 'kratos.wasm', 'kratos.memory.txt', 'identity.schema.txt', 'verifier-worker.mjs', 'Dockerfile.verifier', 'kratos-verifier-linux', 'wrangler.hyperdrive.jsonc']) {
+for (const file of ['worker.mjs', 'runtime.mjs', 'telemetry.mjs', 'sql.js', 'wasm_exec.js', 'kratos.wasm', 'kratos.memory.txt', 'identity.schema.txt', 'verifier-worker.mjs', 'verifier-queue.mjs', 'Dockerfile.verifier', 'kratos-verifier-linux', 'wrangler.hyperdrive.jsonc']) {
   await copyFile(join(build, file), join(directory, file));
 }
 await copyFile('gateway.mjs', join(directory, 'gateway.mjs'));

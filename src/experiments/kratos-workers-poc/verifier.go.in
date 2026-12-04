@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync"
+	"strconv"
 	"time"
 
 	"github.com/ory/kratos/driver/config"
@@ -25,6 +27,17 @@ func main() {
 	hasher := hash.NewHasherArgon2(verifierConfig{value: conf})
 	mux := http.NewServeMux()
 	slot := make(chan struct{}, 1)
+	timings := os.Getenv("VERIFIER_TIMINGS") == "true"
+	var queueMu sync.Mutex
+	pending, peak := 0, 0
+	if timings {
+		mux.HandleFunc("GET /telemetry", func(w http.ResponseWriter, _ *http.Request) {
+			queueMu.Lock(); current, high := pending, peak; queueMu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_ = json.NewEncoder(w).Encode(struct { PendingVerification int `json:"pendingVerification"`; PendingVerificationPeak int `json:"pendingVerificationPeak"` }{current, high})
+		})
+	}
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	passwordOperation := func(w http.ResponseWriter, r *http.Request) {
 		var input struct { Password string `json:"password"`; Hash string `json:"hash"` }
@@ -36,12 +49,30 @@ func main() {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		select {
-		case slot <- struct{}{}:
-			defer func() { <-slot }()
-		case <-r.Context().Done():
-			return
+		start := time.Now()
+		acquired := false
+		// Preserve the one-slot semaphore. Track only compare requests that
+		// actually have to wait; generation uses the same slot but is not a
+		// pending password verification.
+		if !timings {
+			select { case slot <- struct{}{}: acquired = true; case <-r.Context().Done(): }
+		} else {
+			select { case <-r.Context().Done(): return; default: }
+			select { case slot <- struct{}{}: acquired = true; default: }
+			if !acquired {
+				if !generate { queueMu.Lock(); pending++; if pending > peak { peak = pending }; queueMu.Unlock() }
+				select { case slot <- struct{}{}: acquired = true; case <-r.Context().Done(): }
+				if !generate { queueMu.Lock(); pending--; queueMu.Unlock() }
+			}
 		}
+		if !acquired { return }
+		defer func() { <-slot }()
+		if timings && !generate {
+			queueMu.Lock(); high := peak; queueMu.Unlock()
+			w.Header().Set("X-Mapi-Verifier-Wait-Ns", strconv.FormatInt(time.Since(start).Nanoseconds(), 10))
+			w.Header().Set("X-Mapi-Verifier-Peak", strconv.Itoa(high))
+		}
+
 		if generate {
 			encoded, err := hasher.Generate(r.Context(), []byte(input.Password))
 			if err != nil { w.WriteHeader(http.StatusServiceUnavailable); return }
