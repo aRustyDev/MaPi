@@ -170,9 +170,19 @@ export class NextgenApplication extends DurableObject {
   #detectFence() {
     this.#assertRecoveryObjectEpoch();
     const sql = this.ctx.storage.sql;
-    // sqlite_schema has no index on name. Read these related table names in
-    // one scan, while still checking them afresh on each side of an RPC.
-    const metadata = sql.exec("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('mapi_pending_owner', 'mapi_schema_version', 'mapi_owner_fence', 'mapi_relocation_project', 'mapi_destination_reservation')").toArray().map((row) => row.name);
+    // Look up the required tables by name. A sqlite_schema scan reads the
+    // entire catalog on each side of an RPC, even when most tables are absent.
+    const metadata = sql.exec(`
+      WITH wanted(name) AS (
+        VALUES ('mapi_pending_owner'), ('mapi_schema_version'), ('mapi_owner_fence'),
+               ('mapi_relocation_project'), ('mapi_destination_reservation')
+      )
+      SELECT metadata.name
+      FROM wanted CROSS JOIN pragma_table_list(wanted.name) AS metadata
+      WHERE metadata.schema = 'main'
+        AND metadata.name = wanted.name COLLATE BINARY
+        AND metadata.type IN ('table', 'virtual', 'shadow')
+    `).toArray().map((row) => row.name);
     if ((!metadata.includes("mapi_schema_version") || metadata.includes("mapi_pending_owner")) && !this.#pendingAuthority) throw new Error("Owner provisioning is not active");
     if (this.#pendingAuthority) this.#assertPendingAuthority();
     if (metadata.includes("mapi_destination_reservation") && this.ctx.storage.sql.exec("SELECT 1 FROM mapi_destination_reservation WHERE singleton = 1").toArray().length) {
