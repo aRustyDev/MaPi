@@ -7,13 +7,15 @@ function one(value, talos) {
   if (!value || Object.keys(value).sort().join(',') !== keys ||
       typeof value.bootId !== 'string' || !uuid.test(value.bootId) || !count(value.changes) ||
       typeof value.schemaDigest !== 'string' || !hex.test(value.schemaDigest) ||
-      typeof value.alarmScheduled !== 'boolean' || (talos && !(value.revokeCheckpoint === null || count(value.revokeCheckpoint)))) throw Error('Invalid authority observation');
+      typeof value.alarmScheduled !== 'boolean' || (talos && !(value.revokeCheckpoint === null || (count(value.revokeCheckpoint) && value.revokeCheckpoint <= value.changes)))) throw Error('Invalid authority observation');
   return structuredClone(value);
 }
 export async function observeAuthorities(observe) {
   const rows = await Promise.all([observe(0), observe(1)]);
   if (rows.some(row => !row || Object.keys(row).sort().join(',') !== 'keto,talos')) throw Error('Invalid authority observation');
-  return { talos: rows.map(row => one(row.talos, true)), keto: rows.map(row => one(row.keto, false)) };
+  const result = { talos: rows.map(row => one(row.talos, true)), keto: rows.map(row => one(row.keto, false)) };
+  if (new Set([...result.talos, ...result.keto].map(value => value.bootId)).size !== 4) throw Error('Authority observations are not distinct');
+  return result;
 }
 export function afterRevocation(before, after, fixture) {
   if (fixture !== 0 && fixture !== 1) throw Error('Invalid authority fixture');
