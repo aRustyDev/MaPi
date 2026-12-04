@@ -17,6 +17,7 @@ Build on the [PoC plan](../../phase/00-poc/f-001-permission-check.md). Prerequis
 ## Acceptance evidence
 
 - [W-004](../../docs/github-issues.md#w-004) Exact expected allow/deny results agree for supported fixtures. Budget exhaustion, malformed policy and unavailable storage stop authorization without an allow. Reused object IDs in a second project cannot collide with the first.
+  - [Local policy bundle replacement evidence](../../../../../../docs/src/reports/keto-scoped-local.md#policy-bundle-replacement-on-a-retained-graph) compares both pinned variants on a retained graph; deployed policy activation remains open.
   - **Compare scoped OPL truth table**. Supported cases match expected outcomes. A cycle or budget breach terminates predictably. An unsupported or failed evaluation produces unavailable without allow
   - **Reuse subject and object IDs across projects**. Trusted scope controls the graph and caller. Cross-scope requests cannot read, grant, revoke or infer foreign tuples
 
