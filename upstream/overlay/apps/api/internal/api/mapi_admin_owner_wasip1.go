@@ -60,5 +60,5 @@ func (r cloudflareRoutes) ListProjectAdmins(ctx context.Context, p generated.Lis
 	if err != nil {
 		return nil, err
 	}
-	return r.handler.ListProjectAdmins(ctx, p)
+	return r.listProjectAdminsSnapshot(ctx, p)
 }
