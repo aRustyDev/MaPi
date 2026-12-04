@@ -4,9 +4,9 @@ Run the pinned PostgreSQL-free Hydra issuer using a private Cloudflare Worker an
 
 ## Ordering and parallel lanes
 
-Start from the dated [stage dispatch index](phase/INDEX.md). The retained Prototype has a recorded adoption decision, same-host rebuilds and case-level local receipts through H09. Check each receipt’s manifest, harness and environment before treating it as an accepted input.
+Start from the [stage dispatch index](phase/INDEX.md) and reconcile the current handoffs in the [Sol dispatch ledger](DISPATCH.md). The retained Prototype has a recorded adoption decision, same-host rebuilds and case-level local receipts through H09. Check each receipt’s manifest, harness and environment before treating it as an accepted input.
 
-1. **Run H10, H11 and H15 in parallel now.** The migration owner inventories historical releases, the staging reviewer resolves namespace history and event exclusivity read-only, and the profile owner reconciles winning-rotation semantics and conformance. Each returns its own decision or a specific blocker.
+1. **Run H10, H11 and H15 independently.** The migration owner inventories historical releases, the staging reviewer resolves namespace history and event exclusivity read-only, and the profile owner reconciles winning-rotation semantics and conformance. Each returns its own decision or a specific blocker.
 2. **Prepare in parallel.** H14 can check the W-001 CI match and single-field failure cases. H17 can pin the independent JS/Go RPs offline. H18 can prepare its workload and diagnostic collection. None of these tasks needs hosted traffic.
 3. **Use one staging writer.** H12 needs H09 local lifecycle evidence, H10 migration disposition and the independent H11 namespace decision before issuer creation. Resolve ambiguous writes from provider records before retry. H13 needs the enabled and verified pair. H14 needs both H10 and H13 and an independently reviewed evidence matrix.
 4. **Build the signed candidate separately.** H16 consumes H15 and the H08 local composition. It can overlap H12/H13 using separate artifacts and state. Before hosted scoring, qualify its changed bytes and configuration under the same provider checks. Join H17 conformance and H18 scored runtime data on the same version pair. Use isolated fixtures and reserve a separate load window. H18’s final review waits for H17.
