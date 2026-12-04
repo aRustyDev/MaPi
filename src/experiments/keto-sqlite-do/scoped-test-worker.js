@@ -4,6 +4,7 @@ export { KetoGraph } from './worker.js';
 
 const identities = {
   alpha: { tenantId: 'tenant-a', projectId: 'project-a', principalId: 'alice' },
+  bob: { tenantId: 'tenant-a', projectId: 'project-a', principalId: 'bob' },
   beta: { tenantId: 'tenant-a', projectId: 'project-b', principalId: 'alice' },
   gamma: { tenantId: 'tenant-b', projectId: 'project-a', principalId: 'alice' },
   delta: { tenantId: 'a:b', projectId: 'c', principalId: 'alice' },
@@ -21,6 +22,15 @@ export default {
     let input;
     try { input = await request.json(); } catch { return new Response(null, { status: 400 }); }
     const stub = env.GRAPH.getByName(graphName(caller));
+    if (url.pathname === '/fixture/seed-policy' && request.method === 'POST') {
+      const tuples = [
+        owner('design', 'alice'),
+        { ...owner('design', 'alice'), relation: 'viewers' },
+        { ...owner('design', 'bob'), relation: 'viewers' },
+      ];
+      const result = await stub.patch(tuples.map(relation_tuple => ({ action: 'insert', relation_tuple })), null);
+      return new Response(null, { status: result.status });
+    }
     if (url.pathname === '/fixture/seed-opl' && request.method === 'POST') {
       // Fixed synthetic data only; this fixture entry point is never deployed.
       const tuples = [

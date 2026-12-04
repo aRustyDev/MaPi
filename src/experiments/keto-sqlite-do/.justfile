@@ -22,3 +22,7 @@ verify-contract: oracle
 
 verify-scoped-opl: reactor
     node compare-scoped-opl.mjs
+
+verify-policy-variants: reactor
+    node compare-policy-variant.mjs intersection
+    node compare-policy-variant.mjs union

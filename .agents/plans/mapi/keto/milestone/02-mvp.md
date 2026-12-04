@@ -10,7 +10,7 @@ Qualify createGrant, deleteGrant and listProjectAdmins against the hosted privat
 
 The local MaPi harnesses cover ownership reconciliation and scoped user reads. Hosted checks through MaPi’s authenticated Admin routes and real commit path remain open in [#148](https://github.com/aRustyDev/MaPi/issues/148). [Evidence ledger](../docs/assessment.md#implementation-evidence-and-remaining-work)
 
-SQLite Durable Objects are selected for private staging. The indexed candidate is deployed and passed the nested check, grant, revoke, and first fresh deny sequence against the pre-upgrade graph. [Private staging evidence](../../../../../docs/src/reports/keto-private-staging.md#in-place-indexed-upgrade)
+SQLite Durable Objects are selected for private staging. The indexed candidate is deployed and passed the nested check, grant, revoke, and first fresh deny sequence against the pre-upgrade graph. [Private staging evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-private-staging.md#in-place-indexed-upgrade)
 
 The private Admin fixture exercised synthetic grant create/delete, scoped list and revision behavior, receipt replay, and the held-write race against an acknowledged revoke. Both receipts and the race proof survived redeployment. [Hosted synthetic Admin results](../../../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
 

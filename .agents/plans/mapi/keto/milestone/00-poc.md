@@ -10,11 +10,11 @@ Locate the active Keto candidate, freeze evidence that can be replayed, and run 
 
 The upstream source revision and supporting MaPi/Hydra artifacts are pinned. The implementation ref remains open in [W-001](../docs/github-issues.md#w-001). Start [W-002](../docs/github-issues.md#w-002) independently with the existing upstream pin. [Evidence ledger](../docs/assessment.md#implementation-evidence-and-remaining-work)
 
-The [Cloudflare-native feasibility report](../../../../../docs/src/reports/keto-cloudflare-feasibility.md) compares the current PostgreSQL plan with a Workers and SQLite Durable Object profile. The proposed prototype would use the pinned oracle to test whether a complete project graph, receipt and grant-audit boundary can fit in one object.
+The Cloudflare-native feasibility report compares the current PostgreSQL plan with a Workers and SQLite Durable Object profile. The proposed prototype would use the pinned oracle to test whether a complete project graph, receipt and grant-audit boundary can fit in one object. [Feasibility report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-cloudflare-feasibility.md)
 
-The [SQLite Durable Object PoC report](../../../../../docs/src/reports/keto-sqlite-do-poc.md) records a native and local workerd comparison for nested checks and grant/revoke, including a fresh check after an acknowledged revoke and a workerd restart. The fixture uses a bounded graph snapshot adapter. Broader REST and PostgreSQL qualification remain open.
+The SQLite Durable Object PoC report records a native and local workerd comparison for nested checks and grant and revoke, including a fresh check after an acknowledged revoke and a workerd restart. The fixture uses a bounded graph snapshot adapter. Broader REST and PostgreSQL qualification remain open. [PoC report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-sqlite-do-poc.md)
 
-The [private staging report](../../../../../docs/src/reports/keto-private-staging.md) records hosted grant, revoke and redeployment smoke on the bounded SQLite candidate.
+The private staging report records hosted grant, revoke and redeployment smoke on the bounded SQLite candidate. [Private staging report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-private-staging.md)
 
 ## Exit gate
 
@@ -23,7 +23,7 @@ Record the implementation ref or an explicit evidence gap, edition, source, tool
 ## Issue sequence
 
 1. [W-001](../docs/github-issues.md#w-001) Record the active MaPi Keto implementation baseline · can start independently · [#202](https://github.com/aRustyDev/MaPi/issues/202)
-2. [W-002](../docs/github-issues.md#w-002) Capture the pinned Keto REST contract oracle · partial native SQLite and shared adapter fixture evidence in the [PoC report](../../../../../docs/src/reports/keto-sqlite-do-poc.md#native-contract-fixture-extension); PostgreSQL and generated-client coverage remain open · [#203](https://github.com/aRustyDev/MaPi/issues/203)
+2. [W-002](../docs/github-issues.md#w-002) Capture the pinned Keto REST contract oracle. Partial native SQLite and shared adapter fixture evidence is available. PostgreSQL and generated-client coverage remain open. [PoC report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-sqlite-do-poc.md#native-contract-fixture-extension) · [#203](https://github.com/aRustyDev/MaPi/issues/203)
 
 ## Existing work
 
