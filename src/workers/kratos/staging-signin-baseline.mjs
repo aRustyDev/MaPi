@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { chromium } from 'playwright';
-import { observeVersion } from './staging-smoke-deployment.mjs';
+import { observeVersion, stagingWorkers } from './staging-smoke-deployment.mjs';
 
 const origin = 'http://127.0.0.1:8788';
 const stock = 'http://127.0.0.1:8790';
@@ -55,9 +55,10 @@ async function signIn(page, fixture) {
 }
 
 function assertDeployment() {
+  const workers = stagingWorkers();
   for (const [name, config, version] of [
-    ['mapi-kratos-staging-engine', 'KRATOS_ENGINE_CONFIG', 'KRATOS_ENGINE_VERSION'],
-    ['mapi-kratos-staging-ingress', 'KRATOS_INGRESS_CONFIG', 'KRATOS_INGRESS_VERSION'],
+    [workers.engine, 'KRATOS_ENGINE_CONFIG', 'KRATOS_ENGINE_VERSION'],
+    [workers.ingress, 'KRATOS_INGRESS_CONFIG', 'KRATOS_INGRESS_VERSION'],
   ]) {
     assert.ok(process.env[config]);
     assert.match(process.env[version] ?? '', uuid);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activeVersion, assertTransition } from './staging-smoke-deployment.mjs';
+import { activeVersion, assertTransition, stagingWorkers } from './staging-smoke-deployment.mjs';
 const initial = '11111111-1111-4111-8111-111111111111';
 const next = '22222222-2222-4222-8222-222222222222';
 const deployments = versions => JSON.stringify([{ versions }]);
@@ -15,4 +15,10 @@ test('requires a distinct deployed version and exact initial rollback', () => {
   assert.doesNotThrow(() => assertTransition(initial, next, 'redeploy'));
   assert.throws(() => assertTransition(initial, next, 'rollback'));
   assert.doesNotThrow(() => assertTransition(initial, initial, 'rollback'));
+});
+test('selects only the dedicated secondary engine and its ingress', () => {
+  assert.deepEqual(stagingWorkers('secondary'), {
+    engine: 'mapi-kratos-staging-secondary-engine', ingress: 'mapi-kratos-staging-secondary-ingress', verifier: 'mapi-kratos-staging-verifier',
+  });
+  assert.throws(() => stagingWorkers('unknown'));
 });
