@@ -14,6 +14,8 @@ The [Cloudflare-native feasibility report](../../../../../docs/src/reports/keto-
 
 The [SQLite Durable Object PoC report](../../../../../docs/src/reports/keto-sqlite-do-poc.md) records a native and local workerd comparison for nested checks and grant/revoke, including a fresh check after an acknowledged revoke and a workerd restart. The fixture uses a bounded graph snapshot adapter. Broader REST and PostgreSQL qualification remain open.
 
+The [private staging report](../../../../../docs/src/reports/keto-private-staging.md) records hosted grant, revoke and redeployment smoke on the bounded SQLite candidate.
+
 ## Exit gate
 
 Record the implementation ref or an explicit evidence gap, edition, source, toolchain and Worker compatibility date. The oracle must run actual client calls for allow, deny, scoped tuple writes and an empty relationship list. Reuse the #149 feasibility report and link the #150 disposition or its current status.
