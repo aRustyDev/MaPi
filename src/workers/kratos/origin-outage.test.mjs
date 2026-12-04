@@ -9,6 +9,7 @@ import {join, resolve} from 'node:path';
 import {build} from 'esbuild';
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
 import pg from 'pg';
+import {cleanupAll, waitForVerifier} from './origin-outage-helpers.mjs';
 
 const workerBuild=process.env.KRATOS_WORKER_BUILD, binary=process.env.MAPI_KRATOS_BINARY;
 if (!workerBuild || !binary) throw Error('Set KRATOS_WORKER_BUILD and MAPI_KRATOS_BINARY to local pinned artifacts');
@@ -19,7 +20,7 @@ const names=[`mapi-outage-a-${suffix}`,`mapi-outage-b-${suffix}`];
 const password=randomBytes(20).toString('hex'), secret=randomBytes(32).toString('hex'), cipher=randomBytes(16).toString('hex');
 const minimal={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR};
 const docker=(...args)=>execFileSync('docker',args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],env:minimal}).trim();
-const procs=[], createdNames=[]; let runtime, verifier;
+const procs=[], createdNames=[]; let runtime, verifier, failure;
 const wait=async (f,label)=>{for(let i=0;i<150;i++){try {if(await f())return;}catch{} await new Promise(r=>setTimeout(r,100));} throw Error(label+' did not become ready');};
 const {createServer}=await import('node:net');
 const port=async()=>{const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;};
@@ -44,13 +45,14 @@ try {
     await wait(async()=> (await fetch(`http://127.0.0.1:${publicPort}/health/ready`)).ok,'stock Kratos');
     const created=await fetch(`http://127.0.0.1:${adminPort}/identities`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email:'fixture@example.invalid'},credentials:{password:{config:{password:loginPassword}}}})}); assert.equal(created.status,201);
   }
-  verifier=spawn(join(workerBuild,'kratos-verifier'),[],{env:{...minimal,VERIFIER_ADDRESS:'127.0.0.1:18473'},stdio:'ignore'});
-  await wait(async()=> (await fetch('http://127.0.0.1:18473/health')).status===204,'verifier');
+  const verifierPort=await port();
+  verifier=spawn(join(workerBuild,'kratos-verifier'),[],{env:{...minimal,VERIFIER_ADDRESS:`127.0.0.1:${verifierPort}`},stdio:'ignore'});
+  await waitForVerifier(verifier,verifierPort);
   const modules=await Promise.all(['worker.mjs','runtime.mjs','telemetry.mjs','wasm_exec.js','sql.js'].map(async path=>({type:'ESModule',path,contents:await readFile(join(workerBuild,path),'utf8')})));
   for(const path of ['identity.schema.txt','kratos.memory.txt']) modules.push({type:'Text',path,contents:await readFile(join(workerBuild,path),'utf8')});
   const wasm=await readFile(join(workerBuild,'kratos.wasm'));modules.push({type:'CompiledWasm',path:'kratos.wasm',contents:wasm});
   const fixture=(await build({entryPoints:['src/workers/kratos/origin-outage-fixture.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers']})).outputFiles[0].text;
-  const workers=[{name:'router',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'router.mjs',contents:`export default {fetch(req,env){return (new URL(req.url).hostname==='a.example.invalid'?env.A:env.B).fetch(req);}}`}],serviceBindings:{A:'caller-a',B:'caller-b'}},{name:'verifier',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'verifier.mjs',contents:`export default {fetch(req){return fetch(new Request('http://127.0.0.1:18473'+new URL(req.url).pathname,req));}}`}] }];
+  const workers=[{name:'router',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'router.mjs',contents:`export default {fetch(req,env){return (new URL(req.url).hostname==='a.example.invalid'?env.A:env.B).fetch(req);}}`}],serviceBindings:{A:'caller-a',B:'caller-b'}},{name:'verifier',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'verifier.mjs',contents:`export default {fetch(req){return fetch(new Request('http://127.0.0.1:${verifierPort}'+new URL(req.url).pathname,req));}}`}] }];
   for(let i=0;i<2;i++) {
     const lane=i?'b':'a';
     workers.push({name:`engine-${lane}`,compatibilityDate:'2026-11-25',modules,hyperdrives:{KRATOS_POSTGRES:dsns[i]},serviceBindings:{KRATOS_VERIFIER:'verifier'},bindings:{KRATOS_PUBLIC_URL:base,KRATOS_UI_URL:base,KRATOS_SECRET:secret,KRATOS_FIXTURE:'false',KRATOS_ENABLED:'true'}});
@@ -74,10 +76,19 @@ try {
   const direct=new pg.Client({connectionString:dsns[0],connectionTimeoutMillis:5000});
   try {await direct.connect(); const result=await direct.query('SELECT count(*)::int AS count FROM sessions');assert.equal(result.rows[0].count,before);} finally {await direct.end();}
   assert.equal(await status('a',a),'active');
-assert.equal(count(names[0]),before);assert.equal(await status('b',b),'active');
+  assert.equal(count(names[0]),before);assert.equal(await status('b',b),'active');
   console.log(JSON.stringify({session:'unavailable',password:'unavailable',passwordHttpStatus:failed.status,sessionIssued:false,neighborActive:true,restored:true,recovery:'same-runtime',wasmSha256:createHash('sha256').update(wasm).digest('hex')}));
-} finally {
-  await runtime?.dispose();for(const child of [...procs,...(verifier?[verifier]:[])])if(child.exitCode===null && child.signalCode===null){const done=once(child,'exit');child.kill('SIGTERM');await done;}
-  let cleanupFailed=false;for(const name of createdNames)try{docker('rm','-f','-v',name);}catch{cleanupFailed=true;}
-  await rm(root,{recursive:true,force:true});if(cleanupFailed) throw Error('Disposable container cleanup failed');
+} catch(error) { failure=error; } finally {
+  try { await cleanupAll([
+    () => runtime?.dispose(),
+    ...[...procs,...(verifier?[verifier]:[])].map(child => async () => {
+      if(child.exitCode===null && child.signalCode===null && child.pid) {const done=once(child,'exit');child.kill('SIGTERM');await done;}
+    }),
+    ...createdNames.map(name => () => docker('rm','-f','-v',name)),
+    () => rm(root,{recursive:true,force:true}),
+  ]); } catch(error) {
+    if(failure) throw new AggregateError([failure,error],'Outage fixture and cleanup failed');
+    throw error;
+  }
 }
+if(failure) throw failure;

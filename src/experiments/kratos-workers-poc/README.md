@@ -24,7 +24,7 @@ Run `just -f .justfile test-email-flows /tmp/kratos-worker-build` to exercise th
 
 ## Local PostgreSQL outage check
 
-From the repository root, with Docker, Node dependencies and a local stock v26.2.0 binary, use the optimized build produced above:
+From the repository root, with Docker, lsof, Node dependencies and a local stock v26.2.0 binary, use the optimized build produced above:
 
 ```sh
 KRATOS_WORKER_BUILD=/absolute/path/to/kratos-worker-build MAPI_KRATOS_BINARY=/absolute/path/to/kratos node src/workers/kratos/origin-outage.test.mjs
