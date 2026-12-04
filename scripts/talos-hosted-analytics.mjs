@@ -1,10 +1,9 @@
 import { request } from 'node:https';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { protectedJson, writePrivateInventory } from './talos-deployment-collector.mjs';
+import { namespaceOwnerRoles, normalizeDeployment } from './talos-deployment-pin.mjs';
 
-const id = /^[a-f0-9]{32}$/i;
-const workerName = /^[a-z0-9-]{1,80}$/;
-const safeRole = /^[A-Za-z][A-Za-z0-9]{0,24}$/;
 const exactTime = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const endpoint = 'api.cloudflare.com';
 
@@ -29,32 +28,93 @@ function queryCloudflare(query, token) {
   });
 }
 
-async function main() {
-  const [filename, start, end, output] = process.argv.slice(2);
-  if (process.argv.length !== 6 || !exactTime.test(start) || !exactTime.test(end) || Date.parse(end) <= Date.parse(start) ||
-      Date.parse(end) - Date.parse(start) > 3_600_000 || !process.env.CLOUDFLARE_API_TOKEN) throw Error('Invalid analytics window');
-  const inventory = await protectedJson(resolve(filename));
-  const { accountId, workers, namespaces } = inventory;
-  if (!id.test(accountId) || !Array.isArray(workers) || workers.length !== 7 ||
-      workers.some(w => !safeRole.test(w.role) || !workerName.test(w.name)) ||
-      Object.entries(namespaces).some(([key, value]) => !safeRole.test(key) || !id.test(value))) throw Error('Invalid qualified inventory');
-  const token = process.env.CLOUDFLARE_API_TOKEN;
+export function buildAnalyticsQueries(inventory, start, end) {
+  const duration = Date.parse(end) - Date.parse(start);
+  if (!exactTime.test(start) || !exactTime.test(end) || !Number.isFinite(duration) || duration <= 0 || duration > 3_600_000) {
+    throw Error('Invalid analytics window');
+  }
+  const { accountId, workers, namespaces } = normalizeDeployment(inventory);
+  const versions = Object.fromEntries(workers.map(({ role, versionId }) => [role, versionId]));
   const quoted = JSON.stringify;
   const timerange = `datetime_geq:${quoted(start)},datetime_lt:${quoted(end)}`;
   const wrap = body => `{viewer{accounts(filter:{accountTag:${quoted(accountId)}}){${body}}}}`;
-  const invocations = workers.map(({role,name}) => `${role}:workersInvocationsAdaptive(limit:1,filter:{${timerange},scriptName:${quoted(name)}}){sum{requests errors subrequests cpuTimeUs startupCpuTimeUs}max{memoryUsageBytes wasmMemoryBytes startupCpuTimeUs}quantiles{cpuTimeP50 cpuTimeP95 cpuTimeP99 startupCpuTimeUsP95 startupCpuTimeUsP99 memoryUsageBytesP95 memoryUsageBytesP99 memoryUsageBytesP999 wasmMemoryBytesP99 wallTimeP95 wallTimeP99}}`).join(' ');
-  const objects = Object.entries(namespaces).map(([role,namespaceId]) => `${role}:durableObjectsInvocationsAdaptiveGroups(limit:1,filter:{${timerange},namespaceId:${quoted(namespaceId)}}){sum{requests errors wallTime}quantiles{cpuTimeP50 cpuTimeP95 cpuTimeP99 wallTimeP95 wallTimeP99}}`).join(' ');
-  const storage = Object.entries(namespaces).map(([role,namespaceId]) => `${role}:durableObjectsPeriodicGroups(limit:1,filter:{${timerange},namespaceId:${quoted(namespaceId)}}){sum{activeTime cpuTime duration rowsRead rowsWritten storageReadUnits storageWriteUnits storageDeletes subrequests exceededCpuErrors exceededMemoryErrors fatalInternalErrors}quantiles{memoryUsageBytesP95 memoryUsageBytesP99 memoryUsageBytesP999}}`).join(' ');
-  const groups = { workers: invocations, objects, storage };
-  const stats = { start, end };
-  await Promise.all(Object.entries(groups).map(async ([section, selection]) => {
-    try { stats[section] = (await queryCloudflare(wrap(selection), token)).viewer.accounts[0]; }
-    catch { stats[section] = null; }
-  }));
+  const invocations = workers.map(({ role, name, versionId }) => `
+    ${role}:workersInvocationsAdaptive(limit:1,filter:{${timerange},scriptName:${quoted(name)},scriptVersion:${quoted(versionId)}}) {
+      dimensions { scriptVersion }
+      sum { requests errors subrequests cpuTimeUs startupCpuTimeUs }
+      max { memoryUsageBytes wasmMemoryBytes startupCpuTimeUs }
+      quantiles {
+        cpuTimeP50 cpuTimeP95 cpuTimeP99 startupCpuTimeUsP95 startupCpuTimeUsP99
+        memoryUsageBytesP95 memoryUsageBytesP99 memoryUsageBytesP999 wasmMemoryBytesP99 wallTimeP95 wallTimeP99
+      }
+    }`).join('');
+  const objects = Object.entries(namespaces).map(([role, namespaceId]) => `
+    ${role}:durableObjectsInvocationsAdaptiveGroups(limit:1,filter:{${timerange},namespaceId:${quoted(namespaceId)},scriptVersion:${quoted(versions[namespaceOwnerRoles[role]])}}) {
+      dimensions { scriptVersion }
+      sum { requests errors wallTime }
+      quantiles { cpuTimeP50 cpuTimeP95 cpuTimeP99 wallTimeP95 wallTimeP99 }
+    }`).join('');
+  const storage = Object.entries(namespaces).map(([role, namespaceId]) => `
+    ${role}:durableObjectsPeriodicGroups(limit:1,filter:{${timerange},namespaceId:${quoted(namespaceId)}}) {
+      sum {
+        activeTime cpuTime duration rowsRead rowsWritten storageReadUnits storageWriteUnits storageDeletes
+        subrequests exceededCpuErrors exceededMemoryErrors fatalInternalErrors
+      }
+      quantiles { memoryUsageBytesP95 memoryUsageBytesP99 memoryUsageBytesP999 }
+    }`).join('');
+  return { workers: wrap(invocations), objects: wrap(objects), storage: wrap(storage) };
+}
+
+export function partitionInvocationMetrics(metrics, versions) {
+  const accepted = {}, mismatched = [];
+  for (const [role, version] of Object.entries(versions)) {
+    const rows = metrics?.[role];
+    if (rows === undefined) continue;
+    if (!Array.isArray(rows) || rows.some(row => {
+      const actual = row?.dimensions?.scriptVersion;
+      return typeof actual !== 'string' || actual.toLowerCase() !== version.toLowerCase();
+    })) {
+      mismatched.push(role);
+      continue;
+    }
+    accepted[role] = rows;
+  }
+  return { accepted, mismatched };
+}
+
+async function main() {
+  const [filename, start, end, output] = process.argv.slice(2);
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (process.argv.length !== 6 || !token) throw Error('Protected analytics inputs required');
+  const inventory = await protectedJson(resolve(filename));
+  const groups = buildAnalyticsQueries(inventory, start, end);
+  const workerVersions = Object.fromEntries(inventory.workers.map(({ role, versionId }) => [role, versionId]));
+  const objectVersions = Object.fromEntries(Object.entries(namespaceOwnerRoles).map(([role, owner]) => [role, workerVersions[owner]]));
+  const scope = { workers: 'script-version', objects: 'script-version', storage: 'namespace-window' };
+  const collect = async query => {
+    try { return (await queryCloudflare(query, token)).viewer.accounts[0]; }
+    catch { return null; }
+  };
+  const [workerMetrics, objectMetrics, storage] = await Promise.all([
+    collect(groups.workers), collect(groups.objects), collect(groups.storage),
+  ]);
+  const workerRows = partitionInvocationMetrics(workerMetrics, workerVersions);
+  const objectRows = partitionInvocationMetrics(objectMetrics, objectVersions);
+  const stats = {
+    start, end, scope, storage,
+    workers: workerMetrics ? workerRows.accepted : null,
+    objects: objectMetrics ? objectRows.accepted : null,
+  };
+  const mismatchedVersions = [
+    ...workerRows.mismatched.map(role => `workers.${role}`),
+    ...objectRows.mismatched.map(role => `objects.${role}`),
+  ];
   const required = { workers: ['app'], objects: ['appOwner', 'talos', 'keto'], storage: ['appOwner', 'talos', 'keto'] };
   const missing = Object.entries(required).flatMap(([section, roles]) => roles.filter(role => !stats[section]?.[role]?.length).map(role => `${section}.${role}`));
-  await writePrivateInventory(resolve(output), { ...stats, missing });
-  console.log(JSON.stringify({ workers: Boolean(stats.workers), objects: Boolean(stats.objects), storage: Boolean(stats.storage), missing }));
-  if (!stats.workers) process.exitCode = 1;
+  await writePrivateInventory(resolve(output), { ...stats, missing, mismatchedVersions });
+  console.log(JSON.stringify({ workers: Boolean(stats.workers), objects: Boolean(stats.objects), storage: Boolean(stats.storage), missing, mismatchedVersions }));
+  if (missing.length || mismatchedVersions.length) process.exitCode = 1;
 }
-try { await main(); } catch { console.error('Protected hosted analytics unavailable.'); process.exitCode = 1; }
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try { await main(); } catch { console.error('Protected hosted analytics unavailable.'); process.exitCode = 1; }
+}
