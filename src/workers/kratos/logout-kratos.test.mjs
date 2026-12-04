@@ -1,17 +1,23 @@
 import assert from 'node:assert/strict';
 import { kratosBrowserCleanup } from './logout-kratos.mjs';
-let active = true, submissions = 0;
+let active = true, submissions = 0, adminStatus = 200, publicStatus = 200;
 const service = { async fetch(request) {
   const url = new URL(request.url);
   assert.equal(url.origin, 'https://kratos.example');
   assert.equal(request.headers.get('cookie'), 'synthetic');
-  if (url.pathname === '/sessions/whoami') return active ? Response.json({active:true, id:'session'}) : new Response(null, {status:401});
+  if (url.pathname === '/sessions/whoami') return publicStatus === 200 ? Response.json({active:true, id:'session'}) : new Response(null,{status:publicStatus});
   if (url.pathname === '/self-service/logout/browser') return Response.json({logout_token:'token', logout_url:'https://attacker.invalid/'});
   if (url.pathname === '/self-service/logout') { assert.equal(url.searchParams.get('token'), 'token'); active = false; submissions++; return new Response(null, {status:204}); }
   throw Error('unexpected path');
 }};
-const cleanup = kratosBrowserCleanup(service, 'https://kratos.example');
-assert.equal(await cleanup({}, 'synthetic', 'other'), false);
+const admin = { async fetch(request) {
+  assert.equal(request.url, 'https://admin.example/sessions/session');
+  return adminStatus === 200 ? Response.json({id:'session',active}) : new Response(null,{status:adminStatus});
+}};
+const cleanup = kratosBrowserCleanup(service, 'https://kratos.example', admin, 'https://admin.example');
+publicStatus = 401; assert.equal(await cleanup({}, 'synthetic', 'session'), false);
+adminStatus = 503; assert.equal(await cleanup({}, 'synthetic', 'session'), false);
+publicStatus = 200; adminStatus = 200;
 assert.equal(await cleanup({}, 'synthetic', 'session'), true);
 assert.equal(await cleanup({}, 'synthetic', 'session'), true);
 assert.equal(submissions, 1);
