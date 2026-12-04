@@ -167,7 +167,7 @@ try {
           sql: (ptr, size) => {`);
   }
   if (splitKetoOwner) {
-    app = 'import { createCapture, createReplay } from "../../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs";\n' + app;
+    app = 'import { createCapture, createReplay, classifyEvaluation } from "../../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs";\n' + app;
     const field = '  #failAudit = 0;';
     if (!app.includes(field)) throw Error('Owner field anchor missing');
     app = app.replace(field, field + '\n  #ketoOwnerCheck;');
@@ -213,7 +213,7 @@ try {
     const capture = createCapture(params);
     const preliminary = await run(capture.check);
     const proof = capture.result();
-    if (!proof) return preliminary;
+    if (!proof) return capture.failed() ? {status:503, headers:{}, body:null} : preliminary;
     try {
       const nonce = crypto.randomUUID();
       const body = JSON.stringify({nonce,binding:proof.binding,snapshot:proof.snapshot});
@@ -221,7 +221,9 @@ try {
       const response = await this.env.MAPI_KETO_EVALUATOR.fetch("https://keto-evaluator.internal/check", {method:"POST",headers:{"content-type":"application/json"},body});
       if (!response.ok) throw new Error("evaluation unavailable");
       const result = await response.json();
-      if (result?.allowed !== true || result.digest !== digest) throw new Error("evaluation denied");
+      const decision = classifyEvaluation(result,digest);
+      if (decision === "unavailable") throw new Error("evaluation unavailable");
+      if (decision === "deny") return {status:404, headers:{}, body:null};
       return await run(createReplay({...params,proof}));
     } catch { return { status: 503, headers: {}, body: null }; }`);
     }

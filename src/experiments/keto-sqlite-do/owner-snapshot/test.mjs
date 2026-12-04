@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { evaluateSnapshot } from './keto-profile.mjs';
 import { createOwnerKetoCheck } from './owner-host.mjs';
-import { createCapture, createReplay } from './split-owner-host.mjs';
+import { createCapture, createReplay, classifyEvaluation } from './split-owner-host.mjs';
 import { execFileSync } from 'node:child_process';
 import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
 const source=process.env.MAPI_NEXTGEN_SOURCE || '.mapi/nextgen';
@@ -27,6 +27,7 @@ assert.equal(hostCall('begin'),1);db.exec("UPDATE mapi_owner_fence SET generatio
 assert.equal(hostCall('begin'),1); tx=true;assert.equal(hostCall('commit'),1);assert.equal(hostCall('commit'),0,'one shot');tx=false;
 assert.equal(hostCall('begin'),1);db.exec("UPDATE authz_assignments SET revoked_at=5 WHERE id='direct'");tx=true;assert.equal(hostCall('commit'),0,'revocation invalidates admitted check');tx=false;db.exec("UPDATE authz_assignments SET revoked_at=NULL WHERE id='direct'");
 const params={sql:{exec:(statement,...args)=>({toArray:()=>db.prepare(statement).all(...args)})},route,inTransaction:()=>tx};
+assert.equal(classifyEvaluation({digest:'d',allowed:true},'d'),'allow');assert.equal(classifyEvaluation({digest:'d',allowed:false},'d'),'deny');assert.equal(classifyEvaluation({digest:'x',allowed:true},'d'),'unavailable');assert.equal(classifyEvaluation({digest:'d',allowed:1},'d'),'unavailable');
 const capture=createCapture(params);
 const call=(f,phase,action='create',principal='alice')=>{const b=new TextEncoder().encode(JSON.stringify({phase,project:'p',principalType:'user',principal,action}));return f(()=>b.buffer,0,b.length);};
 assert.equal(call(capture.check,'begin'),0,'preflight cannot write');
@@ -48,5 +49,5 @@ db.exec("INSERT INTO authz_membership_edges(project_id,member_type,member_id,set
 const catalogSnapshot=take();db.exec("UPDATE authz_relation_closure SET depth=depth+1 WHERE rowid=(SELECT rowid FROM authz_relation_closure LIMIT 1)");assert.throws(()=>assertSnapshotUnchanged(db,route,'alice',catalogSnapshot),/snapshot changed/);
 const after=take();db.exec("UPDATE authz_assignments SET revoked_at=2 WHERE id='direct'");assert.throws(()=>assertSnapshotUnchanged(db,route,'alice',after),/snapshot changed/);
 assert.throws(()=>projectSnapshot(db,{...route,generation:2},'alice'),/owner fence mismatch/);
-db.exec("UPDATE authz_assignments SET expires_at=100 WHERE id='team'");assert.throws(()=>take(),/expiring assignment unsupported/);
+db.exec("UPDATE authz_assignments SET expires_at=100 WHERE id='team'");assert.throws(()=>take(),/expiring assignment unsupported/);const failedCapture=createCapture(params);assert.equal(call(failedCapture.check,'begin'),0);assert.equal(failedCapture.failed(),true);
 console.log('Pinned SQLite schema: fresh snapshot matches in transaction; membership removal, grant revocation, stale generation and expiry fail closed.');

@@ -33,5 +33,7 @@ export function evaluateSnapshot(wasm, snapshot) {
   }}));
   const input=enc.encode(JSON.stringify({policy,check:{namespace:'Project',object:project,relation:'admin',subject_set:{namespace:'User',object:p.principal}}}));
   const ptr=reactor.keto_alloc(input.length);new Uint8Array(reactor.memory.buffer,ptr,input.length).set(input);
-  return reactor.keto_check() === 1;
+  const result = reactor.keto_check();
+  if (result !== 0 && result !== 1) throw Error('evaluator unavailable');
+  return result === 1;
 }
