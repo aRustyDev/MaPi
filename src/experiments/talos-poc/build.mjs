@@ -1,4 +1,5 @@
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
@@ -69,7 +70,43 @@ s = s.replace('dest[i] = decoded', `if text, ok := decoded.(string); ok && (r.co
 await writeFile(driver, s);
 execFileSync('go', ['build', '-trimpath', '-o', resolve(work, 'talos'), '.'], { cwd: oracle, env, stdio: 'inherit' });
 execFileSync('go', ['build', '-trimpath', '-o', resolve(work, 'sdk-probe'), './cmd/talos-sdk-probe'], { cwd: oracle, env, stdio: 'inherit' });
-execFileSync('go', ['build', '-trimpath', '-ldflags=-s -w', '-buildmode=c-shared', '-o', resolve(work, 'talos.wasm'), './cmd/talos-wasm'], { cwd: patched, env: { ...env, GOOS: 'wasip1', GOARCH: 'wasm', CGO_ENABLED: '0' }, stdio: 'inherit' });
+const wasm = resolve(work, 'talos.wasm');
+const buildWasm = output => execFileSync('go', ['build', '-trimpath', '-ldflags=-s -w', '-buildmode=c-shared', '-o', output, './cmd/talos-wasm'], { cwd: patched, env: { ...env, GOOS: 'wasip1', GOARCH: 'wasm', CGO_ENABLED: '0' }, stdio: 'inherit' });
+// The default retains the canonical Go build. The opt-in uses private paths
+// on the same filesystem and publishes only after optimization and checks.
+if (process.env.TALOS_BINARYEN_ARCHIVE === undefined) {
+  buildWasm(wasm);
+} else {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('Binaryen optimization requires macOS arm64');
+  if (!process.env.TALOS_BINARYEN_ARCHIVE) throw Error('TALOS_BINARYEN_ARCHIVE must name the pinned archive');
+  const archive = await readFile(resolve(process.env.TALOS_BINARYEN_ARCHIVE));
+  const digest = createHash('sha256').update(archive).digest('hex');
+  if (digest !== 'ad66da82ac13f163e424b1643f16c6dfcccc98b5966296b43e52d3cab04f84a8') throw Error('Binaryen archive SHA-256 mismatch');
+  const temp = await mkdtemp(resolve(work, 'binaryen-'));
+  try {
+    const verifiedArchive = resolve(temp, 'binaryen.tar.gz');
+    await writeFile(verifiedArchive, archive);
+    const loaderEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('DYLD_') && !key.startsWith('LD_')));
+    execFileSync('/usr/bin/tar', ['-xzf', verifiedArchive, '-C', temp], { env: loaderEnv });
+    const optimizer = resolve(temp, 'binaryen-version_133/bin/wasm-opt');
+    if (execFileSync(optimizer, ['--version'], { encoding: 'utf8', env: loaderEnv }).trim() !== 'wasm-opt version 133 (version_133)') throw Error('Unexpected Binaryen version');
+    const raw = resolve(temp, 'talos.raw.wasm'), optimized = resolve(temp, 'talos.optimized.wasm');
+    buildWasm(raw);
+    execFileSync(optimizer, ['-Oz', '--enable-bulk-memory', '--enable-nontrapping-float-to-int', raw, '-o', optimized], { env: loaderEnv, stdio: 'inherit' });
+    const before = await readFile(raw), after = await readFile(optimized);
+    if (after.length >= before.length) throw Error('Optimized Wasm is not smaller');
+    const originalModule = new WebAssembly.Module(before), optimizedModule = new WebAssembly.Module(after);
+    for (const field of ['imports', 'exports']) {
+      // Binaryen can deduplicate repeated imports; compare the unique interface.
+      const entries = module => [...new Set(WebAssembly.Module[field](module).map(entry => JSON.stringify(entry)))].sort();
+      if (JSON.stringify(entries(originalModule)) !== JSON.stringify(entries(optimizedModule))) throw Error(`Optimized Wasm ${field} changed`);
+    }
+    const rawDigest = createHash('sha256').update(before).digest('hex');
+    const optimizedDigest = createHash('sha256').update(after).digest('hex');
+    await rename(optimized, wasm);
+    console.log(`Binaryen 133 optimized Talos Wasm: ${before.length} -> ${after.length} bytes; raw sha256 ${rawDigest}; optimized sha256 ${optimizedDigest}`);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+}
 const schema = await readFile(resolve(oracle, 'internal/persistence/migrations/sqlite/000001_initial_schema.up.sql'), 'utf8');
 await writeFile(resolve(work, 'schema.json'), JSON.stringify(schema.split('\n').map(line => line.split('--')[0]).join('\n').split(';').map(x => x.trim()).filter(Boolean)));
 console.log('Built Talos native and WASI artifacts at ' + pin);
