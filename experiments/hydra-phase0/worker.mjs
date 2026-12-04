@@ -61,9 +61,10 @@ export class HydraPhase0 extends WorkerEntrypoint {
     }
     const body = request.method === "POST" ? await request.text() : "";
     if (body.length > 16_384) return new Response(null, { status: 413 });
-    // The opt-in boundary currently covers refresh only. Never issue an
-    // initial code or client-credentials token through this fixture mode.
-    if (envFlag(this.env) && url.pathname === "/oauth2/token" && new URLSearchParams(body).get("grant_type") !== "refresh_token") {
+    // This fixture mode covers refresh only. Authorization can return tokens
+    // directly for implicit or hybrid clients, so close it as well.
+    if (envFlag(this.env) && (url.pathname === "/oauth2/auth" ||
+        (url.pathname === "/oauth2/token" && new URLSearchParams(body).get("grant_type") !== "refresh_token"))) {
       return new Response(null, { status: 503 });
     }
     const headers = Object.fromEntries([...request.headers].map(([name, value]) => [name, [value]]));

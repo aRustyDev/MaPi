@@ -38,6 +38,7 @@ export default {
       const linked = await env.HYDRA.fixture({ action: "link", session: "kratos_fixture", grant });
       return Response.json({ linked });
     }
+    if (url.pathname === "/fixture/legacy-auth") return env.LEGACY.fetch("http://localhost/oauth2/auth?response_type=token");
     if (url.pathname === "/fixture/closed") return Response.json(await env.MAPPING.getByName("fixture").closed());
     if (url.pathname === "/fixture/barrier") return Response.json(await env.HYDRA.fixture(await request.json()));
     return env.HYDRA.fetch(request);

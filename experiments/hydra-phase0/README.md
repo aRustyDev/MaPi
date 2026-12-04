@@ -94,8 +94,8 @@ result matching the exact session and grant, including a trusted binding for
 `closeGrant(session, grant)` on that private resolver; an unavailable or
 missing binding denies the response without requesting cleanup. The existing
 fence must still release the same attempt and epoch after the live check. The
-opt-in mode denies all other token grant types, including initial authorization
-codes. With the flag absent, existing Phase 0 behavior is retained.
+opt-in mode denies authorization routes and all other token grant types,
+including initial authorization codes. With the flag absent, existing Phase 0 behavior is retained.
 
 No production grant resolver is implemented here. Its durable, authenticated
 lookup and exact-grant cleanup contract must be composed with the registration
@@ -107,12 +107,11 @@ workerd test using the actual SQLite-backed Kratos SessionAuthority and a
 synthetic WhoAmI response and resolver. That test exercises the release
 function, not a complete Hydra token exchange or real Kratos origin.
 
-The local held-refresh composition can be reproduced after building the Phase 0
-Wasm and obtaining the pinned stock Kratos v26.2.0 binary identified below:
+The local held-refresh composition can be reproduced using the pinned stock
+Kratos v26.2.0 binary identified below:
 
 ```sh
 HYDRA_SOURCE=/absolute/path/to/hydra \
-MAPI_HYDRA_BUILD=/absolute/path/to/phase0-build \
 MAPI_KRATOS_BINARY=/absolute/path/to/kratos \
 PG_TEST_MODULE=/absolute/path/to/pg/lib/index.js \
   experiments/hydra-phase0/kratos-real-refresh.test.sh
@@ -130,6 +129,5 @@ and invokes the exact grant cleanup hook. A neighboring grant still refreshes.
 The test explicitly verifies that the hook does not remove persisted Hydra rows:
 its resolver is only a fixture, not the missing durable cleanup integration.
 The test does not prove a concurrent revoke after the authority read, real
-browser composition, initial code admission, or hosted behavior. The caller
-must separately establish that the supplied Phase 0 Wasm was built from the
-reviewed source; this script does not verify its provenance.
+browser composition, initial code admission, or hosted behavior. The harness builds the Phase 0 Wasm from the current experiment source and the
+verified Hydra pin before running the fixture.

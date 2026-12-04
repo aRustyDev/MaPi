@@ -17,6 +17,8 @@ mkdir "$fixture/source"
 git -C "$HYDRA_SOURCE" archive "$pin" | tar -x -C "$fixture/source"
 GOCACHE="${MAPI_HYDRA_GO_CACHE:-$fixture/go-cache}" GOTOOLCHAIN=go1.26.9 go -C "$fixture/source" build -o "$fixture/hydra" .
 HYDRA_NATIVE="$fixture/hydra"
+experiments/hydra-phase0/build.sh "$HYDRA_SOURCE" "$fixture/phase0"
+export MAPI_HYDRA_BUILD="$fixture/phase0"
 password=$(openssl rand -hex 24)
 secret=$(openssl rand -hex 32)
 client_secret=$(openssl rand -hex 32)
