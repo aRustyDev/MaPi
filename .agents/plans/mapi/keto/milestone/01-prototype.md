@@ -4,17 +4,17 @@
 
 ## Objective
 
-Compare the pinned Go policy evaluator and selected OPL with the local candidate. Exercise the selected SQLite Durable Object owner across transaction, timeout and cancellation boundaries. The recorded storage decision maps the PostgreSQL plan to the SQLite gate and preserves the alternate PostgreSQL profile. [Private staging storage decision](../../../../../docs/src/decisions/keto-private-staging.md)
+Compare the pinned Go policy evaluator and selected OPL with the local candidate. Exercise the selected SQLite Durable Object owner across transaction, timeout and cancellation boundaries. The recorded storage decision maps the PostgreSQL plan to the SQLite gate and preserves the alternate PostgreSQL profile. [Private staging storage decision](https://github.com/aRustyDev/MaPi/blob/main/docs/src/decisions/keto-private-staging.md)
 
 ## Current evidence
 
-The SQLite profile has local evidence for atomic tuple writes, mixed rollback, receipt replay after workerd restart, pre-dispatch cancellation, and immediate denial after revoke. The hosted indexed soak covered 372 first post-revoke checks and adjacent-scope traffic. [SQLite qualification evidence](../../../../../docs/src/reports/keto-prototype-qualification.md) · [Hosted run](../../../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification)
+The SQLite profile has local evidence for atomic tuple writes, mixed rollback, receipt replay after workerd restart, pre-dispatch cancellation, and immediate denial after revoke. The hosted indexed soak covered 372 first post-revoke checks and adjacent-scope traffic. [SQLite qualification evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-prototype-qualification.md) · [Hosted run](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification)
 
-The pinned native oracle and scoped candidate agreed on tested direct and nested cases, union, intersection, and representative cycles. Policy replacement changed the expected decision after restart with the same persisted graph. Unsupported mappings, malformed policy, unavailable storage and exhausted read budgets produce unavailable. [Retained-graph comparison](../../../../../docs/src/reports/keto-scoped-local.md#policy-bundle-replacement-on-a-retained-graph)
+The pinned native oracle and scoped candidate agreed on tested direct and nested cases, union, intersection, and representative cycles. Policy replacement changed the expected decision after restart with the same persisted graph. Unsupported mappings, malformed policy, unavailable storage and exhausted read budgets produce unavailable. [Retained-graph comparison](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-scoped-local.md#policy-bundle-replacement-on-a-retained-graph)
 
 ## Exit gate
 
-**Verified for the selected private SQLite profile.** W-003 verified mixed rollback, receipt replay after restart and caller disconnect, scope separation, pre-dispatch cancellation, a real deadline with a held decision, and hosted reads immediately after revoke. W-004 verified pinned native/scoped OPL decisions and policy bundle replacement on retained state. [Qualification results](../../../../../docs/src/reports/keto-prototype-qualification.md) · [Deadline and disconnect fixture](https://github.com/aRustyDev/MaPi/pull/344)
+**Verified for the selected private SQLite profile.** W-003 verified mixed rollback, receipt replay after restart and caller disconnect, scope separation, pre-dispatch cancellation, a real deadline with a held decision, and hosted reads immediately after revoke. W-004 verified pinned native/scoped OPL decisions and policy bundle replacement on retained state. [Qualification results](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-prototype-qualification.md) · [Deadline and disconnect fixture](https://github.com/aRustyDev/MaPi/pull/344)
 
 The candidate report records the tested private routes and policy cases. Hosted disconnect-signal propagation remains a [hardening follow-up](https://github.com/aRustyDev/MaPi/issues/346). Hosted product Admin qualification continues in [#148](https://github.com/aRustyDev/MaPi/issues/148).
 

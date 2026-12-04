@@ -2,7 +2,7 @@
 
 Qualify Ory Keto as MaPi's relationship authorization backend behind the private permission adapter. MaPi's Zitadel frontend, Hydra issuer, Kratos identity/session authority and Talos API-key authority remain adjacent integration boundaries. This standalone component roadmap is intended to feed a later MaPi application roadmap. [Source assessment](docs/assessment.md) · [Existing trackers](docs/existing-work.md)
 
-The indexed private candidate and pinned SQLite native oracle have published, reproducible evidence. The private storage decision selects SQLite Durable Objects. Broader adoption and alternate PostgreSQL qualification remain separate. [Candidate evidence](../../../../docs/src/reports/keto-prototype-qualification.md) · [Storage decision](../../../../docs/src/decisions/keto-private-staging.md)
+The indexed private candidate and pinned SQLite native oracle have published, reproducible evidence. The private storage decision selects SQLite Durable Objects. Broader adoption and alternate PostgreSQL qualification remain separate. [Candidate evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-prototype-qualification.md) · [Storage decision](https://github.com/aRustyDev/MaPi/blob/main/docs/src/decisions/keto-private-staging.md)
 
 1. [Keto PoC](milestone/00-poc.md) reconciles the actual implementation baseline and captures the pinned REST oracle.
 2. [Keto Prototype](milestone/01-prototype.md) proves scoped OPL behavior and transaction boundaries.

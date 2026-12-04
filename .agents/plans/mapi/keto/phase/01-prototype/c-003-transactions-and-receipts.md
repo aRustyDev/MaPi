@@ -4,7 +4,7 @@
 
 ## Delivery
 
-Verify atomic tuple writes and authoritative reads from the selected SQLite graph owner. The [storage decision](../../../../../../docs/src/decisions/keto-private-staging.md) maps the former Hyperdrive requirements to this profile and preserves the alternate PostgreSQL profile.
+Verify atomic tuple writes and authoritative reads from the selected SQLite graph owner. The [storage decision](https://github.com/aRustyDev/MaPi/blob/main/docs/src/decisions/keto-private-staging.md) maps the former Hyperdrive requirements to this profile and preserves the alternate PostgreSQL profile.
 
 ## Builds on
 
@@ -26,7 +26,7 @@ See the [compatibility matrix](../../docs/source-spec.md#compatibility-and-accep
 
 - [W-003](../../docs/github-issues.md#w-003). After [W-001](../../docs/github-issues.md#w-001) · [W-002](../../docs/github-issues.md#w-002). Existing references [#140](../../docs/existing-work.md#issue-140) · [#149](../../docs/existing-work.md#issue-149).
 
-The [qualification report](../../../../../../docs/src/reports/keto-prototype-qualification.md) records the exact candidate, the hosted receipt run and the local failure tests.
+The [qualification report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-prototype-qualification.md) records the exact candidate, the hosted receipt run and the local failure tests.
 
 ## Other milestones for this item
 
