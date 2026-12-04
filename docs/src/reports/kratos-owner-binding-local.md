@@ -19,7 +19,7 @@ The service returned only the owned identity ID for a matching ASCII password
 identifier, including ASCII case and surrounding whitespace normalization.
 Wrong organization, database, project, generation, schema, network, identifier,
 inactive identity, missing owner and changed credential association returned
-no identity. A revoked database privilege made the service unavailable.
+no identity. A revoked database privilege made the service unavailable. A held project-binding row lock caused a bounded unavailable result; a subsequent lookup succeeded after the lock was released. The transaction applies server-side lock, statement and idle-in-transaction timeouts.
 The scoped-browser fixture separately passed its owner, route and session
 fences with the private RPC interface. Run from the repository root after
 `npm ci`, with Docker and the checksum-verified SQLite-enabled binary:
@@ -31,8 +31,7 @@ node src/workers/kratos/scoped-browser-test.mjs
 
 The password lookup deliberately rejects non-ASCII identifiers. Kratos uses
 Go Unicode lowercasing and whitespace handling, so this is a fail-closed local
-slice, not complete identifier parity or an approved pilot restriction. Exact
-normalization, the deployed control-plane provisioning and per-database mapping,
+slice, not complete identifier parity or an approved pilot restriction. [Exact Unicode normalization #392](https://github.com/aRustyDev/MaPi/issues/392), the deployed control-plane provisioning and per-database mapping,
 cache-disabled Hyperdrive, restricted role setup, hosted binding and outage
 qualification remain open before hosted acceptance. The private worker accepts
 scope from a trusted caller; the browser's registry and scope resolver must

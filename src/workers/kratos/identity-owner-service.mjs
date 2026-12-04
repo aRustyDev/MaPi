@@ -21,9 +21,13 @@ export class IdentityOwner extends WorkerEntrypoint {
         !Number.isSafeInteger(scope.generation) || scope.generation < 1 ||
         !Number.isSafeInteger(scope.schemaVersion) || scope.schemaVersion < 1) return null;
     const client = new pg.Client({connectionString:env.KRATOS_POSTGRES.connectionString, connectionTimeoutMillis:2000, query_timeout:2500, application_name:'mapi_kratos_owner'});
+    let disconnected = false;
+    client.on('error', () => { disconnected = true; });
+    client.on('end', () => { disconnected = true; });
     try {
       await client.connect();
       await client.query('BEGIN');
+      await client.query("SET LOCAL lock_timeout = '500ms'; SET LOCAL statement_timeout = '2000ms'; SET LOCAL idle_in_transaction_session_timeout = '4000ms'");
       const binding = await client.query(`SELECT b.project FROM mapi_identity_binding b
 JOIN mapi_identity_database d ON d.organization=b.organization AND d.singleton=TRUE
 WHERE b.project=$1 AND b.organization=$2 AND b.generation=$3 AND b.schema_id=$4 AND b.schema_version=$5
@@ -40,8 +44,13 @@ JOIN identity_credential_identifiers ici ON ici.identity_credential_id=ic.id AND
 WHERE b.organization=$2 AND b.generation=$3 AND b.schema_id=$4 AND b.schema_version=$5
   AND i.nid=$6::uuid AND i.state='active' AND i.schema_id=$4 AND ict.name='password' AND ici.identifier=$7
 LIMIT 2`, [scope.projectId,scope.orgId,scope.generation,scope.schemaId,scope.schemaVersion,env.OWNER_NETWORK,normalized]);
-      await client.query('COMMIT');
+      if (disconnected) throw new Error('owner unavailable');
+      const commit = await client.query('COMMIT');
+      if (disconnected || commit.command !== 'COMMIT') throw new Error('owner unavailable');
       return result.rows.length === 1 && uuid.test(result.rows[0].identity_id) ? result.rows[0].identity_id : null;
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch {}
+      throw error;
     } finally { await client.end().catch(() => {}); }
   }
 }

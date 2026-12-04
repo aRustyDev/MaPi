@@ -41,6 +41,13 @@ try {
   const call=async(scope,identifier='member@example.invalid')=>{const r=await runtime.dispatchFetch('http://caller.test/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({scope,identifier})});assert.equal(r.status,200);return (await r.json()).id;};
   const scope={projectId:'proj-a',orgId:'org-a',database:'db-a',generation:1,schemaId:'default',schemaVersion:1};
   assert.equal(await call(scope),identity.id);assert.equal(await call(scope,'  MEMBER@EXAMPLE.INVALID  '),identity.id);
+  const held=spawn('docker',['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','kratos'],{stdio:['pipe','ignore','pipe']});
+  const heldExit=new Promise((resolve,reject)=>{held.once('error',reject);held.once('exit',code=>code===0?resolve():reject(Error('lock holder failed')));});
+  held.stdin.end("BEGIN; SELECT project FROM mapi_identity_binding WHERE project='proj-a' FOR UPDATE; SELECT pg_sleep(8); COMMIT;");
+  let holding=false;for(let i=0;i<100;i++){if(sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event='PgSleep'")==='1'){holding=true;break;}await new Promise(r=>setTimeout(r,50));}assert.ok(holding,'fixture did not acquire row lock');
+  const before=Date.now();const blocked=await runtime.dispatchFetch('http://caller.test/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({scope,identifier:'member@example.invalid'})});assert.equal(blocked.status,503);assert.ok(Date.now()-before<2000,'row lock was not bounded');
+  assert.equal(sql("SELECT count(*) FROM pg_stat_activity WHERE application_name='mapi_kratos_owner' AND wait_event_type='Lock'"),'0','server left an owner lock waiter');
+  await heldExit;assert.equal(await call(scope),identity.id);
   const foreign=await runtime.dispatchFetch('http://caller.test/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({scope,identifier:'member@example.invalid',foreignNetwork:true})});assert.equal(foreign.status,200);assert.equal((await foreign.json()).id,null);
   for(const change of [{orgId:'org-b'},{database:'db-b'},{projectId:'proj-b'},{generation:2},{schemaId:'foreign'},{schemaVersion:2}])assert.equal(await call({...scope,...change}),null);
   assert.equal(await call(scope,'missing@example.invalid'),null);assert.equal(await call(scope,'é@example.invalid'),null);
