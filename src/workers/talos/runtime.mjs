@@ -39,6 +39,7 @@ export class TalosProject extends DurableObject {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_talos_schema (version INTEGER PRIMARY KEY)');
       if (this.env.TALOS_LAST_USED === '1') prepareLastUsed(this.ctx.storage.sql);
+      this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_lifecycle_audit (id INTEGER PRIMARY KEY, operation TEXT NOT NULL, principal TEXT NOT NULL, key_id TEXT NOT NULL, successor TEXT, occurred_at TEXT NOT NULL)");
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_rotation_receipts (project TEXT NOT NULL, predecessor TEXT NOT NULL, owner TEXT NOT NULL, successor TEXT NOT NULL, PRIMARY KEY (project, predecessor))');
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_issue_receipts (project TEXT NOT NULL, request_id TEXT NOT NULL, owner TEXT NOT NULL, digest_version INTEGER NOT NULL, digest TEXT NOT NULL, key_id TEXT NOT NULL, PRIMARY KEY (project, request_id))');
       if (this.ctx.storage.sql.exec('SELECT version FROM mapi_talos_schema WHERE version = 1').toArray().length) return;
@@ -97,6 +98,12 @@ export class TalosProject extends DurableObject {
 
   beforeQuery(_query) {}
   beforeReceipt() {}
+  beforeAudit() {}
+
+  #recordLifecycle(operation, principal, keyId, successor = null) {
+    this.beforeAudit();
+    this.ctx.storage.sql.exec('INSERT INTO mapi_lifecycle_audit (operation, principal, key_id, successor, occurred_at) VALUES (?, ?, ?, ?, ?)', operation, principal, keyId, successor, new Date().toISOString());
+  }
 
   // Verification can pass before permission is denied. Neither machine method
   // initializes storage or queues a last-used write.
@@ -211,6 +218,7 @@ export class TalosProject extends DurableObject {
         if (!body.secret || !successor || successor === match[1] || body.old_issued_api_key?.key_id !== match[1]) throw rejected;
         this.beforeReceipt();
         sql.exec('INSERT INTO mapi_rotation_receipts (project, predecessor, owner, successor) VALUES (?, ?, ?, ?)', request.project, match[1], principal, successor);
+        this.#recordLifecycle('rotate', principal, match[1], successor);
       });
     } catch (error) {
       if (error !== rejected) throw error;
@@ -241,14 +249,13 @@ export class TalosProject extends DurableObject {
     catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
     if (canonical.invalid && canonical.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) return { status: 409, body: btoa('{"error":"request conflict"}') };
     if (canonical.invalid || canonical.decode_error) return this.call('talos_request', request);
-    if (!canonical.request_id) return this.call('talos_request', request);
     const conflict = { status: 409, body: btoa('{"error":"request conflict"}') };
     const sql = this.ctx.storage.sql;
     let response;
     try {
       this.ctx.storage.transactionSync(() => {
-        const receipt = sql.exec('SELECT owner, digest_version, digest, key_id FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray()[0];
-        const prior = sql.exec('SELECT key_id FROM issued_api_keys WHERE request_id = ?', canonical.request_id).toArray()[0];
+        const receipt = canonical.request_id ? sql.exec('SELECT owner, digest_version, digest, key_id FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray()[0] : undefined;
+        const prior = canonical.request_id ? sql.exec('SELECT key_id FROM issued_api_keys WHERE nid = ? AND request_id = ?', networkId, canonical.request_id).toArray()[0] : undefined;
         if ((receipt && (receipt.owner !== principal || receipt.digest_version !== 1 || receipt.digest !== canonical.digest || !prior || prior.key_id !== receipt.key_id)) || (!receipt && prior)) {
           response = conflict; return;
         }
@@ -259,11 +266,38 @@ export class TalosProject extends DurableObject {
         const body = JSON.parse(atob(response.body));
         const key = body.issued_api_key?.key_id;
         if (!key || (receipt && (body.secret || key !== receipt.key_id)) || (!receipt && !body.secret)) throw rejected;
-        if (!receipt) { this.beforeReceipt(); sql.exec('INSERT INTO mapi_issue_receipts (project, request_id, owner, digest_version, digest, key_id) VALUES (?, ?, ?, 1, ?, ?)', request.project, canonical.request_id, principal, canonical.digest, key); }
+        if (!receipt) {
+          if (canonical.request_id) { this.beforeReceipt(); sql.exec('INSERT INTO mapi_issue_receipts (project, request_id, owner, digest_version, digest, key_id) VALUES (?, ?, ?, 1, ?, ?)', request.project, canonical.request_id, principal, canonical.digest, key); }
+          this.#recordLifecycle('issue', principal, key);
+        }
       });
     } catch (error) {
       if (error !== rejected) throw error;
       if (!response || response.status === 201) return { status: 500, body: btoa('{"error":"issuance failed"}') };
+    }
+    return response;
+  }
+
+  // Only an authenticated, project-authorized binding caller may invoke this RPC.
+  handleAuthorizedRevoke(request, principal) {
+    const match = typeof request.url === 'string' && /^\/v2alpha1\/admin\/issuedApiKeys\/([a-f0-9-]+):revoke$/.exec(request.url);
+    if (typeof principal !== 'string' || !principal || principal.length > 512 ||
+        typeof request.project !== 'string' || !request.project || request.project !== this.ctx.id.name || request.method !== 'POST' || !match) {
+      return { status: 403, body: btoa('{"error":"unauthorized"}') };
+    }
+    this.initialize();
+    let response;
+    try {
+      this.ctx.storage.transactionSync(() => {
+        this.enclosingMutation = true;
+        try { response = this.call('talos_request', request); }
+        finally { this.enclosingMutation = false; }
+        if (response.status !== 204) throw rejected;
+        this.#recordLifecycle('revoke', principal, match[1]);
+      });
+    } catch (error) {
+      if (error !== rejected) throw error;
+      if (!response || response.status === 204) return { status: 500, body: btoa('{"error":"revoke failed"}') };
     }
     return response;
   }

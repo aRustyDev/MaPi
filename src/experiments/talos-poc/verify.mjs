@@ -268,6 +268,46 @@ try {
     const r = await fetch(workerBase + issued, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token === tokenB ? adminB2 : principal === 'synthetic-admin-two' ? adminA2 : adminA1}` }, body: JSON.stringify(payload) });
     return { status: r.status, body: await r.json(), location: r.headers.get('location') };
   }
+  // Only local test hooks can inspect the scoped durable audit; no HTTP export is mounted by the service.
+  const audit = async () => (await get(workerBase, '/__test/audit', tokenA)).body;
+  const beforeAudit = await audit();
+  const auditPayload = { name: 'audit-fixture', actor_id: 'synthetic-marker', ttl: '3600s', request_id: randomUUID() };
+  const auditIssued = await owned(auditPayload, tokenA, 'synthetic-admin-one');
+  assert.equal(auditIssued.status, 201);
+  const auditId = auditIssued.body.issued_api_key.key_id;
+  const auditReplay = await owned(auditPayload, tokenA, 'synthetic-admin-one');
+  assert.equal(auditReplay.status, 201); assert.ok(!auditReplay.body.secret);
+  assert.equal((await owned(auditPayload, tokenA, 'synthetic-admin-two')).status, 409);
+  const noRequestId = await owned({ name: 'no-request-id', actor_id: 'synthetic-marker', ttl: '3600s' }, tokenA, 'synthetic-admin-one');
+  assert.equal(noRequestId.status, 201);
+  const auditRotation = await post(workerBase, `${issued}/${auditId}:rotate`, {}, adminA1);
+  assert.equal(auditRotation.status, 201);
+  const auditSuccessor = auditRotation.body.issued_api_key.key_id;
+  assert.equal((await post(workerBase, `${issued}/${auditId}:rotate`, {}, adminA1)).status, 409);
+  assert.equal((await post(workerBase, `${issued}/${auditSuccessor}:revoke`, {}, adminA1)).status, 204);
+  assert.equal((await post(workerBase, `${issued}/${auditSuccessor}:revoke`, {}, adminA1)).status, 409);
+  const committedAudit = await audit();
+  assert.deepEqual(committedAudit.slice(beforeAudit.length), [
+    { operation: 'issue', principal: 'synthetic-admin-one', key_id: auditId, successor: null },
+    { operation: 'issue', principal: 'synthetic-admin-one', key_id: noRequestId.body.issued_api_key.key_id, successor: null },
+    { operation: 'rotate', principal: 'synthetic-admin-one', key_id: auditId, successor: auditSuccessor },
+    { operation: 'revoke', principal: 'synthetic-admin-one', key_id: auditSuccessor, successor: null },
+  ]);
+  assert.ok(!JSON.stringify(committedAudit).includes(auditIssued.body.secret));
+  assert.ok(!JSON.stringify(committedAudit).includes(auditRotation.body.secret));
+  const auditRollbackSource = await owned({ ...auditPayload, request_id: randomUUID() }, tokenA, 'synthetic-admin-one');
+  const auditRollbackId = auditRollbackSource.body.issued_api_key.key_id;
+  const beforeAuditFailure = await audit();
+  const beforeAuditFailureKeys = (await get(workerBase, '/__test/key-count', tokenA)).body;
+  for (const [path, payload] of [[issued, { ...auditPayload, request_id: randomUUID() }], [`${issued}/${auditRollbackId}:rotate`, {}], [`${issued}/${auditRollbackId}:revoke`, {}]]) {
+    assert.equal((await post(workerBase, '/__test/fail-audit', {}, tokenA)).status, 204);
+    const failed = await fetch(workerBase + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminA1}` }, body: JSON.stringify(payload) });
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await audit(), beforeAuditFailure);
+    assert.deepEqual((await get(workerBase, '/__test/key-count', tokenA)).body, beforeAuditFailureKeys);
+    assert.equal((await post(workerBase, verify, { credential: auditRollbackSource.body.secret }, tokenA)).body.is_valid, true);
+  }
+  const auditBeforeRestart = await audit();
   const ownedPayload = { name: 'owned', actor_id: 'key-metadata', ttl: '3600s', request_id: randomUUID() };
   const ownFirst = await owned(ownedPayload, tokenA, 'synthetic-admin-one');
   assert.equal(ownFirst.status, 201); assert.ok(ownFirst.body.secret);
@@ -429,6 +469,7 @@ try {
   assert.deepEqual(await generationCheck(activeMachine, tokenB), { decision: 'allow' });
   assert.deepEqual(await machineVerify(foreignMachineKey.secret, tokenB), activeMachine);
   assert.deepEqual(await receipt(lostId, adminA1), lostReceipt);
+  assert.deepEqual((await audit()).slice(0, auditBeforeRestart.length), auditBeforeRestart);
   const afterRestart = await owned(ownedPayload, tokenA, 'synthetic-admin-one');
   assert.equal(afterRestart.status, 201); assert.equal(afterRestart.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!afterRestart.body.secret);
   assert.equal((await owned(ownedPayload, tokenA, 'synthetic-admin-two')).status, 409);
