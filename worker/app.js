@@ -7,6 +7,7 @@ import { canonicalOrigin, ProjectRegistry } from "./registry.js";
 import { renderLogin } from "./login-ui.js";
 import { handleFlowProxy } from "./flow-proxy.js";
 import { handleOAuthIngress, isOAuthRoute } from "./oauth-ingress.js";
+import { handleMachineIngress } from "./machine-ingress.js";
 import { logOverload, logReactorLifecycle, observeWasmHighWater } from "./runtime-diagnostics.js";
 import { classifyFlowSubmission } from "./flow-diagnostics.js";
 import { assertOwnerFence, createOwnerFenceTable, freezeOwnerFence, initializeOwnerFence, reserveMoveDestination, retireOwnerFence, withOwnerFence } from "./owner-fence.js";
@@ -1274,8 +1275,14 @@ export class NextgenApplication extends DurableObject {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Handle this exact path before the generic origin reservation below.
+    // The opt-in is intended only for a private staging composition.
+    if (url.pathname === "/_mapi/machine/project/status") {
+      if (env.MAPI_MACHINE_ENABLED !== "1") return new Response(null, { status: 404, headers: noStore });
+      return handleMachineIngress(request, env, ctx);
+    }
     // The login SDK is a public build-time asset and contains no project data.
     // It can be served without waiting for a busy project's owner object.
     if (env.MAPI_OFFICIAL_LOGIN === "1" && url.pathname === "/zitadel-login.mjs" && request.method === "GET") {

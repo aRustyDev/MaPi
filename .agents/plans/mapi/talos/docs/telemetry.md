@@ -12,4 +12,6 @@ The pinned gateway wraps HTTP with request identification, OpenTelemetry server 
 
 The staged benchmark records release ID, chosen edition, compatibility settings, location, workload, result denominators and billing drivers. Measure end to end with actual test clients and sanitized server-side counters. Approve retention and access policy before exporting audit events.
 
+The opt-in machine route annotates its active Worker span with a bounded outcome for each admission stage reached. Set `MAPI_MACHINE_DIAGNOSTICS=1` in an isolated qualification environment to record an unavailable event containing only the failed stage. The observer receives no request data or dependency exception text, and failures in the observer leave the admission result unchanged. Verify platform-produced attributes and query-string redaction in the hosted capture separately. [Cloudflare custom spans](https://developers.cloudflare.com/workers/observability/traces/custom-spans/)
+
 [Hosted qualification](github-issues.md#w-006) · [Workers observability](https://developers.cloudflare.com/workers/observability/)

@@ -6,9 +6,8 @@ const same = (a, b) => ['projectId', 'orgId', 'generation', 'origin', 'objectNam
 const unavailable = () => Response.json({ code: 'flow.unavailable', message: 'Sign-in could not be completed.' }, { status: 403, headers: {'cache-control':'no-store'} });
 
 // One instance belongs to one serialized BrowserAdapter/DO. The lookup must be
-// private and authoritative for the selected org database; its identifier must
-// follow the exact normalization used by Kratos. Never expose this object or
-// its scope argument as a public RPC. This is not a commit/revocation fence.
+// private and authoritative for the selected org database, using the
+// identifier normalization from Kratos. Keep this adapter and its scope private.
 export class ScopedBrowser {
   constructor({ storage, service, baseURL, registry, bindings, owners, sessions, whoami }) {
     Object.assign(this, { registry, bindings, owners });
@@ -27,16 +26,21 @@ export class ScopedBrowser {
       return response;
     };
     const authority = new SessionAuthority(sessions, gatedWhoami);
-    this.adapter = new BrowserAdapter({storage, service, baseURL, authority,
+    this.adapter = new BrowserAdapter({storage, service, baseURL, authority: {
+      issue: (scope, cookie) => authority.issue(scope, cookie, this.admitted?.admission ?? null),
+      consume: (scope, continuation) => authority.consume(scope, continuation),
+    },
       admit: async ({scope, identifier}) => {
         this.admitted = null;
         try {
           const before = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
           if (!same(scope, before)) return false;
           const owner = await owners.lookup(scope.orgId, scope.database, identifier);
+          if (!owner || owner.orgId !== scope.orgId || owner.database !== scope.database || typeof owner.identityId !== 'string' || !owner.identityId) return false;
+          const admission = await authority.admitIdentity(scope, owner.identityId);
           const after = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
-          if (!same(scope, after) || !owner || owner.orgId !== scope.orgId || owner.database !== scope.database || typeof owner.identityId !== 'string' || !owner.identityId) return false;
-          this.admitted = {scope, identifier, identityId:owner.identityId};
+          if (!admission || !same(scope, after)) return false;
+          this.admitted = {scope, identifier, admission, identityId:owner.identityId};
           return true;
         } catch { return false; }
       },

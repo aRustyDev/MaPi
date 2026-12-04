@@ -24,6 +24,8 @@
 
 [Compatibility cases](../../docs/source-spec.md#compatibility-and-acceptance-cases)
 
+The local SQLite session store denied an admitted browser attempt and a held application read across an identity disable and re-enable. Stale handles stayed closed, fresh admission worked, and other identities and projects remained active. A separate live run exercises stock WhoAmI and revocation. [Local session fence evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#disable-and-re-enable-session-race)
+
 ## Issues and blockers
 
 - [W-005](../../docs/github-issues.md#w-005) · after [W-003](../../docs/github-issues.md#w-003), [W-004](../../docs/github-issues.md#w-004) · Existing related work [#142](https://github.com/aRustyDev/mapi/issues/142), [#143](https://github.com/aRustyDev/mapi/issues/143).

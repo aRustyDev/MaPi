@@ -46,3 +46,30 @@ test('scope, project and tenant mismatches fail closed', async () => {
   assert.equal((await handleMachineIngress(request(), env)).status, 503);
   assert.equal(state.dispatches, 0); assert.equal(state.reads, 0);
 });
+
+test('records only admission stages and outcomes and survives observer failure', async (t) => {
+  const { env, state } = fixture();
+  const attributes = {};
+  const ctx = { tracing: { getActiveSpan: () => ({
+    setAttribute: (key, value) => { attributes[key] = value; },
+  }) } };
+  const warning = t.mock.method(console, 'warn', () => {});
+  env.MAPI_MACHINE_DIAGNOSTICS = '1';
+  env.TALOS_MACHINE.verifyMachine = async () => { throw new Error('private upstream error'); };
+  const response = await handleMachineIngress(request('Bearer synthetic-presented-key'), env, ctx);
+  assert.equal(response.status, 503);
+  assert.deepEqual(attributes, {
+    'mapi.machine.credentials': 'pass',
+    'mapi.machine.maintenance': 'pass',
+    'mapi.machine.registry': 'pass',
+    'mapi.machine.tenant': 'pass',
+    'mapi.machine.verification': 'unavailable',
+  });
+  assert.deepEqual(warning.mock.calls.map(call => JSON.parse(call.arguments[0])), [
+    { event: 'mapi.machine.unavailable', stage: 'verification' },
+  ]);
+  warning.mock.mockImplementation(() => { throw Error('log sink unavailable'); });
+  ctx.tracing.getActiveSpan = () => { throw Error('trace sink unavailable'); };
+  assert.equal((await handleMachineIngress(request(), env, ctx)).status, 503);
+  assert.equal(state.dispatches, 0);
+});

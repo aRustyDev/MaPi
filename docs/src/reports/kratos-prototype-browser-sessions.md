@@ -26,6 +26,18 @@ MAPI_KRATOS_STORAGE=sqlite MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos nod
 
 The browser harness also supports `MAPI_KRATOS_STORAGE=postgres` with Docker and the `postgres:17-alpine` image. The session fixture instructions cover the separate run against a native Kratos server and restarting the workerd session store. [Session fixture instructions](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/session-live.md)
 
+## Two isolated project backends
+
+The two-project test starts two separately migrated stock Kratos v26.2.0 SQLite processes with separate cookie secrets. Local workerd seeds both projects and resolves their original HTTPS origins through MaPi's ProjectRegistry and persisted scope bindings. The verified database binding selects each backend for password flows and fresh WhoAmI. Account admission uses synthetic fixture owners, and browser flow state is in memory.
+
+Chromium completes both ZITADEL password sign-ins. On each origin an injected interruption before dispatch leaves the old flow unusable and a fresh flow succeeds. Both origins deny missing sessions. The second origin receives the copied flow and application cookies and denies them. Each inventory contains the exact live session ID and excludes the foreign identity. After revocation in the first database, its first application read returns 401 while the second project returns 200. Advancing the second origin's generation returns 403 with zero backend dispatch.
+
+```sh
+MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos node src/workers/kratos/browser-two-project-kratos.test.mjs
+```
+
+The run used Node 26.14.0, the checksum-verified SQLite-enabled binary, and the pinned component listed above. Post-submit cleanup is tracked for the pilot. [Unreleased session cleanup](https://github.com/aRustyDev/MaPi/issues/306)
+
 ## Verified route and owner admission
 
 A separate local workerd fixture uses the MaPi `ProjectRegistry.reserve`, `activate` and `resolve` methods and persists project bindings in SQLite. It derives the organization, database identifier and schema version from the verified origin and current generation. It covers sibling projects, independent organizations, request-supplied scope fields, missing and pending routes, stale generations, a route change during lookup and persistence after restart.
@@ -37,6 +49,23 @@ node src/workers/kratos/prototype-scope-test.mjs
 node src/workers/kratos/scoped-browser-test.mjs
 ```
 
+## Disable and re-enable session race
+
+The local SQLite session store denied a held application authorization and a held admission after an identity was disabled and re-enabled while both WhoAmI reads were pending. Old handles and unconsumed continuations stayed invalid. Repeated lifecycle commands were idempotent. A fresh admission produced the only visible session for that identity. A neighbor in the same project and a session with the same identity ID in the other project stayed active. Separate held list reads denied a revoked requester and omitted a revoked candidate before returning inventory.
+
+The scoped browser workerd fixture also paused a password submission at its WhoAmI check after credential dispatch. A disable and re-enable before release denied the continuation. A fresh flow then succeeded. This fixture uses synthetic upstream responses. The active browser-backed checks use real stock WhoAmI separately.
+
+```sh
+npx wrangler dev --config src/workers/kratos/session-test.wrangler.jsonc --ip 127.0.0.1 --port 18977 --local
+```
+
+```sh
+node src/workers/kratos/session-test.mjs http://127.0.0.1:18977/
+node src/workers/kratos/scoped-browser-test.mjs
+```
+
+The final local binding check is the fixture's authorization point. Connecting authorized identity changes to stock Kratos, shared organization custody and hosted token release remains pilot work. [Session integration](https://github.com/aRustyDev/MaPi/issues/142)
+
 ## Remaining gaps
 
-The browser harness supplies scope selection and admission from fixture code and keeps flow state in memory. The workerd RPC shim and application endpoint are loopback fixtures. The inventory covers sessions consumed by this authority, positive live results and stored expiry. Complete active and inactive stock filters, disable and re-enable races, snapshot behavior across pages and hosted behavior remain open. The route fixtures still need a real authoritative owner lookup, separate Kratos backends, authorized binding provisioning and an atomic owner-level commit or release fence. They map an unavailable lookup to admission failure. [Browser contract](https://github.com/aRustyDev/MaPi/issues/216) · [Session checks](https://github.com/aRustyDev/MaPi/issues/219)
+The browser harness supplies scope selection and admission from fixture code and keeps flow state in memory. The workerd RPC shim and application endpoint are loopback fixtures. The inventory covers sessions consumed by this authority, positive live results and stored expiry. Complete active and inactive stock filters, hosted identity lifecycle, snapshot behavior across pages and hosted behavior remain open. The route fixtures still need a real authoritative owner lookup, separate Kratos backends, authorized binding provisioning and an atomic owner-level commit or release fence. They map an unavailable lookup to admission failure. [Browser contract](https://github.com/aRustyDev/MaPi/issues/216) · [Session checks](https://github.com/aRustyDev/MaPi/issues/219)
