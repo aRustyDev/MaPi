@@ -181,3 +181,16 @@ The database owner authorized verification of the existing primary synthetic Neo
 The query read database ACL metadata and found **three other connectable databases with `CONNECT` granted to `PUBLIC`**. A fresh reader would receive those privileges through `PUBLIC`. The reader schema was absent. The earlier temporary role's two foreign data-object privileges remain documented separately. This readback did not connect to those databases or establish their current object grants. [Earlier rehearsal](#primary-smoke-and-reader-isolation-check) · [PostgreSQL 18 REVOKE](https://www.postgresql.org/docs/18/sql-revoke.html)
 
 The hosted gate stopped before role installation and Hyperdrive creation. No grants, synthetic rows or lane serving state changed. The database owner owns remediation that affects the other databases. Before A3 resumes, independently verify the finalized reader has zero effective foreign data-object privileges and passes the prebinding check on the existing authorized origin. Then confirm both lanes' live pins and exclusive window before the preflight. [Local prebinding check](https://github.com/aRustyDev/MaPi/pull/532) · [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+## Stage 0010 serving baseline readback
+
+At 6:03 p.m. EST on December 4, 2026, a read-only Cloudflare control plane check matched the recorded version and deployment pins for 13 Workers. Each served one version at 100%. The check covered both engines, browsers, ingress Workers, identity owners and operator pairs, plus the shared stock verifier. Each Worker had workers.dev and previews disabled and an empty custom-domain list.
+
+| Lane | Engine version | Engine deployment | Browser version | Browser deployment |
+| --- | --- | --- | --- | --- |
+| Primary | `e4ba7a70-58b0-4608-a187-b22c40438345` | `2c95bf32-1371-4add-adb8-61cf8002bd78` | `8848e850-8473-4855-848c-bcceb9658beb` | `f4034c97-dc80-4775-b3e8-860d25843bc0` |
+| Secondary | `ac8cffd4-a045-4a08-a06b-68b21eafd22b` | `d31fb1c0-86b2-4fe2-8764-65f95a180eff` | `018cfc8c-61c6-4146-8244-ff59b87b0649` | `86b0d804-7832-47c0-8b45-e0936e165f85` |
+
+The reviewed engine, browser, identity-owner and operator-engine binding fields matched. Neither browser had a scoped-reader service binding. The four engine and operator Hyperdrive configurations matched their recorded IDs and lane origin digests. Each had caching disabled and `verify-full` configured with a CA certificate ID. Each operator used a separate Hyperdrive configuration from its lane's engine. [Worker deployment API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/) · [Operator baseline](kratos-operator-reads.md#hosted-evidence)
+
+The readback establishes a serving baseline for the restore decision. Zone route coverage, exact CA and runtime role checks, browser lifecycle, unchanged stock Argon2 parameters and the two database ledgers still require verification for an active A3 window. The [origin isolation failure](#stage-0010-origin-readback) keeps role installation, Hyperdrive creation and capacity testing on hold.
