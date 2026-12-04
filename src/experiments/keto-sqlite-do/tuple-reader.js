@@ -1,0 +1,45 @@
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+// Return a terminal empty page after any error. Keto's tuple-to-subject-set
+// path does not complete when its tuple manager returns an error; the sticky
+// flag makes the enclosing check fail closed regardless of the engine result.
+export function tupleReader(sql, memory) {
+  let calls = 0, totalRows = 0, failed = false;
+  function empty(out, capacity) {
+    if (capacity < 2) return -1;
+    new Uint8Array(memory(), out, 2).set([91, 93]);
+    return 2;
+  }
+  return {
+    failed: () => failed,
+    read(requestPointer, requestLength, outputPointer, outputLength) {
+      if (failed) return empty(outputPointer, outputLength);
+      try {
+        if (++calls > 512 || requestLength > 65536) throw new Error("read capacity exceeded");
+        const q = JSON.parse(decoder.decode(new Uint8Array(memory(), requestPointer, requestLength)));
+        if (![q.namespace, q.object, q.relation].every((value) => typeof value === "string")) throw new Error("unbounded query");
+        let query = `SELECT tuple FROM tuples WHERE json_extract(tuple, '$.namespace') = ? AND json_extract(tuple, '$.object') = ? AND json_extract(tuple, '$.relation') = ?`;
+        const args = [q.namespace, q.object, q.relation];
+        if (q.subject_id !== undefined) {
+          query += ` AND json_extract(tuple, '$.subject_id') = ?`;
+          args.push(q.subject_id);
+        } else if (q.subject_set !== undefined) {
+          query += ` AND json_extract(tuple, '$.subject_set.namespace') = ? AND json_extract(tuple, '$.subject_set.object') = ? AND coalesce(json_extract(tuple, '$.subject_set.relation'), '') = ?`;
+          args.push(q.subject_set.namespace, q.subject_set.object, q.subject_set.relation || "");
+        }
+        const remaining = 1000 - totalRows;
+        const rows = sql.exec(query + " LIMIT ?", ...args, Math.min(101, remaining + 1)).toArray();
+        if (rows.length > 100 || rows.length > remaining) throw new Error("read capacity exceeded");
+        totalRows += rows.length;
+        const bytes = encoder.encode(JSON.stringify(rows.map((row) => JSON.parse(row.tuple))));
+        if (bytes.length > outputLength) throw new Error("read response too large");
+        new Uint8Array(memory(), outputPointer, bytes.length).set(bytes);
+        return bytes.length;
+      } catch {
+        failed = true;
+        return empty(outputPointer, outputLength);
+      }
+    },
+  };
+}

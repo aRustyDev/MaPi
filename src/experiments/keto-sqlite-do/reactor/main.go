@@ -36,9 +36,8 @@ func parse() uint32 {
 //go:wasmexport keto_check
 func runCheck() uint32 {
 	var req struct {
-		Policy string                   `json:"policy"`
-		Tuples []*ketoapi.RelationTuple `json:"tuples"`
-		Check  *ketoapi.RelationTuple   `json:"check"`
+		Policy string                 `json:"policy"`
+		Check  *ketoapi.RelationTuple `json:"check"`
 	}
 	if json.Unmarshal(input, &req) != nil || req.Check == nil {
 		return 2
@@ -48,7 +47,7 @@ func runCheck() uint32 {
 	if len(errs) != 0 {
 		return 2
 	}
-	a, err := newAdapter(namespaces, req.Tuples)
+	a, err := newAdapter(namespaces)
 	if err != nil {
 		return 2
 	}
@@ -57,7 +56,7 @@ func runCheck() uint32 {
 		return 2
 	}
 	allowed, err := check.NewEngine(a).CheckIsMember(context.Background(), t[0], 16)
-	if err != nil {
+	if err != nil || a.failed.Load() {
 		return 2
 	}
 	if allowed {
