@@ -132,7 +132,7 @@ try {
   async function scoped(identity, path, body, status, decision) {
     const response = await fetch(`${workerURL}${path}`, {
       method: "POST", headers: { "content-type": "application/json", "x-test-identity": identity },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+      body: JSON.stringify(body), redirect: "manual", signal: AbortSignal.timeout(15000),
     });
     const text = await response.text();
     assert.equal(response.status, status, `${identity} ${path}: ${text}`);
