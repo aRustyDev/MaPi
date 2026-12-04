@@ -57,8 +57,11 @@ async function login(lane, user, label) {
   const response = expect(`login ${label}`, await send(`/${lane}/login`, {
     method: 'POST', headers: { origin: host }, form: { email: user.email, password: user.password },
   }), 303);
-  const cookie = response.headers.getSetCookie().find(value => value.startsWith('zitadel_session='))?.split(';', 1)[0];
-  assert.ok(cookie, `real session cookie for ${label}`);
+  const header = response.headers.getSetCookie().find(value => value.startsWith('__Host-zitadel_session='));
+  assert.ok(header, `HTTPS session cookie for ${label}`);
+  assert.match(header, /; Secure(?:;|$)/i);
+  assert.match(header, /; HttpOnly(?:;|$)/i);
+  const cookie = header.split(';', 1)[0];
   const app = expect(`session and CSRF ${label}`, await send(`/${lane}/app`, { headers: { cookie } }), 200);
   const csrf = app.text.match(/name="csrf" value="([A-Za-z0-9_-]+)"/)?.[1];
   assert.ok(csrf, `session CSRF token for ${label}`);
@@ -127,8 +130,8 @@ expect('delete with real session', await send(grantPath('a', grantId), { method:
 expect('first fresh delegated list after revoke', await list('a', delegated), 403, 404);
 assert.deepEqual(adminIds(expect('list after revoke', await list('a', a), 200)), [adminA.id]);
 expect('revoked delegate still has valid session', await send('/a/app', { headers: { cookie: delegated.cookie } }), 200);
-for (const [lane, headers] of [['a', a], ['a', delegated], ['b', b]]) {
+for (const [lane, label, headers] of [['a', 'admin A', a], ['a', 'delegate A', delegated], ['b', 'admin B', b]]) {
   const { cookie, origin, 'x-zitadel-csrf': token } = headers;
-  expect(`logout ${lane}`, await send(`/${lane}/logout`, { method: 'POST', headers: { cookie, origin }, form: { csrf: token } }), 303);
+  expect(`logout ${label}`, await send(`/${lane}/logout`, { method: 'POST', headers: { cookie, origin }, form: { csrf: token } }), 303);
 }
 console.log(JSON.stringify(statuses));
