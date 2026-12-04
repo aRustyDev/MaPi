@@ -40,6 +40,7 @@ class Gate {
   release() {const next=this.waiters.shift();if(next){next.signal.removeEventListener('abort',next.abort);next.resolve();}else this.free++;}
 }
 export async function createCapacityTraffic({projects,operatorCredentialPaths,warmSessionsPerProject=2,maxContexts=16,onDiagnostic}={}) {
+  if(onDiagnostic!==undefined && typeof onDiagnostic!=='function')fail();
   if(!Array.isArray(projects) || projects.length!==2 || !Number.isSafeInteger(warmSessionsPerProject) || warmSessionsPerProject<1 || warmSessionsPerProject>8 || !Number.isSafeInteger(maxContexts) || maxContexts<2*warmSessionsPerProject+8 || maxContexts>32)fail();
   const lanes=await Promise.all(projects.map(async (p,i)=>{if(p?.origin!==origins[i])fail();return {origin:origins[i],m:await manifest(p?.manifestPath),pool:[]};}));
   if(lanes[0].m.lane!=='primary' || lanes[1].m.lane!=='secondary' || lanes[0].m.project===lanes[1].m.project || (lanes[0].m.dbOrigin===lanes[1].m.dbOrigin && lanes[0].m.dbName===lanes[1].m.dbName))fail();
@@ -47,7 +48,6 @@ export async function createCapacityTraffic({projects,operatorCredentialPaths,wa
   const operators=operatorCredentialPaths ? await Promise.all(operatorCredentialPaths.map(operatorCredential)) : null;
   if(operators && operators[0]===operators[1])fail();
   const browser=await chromium.launch({headless:true,env:envForBrowser(),args:['--host-resolver-rules=MAP kratos-secondary.localhost 127.0.0.1']});
-  if(onDiagnostic!==undefined && typeof onDiagnostic!=='function')fail();
   // Fixed labels only: never forward exception text, request data or identifiers.
   const diagnostic=(phase,status)=>emitDiagnostic(onDiagnostic,phase,status);
   const stop=new AbortController(),gate=new Gate(maxContexts),running=new Set();
@@ -67,7 +67,7 @@ export async function createCapacityTraffic({projects,operatorCredentialPaths,wa
   async function signin(project,index,signal,keep=false) {
     const lane=lanes[project];if(!lane || !Number.isSafeInteger(index) || index<0 || signal.aborted)fail();
     const selected=index%lane.m.passwords.length,account=item(lane.m,selected);await gate.acquire(signal);
-    let entry,page,submitted=false,abort,abortClose,retained=false,result,phase='context';
+    let entry,page,submitted=false,abort,abortClose,retained=false,result,reported=false,phase='context';
     try {
       const context=await browser.newContext({ignoreHTTPSErrors:true});entry={context,origin:lane.origin,disposed:false};
       page=await context.newPage();page.setDefaultTimeout(timeout);abort=()=>{if(submitted)dirty=true;abortClose=page.close().catch(()=>{});};signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
@@ -77,10 +77,10 @@ export async function createCapacityTraffic({projects,operatorCredentialPaths,wa
       phase='submit'; submitted=true;await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL(lane.origin+'/app',{timeout});
       if(page.url()!==lane.origin+'/app' || signal.aborted)fail();
       phase='handle'; entry.handle=await contextSessionHandle(context,lane.origin);
-      phase='session'; const sessionStatus=await syntheticHTTPS({origin:lane.origin,operation:'session',handle:entry.handle,signal}); if(sessionStatus!==200 || signal.aborted){diagnostic(phase,capacityStatus(sessionStatus));fail();}
+      phase='session'; const sessionStatus=await syntheticHTTPS({origin:lane.origin,operation:'session',handle:entry.handle,signal}); if(sessionStatus!==200 || signal.aborted){diagnostic(phase,signal.aborted?'aborted':capacityStatus(sessionStatus));reported=true;fail();}
       const signInMs=performance.now()-signInStartedAtMs;
       if(keep){lane.pool.push(entry);retained=true;}result={status:'authenticated',warm:true,signInStartedAtMs,signInMs,cleanupComplete:true};
-    } catch {diagnostic(phase,signal.aborted?'aborted':'failed');if(submitted && !entry?.handle)dirty=true;throw Error('Private capacity traffic failed');}
+    } catch {if(!reported)diagnostic(phase,signal.aborted?'aborted':'failed');if(submitted && !entry?.handle)dirty=true;throw Error('Private capacity traffic failed');}
     finally {if(abort)signal.removeEventListener('abort',abort);if(abortClose)await abortClose;if(!retained){if(entry){if(!await dispose(entry))fail();}else gate.release();}}
     return result;
   }
