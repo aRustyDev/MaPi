@@ -17,7 +17,8 @@ const service = { async fetch(req) {
   }
   throw Error('unexpected dispatch');
 } };
-const authority = { async issue(scope, jar) { assert.match(jar, /ory_kratos_session=private-session/); return 'continuation'; }, async consume(scope, token) { if (token !== 'continuation') return null; return 'a'.repeat(64); } };
+let consumes = 0;
+const authority = { async issue(scope, jar) { assert.match(jar, /ory_kratos_session=private-session/); return 'continuation'; }, async consume(scope, token) { consumes++; if (token !== 'continuation') return null; return 'a'.repeat(64); } };
 const adapter = new BrowserAdapter({ storage, service, baseURL: 'https://kratos.internal', authority, admit: async ({ identifier }) => identifier === 'user@example.invalid' });
 const scope = { projectId: 'proj_a', orgId: 'org_a', generation: 1, origin: 'https://a.example' };
 const req = (path, method = 'GET', data, extra = {}) => new Request(scope.origin + path, { method, headers: { ...(method !== 'GET' ? { origin: scope.origin, 'content-type': 'application/json' } : {}), ...extra }, ...(data ? { body: JSON.stringify(data) } : {}) });
@@ -27,12 +28,25 @@ assert.equal((await adapter.fetch(req('/__nextgen/flows/' + id), scope)).status,
 assert.equal((await adapter.fetch(req('/__nextgen/flows/' + id, 'GET', null, { cookie: flowCookie }), { ...scope, orgId: 'org_b' })).status, 403);
 assert.equal((await adapter.fetch(req('/__nextgen/flows/' + id, 'GET', null, { cookie: flowCookie }), scope)).status, 200);
 const submit = password => req('/__nextgen/flows/' + id + '/submit', 'POST', { action: 'submit', fields: { identifier: 'user@example.invalid', password } }, { cookie: flowCookie });
+// Rejections carry a valid flow cookie and leave the same flow reusable.
+const candidate = { action: 'submit', fields: { identifier: 'user@example.invalid', password: 'good' } };
+const beforeRejectedSubmit = calls.length;
+for (const [body, headers] of [
+  [{ ...candidate, return_to: 'https://foreign.example' }, { cookie: flowCookie }],
+  [candidate, { cookie: flowCookie, origin: '' }],
+  [candidate, { cookie: flowCookie, origin: 'https://foreign.example' }],
+]) assert.equal((await adapter.fetch(req('/__nextgen/flows/' + id + '/submit', 'POST', body, headers), scope)).status, 403);
+assert.equal(calls.length, beforeRejectedSubmit);
+assert.equal((await adapter.fetch(req('/__nextgen/flows/' + id, 'GET', null, { cookie: flowCookie }), scope)).status, 200);
 const denied = req('/__nextgen/flows/' + id + '/submit', 'POST', { action: 'submit', fields: { identifier: 'foreign@example.invalid', password: 'good' } }, { cookie: flowCookie });
 const callsBeforeDenial = calls.length; result = await adapter.fetch(denied, scope); assert.equal(result.status, 400); assert.ok((await result.json()).step.error); assert.equal(calls.length, callsBeforeDenial);
 result = await adapter.fetch(submit('bad'), scope); assert.equal(result.status, 400); assert.ok((await result.json()).step.error);
 result = await adapter.fetch(submit('good'), scope); assert.equal(result.status, 200); assert.equal((await result.json()).handoff_token, 'continuation');
 assert.equal((await adapter.fetch(submit('good'), scope)).status, 403);
 assert.equal((await adapter.fetch(req('/__nextgen/sessions/exchange?project_id=proj_a', 'POST', { handoff_token: 'continuation' }), scope)).status, 403);
+const rejectedExchange = await adapter.fetch(req('/__nextgen/sessions/exchange?project_id=proj_a', 'POST', { handoff_token: 'continuation', return_to: 'https://foreign.example' }, { cookie: flowCookie }), scope);
+assert.equal(rejectedExchange.status, 403);
+assert.equal(consumes, 0, 'rejected exchange does not consume the handoff');
 result = await adapter.fetch(req('/__nextgen/sessions/exchange?project_id=proj_a', 'POST', { handoff_token: 'continuation' }, { cookie: flowCookie }), scope); assert.equal(result.status, 200);
 assert.equal((await adapter.fetch(req('/__nextgen/sessions/exchange?project_id=proj_a', 'POST', { handoff_token: 'continuation' }, { cookie: flowCookie }), scope)).status, 403); assert.match(result.headers.get('set-cookie'), /^__Host-mapi_session=/);
 const count = calls.length;

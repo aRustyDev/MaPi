@@ -79,7 +79,8 @@ export class BrowserAdapter {
     }
     if (exchange) {
       let input; try { input = await json(request); } catch { return error(); }
-      if (typeof input.handoff_token !== 'string' || input.handoff_token.length > 512) return error();
+      if (input && Object.hasOwn(input, 'return_to')) return error(403);
+      if (typeof input?.handoff_token !== 'string' || input.handoff_token.length > 512) return error();
       const key = 'handoff:' + await digest(input.handoff_token);
       const binding = await this.storage.get(key);
       if (!binding || binding.scope !== scoped(scope) || binding.nonce !== cookie(request, '__Host-mapi_flow') || binding.expires < Date.now()) return error(403);
@@ -92,6 +93,7 @@ export class BrowserAdapter {
     if (!ID.test(id) || !state || state.scope !== scoped(scope) || state.nonce !== cookie(request, '__Host-mapi_flow') || state.expires < Date.now() || state.phase !== 'ready') return error(403);
     if (request.method === 'GET') return Response.json(step('flow_' + id), { headers: noStore });
     let input; try { input = await json(request); } catch { return error(); }
+    if (input && Object.hasOwn(input, 'return_to')) return error(403);
     const fields = input?.fields;
     if (input?.action !== 'submit' || typeof fields?.identifier !== 'string' || typeof fields?.password !== 'string' || fields.identifier.length > 1024 || fields.password.length > 4096) return error();
     // Admission is private and must prove that this identifier belongs to the

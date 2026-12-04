@@ -26,7 +26,8 @@ Keep the generated `staging-manifest.json` and the packed-memory manifest with d
 Run `node src/workers/kratos/browser-compatibility.test.mjs` for the local
 synthetic adapter matrix. The adapter reads upstream redirects manually and
 uses only their flow ID; it does not forward the upstream Location. This
-prototype accepts no client `return_to` parameter or field. Its retained login
+prototype rejects client `return_to` parameters and fields on flow creation,
+submission, and exchange. Its retained login
 component follows its fixed `/app` completion path.
 
 A missing upstream CSRF node fails flow initialization with 502. A missing
