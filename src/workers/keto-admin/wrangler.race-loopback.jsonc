@@ -1,0 +1,25 @@
+{
+  "name": "mapi-nextgen-keto-admin-race-loopback",
+  "main": "race-proxy.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [
+    {
+      "binding": "ADMIN",
+      "service": "mapi-nextgen-keto-admin-private-staging",
+      "remote": true
+    },
+    {
+      "binding": "CONTROL",
+      "service": "mapi-nextgen-keto-admin-private-control",
+      "remote": true
+    },
+    {
+      "binding": "RACE",
+      "service": "mapi-keto-admin-race-private-staging",
+      "entrypoint": "AdminRaceControl",
+      "remote": true
+    }
+  ]
+}

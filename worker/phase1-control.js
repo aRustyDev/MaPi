@@ -17,8 +17,11 @@ export default {
     }
     if (request.method !== 'POST') return new Response(null, { status: 405 });
     const body = await request.json();
-    if (!body || typeof body.origin !== 'string' || !['initialize-fence', 'project-token', 'user-audit', 'grant-audit'].includes(body.action)) return new Response(null, { status: 400 });
+    if (!body || typeof body.origin !== 'string' || !['initialize-fence', 'project-token', 'user-audit', 'grant-audit', 'grant-target-evidence'].includes(body.action)) return new Response(null, { status: 400 });
     if (body.action === 'grant-audit' && (env.MAPI_ADMIN_OWNER_ENABLED !== '1' || typeof body.grantId !== 'string' || !/^asgn_[A-Za-z0-9_-]{1,128}$/.test(body.grantId))) return new Response(null, { status: 404 });
+    if (body.action === 'grant-target-evidence' &&
+        (body.origin !== env.MAPI_ADMIN_RACE_ORIGIN || !/^https:\/\/a-[a-f0-9]{32}\.keto-admin\.invalid$/.test(body.origin) ||
+         body.userId !== env.MAPI_ADMIN_RACE_TARGET || typeof body.userId !== 'string' || !/^user_[A-Za-z0-9_-]{1,128}$/.test(body.userId))) return new Response(null, { status: 404 });
     try {
       const registry = env.PROJECT_REGISTRY.getByName('projects');
       const route = await registry.resolve(body.origin);

@@ -275,6 +275,16 @@ ${identityAnchor}`);
       ${adminOwner ? `if (action === "grant-audit" && this.env.MAPI_ADMIN_OWNER_ENABLED === "1" && typeof grantId === "string" && /^asgn_[A-Za-z0-9_-]{1,128}$/.test(grantId)) {
         if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) throw new Error("Owner unavailable");
         return withOwnerFence(this.ctx.storage, route, () => this.ctx.storage.sql.exec("SELECT COUNT(CASE WHEN event_type = 'authz.granted' THEN 1 END) AS granted, COUNT(CASE WHEN event_type = 'authz.revoked' THEN 1 END) AS revoked FROM events WHERE project_id = ? AND entity_type = 'authz_assignment' AND entity_id = ? AND event_type IN ('authz.granted', 'authz.revoked')", route.projectId, grantId).one());
+      }
+      if (action === "grant-target-evidence" && this.env.MAPI_ADMIN_OWNER_ENABLED === "1" &&
+          route.origin === this.env.MAPI_ADMIN_RACE_ORIGIN && userId === this.env.MAPI_ADMIN_RACE_TARGET && typeof userId === "string" && /^user_[A-Za-z0-9_-]{1,128}$/.test(userId)) {
+        if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) throw new Error("Owner unavailable");
+        return withOwnerFence(this.ctx.storage, route, () => {
+          const sql = this.ctx.storage.sql;
+          const assignments = sql.exec("SELECT COUNT(*) AS count FROM authz_assignments WHERE project_id = ? AND principal_type = 'user' AND principal_id = ?", route.projectId, userId).one().count;
+          const events = sql.exec("SELECT COUNT(CASE WHEN event_type = 'authz.granted' THEN 1 END) AS granted, COUNT(CASE WHEN event_type = 'authz.revoked' THEN 1 END) AS revoked FROM events WHERE project_id = ? AND entity_type = 'authz_assignment' AND event_type IN ('authz.granted', 'authz.revoked') AND instr(payload, ?) > 0", route.projectId, userId).one();
+          return { assignments, ...events };
+        });
       }` : ''}
       if (action === "user-audit" && typeof userId === "string" && /^user_[A-Za-z0-9_-]+$/.test(userId)) {
         return withOwnerFence(this.ctx.storage, route, () => this.ctx.storage.sql.exec("SELECT COUNT(*) AS count FROM events WHERE project_id = ? AND entity_id = ? AND event_type = 'user.created'", route.projectId, userId).one().count);
