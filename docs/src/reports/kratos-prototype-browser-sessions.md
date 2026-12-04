@@ -66,6 +66,10 @@ node src/workers/kratos/scoped-browser-test.mjs
 
 The final local binding check is the fixture's authorization point. Connecting authorized identity changes to stock Kratos, shared organization custody and hosted token release remains pilot work. [Session integration](https://github.com/aRustyDev/MaPi/issues/142)
 
+## Local session inventory routes
+
+On the two-project Chromium fixture, the loopback browser `GET /sessions` uses the registry-resolved scope and current handle. A live WhoAmI accompanied an empty self-list; after a second sign-in for the same identity the list returned the neighbor and excluded the current session. Missing and revoked handles returned 401. Stopping the second native backend while its handle was still active caused both application authentication and the browser inventory to return 503. The test-only internal `GET /identities/{id}/sessions` returned exact scoped IDs across two pages and an empty list for a known zero-session identity and a foreign identity; the browser-facing server returned 404 for that private path. These checks use stock Kratos v26.2.0 with the local SQLite workerd authority, at the revision containing this fixture. The results cover locally admitted MaPi sessions.
+
 ## Browser logout replay
 
 In the two-project Chromium fixture, a scoped MaPi handle closes and writes one durable cleanup intent. Stock Kratos processes its browser logout token, and the private Admin read confirms that the expected session is inactive or absent. The fixture discards the first application reply and repeats logout for the same handle. Replay observes completion and the intent count increases by one. Another session for the same identity and the other project's session both remain active. A separate direct Admin revoke still invalidates the targeted neighbor. [Logout reproduction and protocol tests](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/logout-fixture.md)

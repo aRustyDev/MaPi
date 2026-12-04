@@ -23,6 +23,12 @@ assert.equal(createHash('sha256').update(asset).digest('hex'), '4cd4ca98f561ef8d
 const temporary = await mkdtemp(join(tmpdir(), 'mapi-component-'));
 let server, browser, runtime;
 const processes = [];
+async function stopKratos(process) {
+  if (process.exitCode !== null || process.signalCode !== null) return;
+  const exited = new Promise(resolve => process.once('exit', resolve));
+  process.kill('SIGTERM');
+  await exited;
+}
 try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(temporary, 'key.pem'), '-out', join(temporary, 'cert.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
   const store = new Map(), calls = [], operations = [];
@@ -69,7 +75,7 @@ try {
   const createdIdentity = await fetch(adminURL + '/identities', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ schema_id: 'default', traits: { email: 'member@example.invalid' }, credentials: { password: { config: { password } } } }) });
   assert.equal(createdIdentity.status, 201); const identity = await createdIdentity.json();
   const service = { async fetch(req) { const path = new URL(req.url).pathname; if (interrupt && path === '/self-service/login' && req.method === 'POST') { interrupt = false; interrupted++; throw Error('injected before dispatch'); } calls.push([name, path]); return fetch(req); } };
-  return { publicURL, adminURL, identity, service, password };
+  return { publicURL, adminURL, identity, service, password, process: kratos };
   }
   const A = await startKratos('a'), B = await startKratos('b');
   // The harness invokes the loopback fixture through Miniflare dispatchFetch.
@@ -81,14 +87,15 @@ try {
       bindings: { KRATOS_ORIGINS: { 'db-a': A.publicURL, 'db-b': B.publicURL }, KRATOS_ADMIN_ORIGINS: { 'db-a': A.adminURL, 'db-b': B.adminURL } } }],
   }));
   await runtime.ready;
-  async function rpc(operation, scope, value) {
-    const result = await runtime.dispatchFetch('http://browser-session.test/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operation, scope, value }) });
+  async function rpc(operation, scope, value, options) {
+    const result = await runtime.dispatchFetch('http://browser-session.test/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operation, scope, value, options }) });
     if (!result.ok) throw Error('Private session fixture unavailable');
     return (await result.json()).value;
   }
   const authority = {
     issue: (scope, jar) => rpc('issue', scope, jar),
     consume: (scope, token) => rpc('consume', scope, token),
+    listSelf: (scope, handle, options) => rpc('listSelf', scope, handle, options),
     authenticate: (scope, handle) => rpc('authenticate', scope, handle),
     listIdentity: (scope, id) => rpc('listIdentity', scope, id),
   };
@@ -113,6 +120,14 @@ try {
       const request = new Request(url, { method: req.method, headers, ...(payload.length ? { body: payload } : {}) });
       const cookies = (req.headers.cookie || '').split(';').map(value => value.trim());
       if (scope.projectId === 'proj_other' && url.pathname.startsWith('/__nextgen/flows/') && copiedFlowCookie && cookies.includes(copiedFlowCookie)) copiedFlowReached++;
+      if (url.pathname === '/sessions' && req.method === 'GET') {
+        const names = cookies.filter(x => x.startsWith('__Host-mapi_session='));
+        const handle = names.length === 1 ? names[0].slice('__Host-mapi_session='.length) : '';
+        const result = await authority.listSelf(scope, handle);
+        const status = result.status === 'ok' ? 200 : result.status === 'unauthenticated' ? 401 : 503;
+        res.writeHead(status, {'content-type':'application/json','cache-control':'no-store'});
+        res.end(JSON.stringify(result)); return;
+      }
       if (url.pathname === '/app/session') {
         const names = cookies.filter(x => x.startsWith('__Host-mapi_session='));
         const handle = names.length === 1 ? names[0].slice('__Host-mapi_session='.length) : '';
@@ -221,9 +236,24 @@ try {
   const scope = await (await privateCall('resolve', {url: origin})).json();
   const live = await authority.authenticate(scope, browserHandle.value);
   assert.equal(live.status, 'active'); assert.equal(live.session.identity.id, A.identity.id);
+  const selfList = () => page.evaluate(async () => { const r = await fetch('/sessions', {credentials:'include'}); return {status:r.status, body:await r.json()}; });
+  const initialSelf = await selfList();
+  assert.equal(initialSelf.status,200); assert.deepEqual(initialSelf.body.sessions, []);
+  assert.equal(await page.evaluate(id => fetch('/identities/' + id + '/sessions').then(r => r.status), A.identity.id),404);
+  const privateList = async (projectOrigin, id, query = '') => {
+    const response = await runtime.dispatchFetch('http://browser-session.test/identities/' + id + '/sessions' + query, {headers:{'x-fixture-origin':projectOrigin}});
+    assert.equal(response.status,200); return response.json();
+  };
+  const emptyIdentityResponse = await fetch(A.adminURL + '/identities', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({schema_id:'default', traits:{email:'empty@example.invalid'}})});
+  assert.equal(emptyIdentityResponse.status,201);
+  const emptyIdentity = await emptyIdentityResponse.json();
+  assert.deepEqual((await privateList(origin, emptyIdentity.id)).sessions, []);
+  assert.deepEqual((await privateList(secondOrigin, A.identity.id)).sessions, []);
+
   const missing = await browser.newContext({ ignoreHTTPSErrors: true });
   const missingPage = await missing.newPage(); await missingPage.goto(origin + '/app');
   assert.equal(await missingPage.evaluate(() => fetch('/app/session').then(r => r.status)), 401);
+  assert.equal(await missingPage.evaluate(() => fetch('/sessions').then(r => r.status)), 401);
   await missing.close();
   const other = await browser.newContext({ ignoreHTTPSErrors: true });
   const otherPage = await other.newPage(); await otherPage.goto(secondOrigin + '/app');
@@ -265,6 +295,14 @@ try {
   const neighborHandle = (await neighborContext.cookies()).find(c => c.name === '__Host-mapi_session');
   const neighborLive = await authority.authenticate(scope, neighborHandle.value);
   assert.equal(neighborLive.status, 'active');
+  assert.equal(neighborLive.session.identity.id, A.identity.id);
+  assert.deepEqual((await selfList()).body.sessions.map(s => s.id), [neighborLive.session.id]);
+  const firstPage = await privateList(origin, A.identity.id, '?limit=1');
+  assert.equal(firstPage.sessions.length,1); assert.ok(firstPage.nextCursor);
+  const secondPage = await privateList(origin, A.identity.id, '?limit=1&cursor=' + encodeURIComponent(firstPage.nextCursor));
+  assert.deepEqual([...firstPage.sessions, ...secondPage.sessions].map(s => s.id).sort(), [live.session.id, neighborLive.session.id].sort());
+  assert.equal(secondPage.nextCursor,null);
+
   const before = await (await privateCall('intent-count', {scope})).json();
   // The application loses this successful response and retries the same handle.
   const lostReply = await privateCall('logout', {scope, handle:browserHandle.value});
@@ -280,7 +318,11 @@ try {
   assert.equal((await authority.authenticate(scope, neighborHandle.value)).status, 'unauthenticated');
   await neighborContext.close();
   assert.equal(await appCheck(), 401, 'application authentication after browser logout and reply replay');
+  assert.equal((await selfList()).status, 401, 'revoked handle cannot list sessions');
   assert.equal(await checkB(), 200, 'other project remains active');
+  await stopKratos(B.process);
+  assert.equal(await checkB(), 503, 'an unavailable backend cannot authorize a known handle');
+  assert.equal(await pageB.evaluate(() => fetch('/sessions', { credentials: 'include' }).then(response => response.status)), 503);
   // A known-live route is invalidated in the registry while its private binding remains stale.
   const beforeStale = calls.length;
   const whoamiBeforeStale = await rpc('whoamiCalls', scopeB, null);
@@ -299,7 +341,7 @@ try {
 } finally {
   await browser?.close();
   await runtime?.dispose();
-  for (const process of processes) if (process.exitCode === null) { process.kill('SIGTERM'); await new Promise(resolve => process.once('exit', resolve)); }
+  await Promise.all(processes.map(stopKratos));
   if (server) await new Promise(resolve => server.close(resolve));
   await rm(temporary, { recursive: true, force: true });
 }
