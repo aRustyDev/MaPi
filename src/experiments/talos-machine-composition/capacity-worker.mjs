@@ -1,10 +1,13 @@
 // Loopback-only synthetic fixture. Never deploy this Worker.
 import app from '../../../worker/app.js';
+import { capacityNoop } from './capacity-noop.mjs';
 import { changeFixtureKey } from '../../workers/talos/staging-keys/control.mjs';
 export { NextgenApplication, ProjectRegistry } from '../../../worker/app.js';
 
 export default {
   async fetch(request, env, ctx) {
+    const control = capacityNoop(request, env);
+    if (control) return control;
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/__fixture/')) return app.fetch(request, env, ctx);
     if (env.MAPI_LOCAL_TEST !== '1' || !env.MAPI_OPERATOR_TOKEN ||

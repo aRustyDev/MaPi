@@ -13,15 +13,18 @@ import { isDeepStrictEqual } from 'node:util';
 import { runMixedLoad, MixedLoadFailure } from '../keto-sqlite-do/mixed-scheduler.mjs';
 import { machineStatus, runHeldAdmission } from '../../workers/machine-held-app/run-admission.mjs';
 import { runCapacityHeldProbe } from './capacity-held.mjs';
+import { capacityEvidence } from './capacity-evidence.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load]');
+    options.some(option => !['--reactors', '--held-load', '--noop'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
+const noop = options.includes('--noop');
+if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
 const projectKeys = [7_000, 3_000];
 const rate = 100;
 const ensure = (condition, label) => { if (!condition) throw Error(label); };
@@ -66,6 +69,7 @@ async function writeConfigs(scopes) {
     common('app', 'src/experiments/talos-machine-composition/capacity-worker.mjs', {
       MAPI_MASTER_KEY: master, MAPI_OPERATOR_TOKEN: operator, MAPI_APP_ORIGIN: origins[0], MAPI_LOCAL_TEST: '1',
       MAPI_MACHINE_ENABLED: '1', MAPI_MACHINE_EVIDENCE: '1', TALOS_MACHINE_FIXTURES: allowed,
+      ...(noop ? { MAPI_CAPACITY_NOOP: '1' } : {}),
     }, [binding('NEXTGEN_APPLICATION', 'NextgenApplication'), binding('PROJECT_REGISTRY', 'ProjectRegistry'), binding('PROJECTS', 'TalosProject', 'talos')], [
       rpc('TALOS_MACHINE', 'outage', 'OutageTalos'), rpc('MAPI_MACHINE_PERMISSION', 'outage', 'OutagePermission'),
       rpc('MAPI_MACHINE_TENANTS', 'tenant'), rpc('GRANTS', 'keto', 'FixtureControl'),
@@ -249,7 +253,7 @@ try {
       const key = (index === 0 ? group * 7 + slot : group * 3 + slot - 7) % projectKeys[index];
       attempts[index]++;
       let result;
-      try { result = await machine(index, keys[index][key]); }
+      try { result = await machine(index, keys[index][key], noop ? { 'x-capacity-noop': '1', 'x-fixture-token': operator } : undefined); }
       catch (error) { throw new MixedLoadFailure(error?.name === 'AbortError' ? 'timeout' : 'transport'); }
       statuses[result.status] = (statuses[result.status] ?? 0) + 1;
       if (result.status !== 200 || !isDeepStrictEqual(result.body, { ready: true })) throw new MixedLoadFailure('response');
@@ -277,16 +281,9 @@ try {
   const observations = await Promise.allSettled(keys.map((_, index) => evidence(index)));
   const ownerEvidence = observations.map((observation, index) => {
     if (observation.status !== 'fulfilled') return { stableStateAndExpectedStarts: false, observationUnavailable: true };
-    const row = observation.value;
-    const initial = before[index];
-    const expected = structuredClone(initial);
-    expected.owner.handlerStarts += successful[index];
-    return { stableStateAndExpectedStarts: isDeepStrictEqual(row, expected),
-      starts: row.owner.bootId === initial.owner.bootId ? row.owner.handlerStarts - initial.owner.handlerStarts : null,
-      changes: row.owner.bootId === initial.owner.bootId ? row.owner.changes - initial.owner.changes : null,
-      auditEvents: row.owner.bootId === initial.owner.bootId ? row.owner.auditEvents - initial.owner.auditEvents : null };
+    return capacityEvidence(before[index], observation.value, noop ? 0 : successful[index]);
   });
-  const report = { qualified: false, environment: 'loopback-workerd', source,
+  const report = { qualified: false, environment: 'loopback-workerd', ...(noop ? { measurementScope: 'loopback-noop-control' } : {}), source,
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),

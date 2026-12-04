@@ -62,3 +62,14 @@ opt-in is disabled by default and never targets a hosted service. It adds
 control traffic during the measured window, so compare its performance with
 other runs accordingly. A short or saturated offer window may fail the probe
 rather than imply that revocation passed under load.
+
+For a local driver and HTTP transport control, add `--noop` instead of
+`--held-load`. The startup admission matrix still exercises the real route.
+After preparing the same 10,000 keys, the scheduled requests use the same hosts,
+path and bearer keys, with two additional fixture-control headers. The
+explicitly enabled, authenticated local wrapper returns the expected response
+without calling admission services. The result is labeled `loopback-noop-control`;
+it is not an authorization or hosted performance measurement. The owner and
+registry snapshots must match exactly, including zero owner handler starts.
+The control cannot be combined with `--held-load`, whose probe requires real
+scheduled owner traffic.
