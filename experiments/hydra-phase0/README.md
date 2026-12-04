@@ -80,11 +80,9 @@ prove the Worker runtime's admission boundary, or prove a concurrent mint is
 fenced during cleanup. The standalone Postgres adapter must not be presented
 as a deployed issuer or as completion of #142.
 
-The adapter's `create` transaction locks the Hydra code row before the
-registration row, while `cleanup` locks the registration row before deleting
-the code row. Concurrent calls can therefore deadlock and must not be treated
-as a qualified production lock order. A deployed integration needs a consistent
-lock order and a test that exercises registration, mint and cleanup concurrently.
+The adapter now takes matching code-row-before-registration locks for `create`
+and `cleanup`. This narrows the previously observed opposing order; the full
+Hydra mint and cleanup lock graph and concurrent behavior remain unqualified.
 
 The experimental `SPIKE_KRATOS_RELEASE=true` mode adds a post-commit check to
 this Phase 0 Worker's existing refresh-response hook. It accepts only a
@@ -125,9 +123,16 @@ It creates synthetic local identities and real grants, supplies a private
 fixture-only grant mapping, and holds a refresh after the Hydra commit. After
 stock Kratos revokes the session, the workerd token endpoint consults its real
 WhoAmI through the SQLite-backed SessionAuthority, denies the buffered tokens,
-and invokes the exact grant cleanup hook. A neighboring grant still refreshes.
-The test explicitly verifies that the hook does not remove persisted Hydra rows:
-its resolver is only a fixture, not the missing durable cleanup integration.
-The test does not prove a concurrent revoke after the authority read, real
-browser composition, initial code admission, or hosted behavior. The harness builds the Phase 0 Wasm from the current experiment source and the
-verified Hydra pin before running the fixture.
+and schedules exact-grant cleanup through the SQLite registration owner. The
+fixture simulates an unavailable cleanup, restarts workerd, and verifies retry
+removes the affected PostgreSQL code/access/refresh rows and the stored handle.
+A neighboring grant still refreshes. The companion PostgreSQL fixture checks a
+second network and rejects foreign or changed bindings.
+
+The trusted binding bootstrap and PostgreSQL RPC bridge are test fixtures, not
+a deployable authenticated service. The experiment stores a synthetic session
+handle in PostgreSQL until cleanup; a real deployment needs a reviewed secret
+custody and migration design. It does not prove a concurrent revoke after the
+authority read, safe initial code admission, concurrent mint versus cleanup,
+real browser composition, or hosted behavior. The harness builds the Phase 0
+Wasm from the current experiment source and verified Hydra pin before testing.
