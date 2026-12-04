@@ -12,6 +12,7 @@
 - [Kratos private owner binding](reports/kratos-owner-binding-local.md)
 - [Kratos synthetic browser composition](reports/kratos-synthetic-composition-local.md)
 - [Kratos private staging](reports/kratos-private-staging.md)
+- [Hydra grant-scoped barrier prerequisite](reports/hydra-grant-scoped-barrier-local.md)
 - [Kratos capacity seed preparation](reports/kratos-capacity-seed-local.md)
 - [Kratos capacity traffic client](reports/kratos-capacity-traffic-local.md)
 - [Kratos private operator reads](reports/kratos-operator-reads.md)
