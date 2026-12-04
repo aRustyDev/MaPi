@@ -46,7 +46,7 @@ try {
   const config = resolve(tree, 'src/experiments/talos-poc/wrangler.jsonc');
   const original = await readFile(resolve(root, 'src/experiments/talos-poc/verify.mjs'), 'utf8');
   const marker = "  const machineKey = (await post(workerBase, issued, machinePayload, tokenA)).body;";
-  const cutoff = '  const emptyProjectChanges = await changes(tokenB);';
+  const cutoff = '  assert.deepEqual(await machineVerify(machineKey.secret, tokenB), unavailable);';
   const begin = original.indexOf(marker), end = original.indexOf(cutoff, begin);
   const cleanup = original.slice(original.lastIndexOf('} finally {'));
   if (begin < 0 || end < 0 || !cleanup.startsWith('} finally {')) throw Error('Pinned local harness changed');

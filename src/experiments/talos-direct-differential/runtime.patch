@@ -1,6 +1,7 @@
 --- before
 +++ after
-@@ -137,0 +138,29 @@
+@@ -134,1 +134,30 @@
+-  checkMachineGeneration(input) {
 +  verifyMachineDirect(input) {
 +    const { project, credential } = input ?? {};
 +    if (typeof project !== 'string' || !project || project !== this.ctx.id.name ||
@@ -30,3 +31,4 @@
 +  }
 +
 +
++  checkMachineGeneration(input) {
