@@ -7,10 +7,9 @@ export function evidenceScope(raw) {
     const rows = JSON.parse(raw);
     if (!Array.isArray(rows) || rows.length !== 2) return null;
     if (!rows.every((row, i) => row && typeof row === 'object' && !Array.isArray(row) &&
-      Object.keys(row).length === 3 && row.origin === origins[i] &&
-      typeof row.projectId === 'string' && /^proj_[A-Za-z0-9_-]{1,120}$/.test(row.projectId) &&
-      typeof row.objectName === 'string' && /^(application|project:[0-9a-f-]{36})$/.test(row.objectName))) return null;
-    if (rows[0].projectId === rows[1].projectId || rows[0].objectName === rows[1].objectName) return null;
+      Object.keys(row).length === 2 && row.origin === origins[i] &&
+      typeof row.projectId === 'string' && /^proj_[A-Za-z0-9_-]{1,120}$/.test(row.projectId))) return null;
+    if (rows[0].projectId === rows[1].projectId) return null;
     return rows;
   } catch { return null; }
 }
@@ -22,10 +21,10 @@ export async function readEvidence(env, projectId) {
   const registryObject = env.PROJECT_REGISTRY.getByName('projects');
   const route = await registryObject.resolveMachine(row.origin);
   if (!route || route.state !== 'active' || route.origin !== row.origin ||
-      route.project_id !== row.projectId || route.object_name !== row.objectName) {
+      route.project_id !== row.projectId || typeof route.object_name !== 'string' || !/^(application|project:[0-9a-f-]{36})$/.test(route.object_name)) {
     throw new Error('Machine evidence unavailable');
   }
   const registry = await registryObject.machineEvidence();
-  const owner = await env.NEXTGEN_APPLICATION.getByName(row.objectName).machineEvidence(row.projectId, row.origin);
+  const owner = await env.NEXTGEN_APPLICATION.getByName(route.object_name).machineEvidence(row.projectId, row.origin);
   return { registry, owner };
 }
