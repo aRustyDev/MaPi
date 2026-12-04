@@ -2,7 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { FixtureRegistry, FixtureOwner, FixtureBindings } from './prototype-scope-fixture.mjs';
 import { SessionAuthority, SessionStore } from './session-authority.mjs';
-import { ScopedBrowser } from './scoped-browser.mjs';
+import { PrivateBrowser } from './private-browser.mjs';
 export { FixtureRegistry, FixtureOwner, FixtureBindings };
 export class FixtureSessions extends SessionStore {
   count() { return this.sql.exec('SELECT count(*) AS n FROM bindings').one().n; }
@@ -23,6 +23,8 @@ export class FixtureOwners extends DurableObject {
 export class FixtureKratos extends DurableObject {
   constructor(ctx,env) { super(ctx,env); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS metrics(submits INTEGER NOT NULL, sessions INTEGER NOT NULL)'); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS fixture_session_identity(identity_id TEXT NOT NULL)'); if (!ctx.storage.sql.exec('SELECT * FROM fixture_session_identity').toArray().length) ctx.storage.sql.exec("INSERT INTO fixture_session_identity VALUES ('identity-a')"); if (!ctx.storage.sql.exec('SELECT * FROM metrics').toArray().length) ctx.storage.sql.exec('INSERT INTO metrics VALUES (0,0)'); }
   stats() { return this.ctx.storage.sql.exec('SELECT * FROM metrics').one(); }
+  revoke() { this.revoked = true; }
+  unrevoke() { this.revoked = false; }
   identity(value) { this.ctx.storage.sql.exec('UPDATE fixture_session_identity SET identity_id=?', value); }
   holdWhoami() { this.whoamiGate = { entered: Promise.withResolvers(), resume: Promise.withResolvers() }; }
   waitForWhoami() { return this.whoamiGate.entered.promise; }
@@ -39,6 +41,7 @@ export class FixtureKratos extends DurableObject {
       return Response.json({session:{active:true}}, {headers:{'set-cookie':'ory_kratos_session=synthetic; Path=/'}});
     }
     if (url.pathname === '/sessions/whoami') {
+      if (this.revoked) return new Response(null, {status:401});
       const gate = this.whoamiGate;
       if (gate) {
         gate.entered.resolve();
@@ -49,14 +52,14 @@ export class FixtureKratos extends DurableObject {
     return new Response(null,{status:404});
   }
 }
-export class FixtureBrowser extends DurableObject {
+// Exercise the production private entry point with local-only fixture dependencies.
+export class FixtureBrowser extends PrivateBrowser {
   constructor(ctx,env) {
-    super(ctx,env);
-    const kratos=env.KRATOS.getByName('backend');
-    this.browser=new ScopedBrowser({storage:ctx.storage,service:kratos,baseURL:'https://kratos.internal',registry:env.REGISTRY.getByName('projects'),bindings:env.BINDINGS.getByName('private'),owners:env.IDENTITY_OWNERS.getByName('private'),sessions:env.SESSIONS,whoami:(_scope,cookie)=>kratos.fetch(new Request('https://kratos.internal/sessions/whoami',{headers:{cookie}}))});
+    const service = env.KRATOS.getByName('backend');
+    super(ctx, {...env, KRATOS:service, KRATOS_DATABASE:'db-a'});
   }
-  dispatch(request) { return this.browser.fetch(request); }
 }
+
 function check(value,label) { if (!value) throw new Error(label); }
 export default { async fetch(request,env) {
   if (new URL(request.url).pathname !== '/run') return new Response(null,{status:404});
@@ -86,8 +89,17 @@ export default { async fetch(request,env) {
     }
     const allowed=await browser.dispatch(submit(a,flow.id,flow.cookie,'member@example.invalid'));
     check(allowed.status===200,'allowed submission');
+    const completed = await allowed.json();
+    const exchange = await browser.dispatch(req(a, '/__nextgen/sessions/exchange?project_id=proj_a', {handoff_token:completed.handoff_token}, flow.cookie));
+    check(exchange.status === 200, 'exchange');
+    const sessionCookie = exchange.headers.get('set-cookie').split(';')[0];
+    const app = () => browser.dispatch(new Request(a + '/app/session', {headers:{cookie:sessionCookie}}));
+    check((await app()).status === 200, 'live authorization');
     check((await backend.stats()).sessions===1,'allowed session');
     check(await env.SESSIONS.getByName('proj_a').count()===1,'allowed continuation');
+    await backend.revoke();
+    check((await app()).status === 401, 'first authorization after revoke');
+    await backend.unrevoke();
     const mismatch=await start(a); await backend.identity('wrong-identity');
     check((await browser.dispatch(submit(a,mismatch.id,mismatch.cookie,'member@example.invalid'))).status===503,'mismatched live identity');
     const mismatchStats = await backend.stats();
