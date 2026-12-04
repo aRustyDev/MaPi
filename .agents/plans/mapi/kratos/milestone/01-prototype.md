@@ -8,7 +8,16 @@ Prove the identity-owner schema, browser seam and live session behavior using is
 
 ## Exit gate
 
-Two projects pass duplicate-ownership, interrupted-browser, missing-session and no-cache regressions. The retained ZITADEL frontend reaches the scoped Kratos adapter. The route and custody rules identify any pilot gaps.
+**Local Prototype complete.** Two projects passed duplicate-ownership, interrupted-browser, missing-session and uncached live session checks. The retained ZITADEL frontend reached the project-scoped Kratos adapter. The pilot dependencies below record the remaining routing, custody and hosting work.
+
+| Gate | Verified behavior |
+| --- | --- |
+| Duplicate ownership and schema | The PostgreSQL harness verifies separate organization identities for the same identifier and a shared identity for sibling projects. The combined Chromium fixture verifies the same login identifier maps to distinct stock UUIDs and passwords in separate project backends. |
+| Scoped browser recovery | MaPi's registry and persisted bindings select both backends. Each interrupted credential submit leaves the old flow unusable and a fresh ZITADEL flow succeeds. Foreign cookies and a stale route are denied. |
+| Missing session and uncached authority | Both origins reject missing handles and read live stock WhoAmI. Direct revocation denies the targeted session on its next check and preserves the other project. |
+| Scoped inventory and logout | Exact active session identities remain scoped. The local harness exercises pagination, empty results, revocation during a held read, and replayed browser logout with one durable cleanup intent. |
+
+[Reproducible browser, ownership and session results](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md)
 
 ## Identity ownership evidence
 
@@ -28,13 +37,13 @@ The native v26.2.0 PostgreSQL harness uses two organization databases. It reprod
 
 ## Browser and session evidence
 
-The two-project Chromium harness uses MaPi's ProjectRegistry and persisted bindings to select independent stock Kratos SQLite databases. The retained ZITADEL component completed both password flows. Both origins denied missing sessions and recovered with a fresh browser flow after an interruption. Copied cookies and stale routes were denied. Scoped inventory contained the exact live session IDs, and the first application read after direct revocation denied the affected session while its neighbor stayed active. The browser harness uses seeded account admission. [Two-project browser and registry evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#two-isolated-project-backends)
+The two-project Chromium harness uses MaPi's ProjectRegistry and persisted bindings to select independent stock Kratos SQLite databases. The retained ZITADEL component completed both password flows. Both origins denied missing sessions and recovered with a fresh browser flow after an interruption. Copied cookies and stale routes were denied. Scoped inventory contained the exact live session IDs, and the first application read after direct revocation denied the affected session while its neighbor stayed active. The browser harness uses isolated owner rows backed by live stock Admin identity checks. [Two-project browser and registry evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#two-isolated-project-backends)
 
 The workerd scope fixtures check project ownership before dispatch and use an identity admission epoch before issuing a continuation. Controlled disable and re-enable races deny held browser and application results. The final inventory release checks the requester and candidate bindings again. [Verified route and owner admission](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#verified-route-and-owner-admission) · [Local session fence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#disable-and-re-enable-session-race)
 
 ## Pilot dependencies
 
-The chosen private staging target is the existing Woven Neon project. Database provisioning, isolated engine and ingress deployment, stock lifecycle integration and cleanup of unreleased upstream sessions each have tracking. [Private staging](https://github.com/aRustyDev/MaPi/issues/138) · [Session integration](https://github.com/aRustyDev/MaPi/issues/142) · [Unreleased Kratos sessions](https://github.com/aRustyDev/MaPi/issues/306)
+The chosen private staging target is the existing Woven Neon project. Database provisioning, isolated engine and ingress deployment, stock lifecycle integration and cleanup of unreleased upstream sessions each have tracking. [Private staging](https://github.com/aRustyDev/MaPi/issues/138) · [Session integration](https://github.com/aRustyDev/MaPi/issues/142) · [Unreleased Kratos sessions](https://github.com/aRustyDev/MaPi/issues/306) · [Inactive-session inventory and pagination](https://github.com/aRustyDev/MaPi/issues/330)
 
 ## Phase plans
 
