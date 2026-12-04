@@ -12,13 +12,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { runMixedLoad, MixedLoadFailure } from '../keto-sqlite-do/mixed-scheduler.mjs';
 import { machineStatus, runHeldAdmission } from '../../workers/machine-held-app/run-admission.mjs';
+import { runCapacityHeldProbe } from './capacity-held.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const [seconds = '120', output, mode, ...extra] = process.argv.slice(2);
+const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    (mode !== undefined && mode !== '--reactors') || extra.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors]');
+    options.some(option => !['--reactors', '--held-load'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load]');
 }
+const mode = options.includes('--reactors');
+const heldLoad = options.includes('--held-load');
 const projectKeys = [7_000, 3_000];
 const rate = 100;
 const ensure = (condition, label) => { if (!condition) throw Error(label); };
@@ -31,6 +34,7 @@ const names = Object.fromEntries(['app', 'talos', 'keto', 'tenant', 'hold', 'out
 const reactors = {};
 const shutdown = new AbortController();
 let child;
+const probes = [];
 
 async function port() {
   const socket = createServer().listen(0, '127.0.0.1');
@@ -216,6 +220,16 @@ try {
       }));
     }
   }
+  if (heldLoad) {
+    for (let fixture = 0; fixture < 2; fixture++) {
+      const probe = { fixture, requestId: randomUUID(), needsRetirement: true };
+      probes.push(probe);
+      const result = await control('key', 'issue', { fixture, kind: 'allowed', requestId: probe.requestId });
+      if (result.status === 201 && typeof result.body?.keyId === 'string') probe.keyId = result.body.keyId;
+      ensure(probe.keyId && typeof result.body?.secret === 'string', 'Probe key setup failed');
+      probe.secret = result.body.secret;
+    }
+  }
   const preparedMs = Date.now() - prepare;
   console.log(`Prepared ${projectKeys.join(' / ')} local keys in ${preparedMs} ms.`);
 
@@ -226,7 +240,8 @@ try {
   const attempts = [0, 0];
   const statuses = {};
   const loadStartedAt = new Date().toISOString();
-  const load = await runMixedLoad({ durationMs: +seconds * 1000, maxOutstanding: 128, signal: shutdown.signal, operations: {
+  const offerDeadline = performance.now() + +seconds * 1000;
+  const loadPromise = runMixedLoad({ durationMs: +seconds * 1000, maxOutstanding: 128, signal: shutdown.signal, operations: {
     verify: { rate, async run({ sequence }) {
       const slot = sequence % 10;
       const index = slot < 7 ? 0 : 1;
@@ -241,8 +256,24 @@ try {
       successful[index]++;
     } },
   } });
-  const loadDrainedAt = new Date().toISOString();
-  const reactorLoad = Object.fromEntries(Object.entries(reactors).map(([key, value]) => [key, value.count - (starts[key]?.count ?? 0)]));
+  const timedLoad = loadPromise.then(load => ({
+    load, drainedAt: new Date().toISOString(),
+    reactorLoad: Object.fromEntries(Object.entries(reactors).map(([key, value]) => [key, value.count - (starts[key]?.count ?? 0)])),
+  }));
+  const probeClient = {
+    hold: (operation, { fixture, ...input }) => call(0, '/__fixture/hold', { method: 'POST', fixture: true, timeoutMs: 3000, data: { operation, input: { ...input, projectId: scopes[fixture].projectId } } }),
+    key: (operation, input) => call(0, '/__fixture/key', { method: 'POST', fixture: true, timeoutMs: 3000, data: { operation, input } }),
+    machine: (fixture, token) => machine(fixture, token),
+  };
+  const probePromise = heldLoad ? Promise.all(probes.map((key, fixture) => runCapacityHeldProbe(probeClient, fixture, key, {
+    offering: () => !shutdown.signal.aborted && performance.now() < offerDeadline,
+    successCount: fixture => successful[fixture],
+  }))) : Promise.resolve(null);
+  const [loadResult, probeResult] = await Promise.allSettled([timedLoad, probePromise]);
+  if (probeResult.status === 'fulfilled' && probeResult.value) probeResult.value.forEach((result, fixture) => { if (result.cleanup) probes[fixture].needsRetirement = false; });
+  if (loadResult.status !== 'fulfilled' || probeResult.status !== 'fulfilled') throw Error('Load or probe failed');
+  const { load, drainedAt: loadDrainedAt, reactorLoad } = loadResult.value;
+  const heldResults = probeResult.value;
   const observations = await Promise.allSettled(keys.map((_, index) => evidence(index)));
   const ownerEvidence = observations.map((observation, index) => {
     if (observation.status !== 'fulfilled') return { stableStateAndExpectedStarts: false, observationUnavailable: true };
@@ -258,15 +289,31 @@ try {
   const report = { qualified: false, environment: 'loopback-workerd', source,
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
+    ...(heldLoad ? { heldLoad: heldResults } : {}),
     ...(mode ? { reactorLoad, reactorObservations: reactors } : {}) };
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify(report));
-  if (load.interrupted || ownerEvidence.some(row => !row.stableStateAndExpectedStarts) ||
+  if (load.interrupted || (heldLoad && heldResults.some(result => !result.passed)) || ownerEvidence.some(row => !row.stableStateAndExpectedStarts) ||
       load.operations.verify.errors > 0 || load.operations.verify.skipped > 0) process.exitCode = 1;
 } catch (error) {
   console.error(`Local capacity fixture failed during ${step}. ${error?.message ?? 'Unknown failure'}`);
   process.exitCode = 1;
 } finally {
+  // The database is disposable, but retire any separately issued probe whose
+  // normal cleanup did not finish before stopping the local fixture.
+  for (let fixture = 0; fixture < probes.length; fixture++) {
+    if (!probes[fixture].needsRetirement) continue;
+    try {
+      const probe = probes[fixture];
+      if (!probe.keyId) {
+        const replay = await call(0, '/__fixture/key', { method: 'POST', fixture: true, timeoutMs: 3000, data: { operation: 'issue', input: { fixture, kind: 'allowed', requestId: probe.requestId } } });
+        if (replay.status === 201 && typeof replay.body?.keyId === 'string') probe.keyId = replay.body.keyId;
+      }
+      if (!probe.keyId) { process.exitCode = 1; continue; }
+      const result = await call(0, '/__fixture/key', { method: 'POST', fixture: true, timeoutMs: 3000, data: { operation: 'revoke', input: { fixture, keyId: probe.keyId } } });
+      if (![204, 409].includes(result.status)) process.exitCode = 1;
+    } catch { process.exitCode = 1; }
+  }
   await stop();
   await rm(state, { recursive: true, force: true });
 }

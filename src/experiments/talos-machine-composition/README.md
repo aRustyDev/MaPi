@@ -44,3 +44,21 @@ node src/experiments/talos-machine-composition/capacity-local.mjs 120 /tmp/talos
 The test binds to loopback, authenticates its fixture controls with a disposable token and deletes its local SQLite state on exit. It uses the actual MaPi application and owner classes, Talos authority and prepared Keto policy in separate local Workers, plus the real tenant, hold and outage services. It exercises the held-revoke and outage matrix before issuing 7,000 and 3,000 keys in two projects. The load schedules 100 status reads per second in a repeating seven-to-three split. It skips expired slots and caps outstanding requests at 128. The response must be exactly `200` with `{"ready":true}`. It checks the MaPi owners' handler-start counts against exact successful responses while comparing registry and owner boot IDs, schema digests, SQLite change counts and owner audit counts. The fixture exits unsuccessfully on an interrupted schedule, missed slot, error or missing or inconsistent final evidence, while preserving available aggregates.
 
 The evidence file records source revision, dirty state, artifact hashes and sizes, local runtime versions, request timing and outcomes. The opt-in reactor events count local startup and replacement emissions and capture the largest observed ready buffer. They do not measure memory throughout the run. The app uses its default local schema and a loopback fixture control, which differ from the hosted OIDC build, schema target and control topology. Provisioning and the matrix can leave reactors warm before the schedule. The measured state excludes Talos, Keto and fixture coordination stores. Results do not qualify a hosted deployment. The [capacity report](../../../docs/src/reports/talos-admission-runner.md#local-two-project-capacity) records observations and the hosted run separately.
+
+For a local concurrent held-revocation check, add `--held-load` to the capacity
+command. After the normal grants and key preparation, the fixture issues one
+separate probe key per project before taking the owner baselines. During the
+same fixed load schedule it parks both probes at the actual final-generation
+gate, confirms a scheduled same-project success completes while each is held,
+then confirms revoke acknowledgment, a fresh 401 while still held, and a 401
+when the held request is released. The fixed-label probe results are separate
+from scheduled request statistics; the strict owner/registry comparison still
+counts only scheduled successful reads. An incomplete or failed probe fails the
+run. The fixture revokes the probe keys before releasing held requests and
+attempts bounded cleanup before removing its disposable local store. A global
+interruption cancels cleanup RPCs as well; the fixture still stops local workerd
+and deletes its disposable storage. This
+opt-in is disabled by default and never targets a hosted service. It adds
+control traffic during the measured window, so compare its performance with
+other runs accordingly. A short or saturated offer window may fail the probe
+rather than imply that revocation passed under load.
