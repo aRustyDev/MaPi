@@ -4,7 +4,7 @@
 
 ## Objective
 
-Compare the pinned Go policy evaluator and selected OPL with the local candidate. Exercise the Postgres bridge across transaction, timeout and cancellation boundaries.
+Compare the pinned Go policy evaluator and selected OPL with the local candidate. Exercise the selected SQLite Durable Object owner across transaction, timeout and cancellation boundaries. The recorded storage decision maps the PostgreSQL plan to the SQLite gate and preserves the alternate PostgreSQL profile. [Private staging storage decision](../../../../../docs/src/decisions/keto-private-staging.md)
 
 ## Current evidence
 
@@ -14,7 +14,7 @@ The indexed SQLite candidate has local scoped and immutable policy-variant evide
 
 ## Exit gate
 
-Pass the versioned differential matrix, connection ownership and rollback cases. No timeout, stale cached state or policy parse error may yield an allow. Record private route mounts, unsupported clauses and current candidate status.
+Pass the versioned differential matrix, graph ownership, rollback and ambiguous outcome cases for the selected SQLite owner. No timeout, stale cached state or policy parse error may yield an allow. Record private route mounts, unsupported clauses and current candidate status.
 
 ## Issue sequence
 
