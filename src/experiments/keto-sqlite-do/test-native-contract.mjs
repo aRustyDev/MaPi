@@ -69,13 +69,14 @@ try {
   assert.deepEqual((await request(read, put.location)).body.relation_tuples, []);
   assert.equal((await request(read, '/relation-tuples/check/openapi', 'POST', { ...owner, relation: 'view' })).body.allowed, true, 'filtered delete must preserve other objects');
   // Go internal-package rules require the harness to live inside the pinned source module.
-  const clientFile = resolve(build, 'source', `mapi-client-${process.pid}.go`);
+  const clientDir = mkdtempSync(resolve(build, 'source', '.mapi-client-'));
+  const clientFile = resolve(clientDir, 'main.go');
   try {
     copyFileSync(resolve(root, 'src/experiments/keto-sqlite-do/test-generated-client.go'), clientFile);
     const client = spawnSync('go', ['run', '-mod=readonly', clientFile, new URL(read).host], { cwd: resolve(build, 'source'), encoding: 'utf8', env: { ...process.env, GOWORK: 'off', GOTOOLCHAIN: 'go1.26.9' }, timeout: 120000 });
     assert.equal(client.status, 0, `generated client: ${client.error || client.stderr}`);
     process.stdout.write(client.stdout);
-  } finally { rmSync(clientFile, { force: true }); }
+  } finally { rmSync(clientDir, { recursive: true, force: true }); }
   const invalid = await request(write, '/admin/relation-tuples', 'PATCH', [patch('delete', owner), patch('invalid', owner)]);
   assert.equal(invalid.status, 400);
   assert.equal((await request(read, '/relation-tuples/check/openapi', 'POST', { ...owner, relation: 'view' })).body.allowed, true, 'invalid batch must not delete');
