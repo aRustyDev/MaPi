@@ -208,6 +208,11 @@ try {
     const revoked = await get(base, `${issued}?filter=${encodeURIComponent('actor_id="inventory-actor" AND status=KEY_STATUS_REVOKED')}`, token);
     assert.equal(revoked.status, 200);
     assert.deepEqual(revoked.body.issued_api_keys.map(key => key.key_id), [id]);
+    const revokedDetail = await get(base, `${issued}/${id}`, token);
+    assert.equal(revokedDetail.status, 200);
+    assert.equal(revokedDetail.body.key_id, id);
+    assert.ok(!JSON.stringify([revoked.body, revokedDetail.body]).includes(created.body.secret));
+    assert.deepEqual(Object.keys(revoked.body.issued_api_keys[0]).sort(), Object.keys(revokedDetail.body).sort());
     const invalid = await get(base, `${issued}?filter=${encodeURIComponent('status=KEY_STATUS_ACTIVE')}`, token);
     return { id, invalid: invalid.status, detailFields: Object.keys(detail.body).sort(), listFields: Object.keys(list.body.issued_api_keys[0]).sort() };
   }
@@ -219,7 +224,10 @@ try {
   assert.deepEqual(workerInventory.listFields, nativeInventory.listFields);
   const empty = await get(workerBase, issued, tokenB);
   assert.equal(empty.status, 200); assert.deepEqual(empty.body.issued_api_keys || [], []); assert.ok(!empty.body.next_page_token);
-  assert.equal((await get(workerBase, `${issued}/${workerInventory.id}`, tokenB)).status, 404);
+  const foreignDetail = await get(workerBase, `${issued}/${workerInventory.id}`, tokenB);
+  const unknownDetail = await get(workerBase, `${issued}/00000000-0000-4000-8000-000000000000`, tokenB);
+  assert.equal(foreignDetail.status, 404);
+  assert.deepEqual(foreignDetail, unknownDetail, 'foreign and unknown detail must have the same response');
   const foreignMachineKey = (await post(workerBase, issued, machinePayload, tokenB)).body;
   const machineChanges = await changes();
   const machineStorageBefore = await storageSnapshot(tokenA);
@@ -277,10 +285,27 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert.deepEqual(list.map(key => key.key_id), expectedIds);
     assert.deepEqual(list.map(key => Date.parse(key.create_time)), [1, 2, 3, 4].map(day => Date.UTC(2026, 0, day)));
     for (const key of issuedKeys) assert.ok(!JSON.stringify([first.body, second.body]).includes(key.secret));
-    return { token: first.body.next_page_token, query, actor };
+    return { token: first.body.next_page_token, query, actor, expectedIds };
   }
   await pages(`http://127.0.0.1:${nativePorts[0]}`, undefined, resolve(temp, 'native-0.db'));
   const page = await pages(workerBase, tokenA);
+  // A foreign key deliberately shares the same actor and active-status filter.
+  const foreign = await post(workerBase, issued, { name: 'foreign-page-marker', actor_id: page.actor, scopes: ['read'], ttl: '3600s', metadata: { marker: 'foreign-inventory-marker' } }, tokenB);
+  assert.equal(foreign.status, 201);
+  const foreignId = foreign.body.issued_api_key.key_id;
+  const beforeInventoryA = await storageSnapshot(tokenA), beforeInventoryB = await storageSnapshot(tokenB);
+  const scopedFirst = await get(workerBase, issued + page.query, tokenA);
+  const scopedSecond = await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(scopedFirst.body.next_page_token)}`, tokenA);
+  assert.equal(scopedFirst.status, 200); assert.equal(scopedSecond.status, 200);
+  assert.ok(scopedFirst.body.next_page_token); assert.ok(!scopedSecond.body.next_page_token);
+  assert.deepEqual([...scopedFirst.body.issued_api_keys, ...scopedSecond.body.issued_api_keys].map(key => key.key_id), page.expectedIds);
+  const scopedText = JSON.stringify([scopedFirst.body, scopedSecond.body]);
+  for (const value of [foreignId, foreign.body.secret, 'foreign-page-marker', 'foreign-inventory-marker']) assert.ok(!scopedText.includes(value));
+  const foreignPage = await get(workerBase, issued + page.query, tokenB);
+  assert.equal(foreignPage.status, 200); assert.deepEqual(foreignPage.body.issued_api_keys.map(key => key.key_id), [foreignId]);
+  assert.ok(!foreignPage.body.next_page_token); assert.ok(!JSON.stringify(foreignPage.body).includes(foreign.body.secret));
+  assert.equal(foreignPage.body.issued_api_keys[0].name, 'foreign-page-marker');
+  assert.equal(foreignPage.body.issued_api_keys[0].metadata?.marker, 'foreign-inventory-marker');
   assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(page.token)}`, tokenB)).status, 400);
   assert.equal((await get(workerBase, issued + `?filter=${encodeURIComponent('actor_id="other" AND status=KEY_STATUS_ACTIVE')}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
   const changedStatus = encodeURIComponent(`actor_id="${page.actor}" AND status=KEY_STATUS_REVOKED`);
@@ -288,6 +313,8 @@ with sqlite3.connect(sys.argv[1]) as db:
   assert.equal((await get(workerBase, issued + `?filter=${changedStatus}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
   const tampered = page.token.slice(0, -2) + (page.token.endsWith('AA') ? 'BB' : 'AA');
   assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(tampered)}`, tokenA)).status, 400);
+  assert.deepEqual(await storageSnapshot(tokenA), beforeInventoryA, 'pagination and cursor reads must not mutate project A');
+  assert.deepEqual(await storageSnapshot(tokenB), beforeInventoryB, 'pagination and cursor reads must not mutate project B');
   const wrongProject = await post(workerBase, '/__test/wrong-project', {}, adminA1);
   assert.equal(wrongProject.status, 200);
   assert.deepEqual(wrongProject.body, { issue: 403, rotate: 403, receipt: null });
