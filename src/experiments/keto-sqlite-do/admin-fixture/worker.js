@@ -16,7 +16,7 @@ class Project implements Namespace {
 const encoder = new TextEncoder();
 const must = (value, message) => { if (!value) throw Error(message); };
 const one = (sql, query, ...args) => sql.exec(query, ...args).toArray()[0];
-const route = run => ({projectId: `fixture-${run}`, origin: 'https://fixture.invalid', objectName: run, generation: 1});
+const route = run => ({projectId: `fixture-${run}`, origin: 'https://fixture.invalid', objectName: `v2-${run}`, generation: 1});
 const user = {namespace: 'User', object: 'synthetic-alice'};
 const tuple = (namespace, object, relation, subject_set) => ({namespace, object, relation, subject_set});
 const member = tuple('Team', 'synthetic-admins', 'members', user);
@@ -126,6 +126,6 @@ export default { async fetch(request, env) {
   if (request.method !== 'POST') return new Response(null, {status: 405});
   let input; try { input = await request.json(); } catch { return new Response(null, {status: 400}); }
   if (!/^[a-f0-9-]{36}$/.test(input.run) || !['initial','redeploy'].includes(input.phase)) return new Response(null, {status: 400});
-  try { return Response.json(await env.FIXTURE.getByName(input.run).exercise(input.run, input.phase)); }
+  try { return Response.json(await env.FIXTURE.getByName(`v2-${input.run}`).exercise(input.run, input.phase)); }
   catch (error) { return Response.json({ok:false, error:String(error)}, {status:500}); }
 } };
