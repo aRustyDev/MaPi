@@ -10,6 +10,7 @@ const owner = JSON.parse(await readFile(new URL('owner.json', state), 'utf8'));
 const control = JSON.parse(await readFile(new URL('control.json', state), 'utf8'));
 const operator = { authorization: `Bearer ${owner.MAPI_OPERATOR_TOKEN}` };
 const projects = new Map();
+const run = randomUUID().replaceAll('-', '');
 const statuses = {};
 
 async function send(path, { method = 'GET', headers = {}, json, form } = {}) {
@@ -20,7 +21,8 @@ async function send(path, { method = 'GET', headers = {}, json, form } = {}) {
   } else if (form) {
     options.body = new URLSearchParams(form);
   }
-  const response = await fetch(new URL(path, origin), options);
+  const target = path === '/control' ? path : `/${run}${path}`;
+  const response = await fetch(new URL(target, origin), options);
   const text = await response.text();
   return { status: response.status, headers: response.headers, text };
 }
@@ -32,7 +34,7 @@ function expect(label, response, ...allowed) {
 }
 
 async function provision(lane) {
-  const projectOrigin = `https://${lane}.keto-admin.invalid`;
+  const projectOrigin = `https://${lane}-${run}.keto-admin.invalid`;
   const response = expect(`provision project ${lane}`, await send('/a/_mapi/admin/projects', {
     method: 'POST', headers: operator, json: { name: `Private Admin smoke ${lane}`, origin: projectOrigin },
   }), 200);
@@ -134,4 +136,4 @@ for (const [lane, label, headers] of [['a', 'admin A', a], ['a', 'delegate A', d
   const { cookie, origin, 'x-zitadel-csrf': token } = headers;
   expect(`logout ${label}`, await send(`/${lane}/logout`, { method: 'POST', headers: { cookie, origin }, form: { csrf: token } }), 303);
 }
-console.log(JSON.stringify(statuses));
+console.log(JSON.stringify({ run, statuses }));

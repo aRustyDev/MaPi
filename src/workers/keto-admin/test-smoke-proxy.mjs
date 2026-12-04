@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import proxy from './smoke-proxy.js';
 
+const run = '0123456789abcdef0123456789abcdef';
 let calls = 0;
 const env = {
   CONTROL: {
@@ -13,10 +14,10 @@ const env = {
   },
   ADMIN: {
     async fetch(request, init) {
-      assert.equal(request.url, 'https://b.keto-admin.invalid/api/v1/grants?project_id=proj_fixture');
+      assert.equal(request.url, `https://b-${run}.keto-admin.invalid/api/v1/grants?project_id=proj_fixture`);
       assert.equal(request.method, 'POST');
       assert.equal(request.headers.get('host'), null);
-      assert.equal(request.headers.get('origin'), 'https://b.keto-admin.invalid');
+      assert.equal(request.headers.get('origin'), `https://b-${run}.keto-admin.invalid`);
       assert.equal(request.headers.get('cookie'), 'session=synthetic');
       assert.equal(request.headers.get('x-zitadel-csrf'), 'synthetic-csrf');
       assert.equal(request.headers.get('idempotency-key'), 'synthetic-operation');
@@ -31,11 +32,11 @@ const env = {
 
 assert.equal((await proxy.fetch(new Request('http://127.0.0.1/ready'), env)).status, 204);
 assert.equal((await proxy.fetch(new Request('http://127.0.0.1/other/grants'), env)).status, 404);
-const result = await proxy.fetch(new Request('http://127.0.0.1/b/api/v1/grants?project_id=proj_fixture', {
+const result = await proxy.fetch(new Request(`http://127.0.0.1/${run}/b/api/v1/grants?project_id=proj_fixture`, {
   method: 'POST',
   headers: {
     host: 'foreign.invalid',
-    origin: 'https://b.keto-admin.invalid',
+    origin: `https://b-${run}.keto-admin.invalid`,
     cookie: 'session=synthetic',
     'x-zitadel-csrf': 'synthetic-csrf',
     'idempotency-key': 'synthetic-operation',

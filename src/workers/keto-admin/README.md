@@ -20,6 +20,6 @@ npx wrangler dev --config src/workers/keto-admin/wrangler.smoke.jsonc --ip 127.0
 node src/workers/keto-admin/smoke.mjs http://127.0.0.1:8787
 ```
 
-The caller maps `/a` and `/b` to two registry origins and `/control` to the control Worker. The runner uses the operator and fenced project credentials to provision initial grants, then uses password-issued Nextgen sessions to verify scope, CSRF, create, list, revoke, first-request denial, and logout. It reports response statuses and creates new synthetic users on each run. The caller and the secret files are local-only. Synthetic project data persists in the new namespace.
+The caller maps two run-scoped paths to two fresh registry origins and `/control` to the control Worker. The runner uses the operator and fenced project credentials to provision initial grants, then uses password-issued Nextgen sessions to verify scope, CSRF, create, list, revoke, first-request denial, and logout. It reports response statuses and creates new synthetic projects and users on each run. The caller and the secret files are local-only. Synthetic project data persists in the new namespace.
 
 Run the caller unit check with `node --test src/workers/keto-admin/test-smoke-proxy.mjs`.
