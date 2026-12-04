@@ -10,6 +10,8 @@ Compare the pinned Go policy evaluator and selected OPL with the local candidate
 
 The Hydra host tests supply a precedent for Postgres transaction and cancellation fixtures. The native MaPi resolver supplies comparison behavior for permission checks. Run both prototype gates against the exact Keto candidate after provenance and oracle capture. [Evidence ledger](../docs/assessment.md#implementation-evidence-and-remaining-work)
 
+The indexed SQLite candidate has local scoped and immutable policy-variant evidence for W-004. Hosted PostgreSQL and policy activation on a persistent candidate remain open. [Scoped oracle evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-sqlite-do-poc.md#scoped-opl-and-policy-variants)
+
 ## Exit gate
 
 Pass the versioned differential matrix, connection ownership and rollback cases. No timeout, stale cached state or policy parse error may yield an allow. Record private route mounts, unsupported clauses and current candidate status.

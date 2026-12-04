@@ -101,3 +101,11 @@ Reproduce by running `just -f src/experiments/keto-sqlite-do/.justfile
 verify-contract`; the native build verifies the pinned source archive digest.
 These observations do not establish PostgreSQL parity, generated-client wire
 coverage, hosted Admin qualification, or tenant/project enforcement by Keto.
+
+## Scoped OPL and policy variants
+
+The indexed Worker and native Keto SQLite agreed under the pinned upstream example policy through the local scoped adapter. The fixture reused subject and resource identifiers across tenant and project graphs. Only the seeded scope allowed. A conflicting selector denied, and an unsupported resource mapping or injected storage failure returned unavailable. [Scoped test and CI](https://github.com/aRustyDev/MaPi/pull/284)
+
+The policy-variant tests build on MaPi `104cd6d834f593abf12b962e2f198ad7d764a8bc` and the same upstream Keto v26.2.0 pin. Each variant uses a freshly migrated native SQLite database and a new workerd process with the scoped fixture configuration. The comparison verifies the SHA-256 of each policy before giving the same bytes to both runtimes. The intersection variant (`7517ce5f1ff66d546640a219b4247bd33e3c7c7a39d502ddaeb562801115df15`) allowed a principal with both relationships and denied a viewer-only principal. The union variant (`86d5a0592a1ba93f24cba2bbea67e4a0639f08958fd599f3c90555c8d4c8ed44`) allowed both on a clean start. The fixture selects its policy through a local Wrangler alias.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-scoped-opl` and `just -f src/experiments/keto-sqlite-do/.justfile verify-policy-variants`. The comparisons use synthetic identities and loopback. Hosted PostgreSQL, product identity and policy activation with persistent state remain open. [Keto qualification #205](https://github.com/aRustyDev/MaPi/issues/205)
