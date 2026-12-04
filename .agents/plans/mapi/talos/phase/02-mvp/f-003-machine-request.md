@@ -17,7 +17,7 @@ Prerequisite work uses talos service binding and approved permission adapter.
 1. Add a MaPi-level cross-project conformance matrix to the existing integration. Separate credential parsing, Talos secret validation and local scope checks from resource authorization. Test Admin, OAuth and webhook routing separately.
 2. Exercise warm and cold requests on two isolated projects, with OTel correlation and bounded metrics. Measure the real ingress-to-policy path, SQLite owner or database behavior, and recovery fencing under load.
 
-[Admission runner preparation](../../../../../../docs/src/reports/talos-admission-runner.md) describes the fixture interface and outstanding live integration.
+The admission runner report describes the fixture interface and outstanding live integration. [Admission runner preparation](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md)
 
 ## Acceptance evidence
 
