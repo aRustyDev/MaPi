@@ -22,8 +22,9 @@ const asset = await readFile(join(dirname(pkg),'dist/standalone.mjs'));
 assert.equal(createHash('sha256').update(asset).digest('hex'),'4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36');
 const binary = process.env.MAPI_KRATOS_BINARY || '/private/tmp/mapi-kratos-release/kratos';
 const options = process.argv.slice(2);
-assert.ok(options.length === 0 || (options.length === 1 && ['--highest-available','--managed-postgres-18'].includes(options[0])));
+assert.ok(options.length === 0 || (options.length === 1 && ['--highest-available','--managed-postgres-18','--rollback'].includes(options[0])));
 const managed = options.includes('--managed-postgres-18');
+const rollback = options.includes('--rollback');
 const highestAvailable = options.length === 1;
 const requiredAal = highestAvailable ? 'highest_available' : 'aal1';
 const profile = highestAvailable
@@ -82,6 +83,14 @@ try {
   const asRole=(role,query)=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U',role,'-d',db,'-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
   if(managed){assert.equal(sql("SELECT current_setting('server_version_num')::int / 10000"),'18');assert.equal(asRole('migration',"SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname=current_user"),'f');}
   execFileSync(binary,['migrate','sql','-c',configFile,'-e','--yes'],{env,stdio:'ignore',timeout:30000});
+  let ledger, initialLedger;
+  if(rollback) {
+    const ledgerTable=sql("SELECT table_name FROM information_schema.columns WHERE table_schema='public' AND column_name='version_self'");
+    assert.match(ledgerTable,/^[a-z_]+$/);
+    ledger=()=>sql(`SELECT count(*) || ':' || max(version) || ':' || md5(string_agg(version, ',' ORDER BY version)) FROM ${ledgerTable}`);
+    initialLedger=ledger(); assert.match(initialLedger,/^338:20260114175904000000:[0-9a-f]{32}$/);
+    assert.equal(sql("SELECT (SELECT count(*) FROM identities) || ':' || (SELECT count(*) FROM sessions)"), '0:0');
+  }
   kratos=spawn(binary,['serve','-c',configFile,'--dev'],{env,stdio:'ignore'});
   let ready=false; for(let i=0;i<100;i++){ if(kratos.exitCode!==null) throw Error('Kratos exited'); try {if((await fetch(publicURL+'/health/ready')).ok){ready=true;break;}}catch{} await new Promise(r=>setTimeout(r,100)); } assert.ok(ready);
   const password='synthetic-password-72!';
@@ -124,11 +133,12 @@ try {
   const readerOut=join(temp,'reader');
   execFileSync(resolve('node_modules/.bin/wrangler'),['deploy','--dry-run','--config','src/workers/kratos/live-session-reader.wrangler.jsonc','--outdir',readerOut],{env:{...minimalEnv,XDG_CONFIG_HOME:join(temp,'config')},stdio:'ignore'});
   const readerModule=await readFile(join(readerOut,'live-session-reader.js'),'utf8');
-  runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[
+  const runtimeOptions={host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[
   {name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture',KRATOS_SESSION_READ_PROFILE:profile,KRATOS_SESSION_SCOPE:scope},serviceBindings:{IDENTITY_OWNERS:{name:'private-native-fixture',entrypoint:'NativeFixtureOwnerService'},KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}}),KRATOS_COOKIE_DIGEST:{name:'cookie',entrypoint:'KratosCookieDigest'},KRATOS_LIVE_SESSION_READER:{name:'reader',entrypoint:'KratosLiveSessionReader'}}},
   {name:'cookie',compatibilityDate:'2026-11-25',modules:cookieModules,bindings:{KRATOS_COOKIE_NAME:'ory_kratos_session',KRATOS_COOKIE_PROFILE:'stage-nonpersistent-v1',KRATOS_COOKIE_KEYS:JSON.stringify([env.SECRETS_COOKIE]),COOKIE_SCOPE:scope}},
   {name:'reader',compatibilityDate:'2026-11-25',compatibilityFlags:['nodejs_compat'],modules:[{type:'ESModule',path:'worker.js',contents:readerModule}],bindings:{KRATOS_SESSION_SCOPE:scope,KRATOS_SESSION_REQUIRED_AAL:requiredAal},hyperdrives:{KRATOS_SESSION_POSTGRES:`postgres://mapi_live_reader:synthetic-reader@127.0.0.1:${pgPort}/${db}?sslmode=disable`}}
-  ]}));
+  ]};
+  runtime=new Miniflare(convertV4MiniflareOptions(runtimeOptions));
   await runtime.ready;
   server=createServer({key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))},async(req,res)=>{try{if (!origin || req.headers.host !== new URL(origin).host || !/^\/(?!\/)[^\x00-\x20#\\]*$/.test(req.url)) {res.writeHead(400);res.end();return;} const url=new URL(req.url,origin); if(url.origin!==origin){res.writeHead(400);res.end();return;} const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);const response=await runtime.dispatchFetch(url.href,{method:req.method,headers,redirect:'manual',...(body.length?{body}: {})});const out=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)out['set-cookie']=cookies;res.writeHead(response.status,out);res.end(Buffer.from(await response.arrayBuffer()));}catch{console.error('synthetic private browser fixture failed');res.writeHead(500);res.end();}});
   await new Promise(r=>server.listen(browserPort,'127.0.0.1',r));
@@ -145,12 +155,24 @@ try {
   assert.equal((await first.context.request.get(origin+'/app/session')).status(),200);
   assert.equal((await neighbor.context.request.get(origin+'/app/session')).status(),200);
   assert.equal(whoamiCalls,before,'successful projection must not call stock WhoAmI');
+  if(rollback) {
+    // Reconfigure the actual browser worker while keeping its origin and DO storage.
+    runtimeOptions.workers[0].bindings.KRATOS_SESSION_READ_PROFILE='off';
+    delete runtimeOptions.workers[0].serviceBindings.KRATOS_COOKIE_DIGEST;
+    delete runtimeOptions.workers[0].serviceBindings.KRATOS_LIVE_SESSION_READER;
+    await runtime.setOptions(convertV4MiniflareOptions(runtimeOptions));
+    const stockBefore=whoamiCalls;
+    assert.equal((await first.context.request.get(origin+'/app/session')).status(),200);
+    assert.equal((await neighbor.context.request.get(origin+'/app/session')).status(),200);
+    assert.equal(whoamiCalls,stockBefore+2,'both persisted sessions use stock WhoAmI after switch');
+  }
   assert.equal((await fetch(adminURL+'/sessions/'+encodeURIComponent(first.sessionId),{method:'DELETE'})).status,204);
-  assert.equal((await fetch(publicURL+'/sessions/whoami',{headers:{cookie:jars.get(first.sessionId),'cache-control':'no-store'},cache:'no-store'})).status,401);
   assert.equal((await first.context.request.get(origin+'/app/session')).status(),401);
+  assert.equal((await fetch(publicURL+'/sessions/whoami',{headers:{cookie:jars.get(first.sessionId),'cache-control':'no-store'},cache:'no-store'})).status,401);
   assert.equal((await neighbor.context.request.get(origin+'/app/session')).status(),200);
-  assert.equal(whoamiCalls,before,'revocation and neighbor projection must not call stock WhoAmI');
-  if (highestAvailable) {
+  if(rollback) assert.equal(whoamiCalls,before+4,'post-switch target and neighbor use stock WhoAmI');
+  else assert.equal(whoamiCalls,before,'revocation and neighbor projection must not call stock WhoAmI');
+  if (highestAvailable && !rollback) {
     const authorize = () => neighbor.context.request.get(origin+'/app/session');
     const stockNeighbor = () => fetch(publicURL+'/sessions/whoami',{
       headers:{cookie:jars.get(neighbor.sessionId),'cache-control':'no-store'}, cache:'no-store',
@@ -172,6 +194,14 @@ try {
     assert.equal((await authorize()).status(),200);
   }
   await first.context.close();await neighbor.context.close();
+  if(rollback) {
+    sql(`DELETE FROM mapi_identity_owner WHERE identity_id='${identity.id}'`);
+    assert.equal((await fetch(adminURL+'/identities/'+encodeURIComponent(identity.id),{method:'DELETE'})).status,204);
+    assert.equal(sql("SELECT (SELECT count(*) FROM identities) || ':' || (SELECT count(*) FROM sessions) || ':' || (SELECT count(*) FROM mapi_identity_owner)"),'0:0:0');
+    assert.equal(ledger(),initialLedger,'complete migration ledger preserved');
+    console.log('PASS local rollback: stock lifecycle, 338-entry ledger unchanged, zero identities/sessions/owners');
+  }
+
   console.log(`PASS stock WhoAmI differential with private cookie Wasm and scoped PostgreSQL reader (${requiredAal}${managed?', managed PostgreSQL 18':''})`);
 
 } finally {
