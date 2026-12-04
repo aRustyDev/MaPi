@@ -4,6 +4,10 @@ import { Miniflare,convertV4MiniflareOptions } from 'miniflare';
 const code = await readFile('src/workers/machine-held-outage/worker.mjs', 'utf8');
 const probed = `${code}
 export class ProbedOutageState extends OutageState {
+  #session = crypto.randomUUID();
+
+  testSession() { return this.#session; }
+
   evictTestSession() { this.ctx.abort('Local outage eviction test'); }
 
   storageStatus() {
@@ -47,7 +51,9 @@ try{
  assert.equal((await call('keto',{projectId:a.project})).status,200);
  assert.deepEqual(await storage(a.project), armedStorage);
  assert.deepEqual(await (await call('observe',{...a,receipt:t.receipt})).json(),{hits:1});
+ const previousSession = await state(a.project).testSession();
  await assert.rejects(() => state(a.project).evictTestSession());
+ assert.notEqual(await state(a.project).testSession(), previousSession);
  assert.deepEqual(await (await call('observe',{...a,receipt:t.receipt})).json(),{hits:1});
  assert.equal((await call('verify',a)).status,503);
  assert.deepEqual(await (await call('observe',{...a,receipt:t.receipt})).json(),{hits:2});
