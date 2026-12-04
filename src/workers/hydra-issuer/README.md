@@ -1,0 +1,24 @@
+# Hydra SQLite issuer Worker
+
+This candidate runs pinned Hydra v26.2.0 in a private Worker, with one SQLite-backed Durable Object per canonical issuer. The isolated Nextgen app and issuer use reciprocal named service bindings. The Hydra gates are disabled in the committed configs.
+
+From the repository root, build the issuer with Go 1.26.9, Garble 0.17.0 and Binaryen 133 available, then verify the local candidate:
+
+```sh
+HYDRA_SOURCE=/path/to/hydra just -f src/workers/hydra-issuer/.justfile build
+just -f src/workers/hydra-issuer/.justfile verify
+just -f src/workers/hydra-issuer/.justfile test-config-workerd
+just -f src/workers/hydra-issuer/.justfile test-config-e2e
+just -f src/workers/hydra-issuer/.justfile test-provision-e2e
+just -f src/workers/hydra-issuer/.justfile pair-size
+```
+
+The local integration and size fixtures build Nextgen into temporary storage and use synthetic secrets and data. `HYDRA_SOURCE` may be omitted if the pinned source is available through the build script's normal checkout workflow. `MAPI_HYDRA_ISSUER_WASM` can select a separately built issuer artifact for the pair-size and configuration smoke checks; `MAPI_HYDRA_TEST_WASM` selects one for the client-auth fixture.
+
+The isolated app has a gated operator operation, `POST /_mapi/admin/hydra/clients`, addressed to the registered project's origin and authenticated with `MAPI_OPERATOR_TOKEN`. Its JSON body has exactly `clientId`, `clientName`, and `redirectUris`; the resulting client is limited to confidential `client_secret_basic`, authorization code with S256, refresh, and the `openid offline_access` scopes. The response has only `clientId` and a one-time `clientSecret` and is marked `no-store`. The operator credential currently authorizes all projects, not a project-specific role. Do not log the response or its secret.
+
+Registration uses a caller-selected ID and does not overwrite a duplicate. A lost response or a failed owner recheck can leave a client whose secret cannot be retrieved through this interface; reconcile that ID before choosing a new one, and do not assume a failed response means no write occurred. There is not yet a client deletion or credential-rotation operation. The app rechecks the registered owner and generation before and after the issuer call and withholds the secret on a detected change; those checks do not atomically fence relocation across the two Durable Objects. Keep provisioning disabled for any deployment where project relocation can race this operation until coordinated admission and drain are implemented.
+
+To retain a local packaging fingerprint, set `MAPI_HYDRA_CANDIDATE_MANIFEST` to a new file when running `pair-size`. Compare a subsequent capture with `just -f src/workers/hydra-issuer/.justfile compare-candidate EXPECTED.json ACTUAL.json`. The comparison fails for any changed field or invalid size gate; a replacement requires new evidence. It does not prove which inputs produced a pre-existing issuer Wasm or qualify a hosted deployment. The build tool versions in this manifest are declared build requirements, not observations of that Wasm's build. The Nextgen baseline is synthetic and may change independently between captures. Treat all comparisons as local packaging evidence until build and hosted version provenance are independently established.
+
+The isolated staging pair, its first-deployment bootstrap order, secret requirements, local evidence and public `workers.dev` exposure are described in the [service-pair report](../../../docs/src/reports/hydra-service-pair-local.md). The [settlement report](../../../docs/src/reports/hydra-mvp-settlement.md) explains the atomic mint boundary and the explicit version-drain requirement for an existing namespace. Deploy for hosted qualification only after that work is authorized; promotion and general use require the separate qualification gates.
