@@ -79,3 +79,9 @@ the unmodified Hydra token endpoint directly. It does not integrate Kratos,
 prove the Worker runtime's admission boundary, or prove a concurrent mint is
 fenced during cleanup. The standalone Postgres adapter must not be presented
 as a deployed issuer or as completion of #142.
+
+The adapter's `create` transaction locks the Hydra code row before the
+registration row, while `cleanup` locks the registration row before deleting
+the code row. Concurrent calls can therefore deadlock and must not be treated
+as a qualified production lock order. A deployed integration needs a consistent
+lock order and a test that exercises registration, mint and cleanup concurrently.
