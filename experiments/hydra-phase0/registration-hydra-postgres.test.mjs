@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { registrationPostgres, registrationSchema } from "./registration-postgres.mjs";
+import { stockCodeGrant } from "./stock-code-grant.mjs";
 
 const { PG_TEST_DSN: dsn, PG_TEST_MODULE: pgPath, HYDRA_TEST_ADMIN: admin, HYDRA_TEST_PUBLIC: origin, HYDRA_TEST_CLIENT_SECRET: secret } = process.env;
 assert.equal(new URL(dsn).hostname, "127.0.0.1");
@@ -48,6 +49,16 @@ try {
   const rows = await pool.query("SELECT nid::text, request_id FROM hydra_oauth2_code WHERE signature=$1", [signature]);
   assert.equal(rows.rowCount, 1);
   const network = rows.rows[0].nid, grantA = rows.rows[0].request_id;
+  const fixed = {network,client:'mapi-registration-test',subject:'synthetic-subject'};
+  const derive = stockCodeGrant(pool,fixed);
+  assert.equal(await derive(signature),grantA);
+  assert.equal(await derive('not-a-real-signature'),null);
+  for (const changed of [{client:'foreign-client'},{subject:'foreign-subject'},{network:'11111111-1111-1111-1111-111111111111'}])
+    assert.equal(await stockCodeGrant(pool,{...fixed,...changed})(signature),null);
+  const secondSignature=second.code.slice(second.code.indexOf('.')+1);
+  const secondGrant=await derive(secondSignature);
+  assert(secondGrant && secondGrant!==grantA, 'a neighbor is a distinct grant, not the first grant');
+
   const store = registrationPostgres(pool, network);
   const modules = await Promise.all(["registration-postgres-fixture.mjs", "registration-owner.mjs"].map(async path => ({ path, type: "ESModule", contents: await readFile(new URL(path, import.meta.url), "utf8") })));
   let loseAck = true;
@@ -63,9 +74,10 @@ try {
   await runtime.dispose(); start(); await call("a", "reconcile");
   assert.equal((await call("a", "state")).state, "linked");
   const firstTokens = await exchange(first), secondTokens = await exchange(second);
+  assert.equal(await derive(signature),null, "exchanged code is no longer active");
   assert(firstTokens.access_token && firstTokens.refresh_token && secondTokens.access_token && secondTokens.refresh_token);
   const secondRows = await pool.query("SELECT request_id FROM hydra_oauth2_refresh WHERE signature=$1 AND nid=$2", [secondTokens.refresh_token.slice(secondTokens.refresh_token.indexOf(".") + 1), network]);
-  assert.equal(secondRows.rowCount, 1); const grantB = secondRows.rows[0].request_id; assert.notEqual(grantA, grantB);
+  assert.equal(secondRows.rowCount, 1); const grantB = secondRows.rows[0].request_id; assert.notEqual(grantA, grantB); assert.equal(grantB,secondGrant);
   for (const table of ["hydra_oauth2_access", "hydra_oauth2_refresh"]) {
     const before = await pool.query(`SELECT request_id FROM ${table} WHERE nid=$1 AND request_id = ANY($2)`, [network, [grantA, grantB]]);
     assert.deepEqual(new Set(before.rows.map(r => r.request_id)), new Set([grantA, grantB]));
