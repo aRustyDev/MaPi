@@ -85,6 +85,47 @@ async function verifyIdentityFence(namespace) {
   check((await authority.authenticate(b, foreign)).status === 'active', 'other project remains active after re-enable');
   return { status: 'ok' };
 }
+
+async function verifyBrowserProjectionFence(namespace) {
+  const scope = {projectId:crypto.randomUUID(), orgId:'org', origin:'https://example.invalid', generation:1};
+  const stockReads = [];
+  const entered = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const records = [];
+  let proofReads = 0;
+  const authority = new SessionAuthority(namespace, async (_scope, cookie) => {
+    stockReads.push(cookie);
+    return Response.json({
+      active:true, id:cookie, identity:{id:'subject',state:'active'},
+      expires_at:'2099-01-01T00:00:00Z',
+    });
+  }, {
+    timings:true, timingSink: record => records.push(record),
+    browserProof: async (_scope, binding) => {
+      proofReads++;
+      if (binding.sessionId === 'fallback') return {status:'fallback'};
+      entered.resolve();
+      await resume.promise;
+      return {status:'active', expiresAtMs:Date.parse('2099-01-01T00:00:00Z')};
+    },
+  });
+  const held = await authority.consume(scope, await authority.issue(scope, 'held'));
+  const fallback = await authority.consume(scope, await authority.issue(scope, 'fallback'));
+  const ordinary = await authority.authenticate(scope, held);
+  check(ordinary.status === 'active' && ordinary.session.id === 'held' && proofReads === 0, 'ordinary caller retains stock result');
+  const withFallback = await authority.authenticateBrowser(scope, fallback);
+  check(withFallback.status === 'active' && Object.keys(withFallback).length === 1 && stockReads.at(-1) === 'fallback', 'browser stock fallback only returns status');
+  const browser = authority.authenticateBrowser(scope, held);
+  await Promise.race([entered.promise, browser.then(() => { throw Error('proof was skipped'); })]);
+  try { check(await authority.revoke(scope, held), 'held handle revocation'); }
+  finally { resume.resolve(); }
+  check((await browser).status === 'unauthenticated', 'active proof cannot release a revoked local handle');
+  check(stockReads.length === 4 && proofReads === 2, 'projection and stock paths stay distinct');
+  check(records.some(record => record.boundary === 15 && record.observed === 1), 'private proof measured');
+  check(records.some(record => record.boundary === 14 && record.rejected === 1), 'final projection fence rejection measured');
+  return {status:'ok'};
+}
+
 export default { async fetch(request, env) {
   const body = await request.json();
   const authority = new SessionAuthority(env.SESSIONS, async (_scope, cookie) => {
@@ -102,6 +143,7 @@ export default { async fetch(request, env) {
       return Response.json({active,missing,failed,records});
     }
     if (body.action === 'verifyIdentityFence') return Response.json(await verifyIdentityFence(env.SESSIONS));
+    if (body.action === 'verifyBrowserProjectionFence') return Response.json(await verifyBrowserProjectionFence(env.SESSIONS));
     if (body.action === 'issue') return Response.json(await authority.issue(body.scope, body.credential || 'synthetic-session-1'));
     if (body.action === 'consume') return Response.json(await authority.consume(body.scope, body.token));
     if (body.action === 'listSelf') return Response.json(await authority.listSelf(body.scope, body.token, body.options));

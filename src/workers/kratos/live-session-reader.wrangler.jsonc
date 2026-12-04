@@ -1,0 +1,15 @@
+{
+  // Route-free example only. Substitute an independently verified, cache-disabled
+  // Hyperdrive with the EXECUTE-only reader role before any separately approved use.
+  "name": "mapi-kratos-live-session-reader-candidate",
+  "main": "./live-session-reader.mjs",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "hyperdrive": [{"binding":"KRATOS_SESSION_POSTGRES","id":"00000000000000000000000000000000"}],
+  "vars": {
+    "KRATOS_SESSION_REQUIRED_AAL":"aal1",
+    "KRATOS_SESSION_SCOPE":{"projectId":"replace-project","orgId":"replace-org","database":"replace-database","origin":"https://example.invalid","objectName":"replace-object","generation":1,"schemaId":"default","schemaVersion":1}
+  }
+}

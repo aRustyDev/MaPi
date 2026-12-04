@@ -86,12 +86,16 @@ async function post(path, data) {
 try {
   await start();
   const fixture = await post('/run');
+  const deleteFixture = await post('/run-delete');
   await stop();
   await start();
   const afterRestart = await post('/replay', fixture);
   assert.equal(afterRestart.responseEquivalent, true);
-  console.log(JSON.stringify({ profile: split ? 'split' : 'native', cases: [...fixture.cases, afterRestart] }));
-  console.log('Create receipt replay, scoping, audit and receipt rollback, and owner restart passed.');
+  const deleteReplays = await post('/replay-delete', deleteFixture);
+  assert.equal(deleteReplays.committingGenerationVerified, true);
+  console.log(JSON.stringify({ profile: split ? 'split' : 'native', create: [...fixture.cases, afterRestart],
+    delete: [...deleteFixture.cases, ...deleteReplays.cases], distinctActions: deleteReplays.distinctActions }));
+  console.log('Create and delete receipt replay, scoping, audit and receipt rollback, and owner restart passed.');
 } catch (error) {
   console.error(diagnostics);
   throw error;

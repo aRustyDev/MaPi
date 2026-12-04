@@ -26,6 +26,6 @@ func (s *Server) MountMaPiAdminOwner(mux *http.ServeMux, prefix string) {
 		s.handleListProjectAdminsRequest([1]string{r.PathValue("project_id")}, false, w, r)
 	})
 	mux.HandleFunc("DELETE "+prefix+"/grants/{grant_id}", func(w http.ResponseWriter, r *http.Request) {
-		s.handleDeleteGrantRequest([1]string{r.PathValue("grant_id")}, false, w, r)
+		s.handleDeleteGrantRequest([1]string{r.PathValue("grant_id")}, false, w, maPiGrantRequest(r))
 	})
 }

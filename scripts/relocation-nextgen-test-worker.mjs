@@ -47,6 +47,7 @@ export class NextgenRelocation extends DurableObject {
       sql.exec("INSERT INTO encryption_keys (project_id, id, key, algorithm, state, created_at, purpose) VALUES ('proj_fixture', 'key_fixture', 'synthetic-key', 'test', 'inactive', 1, 'fixture')");
       sql.exec(grantReceiptSchema.sql);
       sql.exec("INSERT INTO mapi_grant_receipts VALUES ('proj_fixture', ?, (SELECT created_at FROM projects WHERE id = 'proj_fixture'), 'user', 'user_00000000', 'create', ?, ?, 1, 202, '')", origin, 'a'.repeat(64), 'b'.repeat(64));
+      sql.exec("INSERT INTO mapi_grant_receipts VALUES ('proj_fixture', ?, (SELECT created_at FROM projects WHERE id = 'proj_fixture'), 'user', 'user_00000000', 'delete', ?, ?, 1, 204, '')", origin, 'a'.repeat(64), 'c'.repeat(64));
       for (const item of issuerSchema.filter(item => item.type === 'table')) sql.exec(item.sql);
       for (const item of issuerSchema.filter(item => item.type === 'index')) sql.exec(item.sql);
       for (const item of issuerSchema.filter(item => item.type === 'table')) {
