@@ -29,6 +29,12 @@ export class SessionFence extends DurableObject {
           phase TEXT PRIMARY KEY,
           state TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS private_hold (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          grant_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('armed', 'arrived', 'pass', 'rollback'))
+        );
         CREATE TABLE IF NOT EXISTS attempt (
           id TEXT PRIMARY KEY,
           grant_id TEXT NOT NULL REFERENCES grant_ref(id),
@@ -37,6 +43,13 @@ export class SessionFence extends DurableObject {
           released INTEGER NOT NULL DEFAULT 0 CHECK (released IN (0, 1))
         );
       `);
+      const columns = this.sql.exec("PRAGMA table_info(private_hold)").toArray();
+      if (!columns.some(column => column.name === "state")) {
+        // Migrate the earlier experimental shared-state representation once.
+        this.sql.exec("ALTER TABLE private_hold ADD COLUMN state TEXT NOT NULL DEFAULT 'rollback'");
+        this.sql.exec("UPDATE private_hold SET state=COALESCE((SELECT state FROM test_barrier WHERE phase='after_commit'), 'rollback')");
+        if (this.sql.exec("SELECT 1 FROM private_hold LIMIT 1").toArray().length) this.sql.exec("DELETE FROM test_barrier WHERE phase='after_commit'");
+      }
     });
   }
 
@@ -167,6 +180,46 @@ export class SessionFence extends DurableObject {
     }
     const [row] = this.sql.exec("SELECT state FROM test_barrier WHERE phase = ?", phase).toArray();
     return row?.state ?? "pass";
+  }
+
+  // A previous deployment may have armed a different grant in this session.
+  // Check the durable grant before reading or changing its barrier state.
+  privateCheckpoint(grant, operation) {
+    validateID(grant);
+    if (!["arrive", "read"].includes(operation)) throw new Error("invalid private checkpoint");
+    const hold = this.sql.exec("SELECT grant_id, expires_at, state FROM private_hold WHERE id=1").toArray()[0];
+    if (!hold || hold.grant_id !== grant) return "pass";
+    if (hold.expires_at <= Date.now() && ["armed", "arrived"].includes(hold.state)) {
+      this.sql.exec("UPDATE private_hold SET state='rollback' WHERE id=1");
+      return "rollback";
+    }
+    if (operation === "arrive" && hold.state === "armed") {
+      this.sql.exec("UPDATE private_hold SET state='arrived' WHERE id=1");
+      return "arrived";
+    }
+    return hold.state;
+  }
+
+  // Atomic SQLite state transition; configured server scope is checked by the
+  // private control entrypoint before this method is invoked.
+  privateHold(action, grant, durationMs) {
+    validateID(grant);
+    return this.ctx.storage.transactionSync(() => {
+      const hold = this.sql.exec("SELECT grant_id FROM private_hold WHERE id=1").toArray()[0];
+      const current = hold ? this.privateCheckpoint(grant, "read") : "pass";
+      if (action === "read") return hold?.grant_id === grant ? current : "unavailable";
+      if (action === "arm") {
+        if (hold || current !== "pass" || !Number.isSafeInteger(durationMs) || durationMs < 100 || durationMs > 10000) return "unavailable";
+        if (!this.sql.exec("SELECT 1 FROM grant_ref WHERE id=? AND revoked=0", grant).toArray().length) return "unavailable";
+        this.sql.exec("INSERT INTO private_hold VALUES (1,?,?, 'armed')", grant, Date.now() + durationMs);
+        return "armed";
+      }
+      if (action === "release" && hold?.grant_id === grant && current === "arrived") {
+        this.sql.exec("UPDATE private_hold SET state='pass' WHERE id=1");
+        return "pass";
+      }
+      return "unavailable";
+    });
   }
 
   restart() {
