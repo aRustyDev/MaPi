@@ -102,6 +102,30 @@ func maPiCreateGrantPayload(project string, req *generated.CreateGrantRequest) (
 	return payload, nil
 }
 
+func (r cloudflareRoutes) DeleteGrant(ctx context.Context, p generated.DeleteGrantParams) (generated.DeleteGrantRes, error) {
+	return runMaPiGrantMutation(r, ctx, string(p.ProjectID), false, maPiGrantMutation[generated.DeleteGrantRes]{
+		action: "delete",
+		payload: func() ([]byte, error) {
+			return []byte(p.GrantID), nil
+		},
+		run: func(ctx context.Context) (generated.DeleteGrantRes, error) {
+			return r.handler.DeleteGrant(ctx, p)
+		},
+		encode: func(response generated.DeleteGrantRes) (int, string, error) {
+			if _, ok := response.(*generated.DeleteGrantNoContent); !ok {
+				return 0, "", errors.New("unexpected grant deletion response")
+			}
+			return http.StatusNoContent, "", nil
+		},
+		decode: func(status int, body string) (generated.DeleteGrantRes, error) {
+			if status != http.StatusNoContent || body != "" {
+				return nil, errors.New("unexpected grant deletion receipt")
+			}
+			return &generated.DeleteGrantNoContent{}, nil
+		},
+	})
+}
+
 func runMaPiGrantMutation[Response any](r cloudflareRoutes, ctx context.Context, project string, allowProjectSecret bool, mutation maPiGrantMutation[Response]) (response Response, err error) {
 	// Ogen has already authenticated the principal and checked its CSRF token.
 	// Both new writes and receipt reads still require current project authority.

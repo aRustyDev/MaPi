@@ -102,7 +102,7 @@ try {
   assert.equal(source.user_attributes.count, users + 1);
   assert.equal(source.user_passwords.count, users);
   assert.equal(source.events.count, events);
-  assert.equal(source.mapi_grant_receipts.count, 1);
+  assert.equal(source.mapi_grant_receipts.count, 2);
   await call("source", "chunk", { index: 0, fail: true }, true);
   assert.equal((await call("source", "status")).source.next_chunk, 0);
   await call("source", "evict", {}, true);

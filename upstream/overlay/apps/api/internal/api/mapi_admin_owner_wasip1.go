@@ -54,13 +54,6 @@ func (r cloudflareRoutes) ownerContext(ctx context.Context, project string, allo
 		return nil
 	}), nil
 }
-func (r cloudflareRoutes) DeleteGrant(ctx context.Context, p generated.DeleteGrantParams) (generated.DeleteGrantRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false, "delete")
-	if err != nil {
-		return nil, err
-	}
-	return r.handler.DeleteGrant(ctx, p)
-}
 
 // adminPageReadPool keeps the existing indexed list and its authorization
 // reads on the same owner transaction as the accepted Keto proof.
