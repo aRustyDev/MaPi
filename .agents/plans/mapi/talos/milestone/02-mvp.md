@@ -37,6 +37,8 @@ Matched loopback controls completed all 4,500 reads at about 3 ms p95 for HTTP n
 
 Exact-name registry metadata lookup cut SQLite cursor reads from 43 to 16 on the ordinary schema. Four matched 4,500-read integrated runs passed the local state checks. Paired p95s differed by less than 1 ms, and RSS growth stayed near 21–23 MiB/s. [Paired registry evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#registry-catalog-cost-and-capacity) · [Registry change #523](https://github.com/aRustyDev/MaPi/pull/523)
 
+Local Go linker attribution identified a 12.35 MiB function lookup table. A scratch runtime and linker pair lowered initialized Talos linear memory from 42.5 to 31 MiB per project and passed the pinned lifecycle suite. The supported build and hosted W-006 measurement remain open. [Function-table evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-local-memory-profile.md#go-function-table-attribution-and-scratch-comparison) · [Toolchain follow-up #525](https://github.com/aRustyDev/MaPi/issues/525)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
