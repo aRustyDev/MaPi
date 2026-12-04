@@ -43,3 +43,9 @@ The stock control and both local backend suites passed again. The local tests ex
 The December 3 rerun's gateways, engine Workers, verifier Worker and Container, registry image, Hyperdrive configuration, VPC service, tunnel and synthetic databases were removed after testing. The earlier December 2 SQLite fixture described above was not part of this cleanup.
 
 The image consumes additional isolate memory and adds first-request decompression and copying. Platform startup does not measure that work. Peak memory, first-request latency, concurrent request behavior, hosted verifier outage, PostgreSQL restart, cancellation, throughput and full contract parity remain unqualified. The fixture's self-signed database certificate is not verified by the VPC service and is suitable only for this disposable test.
+
+## Host-to-Go cancellation probe
+
+At base revision `92a5b6830fa1dc3719bbd8f3e0ec2957946379ee` with the accompanying probe changes, the local Node/js-wasm harness passed with Go 1.26.9 on macOS arm64. A synthetic asynchronous host operation remained pending until the host aborted its signal; Go observed `context.Canceled`. A signal aborted before entry never started the operation. Both the canceled and successful paths removed their abort listener and discarded the host callback, and the successful operation returned normally. The executable command and prerequisites are in the experiment README.
+
+Qualification in Kratos and workerd still needs pre-commit cancellation and rollback on PostgreSQL and an interruption test for SQLite. Those checks remain open in #213.

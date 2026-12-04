@@ -25,3 +25,7 @@ test-hosted-postgres fixture tunnel:
 transaction-probe output:
     GOOS=js GOARCH=wasm CGO_ENABLED=0 GOTOOLCHAIN=go1.26.9 GOCACHE='{{output}}/go-cache' go build -o '{{output}}/transaction-probe.wasm' transaction_probe.go
     node transaction-probe.mjs '{{output}}/wasm_exec.js' '{{output}}/transaction-probe.wasm'
+
+cancellation-probe output:
+    GOOS=js GOARCH=wasm CGO_ENABLED=0 GOTOOLCHAIN=go1.26.9 GOCACHE='{{output}}/go-cache' go build -o '{{output}}/cancellation-probe.wasm' cancellation_probe.go
+    node cancellation-probe.mjs '{{output}}/wasm_exec.js' '{{output}}/cancellation-probe.wasm'
