@@ -18,6 +18,13 @@ const take=()=>projectSnapshot(db,route,'alice');
 const wasm=new WebAssembly.Module(readFileSync('.mapi/keto-sqlite-do/reactor.wasm'));
 const snapshot=take();
 assert.equal(evaluateSnapshot(wasm,snapshot),true);
+const viewer = JSON.parse(snapshot);
+viewer.assignments = [viewer.assignments.find(assignment => assignment[2] === 'user')];
+viewer.assignments[0][5] = 'viewer';
+assert.equal(evaluateSnapshot(wasm, JSON.stringify(viewer), 'list'), true);
+assert.equal(evaluateSnapshot(wasm, JSON.stringify(viewer), 'create'), false);
+viewer.assignments[0][3] = 'unrelated';
+assert.equal(evaluateSnapshot(wasm, JSON.stringify(viewer), 'list'), false);
 let tx=false;
 const host=createOwnerKetoCheck({sql:{exec:(statement,...args)=>({toArray:()=>db.prepare(statement).all(...args)})},wasm,route:()=>route,inTransaction:()=>tx});
 function hostCall(phase, action='create', user='alice') { const bytes=new TextEncoder().encode(JSON.stringify({phase,project:'p',principalType:'user',principal:user,action}));return host(()=>bytes.buffer,0,bytes.length); }

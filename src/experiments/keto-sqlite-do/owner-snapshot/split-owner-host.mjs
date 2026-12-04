@@ -9,13 +9,13 @@ export function createCapture({sql, route, inTransaction}) {
     try {
       if (length<2 || length>4096 || inTransaction()) return 0;
       const x=JSON.parse(dec.decode(new Uint8Array(memory(),ptr,length)));
-      if (Object.keys(x).length!==5 || x.phase!=='begin' || x.project!==route.projectId || x.principalType!=='user' || typeof x.principal!=='string' || !x.principal || !['create','delete'].includes(x.action)) return 0;
+      if (Object.keys(x).length!==5 || x.phase!=='begin' || x.project!==route.projectId || x.principalType!=='user' || typeof x.principal!=='string' || !x.principal || !['create','delete','list'].includes(x.action)) return 0;
       failed=true;
       const snapshot=projectSnapshot(db,route,x.principal);
       failed=false;
       saved={binding:{project:x.project,principalType:x.principalType,principal:x.principal,action:x.action,route},snapshot};
     } catch { saved=null; }
-    return 0; // Preflight always ends before the grant handler can mutate.
+    return 0; // Preflight ends before the protected read or write.
   }
   return {check, result:()=>saved, failed:()=>failed};
 }

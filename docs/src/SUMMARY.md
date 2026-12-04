@@ -26,6 +26,7 @@
   - [Keto A1 owner commit authority map](reports/keto-a1-035a710.md)
   - [Keto A2 local owner commit verification](reports/keto-a2-05bd874.md)
   - [Keto B1 create receipt qualification](reports/keto-b1-035a710.md)
+  - [Keto C1 per-page administrator listing](reports/keto-c1-035a710.md)
   - [Keto SQLite Prototype qualification](reports/keto-prototype-qualification.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto D1 local mixed runner](reports/keto-d1-c73b75d.md)

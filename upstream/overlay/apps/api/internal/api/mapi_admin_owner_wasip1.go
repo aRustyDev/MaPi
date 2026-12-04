@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	generated "github.com/zitadel/nextgen/internal/api/generated"
@@ -30,7 +31,11 @@ func (r cloudflareRoutes) ownerContext(ctx context.Context, project string, allo
 	if err != nil {
 		return nil, err
 	}
-	if err := requireProjectAccess(ctx, r.handler.pool.Statements(), project, grantAccess, opDelete); err != nil {
+	access, op := grantAccess, opDelete
+	if action == "list" {
+		access, op = projectAccess, opRead
+	}
+	if err := requireProjectAccess(ctx, r.handler.pool.Statements(), project, access, op); err != nil {
 		return nil, err
 	}
 	if action != "" && !mapiKetoOwnerCheck("begin", project, scope.PrincipalType.String(), scope.PrincipalID, action) {
@@ -56,10 +61,42 @@ func (r cloudflareRoutes) DeleteGrant(ctx context.Context, p generated.DeleteGra
 	}
 	return r.handler.DeleteGrant(ctx, p)
 }
+
+// adminPageReadPool keeps the existing indexed list and its authorization
+// reads on the same owner transaction as the accepted Keto proof.
+type adminPageReadPool struct {
+	service.Statementer[service.AllStatements]
+}
+
+func (adminPageReadPool) Transaction(context.Context, func(context.Context, service.Statementer[service.AllStatements]) error) error {
+	return errors.New("nested admin list transaction")
+}
+
 func (r cloudflareRoutes) ListProjectAdmins(ctx context.Context, p generated.ListProjectAdminsParams) (generated.ListProjectAdminsRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false, "")
+	project, action := string(p.ProjectID), mapiAdminListAction()
+	ctx, err := r.ownerContext(ctx, project, false, action)
 	if err != nil {
 		return nil, err
 	}
-	return r.handler.ListProjectAdmins(ctx, p)
+	if action == "" {
+		return r.handler.ListProjectAdmins(ctx, p)
+	}
+	scope, _ := GetScopeContext(ctx)
+	var page generated.ListProjectAdminsRes
+	err = r.handler.pool.Transaction(ctx, func(ctx context.Context, tx service.Statementer[service.AllStatements]) error {
+		if !mapiKetoOwnerCheck("commit", project, scope.PrincipalType.String(), scope.PrincipalID, action) {
+			return domain.ErrGrantNotFound()
+		}
+		pool := service.NewPool(adminPageReadPool{tx})
+		handler := *r.handler
+		handler.pool = pool
+		handler.grantService = service.NewGrantService(pool, service.StatementsUserRefResolver{Pool: pool}, "")
+		var err error
+		page, err = handler.ListProjectAdmins(ctx, p)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return page, nil
 }
