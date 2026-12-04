@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { observeQualificationCloudflare } from './qualification-cloudflare.mjs';
+import { createQualificationObserver } from './qualification-fixture.mjs';
 
 const account = 'a'.repeat(32);
 const configId = 'b'.repeat(32);
@@ -60,6 +61,20 @@ test('reads exact latest deployment, binding topology and redacted PostgreSQL de
   assert.match(value.workers[0].topology, /^[a-f0-9]{64}$/);
   assert.equal(value.hyperdrive[0].configuration, createHash('sha256').update(configId).digest('hex'));
   for (const secret of [configId, host, token, 'SECRET_BINDING', 'sensitive-value']) assert(!JSON.stringify(value).includes(secret));
+});
+
+test('composition joins live Cloudflare readback to independent ordered database observations', async () => {
+  const second='d'.repeat(32), secondHost='other.synthetic.invalid';
+  const extra={type:'hyperdrive',name:'OTHER_POSTGRES',id:second};
+  const two={...pin,workers:[{...pin.workers[0],bindings:[...bindings,extra]}],hyperdrive:[...pin.hyperdrive,{...pin.hyperdrive[0],id:second,host:secondHost}]};
+  const records=endpoints();records['/workers/scripts/private-fixture/versions/'+version].resources.bindings.push(extra);
+  records['/hyperdrive/configs/'+second]={...records['/hyperdrive/configs/'+configId],id:second,origin:{...records['/hyperdrive/configs/'+configId].origin,host:secondHost}};
+  const readback=await observeQualificationCloudflare(two,{token,fetcher:read(records)});
+  const deployment={account,workers:readback.workers.map(({topology,...worker})=>worker),projects:readback.hyperdrive.map(row=>({hyperdrive:row.configuration,database:row.database}))};
+  const observe=createQualificationObserver({cloudflarePin:two,credentials:{token},fetcher:read(records),inspectDeployment:async()=>deployment});
+  assert.deepEqual(await observe(),deployment);
+  const changed=createQualificationObserver({cloudflarePin:two,credentials:{token},fetcher:read(records),inspectDeployment:async()=>({...deployment,projects:[...deployment.projects].reverse()})});
+  await assert.rejects(changed(),/Private qualification fixture failed/);
 });
 
 test('refuses preview exposure, deployment drift, and a mixed version split', async () => {

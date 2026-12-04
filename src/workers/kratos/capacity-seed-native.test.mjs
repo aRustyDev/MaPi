@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
 import pg from 'pg';
 import {runCapacity,stockAdmin} from './capacity-seed-core.mjs';
+import {createCapacitySeedLane,createQualificationFixture} from './qualification-fixture.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {createServer} from 'node:net';
@@ -65,6 +66,15 @@ try {
   assert.deepEqual(await runCapacity(db,actual,m,'cleanup',{...fence,batchSize:3}),{count:0,passwordEligible:0,background:0});
   assert.deepEqual(await runCapacity(db,actual,m,'cleanup',{...fence,batchSize:3}),{count:0,passwordEligible:0,background:0});
   assert.equal(sql("SELECT count(*) FROM mapi_identity_owner"),'0');assert.equal(sql("SELECT count(*) FROM identities WHERE external_id LIKE 'capacity-1234567890abcdef12345678-%'"),'0');
+  // Exercise the composition with one real stock lane and one synthetic stub;
+  // this is not two-project isolation or Argon2-cost evidence.
+  const lane=createCapacitySeedLane({db,admin:actual,manifest:m,journal:fence,batchSize:3});
+  const stub={seed:async()=>({count:6}),cleanup:async()=>({count:0})};
+  const client={close:async()=>({contextsClosed:true,cleanupComplete:true})};
+  for(const name of ['warm','session','password','browser','management'])client[name]=async()=>({});
+  const composed=createQualificationFixture({lanes:[lane,stub],inspect:async({phase})=>phase==='prepared'?{counts:[Number(sql('SELECT count(*) FROM mapi_identity_owner')),6],isolationVerified:true,stockArgon2:{synthetic:true},observedArgon2:{synthetic:true}}:{verified:sql('SELECT count(*) FROM mapi_identity_owner')==='0'},observe:async()=>({}),metrics:async()=>({}),originUnavailable:async()=>({}),characterize:async()=>({}),trafficFactory:async()=>client});
+  await composed.prepare({identitiesPerProject:6});assert.equal(sql('SELECT count(*) FROM mapi_identity_owner'),'6');
+  assert.deepEqual(await composed.cleanup(),{verified:true});assert.deepEqual(await composed.cleanup(),{verified:true});
   console.log('PASS stock Kratos capacity seed, uncertain reply resume, scoped ownership and repeatable cleanup');
   console.log('Synthetic stock creation samples (ms): '+JSON.stringify(costs));
 } finally {await db?.end().catch(()=>{});if(child&&child.exitCode===null&&child.signalCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill('SIGTERM');await exited;}if(started)try{execFileSync('docker',['rm','-f',container],{stdio:'ignore'});}catch{}await rm(temp,{recursive:true,force:true});}
