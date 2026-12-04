@@ -1,0 +1,129 @@
+package identityprototype
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"testing"
+
+	"github.com/ory/kratos/driver"
+	"github.com/ory/x/configx"
+)
+
+func registry(t *testing.T, dsn string) driver.Registry {
+	t.Helper()
+	ctx := context.Background()
+	r, err := driver.New(ctx, io.Discard, driver.WithConfigOptions(configx.WithValues(map[string]interface{}{
+		"dsn": dsn, "serve.public.base_url": "http://localhost/", "serve.admin.base_url": "http://localhost/",
+		"selfservice.default_browser_return_url": "http://localhost/", "selfservice.flows.login.ui_url": "http://localhost/login", "selfservice.flows.error.ui_url": "http://localhost/error", "selfservice.flows.registration.ui_url": "http://localhost/register", "selfservice.flows.settings.ui_url": "http://localhost/settings", "selfservice.flows.recovery.ui_url": "http://localhost/recovery", "selfservice.flows.verification.ui_url": "http://localhost/verification",
+		"secrets.cookie": []string{"abcdefghijklmnopqrstuvwxyz0123456789"}, "secrets.cipher": []string{"abcdefghijklmnopqrstuvwxyz012345"}, "identity.schemas": []map[string]string{{"id": "default", "url": os.Getenv("MAPI_SCHEMA_URL")}}, "identity.default_schema_id": "default", "log.level": "panic",
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Persister().Close(ctx) })
+	return r
+}
+func TestRealKratosTransaction(t *testing.T) {
+	ctx := context.Background()
+	a := registry(t, os.Getenv("MAPI_DSN_A"))
+	b := registry(t, os.Getenv("MAPI_DSN_B"))
+	for _, r := range []driver.Registry{a, b} {
+		if err := Install(r, ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, v := range []struct {
+		r   driver.Registry
+		org string
+	}{{a, "org-a"}, {b, "org-b"}} {
+		if _, err := v.r.Persister().GetConnection(ctx).Store.Exec("INSERT INTO mapi_identity_database(organization) VALUES ($1)", v.org); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{"a", "sibling"} {
+		_, err := a.Persister().GetConnection(ctx).Store.Exec("INSERT INTO mapi_identity_binding VALUES ($1,'org-a',1,'default',1)", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.Persister().GetConnection(ctx).Store.Exec("INSERT INTO mapi_identity_binding VALUES ('b','org-b',1,'default',1)"); err != nil {
+		t.Fatal(err)
+	}
+	s := Scope{"a", "org-a", 1}
+	req := Request{"actor", "key", "external", "default", 1, []byte(`{"email":"synthetic@example.invalid"}`)}
+	first, err := Create(ctx, a, s, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate loss of the successful response, then retry the same issued request.
+	retry, err := Create(ctx, a, s, req)
+	if err != nil || !retry.Replayed || retry.IdentityID != first.IdentityID {
+		t.Fatalf("retry: %+v %v", retry, err)
+	}
+	changed := req
+	changed.Traits = []byte(`{"email":"other@example.invalid"}`)
+	if _, err := Create(ctx, a, s, changed); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed body: %v", err)
+	}
+	sibling := Scope{"sibling", "org-a", 1}
+	if _, err := Create(ctx, a, sibling, req); !errors.Is(err, ErrConflict) {
+		t.Fatalf("sibling conflict: %v", err)
+	}
+	var siblingID string
+	if err := a.Persister().GetConnection(ctx).Store.Get(&siblingID, "SELECT identity_id::text FROM mapi_identity_owner WHERE external_id=$1", req.ExternalID); err != nil || siblingID != first.IdentityID {
+		t.Fatalf("sibling lookup: %v", err)
+	}
+	other, err := Create(ctx, b, Scope{"b", "org-b", 1}, req)
+	if err != nil || other.IdentityID == first.IdentityID {
+		t.Fatalf("other org: %+v %v", other, err)
+	}
+	invalid := req
+	invalid.Key = "invalid"
+	invalid.ExternalID = "invalid"
+	invalid.Traits = []byte(`{"email":42}`)
+	if _, err := Create(ctx, a, s, invalid); !errors.Is(err, ErrSchema) {
+		t.Fatalf("schema: %v", err)
+	}
+	// Force a failure after the Kratos identity and mapping writes, at receipt insertion.
+	c := a.Persister().GetConnection(ctx)
+	if _, err := c.Store.Exec(`CREATE FUNCTION mapi_fail_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END $$; CREATE TRIGGER mapi_fail BEFORE INSERT ON mapi_identity_receipt FOR EACH ROW EXECUTE FUNCTION mapi_fail_receipt()`); err != nil {
+		t.Fatal(err)
+	}
+	aborted := req
+	aborted.Key = "abort"
+	aborted.ExternalID = "aborted"
+	aborted.Traits = []byte(`{"email":"aborted@example.invalid"}`)
+	if _, err := Create(ctx, a, s, aborted); err == nil {
+		t.Fatal("receipt failure succeeded")
+	}
+	if _, err := c.Store.Exec(`DROP TRIGGER mapi_fail ON mapi_identity_receipt; DROP FUNCTION mapi_fail_receipt()`); err != nil {
+		t.Fatal(err)
+	}
+	var abortedCount int
+	if err := c.Store.Get(&abortedCount, "SELECT count(*) FROM identities WHERE traits->>'email'='aborted@example.invalid'"); err != nil || abortedCount != 0 {
+		t.Fatalf("identity escaped rollback: %d %v", abortedCount, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := Create(canceled, a, s, aborted); err == nil {
+		t.Fatal("canceled call succeeded")
+	}
+	resumed, err := Create(ctx, a, s, aborted)
+	if err != nil || resumed.IdentityID == "" {
+		t.Fatalf("canceled retry: %v", err)
+	}
+	var identities, owners, receipts int
+	for _, pair := range []struct {
+		dest *int
+		q    string
+	}{{&identities, "SELECT count(*) FROM identities"}, {&owners, "SELECT count(*) FROM mapi_identity_owner"}, {&receipts, "SELECT count(*) FROM mapi_identity_receipt"}} {
+		if err := c.Store.Get(pair.dest, pair.q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if identities != 2 || owners != 2 || receipts != 2 {
+		t.Fatalf("counts %d %d %d", identities, owners, receipts)
+	}
+}
