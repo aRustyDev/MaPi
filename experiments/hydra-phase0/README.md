@@ -106,3 +106,30 @@ propagation, or prove a revoke racing after the live check. Run
 workerd test using the actual SQLite-backed Kratos SessionAuthority and a
 synthetic WhoAmI response and resolver. That test exercises the release
 function, not a complete Hydra token exchange or real Kratos origin.
+
+The local held-refresh composition can be reproduced after building the Phase 0
+Wasm and obtaining the pinned stock Kratos v26.2.0 binary identified below:
+
+```sh
+HYDRA_SOURCE=/absolute/path/to/hydra \
+MAPI_HYDRA_BUILD=/absolute/path/to/phase0-build \
+MAPI_KRATOS_BINARY=/absolute/path/to/kratos \
+PG_TEST_MODULE=/absolute/path/to/pg/lib/index.js \
+  experiments/hydra-phase0/kratos-real-refresh.test.sh
+```
+
+The disposable fixture builds stock Hydra from commit
+`0b84568fffccf151dc5e6c7955fdfb738555bf4b`, uses stock PostgreSQL migrations,
+and checks the stock Kratos binary SHA-256
+`d925cc8ecc2237d79c11c37d755ef7861748c6aceff697f6b16e0a00c3b369d4`.
+It creates synthetic local identities and real grants, supplies a private
+fixture-only grant mapping, and holds a refresh after the Hydra commit. After
+stock Kratos revokes the session, the workerd token endpoint consults its real
+WhoAmI through the SQLite-backed SessionAuthority, denies the buffered tokens,
+and invokes the exact grant cleanup hook. A neighboring grant still refreshes.
+The test explicitly verifies that the hook does not remove persisted Hydra rows:
+its resolver is only a fixture, not the missing durable cleanup integration.
+The test does not prove a concurrent revoke after the authority read, real
+browser composition, initial code admission, or hosted behavior. The caller
+must separately establish that the supplied Phase 0 Wasm was built from the
+reviewed source; this script does not verify its provenance.
