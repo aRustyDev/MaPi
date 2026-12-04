@@ -1,13 +1,11 @@
 import { constants } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { createLoadFixture } from './load-fixture.mjs';
 import { open } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { hostedClient } from './run-admission.mjs';
+import { matchRecoveryProfile, qualificationDirectory, successorProfile } from './load-qualification.mjs';
 
 const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const directory = resolve('.mapi/machine-held-private');
 const ensure = condition => { if (!condition) throw Error('Private recovery input invalid'); };
 
 async function retry(operation) {
@@ -24,20 +22,18 @@ async function retry(operation) {
 async function main() {
   const name = process.argv[3];
   const legacy = process.argv[2] === '--private-retire-legacy-load';
-  ensure(process.argv.length === 4 && (process.argv[2] === '--private-retire-load' || legacy) && name === basename(name) && /^load-recovery-[a-f0-9-]{36}\.jsonl$/.test(name));
+  const profile = process.argv[2] === '--private-retire-successor-load' ? successorProfile : undefined;
+  ensure(process.argv.length === 4 && (process.argv[2] === '--private-retire-load' || legacy || profile) && name === basename(name) && /^load-recovery-[a-f0-9-]{36}\.jsonl$/.test(name));
+  const directory = qualificationDirectory(profile);
   const journal = await open(resolve(directory, name), constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
   try {
     const info = await journal.stat();
     ensure(info.isFile() && (info.mode & 0o777) === 0o600 && info.size < 16 * 1024 * 1024);
     const rows = (await journal.readFile('utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
     // Independently authenticate the same active qualification before writes.
-    const qualification = await open(resolve(directory, 'qualification.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
-    let qualificationHash;
-    try { const f = await qualification.stat(); ensure(f.isFile() && (f.mode & 0o777) === 0o600 && f.size <= 262144); qualificationHash = createHash('sha256').update(await qualification.readFile()).digest('hex'); }
-    finally { await qualification.close(); }
-    if (rows[0]?.event === 'profile') ensure(rows.shift().qualificationSha256 === qualificationHash);
-    else ensure(legacy);
-    ensure((await createLoadFixture().preflight(AbortSignal.timeout(60_000))).verified === true);
+    const qualification = await createLoadFixture({qualificationProfile:profile}).preflight(AbortSignal.timeout(60_000));
+    ensure(qualification.verified === true);
+    if (matchRecoveryProfile(rows[0], profile, qualification, legacy)) rows.shift();
     const pending = new Map(), known = new Map(), revoked = new Set(), grants = new Set();
     for (const row of rows) {
       ensure([0, 1].includes(row.fixture));
@@ -54,13 +50,13 @@ async function main() {
       }
       if (row.event === 'revoked') { ensure(id.test(row.keyId)); revoked.add(`${row.fixture}:${row.keyId}`); }
     }
-    const client = await hostedClient(directory);
+    const client = qualification.lifecycleClient;
     let serial = Promise.resolve();
     const record = entry => { serial = serial.then(async () => { await journal.write(JSON.stringify(entry) + '\n'); await journal.sync(); }); return serial; };
     // Clear permissions before the bulk retirement so keys cannot reach MaPi
     // while the retirement follows the journal.
     for (const fixture of grants) {
-      ensure((await retry(async () => ({ status: await client.grant(fixture, false) }))).status === 204);
+      ensure((await retry(() => client.grant(fixture, false))).status === 204);
       await record({ event: 'grant-cleared', fixture });
     }
     for (const input of pending.values()) {
