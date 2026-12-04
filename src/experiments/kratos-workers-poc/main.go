@@ -58,6 +58,21 @@ type pgDriver struct { connector sqldriver.Connector }
 func (d pgDriver) Open(string) (sqldriver.Conn, error) { return d.connector.Connect(context.Background()) }
 func (d pgDriver) OpenConnector(string) (sqldriver.Connector, error) { return d.connector, nil }
 
+// sqlTiming records only elapsed duration and whether pgx reported an error.
+// Query text, arguments, command tags and error details never cross the bridge.
+type sqlTiming struct { host js.Value }
+type sqlTimingKey struct{}
+func (t sqlTiming) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return context.WithValue(ctx, sqlTimingKey{}, time.Now())
+}
+func (t sqlTiming) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	start, ok := ctx.Value(sqlTimingKey{}).(time.Time)
+	if !ok { return }
+	ms := float64(time.Since(start)) / float64(time.Millisecond)
+	if ms < 0 { return }
+	t.host.Call("observeSQL", ms, data.Err != nil)
+}
+
 func main() {
 	host := js.Global().Get("mapiKratosRequests").Call("get", os.Getenv("MAPI_KRATOS_REQUEST"))
 	if host.IsUndefined() { return }
@@ -83,6 +98,7 @@ func run(host js.Value) (reply, error) {
 	pg, err := pgx.ParseConfig(dsn)
 	if err != nil { return reply{}, errors.New("invalid database configuration") }
 	databasePassword = pg.Password
+	if host.Get("observeSQL").Type() == js.TypeFunction { pg.Tracer = sqlTiming{host: host} }
 	pg.LookupFunc = func(_ context.Context, hostname string) ([]string, error) { return []string{hostname}, nil }
 	pg.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if network != "tcp" { return nil, errors.New("unsupported database transport") }
