@@ -1,4 +1,5 @@
 import { TalosProject } from './runtime.mjs';
+export { TalosMachine } from './machine.mjs';
 export { TalosProject };
 const encoder = new TextEncoder();
 const routes = new Set(['/v2alpha1/admin/issuedApiKeys', '/v2alpha1/admin/apiKeys:verify']);
