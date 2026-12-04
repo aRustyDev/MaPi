@@ -17,7 +17,7 @@
   - [F-002 Delegated grant creation and revocation](phase/01-prototype/f-002-grant-mutation.md)
   - [C-001 Pinned Go/Wasm and OPL runtime](phase/01-prototype/c-001-runtime-and-policy.md)
   - [C-002 Private tenant and project permission adapter](phase/01-prototype/c-002-private-permission-adapter.md)
-  - [C-003 Postgres transactions, freshness and receipts](phase/01-prototype/c-003-transactions-and-receipts.md)
+  - [C-003 SQLite transactions, freshness and receipts](phase/01-prototype/c-003-transactions-and-receipts.md)
 - [Keto MVP](milestone/02-mvp.md)
   - [F-001 Scoped permission checks and OPL](phase/02-mvp/f-001-permission-check.md)
   - [F-002 Delegated grant creation and revocation](phase/02-mvp/f-002-grant-mutation.md)
