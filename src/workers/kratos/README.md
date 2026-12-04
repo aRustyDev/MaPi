@@ -40,6 +40,34 @@ the separate `browser-component-kratos.test.mjs` checks the retained component
 against stock Kratos and a local workerd session authority. The matrix does not
 establish hosted behavior or complete issue #216.
 
+## Private retained-component candidate
+
+`private-browser.mjs` is a service-binding-only candidate. Its caller must
+forward the original verified HTTPS request unchanged. It resolves the
+ProjectRegistry and scope bindings again and selects a serialized browser
+object by project. `KRATOS_DATABASE` must exactly match the database selected by
+the scope; the one private Kratos service binding must point to that database's
+engine ingress. The adapter talks to the engine's fixed loopback URL through
+the binding; the outer HTTPS origin is independent. The candidate serves the
+pinned component and provides a fresh WhoAmI-backed `/app/session` check and authenticated `/app` landing page. The complete scope is revalidated after WhoAmI before an active result is released, and again at adapter dispatch against the scope selected by the entry point.
+
+`wrangler.private-browser.example.jsonc` is a route-free template, not a
+ready deployment: its external registry, scope binding, and owner scripts and
+database identifier are placeholders. The private owner must implement
+`lookup(orgId, database, identifier)` and return the authoritative
+`{orgId, database, identityId}` for a current active owner, or null. The native
+PostgreSQL experiment is not yet a deployable implementation of this contract.
+Build the component asset with `npm run build:login-assets` before a dry run.
+Do not bind a public route or deploy this template until the dependencies and
+caller are provisioned and authorized. This slice does not implement logout,
+recovery, invitation, Hydra release fencing, or the complete #143 matrix.
+
+The local `scoped-browser-test.mjs` exercises the candidate browser object with
+fixture bindings and a synthetic Kratos backend, including immediate denial
+on the first authorization after simulated revocation. The existing
+`browser-component-kratos.test.mjs` independently exercises the same adapter
+and session authority with real Chromium and disposable native Kratos; it does
+not exercise this candidate's private entry point or prove hosted behavior.
 ## Courier scan prerequisite
 
 Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
