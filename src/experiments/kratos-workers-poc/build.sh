@@ -93,8 +93,7 @@ device = source / 'persistence/sql/devices/persister_devices.go'
 content = device.read_text()
 anchor = 'func (p *DevicePersister) CreateDevice(ctx context.Context, d *session.Device) error {\n'
 assert content.count(anchor) == 1
-content = content.replace('import (\n', 'import (\n\t"errors"\n', 1)
-device.write_text(content.replace(anchor, anchor + '\tif mapiFailDevice() { return errors.New("fixture device failure") }\n'))
+device.write_text(content.replace(anchor, anchor + '\tif err := mapiDeviceFailure(ctx); err != nil { return err }\n'))
 (source / 'persistence/sql/devices/mapi_fault.go').write_text((experiment / 'device_fault.go.in').read_text())
 transaction = source / 'oryx/popx/transaction.go'
 content = transaction.read_text()
