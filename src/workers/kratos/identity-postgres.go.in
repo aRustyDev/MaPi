@@ -14,6 +14,7 @@ import (
 	"github.com/ory/kratos/driver"
 	"github.com/ory/kratos/identity"
 	"github.com/ory/pop/v6"
+	"github.com/ory/x/sqlcon"
 )
 
 var ErrConflict = errors.New("conflict")
@@ -137,4 +138,56 @@ func Create(ctx context.Context, reg driver.Registry, scope Scope, req Request) 
 		return Outcome{}, err
 	}
 	return out, nil
+}
+
+// LookupPasswordOwner resolves only a known active MaPi identity in the selected
+// organization's database. The caller supplies scope through trusted routing.
+func LookupPasswordOwner(ctx context.Context, reg driver.Registry, scope Scope, schemaID string, schemaVersion int64, identifier string) (id string, err error) {
+	if scope.Project == "" || scope.Organization == "" || scope.Generation < 1 || schemaID == "" || schemaVersion < 1 || identifier == "" {
+		return "", errors.New("invalid_request")
+	}
+	// Kratos hydrates associations concurrently, so its lookup must use the
+	// ordinary pool rather than a single transaction-bound Pop connection.
+	i, _, lookupErr := reg.PrivilegedIdentityPool().FindByCredentialsIdentifier(ctx, identity.CredentialsTypePassword, identifier)
+	if lookupErr != nil && !errors.Is(lookupErr, sqlcon.ErrNoRows) {
+		return "", lookupErr
+	}
+	err = reg.Persister().Transaction(ctx, func(ctx context.Context, tx *pop.Connection) error {
+		var binding struct {
+			Organization  string `db:"organization"`
+			Generation    int64  `db:"generation"`
+			SchemaID      string `db:"schema_id"`
+			SchemaVersion int64  `db:"schema_version"`
+		}
+		err := tx.Store.Get(&binding, `SELECT b.organization,b.generation,b.schema_id,b.schema_version FROM mapi_identity_binding b JOIN mapi_identity_database d ON d.organization=b.organization AND d.singleton=TRUE WHERE b.project=$1`, scope.Project)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrRoute
+		}
+		if err != nil {
+			return err
+		}
+		if binding.Organization != scope.Organization || binding.Generation != scope.Generation {
+			return ErrRoute
+		}
+		if binding.SchemaID != schemaID || binding.SchemaVersion != schemaVersion {
+			return ErrSchema
+		}
+		if lookupErr != nil {
+			return nil
+		}
+		var owner string
+		err = tx.Store.Get(&owner, `SELECT o.identity_id::text FROM mapi_identity_owner o JOIN identities i ON i.id=o.identity_id WHERE i.id=$1 AND i.state='active' AND i.schema_id=$2`, i.ID.String(), binding.SchemaID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		id = owner
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
 }

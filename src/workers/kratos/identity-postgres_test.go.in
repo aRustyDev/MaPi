@@ -79,6 +79,35 @@ func TestRealKratosTransaction(t *testing.T) {
 	if err != nil || other.IdentityID == first.IdentityID {
 		t.Fatalf("other org: %+v %v", other, err)
 	}
+	lookup := func(r driver.Registry, scope Scope, schema string, version int64, identifier, want string, wantErr error) {
+		t.Helper()
+		got, err := LookupPasswordOwner(ctx, r, scope, schema, version, identifier)
+		if got != want || !errors.Is(err, wantErr) {
+			t.Fatalf("lookup %q: got %q, err %v; want %q, %v", identifier, got, err, want, wantErr)
+		}
+	}
+	lookup(a, s, "default", 1, "  SYNTHETIC@EXAMPLE.INVALID  ", first.IdentityID, nil)
+	lookup(a, sibling, "default", 1, "synthetic@example.invalid", first.IdentityID, nil)
+	lookup(b, Scope{"b", "org-b", 1}, "default", 1, "synthetic@example.invalid", other.IdentityID, nil)
+	lookup(b, s, "default", 1, "synthetic@example.invalid", "", ErrRoute)
+	lookup(a, Scope{"a", "org-a", 2}, "default", 1, "synthetic@example.invalid", "", ErrRoute)
+	lookup(a, s, "default", 2, "synthetic@example.invalid", "", ErrSchema)
+	lookup(a, s, "default", 1, "missing@example.invalid", "", nil)
+	conn := a.Persister().GetConnection(ctx)
+	if _, err := conn.Store.Exec("UPDATE identities SET state='inactive' WHERE id=$1", first.IdentityID); err != nil {
+		t.Fatal(err)
+	}
+	lookup(a, s, "default", 1, "synthetic@example.invalid", "", nil)
+	if _, err := conn.Store.Exec("UPDATE identities SET state='active' WHERE id=$1", first.IdentityID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Store.Exec("DELETE FROM mapi_identity_owner WHERE identity_id=$1", first.IdentityID); err != nil {
+		t.Fatal(err)
+	}
+	lookup(a, s, "default", 1, "synthetic@example.invalid", "", nil)
+	if _, err := conn.Store.Exec("INSERT INTO mapi_identity_owner(external_id,identity_id) VALUES ($1,$2)", req.ExternalID, first.IdentityID); err != nil {
+		t.Fatal(err)
+	}
 	invalid := req
 	invalid.Key = "invalid"
 	invalid.ExternalID = "invalid"
