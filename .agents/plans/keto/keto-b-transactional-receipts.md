@@ -1,26 +1,31 @@
 # Keto MVP workstream B · Transactional grant receipts
 
-**Owner** Sol 6.2 implements B1 and B2 in one isolated worktree. Start B1 in parallel with commit authority and Admin listing. Use separate acceptance results for create and delete, even if both land in one PR.
+An authorized retry of `createGrant` or `deleteGrant` after a lost reply returns the original terminal result with one product effect and one success audit. Sol 6.2 takes B1 and B2 in one isolated checkout, then owns B3 as release owner. Start B1 in parallel with commit authority and listing. [Receipt contract #206](https://github.com/aRustyDev/MaPi/issues/206) · [Implementation #379](https://github.com/aRustyDev/MaPi/pull/379)
 
-**Goal** An authorized retry of `createGrant` or `deleteGrant` after a lost reply returns the original terminal result with one product effect and one success audit. Start from #379, `scripts/test-admin-grant-receipts.mjs`, the Admin owner handler, and the SQLite receipt migration. Refresh the PR head and reuse matching acceptance evidence. [Receipt contract #206](https://github.com/aRustyDev/MaPi/issues/206) · [Implementation #379](https://github.com/aRustyDev/MaPi/pull/379)
+## Stages
 
-## B1. Qualify create receipts
+- [B1. Qualify create receipts](stages/b1-qualify-create-receipts.md) — Verify local create retries and atomic grant, receipt, and audit persistence.
+- [B2. Qualify delete receipts](stages/b2-qualify-delete-receipts.md) — Verify local delete retries and distinct create and delete receipt identities.
+- [B3. Qualify receipts on the composed candidate](stages/b3-qualify-hosted-receipts.md) — Qualify both mutation paths on the reviewed private candidate.
 
-Trace the optional `Idempotency-Key` from the normal Admin create route through the owner transaction. Scope the receipt to the tenant, project, logical dataset epoch, verified stable principal, action, and key. Match a canonical body digest and verify current authority before returning a saved result. Record the committing owner generation. Commit the receipt, grant, and success audit together and preserve the behavior for callers that omit the optional key.
+Sol assigns an independent reviewer, verifies acceptance on the reviewed PR
+head, squash-merges the slice and serializes its private deployment.
+[Review and deployment handoff](keto-a-commit-authority.md#review-and-deploy-each-slice)
 
-| Case | Required observation |
-| --- | --- |
-| Lost reply and restart | The fixture suppresses the reply after commit and restarts the owner. The same authorized request returns the original terminal result. The owner reports one grant, one terminal receipt, and one create-success audit. |
-| Changed body | Reusing the same key for a different body yields a conflict. |
-| Independent owners | A second synthetic owner uses its own session and the same key. It receives only its own result. |
-| Current authority | A fixture principal whose grant was revoked cannot read the prior result. |
-| Atomic rollback | An audit or receipt persistence failure leaves the grant, receipt, and audit in their prior state. |
-| Unresolved identifier | The client receives the existing empty, privacy-safe `202`. |
+## Receipt contract and handoff
 
-Record the exact responses and owner counts for the real split path. Cite passing checks at the reviewed SHA for cases #379 already covers.
+| Operation | Original and authorized replay | Expected product effect |
+| --- | --- | --- |
+| Create by ID or team | HTTP 201, same body | One grant and one create-success audit across attempts |
+| Create by identifier | Empty HTTP 202 for resolved, duplicate and unresolved identifiers | Counts follow resolution. Replaying an unresolved result leaves the target ungranted |
+| Delete a known grant | Empty HTTP 204 on both attempts | Grant absent, one revoke and one revoke-success audit across attempts |
 
-## B2. Qualify delete receipts
+B1 and B2 use separate cases in the local receipt fixture, with per-action
+baselines and a no-key compatibility control. Sol runs B3 in a serialized slot
+after A3 through the product routes. For each action, record the owner,
+lifecycle event, receipt and audit counts, and local and hosted verdicts in
+the stage handoff. Sol reconciles uncertain writes using the product observer
+and hands the matrix to the [integrated functional gate](keto-d-capacity-qualification.md#integrated-functional-gate).
+[Product Admin runbook](../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
 
-Start with a committed synthetic grant and exercise the normal `deleteGrant` route. Run the same acceptance cases as B1. After an authorized retry of a committed delete, verify the original terminal result, an absent grant, one revoke effect, one terminal delete receipt, and exactly one revoke-success audit across both attempts. A failed delete transaction leaves the grant, receipt, and audit in their prior state. Confirm that create and delete have separate receipt identities when a caller uses the same key for both.
-
-**Exit** Provide the reviewer with the PR SHA, test commands, fixture scope, before and after counts for both operations, and SQLite migration and relocation findings. Coordinate changes to the shared owner handler, schema, and CI with the other workstreams. Give the release owner the two hosted smoke cases for the composed candidate. Keep #206 open until it has the required hosted evidence. [Integration gate #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375)
+[Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375) · [Hosted synthetic Admin evidence](../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)

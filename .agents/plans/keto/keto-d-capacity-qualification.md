@@ -1,27 +1,63 @@
 # Keto MVP workstream D · Capacity qualification
 
-**Owner** The first available implementer takes D1 while the feature lanes finish. Sol 6.2 owns D2 with the runner author. Start D2 only after D1 and the assembled two-tenant, two-project functional qualification pass.
+The first available implementer takes D1 and D2 while feature qualification proceeds. Sol 6.2 owns D3 with the runner author. The qualifying soak follows functional acceptance on the exact assembled candidate. [Capacity #208](https://github.com/aRustyDev/MaPi/issues/208) · [Hot-check latency #291](https://github.com/aRustyDev/MaPi/issues/291)
 
-**Goal** Measure the reviewed private Woven candidate under the four-project mixed workload and verify that a bounded capacity case fails closed. [Capacity #208](https://github.com/aRustyDev/MaPi/issues/208) · [Hot-check latency #291](https://github.com/aRustyDev/MaPi/issues/291)
+## Stages
 
-## D1. Prepare adapters, fixture, and telemetry
+- [D1. Validate the runner and telemetry](stages/d1-validate-runner-and-telemetry.md) — Verify the mixed-load runner, adapters, counters, and telemetry locally.
+- [D2. Verify bounded failure behavior](stages/d2-verify-bounded-failure.md) — Verify fail-closed behavior and the cold-project control in the local fixture.
+- [D3. Run the qualifying soak](stages/d3-run-qualifying-soak.md) — Measure the assembled private candidate after integrated functional acceptance.
 
-Begin with #378’s bounded scheduler. Add or verify adapters for real point checks, Admin lists, grant mutations, and the cold-project control through the normal service paths. Validate operation outcomes against a small synthetic manifest. The scheduler’s documented test command at its PR head is `just -f src/experiments/keto-sqlite-do/.justfile verify-mixed-scheduler`. [Scheduler #378](https://github.com/aRustyDev/MaPi/pull/378)
+Sol assigns an independent reviewer, verifies acceptance on the reviewed PR
+head, squash-merges the slice and serializes its private deployment.
+[Review and deployment handoff](keto-a-commit-authority.md#review-and-deploy-each-slice)
 
-- Record offered, achieved, skipped, failed, and retried work by operation. Keep skipped arrivals visible in the totals and preserve partial measurements when the runner stops.
-- Declare the separate capacity case’s fixture work limit. Use one synthetic request beyond that limit and a cold-project control at the ordinary rate. End the case if the cold-project control fails or if an unexpected allow, disclosure, or mutation occurs.
-- Return the runner, recipe, fixture manifest, sample redacted output, and telemetry source for each required metric.
+## Integrated functional gate
 
-## D2. Qualify the exact assembled candidate
+**Sol 6.2, the release owner, runs this gate after A3 and the later of B3 and C3,
+before D3.** D1 and D2 can proceed locally while A, B and C qualify their
+slices. Sol serializes shared-staging use and records the reviewed source
+SHA, deployed Worker versions, effective bindings, owner namespace aliases,
+policy and artifact digests, and SQLite migration revision. Use the private
+product Admin ingress and target MaPi project owners. [Product Admin runbook](../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
 
-Pin the reviewed source, Worker versions, policy and artifact digests, SQLite migrations, and region. Use two tenants, two projects per tenant, and **25,000 active tuples per project**. Run the same-region hot-project workload for **30 minutes** at **15 point checks/s, two Admin lists/s, and one grant mutation/s**, with a concurrent cold-project control. Verify revocation freshness under contention. Run the separate bounded capacity case and require fail-closed behavior with the cold project still serving its expected results.
+1. Prepare one run-scoped manifest covering the two-tenant, two-project
+   functional matrix. Record overlapping fixture identifiers, membership,
+   supported credential modes, and the authorized, ungranted and other-scope
+   principal for each operation. Use the normal client and the [shared fixtures from #146](https://github.com/aRustyDev/MaPi/issues/146).
+2. Exercise createGrant, deleteGrant and listProjectAdmins on this assembled
+   candidate. Verify scoped denial, cookie-write CSRF, owner counts and one
+   product audit per committed mutation. Check the A3 pending-write denial,
+   first fresh denial after revoke and after restart, and continued session
+   validity. Exercise create/delete lost-reply recovery, exact membership,
+   authorized empty lists and typed cursor restart. Use documented isolated
+   fixture controls for storage and evaluator unavailability and verify denial
+   before any write or row disclosure.
+3. Publish **`docs/src/reports/keto-integrated-admin-<sha>.md`** for #148.
+   Start it before the first case. For each row, record route, owner, credential
+   mode, environment, lifecycle event, expected/observed result, evidence and
+   verdict. Preserve completed rows on interruption, record the next case and
+   any restoration owner, and compare the running versions before resuming.
+   Rerun affected rows on the assembled revision when earlier slice evidence
+   came from a different deployment.
+4. Sol records pass only when every required row passes on that candidate.
+   Record incorrect behavior as failed and missing capability or evidence as
+   blocked. Either verdict holds D3. Hand D3 the passing report path and the
+   deployment identifiers. [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [MVP exit gate](../mapi/keto/milestone/02-mvp.md#exit-gate)
 
-| Measure | Acceptance target |
-| --- | --- |
-| Point check p95 | ≤125 ms |
-| Acknowledged-write p95 | ≤400 ms |
-| Isolate memory headroom | ≥25% |
+## Capacity handoff
 
-Report offered and achieved rates, skipped work, errors, retries, per-operation p50/p95/p99, CPU, isolate memory headroom, and SQL work. Record the region, telemetry sources, sampling rates, and any unmeasured values. Record the owner’s disposition for each missed budget before capacity sign-off, and attach hot-check latency findings to #291.
+D1 supplies real product adapters, reconciled counters and a partial-report
+recipe. D2 supplies the fixed local over-budget case and cold-control result.
+For D3, Sol owns abort and cleanup. Record the private destination and #378
+profile before launch. Offer 15 hot checks, two lists, one serialized mutation and
+one independent cold check per second, with at most 16 outstanding requests.
+Publish achieved rates and skipped/failed arrivals beside offered rates. Keep
+an interrupted interval as partial evidence and start a new qualifying run
+with a fresh run ID.
 
-**Exit** Publish redacted results under `docs/src/reports/` and link them from #208, #291, and the milestone. Include the candidate and fixture provenance, reproducible workload, duration, separate capacity-case result, and owner disposition. The MVP requires both integrated functional acceptance and capacity sign-off. [Keto MVP milestone](https://github.com/aRustyDev/MaPi/milestone/16)
+Sol owns D3 closeout. Publish the reproduction commands and both gate verdicts
+for the candidate, then update the compatibility matrix, MVP milestone and
+linked issue criteria with the supporting evidence. [D3 closeout](stages/d3-run-qualifying-soak.md#stop-point)
+
+[Scheduler #378](https://github.com/aRustyDev/MaPi/pull/378) · [Earlier component soak](../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification) · [Keto MVP milestone](https://github.com/aRustyDev/MaPi/milestone/16)

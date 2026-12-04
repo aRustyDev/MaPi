@@ -1,33 +1,30 @@
 # Keto MVP workstream C · Admin listing and cursors
 
-**Owner** Terra 6.1 implements C1 and C2 in one isolated worktree. Start C1 in parallel with commit authority and transactional receipts. Sol 6.2 owns shared staging and the composed qualification.
+Every `listProjectAdmins` page uses current Keto authority and the project owner’s indexed read. A signed continuation identifies the authorized view it can resume. Terra 6.1 takes C1 and C2 in one isolated checkout. Sol 6.2 owns C3. Start C1 alongside authority and receipts. [Listing contract #207](https://github.com/aRustyDev/MaPi/issues/207) · [Implementation #380](https://github.com/aRustyDev/MaPi/pull/380) · [Predecessor #367](https://github.com/aRustyDev/MaPi/pull/367)
 
-**Goal** Each `listProjectAdmins` page uses current Keto authority and the project owner’s indexed read. Each signed continuation identifies the authorized view it can resume. Start from #380 and `scripts/test-admin-cursor.mjs`. Reuse relevant fixtures from predecessor draft #367 and confirm passing results at the reviewed SHA. [Listing contract #207](https://github.com/aRustyDev/MaPi/issues/207) · [Implementation #380](https://github.com/aRustyDev/MaPi/pull/380) · [Predecessor #367](https://github.com/aRustyDev/MaPi/pull/367)
+## Stages
 
-## C1. Qualify per-page authorization and membership
+- [C1. Qualify per-page authorization and membership](stages/c1-qualify-per-page-authorization.md) — Verify per-page authorization, ordered membership, and empty-list behavior.
+- [C2. Qualify signed continuation and restart behavior](stages/c2-qualify-signed-continuation.md) — Verify cursor binding and the client-visible restart response.
+- [C3. Qualify the list contract on the composed candidate](stages/c3-qualify-hosted-list-contract.md) — Qualify list and continuation behavior on the reviewed private candidate.
 
-Follow the normal MaPi Admin list route from the verified viewer through the pinned Keto evaluator to the scoped owner index. Verify authorization on every page, including continuations. Declare the expected member IDs and order in the synthetic fixture before testing. Include equal sort keys and overlapping IDs in separate scopes.
+Sol assigns an independent reviewer, verifies acceptance on the reviewed PR
+head, squash-merges the slice and serializes its private deployment.
+[Review and deployment handoff](keto-a-commit-authority.md#review-and-deploy-each-slice)
 
-| Case | Required observation |
-| --- | --- |
-| Populated project | Traversing all pages yields the exact ordered manifest, with each member appearing once. |
-| Authorized empty project | The client receives `200`, zero rows, and no continuation. Record that the viewer was authorized. |
-| Viewer lacks project access | The normal client receives scoped denial and zero rows. An independent point check denies the known ungranted principal. |
-| Evaluator unavailable | The request releases zero rows. |
+## Listing evidence and handoff
 
-Record the fixture manifest and each page’s expected and observed membership. Give C1 its own acceptance result even if it shares a PR with C2.
+C1 records the synthetic viewers, exact ordered membership, tied sort keys
+and overlapping member IDs before traversal. C2 records the raw HTTP status
+and private wire error type alongside the ordinary client's typed result,
+using only fixture aliases in reports. Each stage checkpoints completed cases
+so a later agent can restart a traversal from the declared baseline.
 
-## C2. Qualify signed continuation and the restart response
+Sol takes C3 in a serialized staging slot after A3, using the reviewed
+deployable candidate and the C1 manifest. Compare product membership and
+response types through real ingress. Record a missing fixture capability
+against its own case. Send the hosted report to the
+[integrated functional gate](keto-d-capacity-qualification.md#integrated-functional-gate).
+[Product Admin runbook](../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
 
-Bind the signed cursor to the viewer, tenant and project, filters and page bounds, position, owner generation, graph revision, and policy digest. Verify the recorded revision in the same owner read transaction that returns rows. Review the SQLite migration and restart, recovery, and relocation behavior before marking the slice ready for deployment.
-
-| Case | Required observation |
-| --- | --- |
-| Valid continuation | The client receives the next expected page. |
-| Invalid or mismatched continuation | Malformed input and a mismatch in viewer, scope, or filter each return zero rows. |
-| Graph or policy revision changes | The client receives typed `409 list_restart_required` with zero rows. A grant change followed by restoration also requires restart. |
-| Owner generation changes | The old continuation cannot resume its view. |
-
-Draft #380 reported `mapi.admin_list_restart`. Verify the mapping to `list_restart_required` at the normal client, cover it with the cursor fixture, and document the private extension’s wire contract. Keep the criterion open until that client assertion passes.
-
-**Exit** Return the reviewed SHA, test commands, fixture manifest, page and error outcomes, and migration and lifecycle findings. Hand Sol a private-staging listing smoke and identify open criteria in #207. Coordinate owner and SQLite changes with the receipts lane before shared review. [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375)
+[Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375) · [Hosted synthetic Admin evidence](../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
