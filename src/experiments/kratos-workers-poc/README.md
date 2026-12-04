@@ -126,8 +126,10 @@ this callback as `originUnavailable` to `createQualificationFixture`.
 
 The callback checks both sessions live, prepares the target password flow,
 records its session count, stops only the guarded container, and requires a
-typed closed session and password plus a live neighbor. It always attempts to
-restart the same container after a stop attempt, even after cancellation,
+typed closed session and password plus a live neighbor. It attempts to
+restart the same container after a stop is dispatched, even if its result is
+uncertain or the caller cancels. A rejected preflight does not restart an
+already-stopped origin. It
 then rechecks the binding, both sessions and the original session count. Any
 ambiguous stop, cleanup, readback, count, or probe result fails the callback;
 reconcile the private fixture before retrying. Afterward, remove only the

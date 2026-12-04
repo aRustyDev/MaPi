@@ -36,7 +36,7 @@ export function createDisposablePostgresController(pin,{docker=execute}={}) {
        ports[0].HostIp!=='127.0.0.1' || ports[0].HostPort!==String(pin.port) || item.State?.Running!==expectedRunning)throw fail();
   }
   return {
-    async stop(){await inspect(true);await call(['stop','--time','0',pin.containerId]);await inspect(false);},
+    async stop(onDispatch){if(typeof onDispatch!=='function')throw fail();await inspect(true);onDispatch();await call(['stop','--time','0',pin.containerId]);await inspect(false);},
     async restore(){
       // Inspect exact identity even if stop itself failed; never start another container.
       let running=true;try{await inspect(true);}catch{running=false;await inspect(false);}
@@ -60,7 +60,8 @@ export function createOriginUnavailable({pin,verifyPin,controller,session,passwo
       if((await session(0,signal))?.status!=='active' || (await session(1,signal))?.status!=='active')throw fail();
       const pending=await preparePassword(signal);if(!pending)throw fail();
       before=await sessionCount(signal);if(!count(before))throw fail();
-      signal?.throwIfAborted();attempted=true;await controller.stop();
+      signal?.throwIfAborted();await controller.stop(()=>{signal?.throwIfAborted();attempted=true;});
+      if(!attempted)throw fail();
       if((await session(0,signal))?.status!=='unavailable')throw fail();
       const denied=await password(pending,signal);
       if(denied?.status!=='unavailable' || denied.sessionIssued!==false || (await session(1,signal))?.status!=='active')throw fail();
