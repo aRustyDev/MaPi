@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatLoadFailure, run } from './talos-load-runner.mjs';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { Writable } from 'node:stream';
+import { closeSync } from 'node:fs';
 
 
 const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging','mapi-machine-outage-private-staging'];
@@ -262,4 +265,166 @@ test('final observation failures do not suppress the authenticated deployment po
     });
     assert.deepEqual(f.calls.slice(-2), ['postflight', 'cleanup']);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('slot evidence reconciles indexed attempts, errors and misses without fixture data', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-'));
+  try {
+    const path = join(dir, 'slots.jsonl'), f = fixture();
+    let time = 0, first = true;
+    const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+    f.verify = async () => { if (first) { first = false; time += 350; throw Error('private exception'); } return { expected: 'allow', decision: 'allow', dispatches: 1, mutations: 0, successAudits: 0 }; };
+    const result = await run(f, { ...opts, concurrency: 256, slotEvidencePath: path }, clock);
+    const raw = await readFile(path, 'utf8'), rows = raw.trim().split('\n').map(JSON.parse);
+    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    assert.equal(rows[0].type, 'profile'); assert.equal(rows[0].qualified, false);
+    assert.equal(rows.filter(x => x.type === 'miss' && x.reason === 'late').length, result.lateMissed);
+    assert.equal(rows.filter(x => x.type === 'attempt').length, result.attempted);
+    assert.equal(rows.filter(x => x.type === 'completion' && x.outcome === 'error').length, result.errors);
+    assert.equal(rows.at(-1).type, 'schedule-complete');
+    assert.ok(!raw.includes('private exception')); assert.ok(!raw.includes('proj_a'));
+    const collision = fixture(); await assert.rejects(run(collision, { ...opts, slotEvidencePath: path }), { code: 'EEXIST' });
+    assert.deepEqual(collision.calls, []);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('slot evidence retains incomplete progress on scheduler interruption and capacity misses', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-partial-'));
+  try {
+    const path = join(dir, 'slots.jsonl'), f = fixture(); let time = 0;
+    const clock = { now: () => time, sleep: async ms => { time += ms; if (time >= 400) throw Error('interrupt'); await Promise.resolve(); } };
+    f.verify = async (_, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('private'))));
+    await assert.rejects(run(f, { ...opts, concurrency: 1, slotEvidencePath: path }, clock));
+    const rows = (await readFile(path, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.ok(rows.some(x => x.type === 'miss' && x.reason === 'capacity'));
+    assert.ok(rows.some(x => x.type === 'completion' && x.outcome === 'error'));
+    assert.ok(!rows.some(x => x.type === 'schedule-complete'));
+    assert.equal(f.calls.at(-1), 'cleanup');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('rejects aliased evidence paths before preflight or mutation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-alias-'));
+  try {
+    const alias = `${dir}-alias`;
+    await symlink(dir, alias);
+    try {
+      const f = fixture();
+      await assert.rejects(run(f, { ...opts, scheduleEvidencePath: join(dir, 'same'), slotEvidencePath: join(alias, 'same') }));
+      assert.deepEqual(f.calls, []);
+    } finally { await rm(alias, { force: true }); }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('slot completion distinguishes a valid mismatch from an exception', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-completed-'));
+  try {
+    const path = join(dir, 'slots'), f = fixture(); let time = 0;
+    const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+    f.verify = async ({ sequence }) => { if (sequence === 1) throw Error('private'); return { expected: 'allow', decision: 'deny', dispatches: 0, mutations: 0, successAudits: 0 }; };
+    const result = await run(f, { ...opts, slotEvidencePath: path }, clock);
+    const rows = (await readFile(path, 'utf8')).trim().split('\n').map(JSON.parse).filter(row => row.type === 'completion');
+    assert.equal(rows.filter(row => row.completed).length, result.completed);
+    assert.equal(rows.filter(row => row.outcome === 'error').length, result.errors);
+    assert.equal(rows.find(row => row.sequence === 0).completed, true);
+    assert.equal(rows.find(row => row.sequence === 1).completed, false);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('buffer failure stops offers and retains cleanup failure label', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-overflow-'));
+  try {
+    const path = join(dir, 'slots'), f = fixture(); let time = 0;
+    const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+    f.verify = async (_, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('private'))));
+    f.cleanup = async () => { f.calls.push('cleanup'); throw Error('private'); };
+    await assert.rejects(run(f, { ...opts, rate: 100, durationSeconds: 1800, concurrency: 1, slotEvidencePath: path }, clock), error => {
+      assert.equal(formatLoadFailure(error), 'Load run failed [slot-evidence-incomplete, cleanup-unverified]. Check the private fixture and diagnostics.');
+      return true;
+    });
+    assert.ok(time < 1800000); assert.equal(f.calls.at(-1), 'cleanup');
+    const text = await readFile(path, 'utf8'); assert.ok(!text.includes('schedule-complete'));
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('slot buffer failure drains then observes and attempts postflight and cleanup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-aggregate-failure-'));
+  try {
+    const path = join(dir, 'slots'), aggregatePath = join(dir, 'aggregate'), f = fixture(); let time = 0, observed = 0;
+    const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+    const sample = { registry: { bootId: id, changes: 0, schemaDigest: 'a'.repeat(64) }, owners: [0, 1].map(() => ({ bootId: id, changes: 0, schemaDigest: 'b'.repeat(64), handlerStarts: 0, auditEvents: 0 })) };
+    f.observationMode = 'aggregate-read-only';
+    f.observe = async () => { observed++; f.calls.push('observe'); return structuredClone(sample); };
+    f.postflight = async () => { f.calls.push('postflight'); throw Error('private postflight'); };
+    f.verify = async (_, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('private'))));
+    f.cleanup = async () => { f.calls.push('cleanup'); throw Error('private cleanup'); };
+    await assert.rejects(run(f, { ...opts, rate: 100, durationSeconds: 1800, concurrency: 1, slotEvidencePath: path, scheduleEvidencePath: aggregatePath }, clock), error => {
+      assert.equal(formatLoadFailure(error), 'Load run failed [slot-evidence-incomplete, deployment-postflight-unverified, cleanup-unverified]. Check the private fixture and diagnostics.');
+      return true;
+    });
+    assert.equal(observed, 2); assert.deepEqual(f.calls.slice(-3), ['observe', 'postflight', 'cleanup']);
+    const partial = JSON.parse(await readFile(aggregatePath, 'utf8'));
+    assert.equal(partial.scheduleComplete, false); assert.equal(partial.qualified, false);
+    assert.equal(partial.observedSlots, partial.attempted + partial.missed);
+    assert.equal(partial.buckets.reduce((sum, bucket) => sum + bucket.scheduled, 0), partial.observedSlots);
+    assert.ok(partial.observedSlots < partial.scheduled); assert.ok(time < 1800000);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('CLI rejects inherited pseudo-flags before importing fixture', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-cli-'));
+  try {
+    const path = join(dir, 'fixture.mjs'), marker = join(dir, 'imported');
+    await writeFile(path, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'imported'); export default {};`);
+    for (const flag of ['__proto__', 'constructor', 'toString']) {
+      const result = spawnSync(process.execPath, [new URL('./talos-load-runner.mjs', import.meta.url).pathname, path, flag, 'value'], { encoding: 'utf8' });
+      assert.equal(result.status, 1); await assert.rejects(stat(marker), { code: 'ENOENT' });
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('slot mode rejects an existing aggregate target before preflight', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-existing-'));
+  try {
+    const aggregatePath = join(dir, 'existing'); await writeFile(aggregatePath, 'preserve');
+    const f = fixture();
+    await assert.rejects(run(f, { ...opts, slotEvidencePath: join(dir, 'slots'), scheduleEvidencePath: aggregatePath }), { code: 'EEXIST' });
+    assert.deepEqual(f.calls, []); assert.equal(await readFile(aggregatePath, 'utf8'), 'preserve');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('late aggregate collision still attempts postflight and cleanup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-race-'));
+  try {
+    const aggregatePath = join(dir, 'aggregate'), f = fixture(); let time = 0, observations = 0;
+    const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+    const sample = { registry: { bootId: id, changes: 0, schemaDigest: 'a'.repeat(64) }, owners: [0, 1].map(() => ({ bootId: id, changes: 0, schemaDigest: 'b'.repeat(64), handlerStarts: 0, auditEvents: 0 })) };
+    f.observationMode = 'aggregate-read-only'; f.observe = async () => { observations++; return structuredClone(sample); };
+    f.verify = async () => { throw Error('private'); };
+    f.prepare = async ({ projectKeys }) => { await writeFile(aggregatePath, 'preserve'); return { projectKeys, isolated: true }; };
+    f.postflight = async () => { f.calls.push('postflight'); throw Error('private'); };
+    f.cleanup = async () => { f.calls.push('cleanup'); throw Error('private'); };
+    await assert.rejects(run(f, { ...opts, slotEvidencePath: join(dir, 'slots'), scheduleEvidencePath: aggregatePath }, clock), error => {
+      assert.equal(formatLoadFailure(error), 'Load run failed [schedule-evidence-unavailable, deployment-postflight-unverified, cleanup-unverified]. Check the private fixture and diagnostics.'); return true;
+    });
+    assert.equal(observations, 2); assert.deepEqual(f.calls, ['preflight', 'postflight', 'cleanup']);
+    assert.equal(await readFile(aggregatePath, 'utf8'), 'preserve');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('destroyed writer stops offers before delayed error and waits for close', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talos-slots-delayed-'));
+  try {
+    const f = fixture(); let time = 0, closed = false, verifies = 0;
+    const clock = { now: () => time, sleep: async ms => { time += ms; await new Promise(resolve => setImmediate(resolve)); } };
+    f.verify = async () => { verifies++; return { expected: 'allow', decision: 'allow', dispatches: 1, mutations: 0, successAudits: 0 }; };
+    const factory = fd => new Writable({
+      write(_chunk, _encoding, callback) { callback(Error('private ENOSPC')); },
+      destroy(error, callback) { setTimeout(() => { closeSync(fd); closed = true; callback(error); }, 50); },
+    });
+    await assert.rejects(run(f, { ...opts, slotEvidencePath: join(dir, 'slots') }, clock, factory), error => {
+      assert.equal(formatLoadFailure(error), 'Load run failed [slot-evidence-incomplete]. Check the private fixture and diagnostics.'); return true;
+    });
+    assert.equal(closed, true); assert.ok(verifies < 10);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
