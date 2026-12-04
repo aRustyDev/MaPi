@@ -53,3 +53,29 @@ deployable database service. A real issuer still needs a reviewed migration,
 a private authenticated PostgreSQL service, a trusted scope-to-session binding,
 Hydra transaction and release admission wiring, and tests of concurrent mint
 versus cleanup. The registration owner state is not itself a Hydra fence.
+
+For a stronger local check against stock Hydra v26.2.0 and its PostgreSQL
+migrations, set `HYDRA_SOURCE` to a Git checkout containing the release tag
+and run:
+
+```sh
+HYDRA_SOURCE=/absolute/path/to/hydra \
+PG_TEST_MODULE=/absolute/path/to/pg/lib/index.js \
+  experiments/hydra-phase0/registration-hydra-postgres.test.sh
+```
+
+The harness verifies the tag against commit
+`0b84568fffccf151dc5e6c7955fdfb738555bf4b`, builds a native binary from its
+archive, starts a disposable loopback database, runs the stock migrations and
+creates two real S256 authorization-code grants with access and refresh tokens.
+It loses the first registration acknowledgement, restarts the workerd owner,
+reconciles the exact PostgreSQL intent, closes it, and verifies the affected
+code/access/refresh rows are gone. It confirms the first refresh fails and the
+neighboring grant can still refresh. The Hydra network ID is read from its
+actual code row; the test never emits token or credential values.
+
+This native-Hydra fixture uses an injected registration service and exercises
+the unmodified Hydra token endpoint directly. It does not integrate Kratos,
+prove the Worker runtime's admission boundary, or prove a concurrent mint is
+fenced during cleanup. The standalone Postgres adapter must not be presented
+as a deployed issuer or as completion of #142.
