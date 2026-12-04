@@ -8,6 +8,7 @@ On Node 26.14.0 and Go 1.26.9, the production-tagged opt-in Phase 1 build passed
 
 The local runs used the native Nextgen resolver. Concurrent revocation between admission and commit, recovery and relocation failures, idempotent receipts, and Keto policy evaluation remain separate acceptance work.
 
+On the candidate based on `65f8f11`, the local private harness additionally checked the pinned `authz_assignment` event counts for a created grant. The create count was one and the revoke count zero after denied delete attempts; after valid deletion they were one each, and a repeated denied deletion added no event. The same grant ID returned zero counts in another project. The assertions covered the matching grant audit rows and target effects. The count endpoint is available only through the private control Worker and the opt-in fenced owner.
 
 ## Hosted native Admin verification
 

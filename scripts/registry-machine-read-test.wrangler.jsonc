@@ -1,0 +1,8 @@
+{
+  "name": "mapi-registry-machine-read-test",
+  "main": "registry-machine-read-test-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "TEST", "class_name": "RegistryMachineReadTest" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RegistryMachineReadTest"] }]
+}

@@ -36,14 +36,16 @@ export class RecoveryRegistry extends ProjectRegistry {
     return { rejected, largestScope, largestStamp };
   }
   async simulateAnchorLoss() {
+    this.resolve('https://fixture.invalid');
     this.ctx.storage.sql.exec('CREATE TABLE mapi_test_registry_loss (id INTEGER PRIMARY KEY)');
     await this.ctx.storage.sync();
     this.ctx.abort('simulate independent registry restore');
   }
   async simulateTargetSwitch() { this.ctx.storage.sql.exec('CREATE TABLE mapi_test_registry_switched (id INTEGER PRIMARY KEY)'); await this.ctx.storage.sync(); this.ctx.abort('simulate target deployment'); }
   async removeAnchorForTest(projectId) { this.ctx.storage.sql.exec('DELETE FROM mapi_project_recoveries WHERE project_id = ?', projectId); await this.ctx.storage.sync(); this.ctx.abort('simulate missing earlier anchor'); }
-  async simulateOmissionForTest() { this.ctx.storage.sql.exec('INSERT INTO mapi_recovery_epoch_deployments VALUES (?, ?)', this.env.NEXTGEN_APPLICATION.idFromName('primary').toString(), 'era-new'); this.ctx.storage.sql.exec('CREATE TABLE mapi_test_registry_omitted (id INTEGER PRIMARY KEY)'); await this.ctx.storage.sync(); this.ctx.abort('simulate omitted epoch'); }
+  async simulateOmissionForTest() { this.resolve('https://fixture.invalid'); this.ctx.storage.sql.exec('INSERT INTO mapi_recovery_epoch_deployments VALUES (?, ?)', this.env.NEXTGEN_APPLICATION.idFromName('primary').toString(), 'era-new'); this.ctx.storage.sql.exec('CREATE TABLE mapi_test_registry_omitted (id INTEGER PRIMARY KEY)'); await this.ctx.storage.sync(); this.ctx.abort('simulate omitted epoch'); }
   seedStatusEnvelopeForTest(projectId, recoveryId, epoch, objectId, size) {
+    this.resolve('https://fixture.invalid');
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       sql.exec("INSERT INTO mapi_project_recoveries (project_id,recovery_id,origin,object_name,object_id,generation,epoch,phase,clock_highwater,clock_kind) VALUES (?, ?, ?, ?, ?, 1, ?, 'anchored', '9007199254740995', 'revision')", projectId, recoveryId, 'https://' + 'x'.repeat(size), 'o'.repeat(size), objectId, epoch);

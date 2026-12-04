@@ -172,7 +172,7 @@ try {
     if (!fenceNames.includes('initializeOwnerFence') || !fenceNames.includes('withOwnerFence')) throw Error('Phase 1 owner fence import missing');
     const appAnchor = '  handleRequest(request) {';
     if (!app.includes(appAnchor)) throw Error('Phase 1 control hook anchor missing');
-    app = app.replace(appAnchor, `  phase1Control(route, controlToken, action, userId) {
+    app = app.replace(appAnchor, `  phase1Control(route, controlToken, action, userId, grantId) {
     const expected = this.env.MAPI_PHASE1_CONTROL_TOKEN;
     const suppliedBytes = encoder.encode(typeof controlToken === "string" ? controlToken : "");
     const expectedBytes = encoder.encode(typeof expected === "string" ? expected : "");
@@ -193,6 +193,10 @@ try {
         this.#initialize();
         return this.#call("mapi_project_token", { projectId: route.projectId }).token;
       }
+      ${adminOwner ? `if (action === "grant-audit" && this.env.MAPI_ADMIN_OWNER_ENABLED === "1" && typeof grantId === "string" && /^asgn_[A-Za-z0-9_-]{1,128}$/.test(grantId)) {
+        if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) throw new Error("Owner unavailable");
+        return withOwnerFence(this.ctx.storage, route, () => this.ctx.storage.sql.exec("SELECT COUNT(CASE WHEN event_type = 'authz.granted' THEN 1 END) AS granted, COUNT(CASE WHEN event_type = 'authz.revoked' THEN 1 END) AS revoked FROM events WHERE project_id = ? AND entity_type = 'authz_assignment' AND entity_id = ? AND event_type IN ('authz.granted', 'authz.revoked')", route.projectId, grantId).one());
+      }` : ''}
       if (action === "user-audit" && typeof userId === "string" && /^user_[A-Za-z0-9_-]+$/.test(userId)) {
         return withOwnerFence(this.ctx.storage, route, () => this.ctx.storage.sql.exec("SELECT COUNT(*) AS count FROM events WHERE project_id = ? AND entity_id = ? AND event_type = 'user.created'", route.projectId, userId).one().count);
       }

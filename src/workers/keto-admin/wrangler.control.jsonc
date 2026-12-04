@@ -17,5 +17,8 @@
         "script_name": "mapi-nextgen-keto-admin-private-staging"
       }
     ]
+  },
+  "vars": {
+    "MAPI_ADMIN_OWNER_ENABLED": "1"
   }
 }

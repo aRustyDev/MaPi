@@ -65,7 +65,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   if (!ready) throw Error('Kratos did not become ready');
-  const password = 'correct-password-72!';
+  const password = name === 'a' ? 'correct-password-a-72!' : 'correct-password-b-93!';
   const createdIdentity = await fetch(adminURL + '/identities', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ schema_id: 'default', traits: { email: 'member@example.invalid' }, credentials: { password: { config: { password } } } }) });
   assert.equal(createdIdentity.status, 201); const identity = await createdIdentity.json();
   const service = { async fetch(req) { const path = new URL(req.url).pathname; if (interrupt && path === '/self-service/login' && req.method === 'POST') { interrupt = false; interrupted++; throw Error('injected before dispatch'); } calls.push([name, path]); return fetch(req); } };
@@ -77,8 +77,8 @@ try {
   runtime = new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port: 0, durableObjectsPersist: join(temporary, 'workerd-state'), telemetry: { enabled: false },
     workers: [{ name: 'browser-session-fixture', compatibilityDate: '2026-11-25', modules: [{type:'ESModule', path:'fixture.mjs', contents:bundle.outputFiles[0].text}],
-      durableObjects: { SESSIONS: { className: 'SessionStore', useSQLite: true }, REGISTRY: {className:'FixtureRegistry', useSQLite:true}, BINDINGS: {className:'FixtureBindings', useSQLite:true}, NEXTGEN_APPLICATION: {className:'FixtureOwner', useSQLite:true} },
-      bindings: { KRATOS_ORIGINS: { 'db-a': A.publicURL, 'db-b': B.publicURL } } }],
+      durableObjects: { SESSIONS: { className: 'LogoutStore', useSQLite: true }, REGISTRY: {className:'FixtureRegistry', useSQLite:true}, BINDINGS: {className:'FixtureBindings', useSQLite:true}, NEXTGEN_APPLICATION: {className:'FixtureOwner', useSQLite:true}, OWNERS: {className:'FixtureIdentityOwners', useSQLite:true} },
+      bindings: { KRATOS_ORIGINS: { 'db-a': A.publicURL, 'db-b': B.publicURL }, KRATOS_ADMIN_ORIGINS: { 'db-a': A.adminURL, 'db-b': B.adminURL } } }],
   }));
   await runtime.ready;
   async function rpc(operation, scope, value) {
@@ -92,8 +92,11 @@ try {
     authenticate: (scope, handle) => rpc('authenticate', scope, handle),
     listIdentity: (scope, id) => rpc('listIdentity', scope, id),
   };
-  const adapters = Object.fromEntries([[A, 'db-a'], [B, 'db-b']].map(([instance, database]) => [database, new BrowserAdapter({ storage, service: instance.service, baseURL: instance.publicURL, authority, admit: async ({ scope, identifier }) => scope.database === database && identifier === 'member@example.invalid' })]));
   async function privateCall(path, data) { return runtime.dispatchFetch('http://browser-session.test/' + path, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data)}); }
+  const adapters = Object.fromEntries([[A, 'db-a'], [B, 'db-b']].map(([instance, database]) => [database, new BrowserAdapter({ storage, service: instance.service, baseURL: instance.publicURL, authority, admit: async ({ scope, identifier }) => {
+    const result = await privateCall('admit', {origin:scope.origin, scope, identifier});
+    return result.ok && (await result.json()).allowed === true;
+  } })]));
   let origin;
   server = createServer({ key: await readFile(join(temporary, 'key.pem')), cert: await readFile(join(temporary, 'cert.pem')) }, async (req, res) => {
     try {
@@ -136,6 +139,19 @@ try {
     {origin:secondOrigin, projectId:'proj_other', orgId:'org_other', objectName:'owner-b'},
   ], organizations:[['org_test','db-a','default',1],['org_other','db-b','default',1]]});
   assert.equal(seeded.status, 200);
+  assert.notEqual(A.identity.id, B.identity.id);
+  assert.notEqual(A.password, B.password);
+  assert.equal((await privateCall('seed-owners', {rows:[
+    ['org_test','db-a','member@example.invalid',A.identity.id],
+    ['org_other','db-b','member@example.invalid',B.identity.id],
+  ]})).status, 200);
+  for (const [projectOrigin, expected] of [[origin,A.identity.id], [secondOrigin,B.identity.id]]) {
+    const scope = await (await privateCall('resolve', {url:projectOrigin})).json();
+    const admission = await (await privateCall('admit', {origin:projectOrigin, scope, identifier:'member@example.invalid'})).json();
+    assert.equal(admission.allowed,true); assert.equal(admission.identityId,expected);
+    assert.equal((await (await privateCall('admit', {origin:projectOrigin, scope, identifier:'foreign@example.invalid'})).json()).allowed,false);
+  }
+
 
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -221,6 +237,9 @@ try {
   const pageB = await contextB.newPage(); pageB.setDefaultTimeout(10000);
   await pageB.goto(secondOrigin + '/login');
   await pageB.getByLabel('Email').fill('member@example.invalid');
+  await pageB.getByTestId('zitadel-input-password').fill(A.password);
+  await pageB.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await pageB.getByRole('alert').getByText('Wrong email or password.').waitFor();
   await pageB.getByTestId('zitadel-input-password').fill(B.password);
   await pageB.getByRole('button', { name: 'Sign in', exact: true }).click();
   await pageB.waitForURL('**/app');
@@ -236,9 +255,31 @@ try {
   assert.deepEqual((await authority.listIdentity(scopeB, A.identity.id)).sessions, []);
   const checkB = () => pageB.evaluate(() => fetch('/app/session', { credentials: 'include' }).then(r => r.status));
   assert.equal(await checkB(), 200);
-  const revoked = await fetch(A.adminURL + '/sessions/' + encodeURIComponent(live.session.id), { method: 'DELETE' });
+  const neighborContext = await browser.newContext({ignoreHTTPSErrors:true});
+  const neighborPage = await neighborContext.newPage();
+  await neighborPage.goto(origin + '/login');
+  await neighborPage.getByLabel('Email').fill('member@example.invalid');
+  await neighborPage.getByTestId('zitadel-input-password').fill(A.password);
+  await neighborPage.getByRole('button', {name:'Sign in', exact:true}).click();
+  await neighborPage.waitForURL('**/app');
+  const neighborHandle = (await neighborContext.cookies()).find(c => c.name === '__Host-mapi_session');
+  const neighborLive = await authority.authenticate(scope, neighborHandle.value);
+  assert.equal(neighborLive.status, 'active');
+  const before = await (await privateCall('intent-count', {scope})).json();
+  // The application loses this successful response and retries the same handle.
+  const lostReply = await privateCall('logout', {scope, handle:browserHandle.value});
+  assert.equal(lostReply.status, 200);
+  await lostReply.body.cancel();
+  const adminAfter = await fetch(A.adminURL + '/sessions/' + encodeURIComponent(live.session.id));
+  assert.ok(adminAfter.status === 404 || (adminAfter.ok && (await adminAfter.json()).active === false));
+  assert.equal((await (await privateCall('logout', {scope, handle:browserHandle.value})).json()).status, 'complete');
+  assert.equal(await (await privateCall('intent-count', {scope})).json(), before + 1);
+  assert.equal((await authority.authenticate(scope, neighborHandle.value)).status, 'active');
+  const revoked = await fetch(A.adminURL + '/sessions/' + encodeURIComponent(neighborLive.session.id), { method: 'DELETE' });
   assert.equal(revoked.status, 204);
-  assert.equal(await appCheck(), 401, 'first application authentication after direct Kratos revocation');
+  assert.equal((await authority.authenticate(scope, neighborHandle.value)).status, 'unauthenticated');
+  await neighborContext.close();
+  assert.equal(await appCheck(), 401, 'application authentication after browser logout and reply replay');
   assert.equal(await checkB(), 200, 'other project remains active');
   // A known-live route is invalidated in the registry while its private binding remains stale.
   const beforeStale = calls.length;
@@ -248,13 +289,13 @@ try {
   assert.equal(calls.length, beforeStale, 'stale route is rejected before browser backend dispatch');
   assert.equal(await rpc('whoamiCalls', scopeB, null), whoamiBeforeStale, 'stale route is rejected before WhoAmI dispatch');
   await contextB.close();
-  assert.equal(calls.filter(x => x[1] === '/self-service/login').length, 3);
+  assert.deepEqual(calls.filter(([, path]) => path === '/self-service/login').map(([backend]) => backend), ['a', 'a', 'b', 'b', 'a']);
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/flows') && s === 201));
   assert.ok(operations.some(([m, p, s]) => m === 'GET' && p.endsWith('/' + createdId) && s === 200));
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/submit') && s === 400));
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/submit') && s === 200));
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/sessions/exchange') && s === 200));
-  console.log(`Two independent Kratos projects; interrupted submits fenced and fresh flows succeed. Pinned @zitadel/components ${metadata.version} standalone sha256=${createHash('sha256').update(asset).digest('hex')}: real Chromium create/read/submit/retry/exchange, admission denial and two-origin isolation passed against native Kratos v26.2.0 (${storageMode}) workerd SQLite session authority, live cookie WhoAmI and immediate revocation; route scope uses ProjectRegistry and SQLite bindings; identity admission is a fixture.`);
+  console.log(`Two independent Kratos projects; interrupted submits fenced and fresh flows succeed. Pinned @zitadel/components ${metadata.version} standalone sha256=${createHash('sha256').update(asset).digest('hex')}: real Chromium create/read/submit/retry/exchange, SQLite ownership with live stock Admin identity validation, admission denial and two-origin isolation passed against native Kratos v26.2.0 (${storageMode}) workerd SQLite session authority, live cookie WhoAmI and immediate revocation; route scope uses ProjectRegistry and SQLite bindings; identity admission is a fixture.`);
 } finally {
   await browser?.close();
   await runtime?.dispose();

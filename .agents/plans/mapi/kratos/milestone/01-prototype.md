@@ -10,9 +10,9 @@ Prove the identity-owner schema, browser seam and live session behavior using is
 
 Two projects pass duplicate-ownership, interrupted-browser, missing-session and no-cache regressions. The retained ZITADEL frontend reaches the scoped Kratos adapter. The route and custody rules identify any pilot gaps.
 
-## Evidence to date
+## Identity ownership evidence
 
-The native v26.2.0 PostgreSQL test uses two organization databases to verify duplicate external IDs under separate owners, receipt replay and conflict, schema rejection, and rollback after a receipt write fails. Sibling projects share the organization owner mapping. Verified route selection and integration with the browser remain open. [Native PostgreSQL harness](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/identity-postgres.md)
+The native v26.2.0 PostgreSQL harness uses two organization databases. It reproduces duplicate external identifiers under separate owners, shared ownership for sibling projects, receipt replay and conflict, schema rejection and rollback after a receipt failure. The active password-owner lookup rechecks project, generation, organization, schema and credential association together. A changed identifier and a stale generation each deny the lookup. [Native PostgreSQL harness](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/identity-postgres.md) · [Scoped owner query](https://github.com/aRustyDev/MaPi/pull/317)
 
 ## Issue sequence
 
@@ -28,11 +28,13 @@ The native v26.2.0 PostgreSQL test uses two organization databases to verify dup
 
 ## Browser and session evidence
 
-The retained ZITADEL component passed against stock Kratos v26.2.0 and the workerd SQLite session store. The first live application read after direct revocation denied access. Separate local fixtures cover interrupted-submit fencing and scoped inventory. The combined browser harness exercises a foreign origin against one backend with fixture admission. [Local browser and session report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md)
+The two-project Chromium harness uses MaPi's ProjectRegistry and persisted bindings to select independent stock Kratos SQLite databases. The retained ZITADEL component completed both password flows. Both origins denied missing sessions and recovered with a fresh browser flow after an interruption. Copied cookies and stale routes were denied. Scoped inventory contained the exact live session IDs, and the first application read after direct revocation denied the affected session while its neighbor stayed active. The browser harness uses seeded account admission. [Two-project browser and registry evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#two-isolated-project-backends)
 
-The local workerd route fixture verifies the origin, project, generation, organization and schema binding via MaPi's registry. Its separate synthetic browser backend proves that denied routes and owners dispatch no password submit. The real browser run and verified route fixture use different backend setups. [Verified route and owner admission](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#verified-route-and-owner-admission)
+The workerd scope fixtures check project ownership before dispatch and use an identity admission epoch before issuing a continuation. Controlled disable and re-enable races deny held browser and application results. The final inventory release checks the requester and candidate bindings again. [Verified route and owner admission](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#verified-route-and-owner-admission) · [Local session fence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#disable-and-re-enable-session-race)
 
-The two-project Chromium fixture uses MaPi's ProjectRegistry and persisted bindings to select independent stock Kratos databases. Both sign-ins passed along with interruption recovery, missing-session denial, exact inventory, copied-cookie rejection, and revocation isolation. The local run uses fixture account admission. [Two-project browser and registry evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#two-isolated-project-backends)
+## Pilot dependencies
+
+The chosen private staging target is the existing Woven Neon project. Database provisioning, isolated engine and ingress deployment, stock lifecycle integration and cleanup of unreleased upstream sessions each have tracking. [Private staging](https://github.com/aRustyDev/MaPi/issues/138) · [Session integration](https://github.com/aRustyDev/MaPi/issues/142) · [Unreleased Kratos sessions](https://github.com/aRustyDev/MaPi/issues/306)
 
 ## Phase plans
 

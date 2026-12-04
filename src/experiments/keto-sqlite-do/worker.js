@@ -28,6 +28,7 @@ export class KetoGraph extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuples (key TEXT PRIMARY KEY, tuple TEXT NOT NULL)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuple_mutation_receipts (operation_id TEXT PRIMARY KEY, body_digest TEXT NOT NULL)");
     this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_lookup ON tuples (
       json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'))`);
     this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_subject_id ON tuples (
@@ -36,9 +37,12 @@ export class KetoGraph extends DurableObject {
       json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'),
       json_extract(tuple, '$.subject_set.namespace'), json_extract(tuple, '$.subject_set.object'), coalesce(json_extract(tuple, '$.subject_set.relation'), ''))`);
   }
-  async patch(body, fault) {
+  async patch(body, fault, operationId = null) {
     let deltas;
     try {
+      if (operationId !== null && (typeof operationId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(operationId))) {
+        throw new Error("invalid operation id");
+      }
       if (!Array.isArray(body)) throw new Error("invalid batch");
       deltas = body.map((delta) => {
         if (!delta || !["insert", "delete"].includes(delta.action)) throw new Error("invalid action");
@@ -46,19 +50,34 @@ export class KetoGraph extends DurableObject {
       });
     } catch { return { status: 400 }; }
     try {
-      this.ctx.storage.transactionSync(() => {
+      const digest = operationId === null ? null :
+        new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(deltas)))).toHex();
+      const sql = this.ctx.storage.sql;
+      const status = this.ctx.storage.transactionSync(() => {
+        if (operationId !== null) {
+          const [receipt] = sql.exec("SELECT body_digest FROM tuple_mutation_receipts WHERE operation_id = ?", operationId).toArray();
+          if (receipt) return receipt.body_digest === digest ? 204 : 409;
+        }
         let index = 0;
         for (const action of ["insert", "delete"]) {
           for (const delta of deltas.filter((item) => item.action === action)) {
             const key = JSON.stringify(delta.tuple);
-            if (action === "insert") this.ctx.storage.sql.exec("INSERT OR IGNORE INTO tuples (key, tuple) VALUES (?, ?)", key, key);
-            else this.ctx.storage.sql.exec("DELETE FROM tuples WHERE key = ?", key);
-            if (++index === 1 && fault === "mutation") throw new Error("injected failure");
+            if (action === "insert") sql.exec("INSERT OR IGNORE INTO tuples (key, tuple) VALUES (?, ?)", key, key);
+            else sql.exec("DELETE FROM tuples WHERE key = ?", key);
+            index++;
+            if ((index === 1 && fault === "mutation") || (index === 2 && fault === "mutation-after-two")) {
+              throw new Error("injected failure");
+            }
           }
         }
+        if (operationId !== null) {
+          sql.exec("INSERT INTO tuple_mutation_receipts (operation_id, body_digest) VALUES (?, ?)", operationId, digest);
+        }
+        return 204;
       });
+      if (status !== 204) return { status };
       await this.ctx.storage.sync();
-      return { status: 204 };
+      return { status: fault === "lost-ack" ? 503 : 204 };
     } catch { return { status: 503 }; }
   }
   check(body, fault) {
@@ -94,7 +113,7 @@ export default {
     const fault = request.headers.get("x-test-fault");
     const stub = env.GRAPH.getByName(graph);
     let result;
-    if (request.method === "PATCH" && url.pathname === "/admin/relation-tuples") result = await stub.patch(body, fault);
+    if (request.method === "PATCH" && url.pathname === "/admin/relation-tuples") result = await stub.patch(body, fault, request.headers.get("idempotency-key"));
     else if (request.method === "POST" && url.pathname === "/relation-tuples/check/openapi") result = await stub.check(body, fault);
     else return new Response(null, { status: 404 });
     return result.status === 200 ? Response.json({ allowed: result.allowed }) : new Response(null, { status: result.status });

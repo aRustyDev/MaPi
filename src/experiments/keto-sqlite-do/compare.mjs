@@ -128,9 +128,14 @@ try {
   };
   const check = async (who, expected) => {
     const body = tuple("File", "design", "view", user(who));
-    await request(`${address.read}/relation-tuples/check/openapi`, "POST", body, 200, expected);
     if (!oracleOnly) await candidate("/relation-tuples/check/openapi", "POST", body, 200, expected);
+    await request(`${address.read}/relation-tuples/check/openapi`, "POST", body, 200, expected);
   };
+  const beta = { "x-test-graph": "beta" };
+  const batchId = { "idempotency-key": "mixed-grant-revoke" };
+  const mixed = [delta("insert", alice), delta("delete", structure[2])];
+  const readCandidate = (who, expected, headers) => candidate("/relation-tuples/check/openapi", "POST",
+    tuple("File", "design", "view", user(who)), 200, expected, headers);
   if (!oracleOnly) {
     // Unrelated rows must not consume the evaluator's per-check read budget.
     for (let start = 0; start < 25000; start += 500) {
@@ -157,10 +162,30 @@ try {
     await candidate("/admin/relation-tuples", "PATCH", [delta("delete", alice), delta("insert", alice)], 503, undefined, { "x-test-fault": "mutation" });
     await candidate("/relation-tuples/check/openapi", "POST", tuple("File", "design", "view", user("alice")), 200, false);
     await candidate("/relation-tuples/check/openapi", "POST", tuple("File", "design", "view", user("bob")), 503, undefined, { "x-test-fault": "read" });
+
+    await candidate("/admin/relation-tuples", "PATCH", structure.map(item => delta("insert", item)), 204, undefined, beta);
+    await candidate("/admin/relation-tuples", "PATCH", mixed, 503, undefined, { ...beta, ...batchId, "x-test-fault": "mutation-after-two" });
+    await readCandidate("alice", false, beta);
+    await readCandidate("bob", true, beta);
+    await candidate("/admin/relation-tuples", "PATCH", mixed, 503, undefined, { ...beta, ...batchId, "x-test-fault": "lost-ack" });
+    await readCandidate("bob", false, beta);
+    await readCandidate("alice", true, beta);
+    await readCandidate("bob", true);
+    await readCandidate("alice", false);
+    await candidate("/admin/relation-tuples", "PATCH", [], 204, undefined, batchId);
+    await candidate("/admin/relation-tuples", "PATCH", [], 409, undefined, { ...beta, ...batchId });
+    await candidate("/admin/relation-tuples", "PATCH", [delta("delete", alice)], 204, undefined, beta);
+    await readCandidate("alice", false, beta);
   }
   await stop();
   if (!oracleOnly) { await stopWorker(); await startWorker(); }
   address = await start();
+  if (!oracleOnly) {
+    await candidate("/admin/relation-tuples", "PATCH", mixed, 204, undefined, { ...beta, ...batchId });
+    await readCandidate("alice", false, beta);
+    await readCandidate("bob", false, beta);
+    console.log("Mixed tuple rollback, scoped lost-ack recovery, and replay after restart passed.");
+  }
   await check("alice", false);
   await patch([delta("insert", alice)]);
   await check("alice", true);

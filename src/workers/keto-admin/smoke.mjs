@@ -96,6 +96,14 @@ async function grant(lane, userId, headers, label, ...allowed) {
   }
 }
 
+async function grantAudit(label, lane, grantId, expected) {
+  const response = expect(label, await send('/control', {
+    method: 'POST', headers: { authorization: `Bearer ${control.MAPI_OPERATOR_TOKEN}` },
+    json: { action: 'grant-audit', origin: projects.get(lane).origin, grantId },
+  }), 200);
+  assert.deepEqual(JSON.parse(response.text).result, expected);
+}
+
 function list(lane, headers, targetLane = lane, params = '') {
   return send(`/${lane}/api/v1/projects/${encodeURIComponent(projects.get(targetLane).id)}/admins${params}`, { headers });
 }
@@ -120,6 +128,8 @@ await grant('a', delegate.id, delegated, 'unprivileged create', 403, 404);
 await grant('a', delegate.id, noCsrf, 'create without CSRF', 403);
 await grant('a', delegate.id, wrongCsrf, 'create with invalid CSRF', 403);
 const grantId = await grant('a', delegate.id, a, 'create with real session', 201);
+await grantAudit('audit after authorized create', 'a', grantId, { granted: 1, revoked: 0 });
+await grantAudit('audit in foreign project', 'b', grantId, { granted: 0, revoked: 0 });
 
 const adminIds = response => JSON.parse(response.text).admins.map(({ user }) => user.user_id);
 const first = expect('list authorized project A', await list('a', a), 200);
@@ -128,8 +138,12 @@ assert.deepEqual(adminIds(expect('list authorized project B', await list('b', b)
 expect('delegate sees current grant', await list('a', delegated), 200);
 expect('delete without CSRF', await send(grantPath('a', grantId), { method: 'DELETE', headers: noCsrf }), 403);
 expect('delete with invalid CSRF', await send(grantPath('a', grantId), { method: 'DELETE', headers: wrongCsrf }), 403);
+await grantAudit('audit after denied deletes', 'a', grantId, { granted: 1, revoked: 0 });
 expect('delete with real session', await send(grantPath('a', grantId), { method: 'DELETE', headers: a }), 204);
 expect('first fresh delegated list after revoke', await list('a', delegated), 403, 404);
+await grantAudit('audit after authorized revoke', 'a', grantId, { granted: 1, revoked: 1 });
+expect('repeated denied delete', await send(grantPath('a', grantId), { method: 'DELETE', headers: noCsrf }), 403);
+await grantAudit('audit after repeated denied delete', 'a', grantId, { granted: 1, revoked: 1 });
 assert.deepEqual(adminIds(expect('list after revoke', await list('a', a), 200)), [adminA.id]);
 expect('revoked delegate still has valid session', await send('/a/app', { headers: { cookie: delegated.cookie } }), 200);
 for (const [lane, label, headers] of [['a', 'admin A', a], ['a', 'delegate A', delegated], ['b', 'admin B', b]]) {

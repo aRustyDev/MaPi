@@ -93,3 +93,9 @@ const recoveredPointer = reactor.keto_alloc(encoded.length);
 new Uint8Array(reactor.memory.buffer, recoveredPointer, encoded.length).set(encoded);
 assert.equal(reactor.keto_check(), 1, "a later check must not inherit the failure");
 console.log("Malformed legacy tuples fail closed without contaminating later checks.");
+
+const badPolicy = new TextEncoder().encode(JSON.stringify({ policy: "class File { invalid !!!", check }));
+const badPolicyPointer = reactor.keto_alloc(badPolicy.length);
+new Uint8Array(reactor.memory.buffer, badPolicyPointer, badPolicy.length).set(badPolicy);
+assert.equal(reactor.keto_check(), 2, "malformed policy must not allow");
+console.log("Malformed OPL policy fails closed in the reactor.");
