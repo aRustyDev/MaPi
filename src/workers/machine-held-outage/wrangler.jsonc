@@ -1,0 +1,13 @@
+{
+  "name": "mapi-machine-outage-private-staging",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [
+    { "binding": "TALOS_MACHINE", "service": "mapi-machine-hold-private-staging", "entrypoint": "HeldTalosMachine" },
+    { "binding": "KETO_PERMISSION", "service": "mapi-keto-machine-held-private-staging", "entrypoint": "MachinePermission" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "OUTAGES", "class_name": "OutageState" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OutageState"] }]
+}

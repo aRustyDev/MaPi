@@ -1,6 +1,6 @@
 {
   "name": "mapi-machine-held-private-staging",
-  "main": "worker.js",
+  "main": "integrated.js",
   "compatibility_date": "2026-11-18",
   "workers_dev": false,
   "preview_urls": false,
@@ -15,13 +15,13 @@
   "services": [
     {
       "binding": "TALOS_MACHINE",
-      "service": "mapi-machine-hold-private-staging",
-      "entrypoint": "HeldTalosMachine"
+      "service": "mapi-machine-outage-private-staging",
+      "entrypoint": "OutageTalos"
     },
     {
       "binding": "MAPI_MACHINE_PERMISSION",
-      "service": "mapi-keto-machine-held-private-staging",
-      "entrypoint": "MachinePermission"
+      "service": "mapi-machine-outage-private-staging",
+      "entrypoint": "OutagePermission"
     },
     {
       "binding": "MAPI_MACHINE_TENANTS",
@@ -37,6 +37,10 @@
       {
         "name": "PROJECT_REGISTRY",
         "class_name": "ProjectRegistry"
+      },
+      {
+        "name": "GITHUB_PING",
+        "class_name": "GithubPing"
       }
     ]
   },
@@ -51,6 +55,12 @@
       "tag": "v2",
       "new_sqlite_classes": [
         "ProjectRegistry"
+      ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "GithubPing"
       ]
     }
   ],
