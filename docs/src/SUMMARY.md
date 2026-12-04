@@ -23,6 +23,7 @@
   - [Keto scoped adapter local integration](reports/keto-scoped-local.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
   - [Keto Admin owner verification](reports/keto-owner-snapshot-local.md)
+  - [Keto C1 per-page administrator listing](reports/keto-c1-035a710.md)
   - [Keto SQLite Prototype qualification](reports/keto-prototype-qualification.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto machine warm evaluator local preparation](reports/keto-machine-warm-local.md)

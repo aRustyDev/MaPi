@@ -145,7 +145,7 @@ try {
   code = code.replace(anchor, anchor + '\n\tconfigureMaPiManagement(h, server, mux)' + (adminOwner ? '\n\tconfigureMaPiAdminOwner(h, server, mux)' : '') + (events && graphDiagnostic !== 'no-mount' ? '\n\tconfigureMaPiEvents(h, server, mux)' : ''));
   await writeFile(adapter, code);
   const out = resolve('worker/generated', wasmName);
-  const tags = ['mapi_management', ...(adminOwner ? ['mapi_admin_owner'] : []), ...(ketoOwner ? ['mapi_keto_owner'] : []), ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
+  const tags = ['mapi_management', ...(adminOwner ? ['mapi_admin_owner'] : []), ...(ketoOwner ? ['mapi_keto_owner'] : []), ...(splitKetoOwner ? ['mapi_keto_split'] : []), ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
   execFileSync('go', ['build', `-tags=${tags}`, ...(noinline ? [noinlineTarget === 'generated' ? '-gcflags=github.com/zitadel/nextgen/internal/api/generated=-l' : '-gcflags=all=-l'] : []), '-trimpath', graphDump ? '-ldflags=-s -w -dumpdep' : '-ldflags=-s -w', '-buildmode=c-shared', '-o', out, './cmd/mapi-wasm'], { cwd: resolve(source, 'apps/api'), stdio: 'inherit', env: { ...process.env, GOWORK: 'off', GOOS: 'wasip1', GOARCH: 'wasm', CGO_ENABLED: '0', GOTOOLCHAIN: 'go1.26.9' } });
   if (!production && !combined) {
   let object = await readFile('worker/index.js', 'utf8');
@@ -201,6 +201,14 @@ ${identityAnchor}`);
       return this.#handleRequest(request);
     });`);
     if (splitKetoOwner) {
+      const identityRead = '      return adminSessionIdentity(route, cookie, request => this.#handleRequest(request));';
+      if (!app.includes(identityRead)) throw Error('Admin identity read anchor missing');
+      app = app.replace(identityRead, `      this.#ketoOwnerCheck = (memory, ptr, length) => {
+        const input = new TextDecoder().decode(new Uint8Array(memory(), ptr, length));
+        return JSON.parse(input).phase === "identity" ? 1 : 0;
+      };
+      try { return adminSessionIdentity(route, cookie, request => this.#handleRequest(request)); }
+      finally { this.#ketoOwnerCheck = undefined; }`);
       const current = `  handleRequest(request) {
     // Preserve the build scripts' insertion anchor while accepting owner authority.
     const route = arguments[1];
@@ -220,7 +228,7 @@ ${identityAnchor}`);
       this.#ketoOwnerCheck = check;
       try { return this.#handleRequest(request); } finally { this.#ketoOwnerCheck = undefined; }
     });
-    if (!admin || request.method === "GET") return run(undefined);
+    if (!admin) return run(undefined);
     const params = {sql:this.ctx.storage.sql,route,inTransaction:()=>this.#insideTransaction};
     const capture = createCapture(params);
     const preliminary = await run(capture.check);
