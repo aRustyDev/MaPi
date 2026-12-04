@@ -68,3 +68,6 @@ on the first authorization after simulated revocation. The existing
 `browser-component-kratos.test.mjs` independently exercises the same adapter
 and session authority with real Chromium and disposable native Kratos; it does
 not exercise this candidate's private entry point or prove hosted behavior.
+## Courier scan prerequisite
+
+Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
