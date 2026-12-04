@@ -24,13 +24,12 @@ The caller maps two run-scoped paths to two fresh registry origins and `/control
 
 Run the caller unit check with `node --test src/workers/keto-admin/test-smoke-proxy.mjs`.
 
-## Experimental split evaluator preparation
+## Private staging split evaluator
 
-This procedure is a proposed private staging rehearsal, not a production
-release. The split experiment has local smoke and held-write evidence, but
-hosted behavior, service-failure injection, recovery and release gates remain
-open. Do not deploy it without the separately authorized staging run. The
-owner and evaluator configs disable routes, workers.dev and previews. Retain
+This procedure was verified on the private synthetic staging lane. The owner
+and evaluator configs disable routes, workers.dev and previews. See the
+[hosted Admin record](../../../docs/src/reports/keto-owner-snapshot-local.md#hosted-private-admin-split)
+for exact versions and remaining qualification. Retain
 and reuse the same owner and control secret files across both phases; do not
 print keys, session cookies or CSRF tokens. Use a dedicated synthetic namespace
 and synthetic users.

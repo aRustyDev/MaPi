@@ -1,6 +1,6 @@
-# Local owner authorization snapshot experiment
+# Keto Admin owner verification
 
-This experiment supports [#148](https://github.com/aRustyDev/MaPi/issues/148). It tests an exact, bounded SQLite projection and a synchronous recomparison inside a transaction, as a prerequisite for evaluating a snapshot outside the owner. It does not consume an evaluator result or authorize an operation.
+This report covers the local SQLite snapshot experiments and the private hosted Admin split. The initial experiment tested a bounded projection and a synchronous comparison during a transaction. The split deployment used that projection to bind a real Keto decision to an authenticated Admin mutation. [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148)
 
 The test uses the actual SQLite migrations from Nextgen v0.7.0 at `b0b74cd4a198428ea9b82910c217259ffc62b65c`, with synthetic users, direct and team assignments, membership, and a simplified synthetic owner-fence row. The projection reads the project-scoped assignment and membership tables, the principal's status, and the active system catalog's closure and expression edges. It binds the project, origin, object name, generation and principal. The read limits each table to 100 rows and the encoded snapshot to 64 KiB. It refuses active expiring assignments because time can change a decision without a row mutation. The comparison uses exact canonical projection bytes, not an existing revision counter: the latter has not been shown to cover all relevant authorization mutations.
 
@@ -26,4 +26,35 @@ The checked-in local held-test caller and gate are `src/workers/keto-admin/held-
 
 The split prototype distinguishes a valid matching-digest Keto deny (concealed 404) from missing binding, malformed response, evaluator errors, and failed authenticated projection capture (503). The private evaluator accepts only `/check` and uses a bounded streaming body reader. These failure mappings have isolated tests; the earlier live held run predates this adjustment and must be rerun on the final candidate.
 
-After merging `54286e2` and rebuilding the pinned reactor with `just -f src/experiments/keto-sqlite-do/.justfile reactor`, the checked-in held caller was rerun locally with the hardened failure handling. The held grant again returned 404 after an unrelated grant committed (201) while the actor stayed Admin; a later ordinary delete returned 204. A stopped-owner read-only inspection again found zero target assignments and zero target `authz.granted` audit events. The rebuilt Keto reactor SHA-256 was `236e1f8bd6451d4e0bfe242e31a7b64be6f7ae97bbdd495bf53ec28565f578e4`. Final split-config dry runs reported owner 55,813.30 KiB / 11,189.16 KiB gzip and evaluator 52,938.36 KiB / 10,971.63 KiB gzip. The private staging README describes the proposed two-phase synthetic bootstrap; it has not been run on hosted services.
+After merging `54286e2` and rebuilding the pinned reactor with `just -f src/experiments/keto-sqlite-do/.justfile reactor`, the checked-in held caller was rerun locally with the hardened failure handling. The held grant again returned 404 after an unrelated grant committed (201) while the actor stayed Admin; a later ordinary delete returned 204. A stopped-owner read-only inspection again found zero target assignments and zero target `authz.granted` audit events. The rebuilt Keto reactor SHA-256 was `236e1f8bd6451d4e0bfe242e31a7b64be6f7ae97bbdd495bf53ec28565f578e4`. Final split-config dry runs reported owner 55,813.30 KiB / 11,189.16 KiB gzip and evaluator 52,938.36 KiB / 10,971.63 KiB gzip. The private staging README documents the two-phase synthetic bootstrap used in the hosted run below.
+
+
+## Hosted private Admin split
+
+Woven deployed merged MaPi `b380bf7ac181d63be5f82517972b652ae0a3004a` on December 4, 2026 UTC. The opt-in owner used Nextgen v0.7.0 at `b0b74cd4a198428ea9b82910c217259ffc62b65c`, Go 1.26.9, Node 26.14.0, and Wrangler 4.165.0. Its build enabled `mapi_admin_owner` and `mapi_keto_owner`. The separate evaluator used Keto Community v26.2.0 at `e4393662cd2e744deeb79de77669e07b6ccf51f3` and the bounded project-admin policy in `owner-snapshot/keto-profile.mjs`. [Reviewed implementation and held-test evidence](https://github.com/aRustyDev/MaPi/pull/352)
+
+| Evidence | Value |
+| --- | --- |
+| Private Admin owner | `c2c802b3-c939-4660-bd75-66eb6f95e09a`, 55,816.44 KiB uncompressed, 11,189.97 KiB gzip, 104 ms Wrangler startup |
+| Private Keto evaluator | `e6aeda12-71ae-4299-957b-44d4655122ab`, 52,938.36 KiB uncompressed, 10,971.63 KiB gzip, 290 ms startup |
+| Private Admin control | `b4ed5144-2f22-4e61-a422-c33b1850f147`, retained from the native audit run |
+| Owner reactor SHA-256 | `e5270fb37ff865b44e65395682535789e63ab95d96d6f43c727afb790bf5de3d` |
+| Generated owner JavaScript SHA-256 | `99c5bcb7b39d234153e014d829c5b409624f56842eb187061dece4271b5c9767` |
+| Keto reactor SHA-256 | `236e1f8bd6451d4e0bfe242e31a7b64be6f7ae97bbdd495bf53ec28565f578e4` |
+| Project-admin OPL SHA-256 | `3637bdb60879e1a284087a7708399f580b6ca4b84dc9b445ef3158e35d69ca0d` |
+| SQLite bootstrap baseline SHA-256 | `a149f71ce1663fc485fbaeb93c16bb76a94998b08750d70d3c11c9fb718212c8` |
+
+Both new deployments reported no deployed targets. The owner kept its `NextgenApplication` and `ProjectRegistry` SQLite namespaces at migrations `v1` and `v2`, and its existing private operator and control credentials. The evaluator has no gateway or storage binding. The owner calls it through `MAPI_KETO_EVALUATOR`.
+
+Hosted run `0b9ee7c024ca4ed0bc4e8c9fa8808c98` provisioned two fresh synthetic projects and created three password-issued sessions on the native owner. The runner paused with their cookies and CSRF values in memory, resumed after the owner switch, and passed all 40 status checks. The evaluator's version-scoped tail recorded two successful POST invocations, both HTTP 200, during the resumed smoke. Only method, status, outcome and version were retained.
+
+| Check after the switch | Result |
+| --- | --- |
+| Uncredentialed list, foreign project selector, foreign cookie | 401 / 403 / 401 |
+| Unprivileged create, missing/invalid CSRF writes | 404 / 403 |
+| Real Admin grant create, authorized list, real grant revoke | 201 / 200 / 204 |
+| Immediate next delegated Admin list, delegate session at `/app` | 404 / 200 |
+| Grant audit | One create, one revoke, no new audit after a repeated denial, and zero matching events in the other project |
+| Logout | 303 for all three sessions |
+
+The split applies the pinned Keto decision to grant writes and keeps the native Admin authorization and SQLite owner fence. The exact projection is checked inside the grant transaction. Administrator lists use the native owner path. The controlled held-write case above ran locally. A hosted held-write race, product receipts, cursor qualification, and recovery remain open in [#148](https://github.com/aRustyDev/MaPi/issues/148).
