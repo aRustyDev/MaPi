@@ -16,6 +16,17 @@ The disposable fixture used stock Kratos OSS v26.2.0 at `9d7085948039ffb8960160d
 
 Run the stock database fixture and the named authority test using the [operator runbook](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/operator/README.md).
 
-## Hosted evidence pending
+## Hosted evidence
 
-Hosted list and detail still require the approved operator credential, dedicated Hyperdrive role and TLS and cache readback, and the two authoritative project routes. The local fixture used a single database and simulated a foreign database route. Hosted acceptance requires two real tenant bindings and databases with the exact deployed package and schema, including complete pagination and separate detail and projection checks. [Operator milestone #223](https://github.com/aRustyDev/MaPi/issues/223)
+On December 4, 2026, the private operator smoke ran through two named service bindings in Woven. Each lane used its own Stage A registry, operator authority, dedicated PostgreSQL role, and cache-disabled Hyperdrive configuration with hostname-verified TLS and a pinned CA. Cloudflare confirmed workers.dev and preview URLs were disabled, custom-domain lists were empty, and these versions were serving 100% before and after the smoke.
+
+| Lane and Worker | Active version | Deployment |
+| --- | --- | --- |
+| Primary authority | `00302fc7-6382-4304-89b5-fd6e595cf6c0` | `417b3a6b-e779-4a3b-b26c-6108448d3457` |
+| Primary engine | `97488bdf-f770-4ecb-9721-bfaf036d6b6f` | `0cc022ac-0cb2-4e23-a34f-2d3f0be66b64` |
+| Secondary authority | `524381e0-e723-4603-b037-300850a675d7` | `323ced7c-dce2-4d7f-ba92-8cb38d1befdf` |
+| Secondary engine | `a429e078-a7b4-413c-a4f6-24f71a9f2e1c` | `af242b97-946a-419a-bc45-323543115cac` |
+
+Each database contained four scoped fixture identities and zero sessions. The first two identities shared the same microsecond timestamp, the third was newer, and the fourth used a different schema. Each two-row first page and one-row final page contained the expected identities in order. Detail returned the exact permitted identity. Missing, foreign-tenant and wrong-schema identities yielded no detail, and foreign credentials and cursors were rejected. The returned rows had only the approved ID, state, schema ID and timestamp fields.
+
+The smoke used runner revision `f8b787adac1c798307e7d0ae52781023d0448d2e`. It authenticated the loopback proxy before sending each test credential. After targeted cleanup, both lists were empty and former fixture IDs yielded no detail. Independent PostgreSQL queries verified zero remaining identities, sessions and ownership rows in either database. The restricted roles denied reads of identity traits and password credential configuration. [Runner and setup](https://github.com/aRustyDev/MaPi/pull/432) · [Operator milestone #223](https://github.com/aRustyDev/MaPi/issues/223)
