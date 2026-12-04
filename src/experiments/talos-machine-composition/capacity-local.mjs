@@ -290,8 +290,13 @@ try {
   let idle;
   if (idleSample) {
     const idleStartedAt = new Date().toISOString();
-    await sleep(15_000, undefined, { signal: shutdown.signal });
-    idle = { idleStartedAt, idleEndedAt: new Date().toISOString() };
+    let interrupted = false;
+    try { await sleep(15_000, undefined, { signal: shutdown.signal }); }
+    catch (error) {
+      if (!shutdown.signal.aborted) throw error;
+      interrupted = true;
+    }
+    idle = { idleStartedAt, idleEndedAt: new Date().toISOString(), interrupted };
   }
   const report = { qualified: false, environment: 'loopback-workerd', ...(noop ? { measurementScope: `loopback-${controlMode}-control` } : {}), source,
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
@@ -301,7 +306,7 @@ try {
     ...(mode ? { reactorLoad, reactorObservations: reactors } : {}) };
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify(report));
-  if (load.interrupted || (heldLoad && heldResults.some(result => !result.passed)) || ownerEvidence.some(row => !row.stableStateAndExpectedStarts) ||
+  if (load.interrupted || idle?.interrupted || (heldLoad && heldResults.some(result => !result.passed)) || ownerEvidence.some(row => !row.stableStateAndExpectedStarts) ||
       load.operations.verify.errors > 0 || load.operations.verify.skipped > 0) process.exitCode = 1;
 } catch (error) {
   console.error(`Local capacity fixture failed during ${step}. ${error?.message ?? 'Unknown failure'}`);

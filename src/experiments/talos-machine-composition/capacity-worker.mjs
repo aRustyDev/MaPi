@@ -6,8 +6,7 @@ export { NextgenApplication, ProjectRegistry } from '../../../worker/app.js';
 
 export default {
   async fetch(request, env, ctx) {
-    const control = await capacityNoop(request, env);
-    if (control) return control;
+    if (request.headers.has('x-capacity-noop')) return capacityNoop(request, env);
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/__fixture/')) return app.fetch(request, env, ctx);
     if (env.MAPI_LOCAL_TEST !== '1' || !env.MAPI_OPERATOR_TOKEN ||
