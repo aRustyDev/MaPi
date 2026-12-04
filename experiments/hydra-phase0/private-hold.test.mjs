@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+const files = ['private-hold-fixture.mjs', 'private-hold.mjs', 'barrier-scope.mjs', 'session-fence.mjs'];
+const modules = await Promise.all(files.map(async path => ({ type: 'ESModule', path, contents: await readFile(new URL(path, import.meta.url), 'utf8') })));
+const dir = await mkdtemp(join(tmpdir(), 'mapi-private-hold-'));
+let runtime;
+const start = () => new Miniflare(convertV4MiniflareOptions({ host: '127.0.0.1', port: 0, resourcePersistencePath: dir, telemetry: { enabled: false }, workers: [{ name: 'private-hold-fixture', compatibilityDate: '2026-11-25', modules, durableObjects: { SPIKE_FENCES: { className: 'SessionFence', useSQLite: true } } }] }));
+const call = async (op, fields = {}) => (await runtime.dispatchFetch('http://localhost/', { method: 'POST', body: JSON.stringify({ op, ...fields }) })).json();
+try {
+  runtime = start();
+  assert.equal(await call('seed'), true);
+  assert.equal(await call('arm', { credential: 'wrong' }), 'unavailable');
+  assert.equal(await call('arm', { credential: 'synthetic-allowed', auth: 'error' }), 'unavailable');
+  assert.equal(await call('arm', { credential: 'synthetic-allowed', mapping: 'foreign' }), 'unavailable');
+  assert.equal(await call('arm', { credential: 'synthetic-allowed', mapping: 'error' }), 'unavailable');
+  assert.equal(await call('close', { credential: 'synthetic-allowed' }), 'unavailable');
+  assert.equal(await call('arm', { credential: 'synthetic-allowed', duration: '20000' }), 'unavailable');
+  assert.equal(await call('arm', { credential: 'synthetic-allowed', duration: '5000' }), 'armed');
+  assert.equal(await call('arrive'), 'arrived');
+  assert.equal(await call('release', { credential: 'wrong' }), 'unavailable');
+  assert.equal(await call('release', { credential: 'synthetic-allowed' }), 'pass');
+  assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'pass');
+  await runtime.dispose();
+  await rm(dir, { recursive: true, force: true });
+  runtime = start();
+  assert.equal(await call('seed'), true);
+  assert.equal(await call('arm', { credential: 'synthetic-allowed', duration: '1500' }), 'armed');
+  assert.equal(await call('arm', { credential: 'synthetic-allowed' }), 'unavailable');
+  assert.equal(await call('release', { credential: 'synthetic-allowed' }), 'unavailable');
+  assert.equal(await call('arrive'), 'arrived');
+  await runtime.dispose();
+  runtime = start();
+  assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'arrived');
+  // Caller is lost; after expiry the persisted hold can only roll back.
+  await new Promise(resolve => setTimeout(resolve, 1700));
+  assert.equal(await call('arrive'), 'rollback');
+  assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'rollback');
+  assert.equal(await call('release', { credential: 'synthetic-allowed' }), 'unavailable');
+  assert.equal(await call('arm', { credential: 'synthetic-allowed' }), 'unavailable');
+  console.log('PASS authenticated scoped hold, restart and expiry fail closed');
+} finally { await runtime?.dispose(); await rm(dir, { recursive: true, force: true }); }

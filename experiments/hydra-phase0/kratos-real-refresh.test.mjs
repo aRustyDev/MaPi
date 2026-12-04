@@ -78,7 +78,7 @@ try {
   const buildDir = process.env.MAPI_HYDRA_BUILD;
   assert(buildDir, "MAPI_HYDRA_BUILD required");
   const wasm = await readFile(join(buildDir, "hydra-phase0.wasm"));
-  const enginePaths = ["worker.mjs", "runtime.mjs", "session-fence.mjs", "kratos-release-boundary.mjs", "barrier-scope.mjs", "release-authority.mjs", "wasm_exec.js"];
+  const enginePaths = ["worker.mjs", "runtime.mjs", "session-fence.mjs", "kratos-release-boundary.mjs", "barrier-scope.mjs", "private-hold.mjs", "release-authority.mjs", "wasm_exec.js"];
   const engineModules = await Promise.all(enginePaths.map(async path => ({ type: "ESModule", path, contents: await readFile(join(buildDir, path), "utf8") })));
   const files = [["fixture.mjs", "./kratos-real-refresh-fixture.mjs"], ["session-authority.mjs", "../../src/workers/kratos/session-authority.mjs"], ["telemetry.mjs", "../../src/workers/kratos/telemetry.mjs"], ["registration-owner.mjs", "./registration-owner.mjs"]];
   const modules = await Promise.all(files.map(async ([path, src]) => ({ type: "ESModule", path, contents: await readFile(new URL(src, import.meta.url), "utf8") })));

@@ -29,6 +29,11 @@ export class SessionFence extends DurableObject {
           phase TEXT PRIMARY KEY,
           state TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS private_hold (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          grant_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS attempt (
           id TEXT PRIMARY KEY,
           grant_id TEXT NOT NULL REFERENCES grant_ref(id),
@@ -158,6 +163,12 @@ export class SessionFence extends DurableObject {
 
   barrier(phase, state) {
     if (!["before_commit", "after_commit", "drop_ack", "pause_cleanup"].includes(phase)) throw new Error("invalid barrier phase");
+    if (phase === "after_commit") {
+      const hold = this.sql.exec("SELECT expires_at FROM private_hold WHERE id=1").toArray()[0];
+      if (hold && hold.expires_at <= Date.now()) {
+        this.sql.exec("UPDATE test_barrier SET state='rollback' WHERE phase='after_commit' AND state IN ('armed','arrived')");
+      }
+    }
     if (state === "arrive") {
       this.sql.exec("UPDATE test_barrier SET state = 'arrived' WHERE phase = ? AND state = 'armed'", phase);
     } else if (state !== "read") {
@@ -167,6 +178,27 @@ export class SessionFence extends DurableObject {
     }
     const [row] = this.sql.exec("SELECT state FROM test_barrier WHERE phase = ?", phase).toArray();
     return row?.state ?? "pass";
+  }
+
+  // Atomic SQLite state transition; configured server scope is checked by the
+  // private control entrypoint before this method is invoked.
+  privateHold(action, grant, durationMs) {
+    validateID(grant);
+    return this.ctx.storage.transactionSync(() => {
+      const current = this.barrier("after_commit", "read");
+      const hold = this.sql.exec("SELECT grant_id FROM private_hold WHERE id=1").toArray()[0];
+      if (action === "read") return hold?.grant_id === grant ? current : "unavailable";
+      if (action === "arm") {
+        if (hold || current !== "pass" || !Number.isSafeInteger(durationMs) || durationMs < 100 || durationMs > 10000) return "unavailable";
+        if (!this.sql.exec("SELECT 1 FROM grant_ref WHERE id=? AND revoked=0", grant).toArray().length) return "unavailable";
+        this.sql.exec("INSERT INTO private_hold VALUES (1,?,?)", grant, Date.now() + durationMs);
+        return this.barrier("after_commit", "armed");
+      }
+      if (action === "release" && hold?.grant_id === grant && current === "arrived") {
+        return this.barrier("after_commit", "pass");
+      }
+      return "unavailable";
+    });
   }
 
   restart() {

@@ -6,6 +6,7 @@ import { runHydra } from "./runtime.mjs";
 import { SessionFence } from "./session-fence.mjs";
 import { releaseKratosGrant } from "./kratos-release-boundary.mjs";
 import { selectedCheckpoint } from "./barrier-scope.mjs";
+import { controlPrivateHold } from "./private-hold.mjs";
 
 const envFlag = env => env.SPIKE_KRATOS_RELEASE === "true";
 
@@ -156,7 +157,12 @@ export class HydraPhase0 extends WorkerEntrypoint {
     }
   }
 
+  async holdControl(action, credential) {
+    return controlPrivateHold(this.env, action, credential);
+  }
+
   async fixture({ action, session, grant, phase, state, loseAck, trace }) {
+    if (this.env.SPIKE_PRIVATE_HOLD === "true") throw new Error("local fixtures are disabled");
     if (this.env.SPIKE_BARRIERS !== "true") throw new Error("staging fixtures are disabled");
     const traceID = typeof trace === "string" && /^[0-9a-f-]{36}$/.test(trace) ? trace : null;
     console.log(JSON.stringify({ event: "mapi.hydra.phase0.fixture", action, phase: phase ?? null, state: state ?? null, trace: traceID }));

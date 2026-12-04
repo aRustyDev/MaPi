@@ -120,7 +120,7 @@ cp "$spike_dir/jwks.go.in" "$source_dir/jwk/mapi_phase0_jwks.go"
 CGO_ENABLED=0 GOOS=js GOARCH=wasm "$go_command" -C "$source_dir" build -mod=readonly \
   -ldflags="-s -w -buildid=" -o "$output/hydra-phase0.wasm" ./cmd/mapi-phase0
 install -m 0644 "$go_runtime/lib/wasm/wasm_exec.js" "$output/wasm_exec.js"
-cp "$spike_dir/"{runtime,worker,session-fence,kratos-release-boundary,barrier-scope}.mjs "$output/"
+cp "$spike_dir/"{runtime,worker,session-fence,kratos-release-boundary,barrier-scope,private-hold}.mjs "$output/"
 cp "$spike_dir/../../src/workers/kratos/release-authority.mjs" "$output/"
 if [[ -n "${MAPI_HYDRA_WASM_OPT:-}" ]]; then
   "$MAPI_HYDRA_WASM_OPT" --version | grep -Eq 'version 133($| )'
