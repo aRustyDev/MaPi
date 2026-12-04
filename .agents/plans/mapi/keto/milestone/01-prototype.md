@@ -8,9 +8,9 @@ Compare the pinned Go policy evaluator and selected OPL with the local candidate
 
 ## Current evidence
 
-The Hydra host tests supply a precedent for Postgres transaction and cancellation fixtures. The native MaPi resolver supplies comparison behavior for permission checks. Run both prototype gates against the exact Keto candidate after provenance and oracle capture. [Evidence ledger](../docs/assessment.md#implementation-evidence-and-remaining-work)
+The SQLite profile has local evidence for atomic tuple writes, mixed rollback, receipt replay after workerd restart, pre-dispatch cancellation, and immediate denial after revoke. The hosted indexed soak covered 372 first post-revoke checks and adjacent-scope traffic. [SQLite qualification evidence](../../../../../docs/src/reports/keto-prototype-qualification.md) · [Hosted run](../../../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification)
 
-The indexed SQLite candidate has local scoped and immutable policy-variant evidence for W-004. Hosted PostgreSQL and policy activation on a persistent candidate remain open. [Scoped oracle evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-sqlite-do-poc.md#scoped-opl-and-policy-variants)
+The pinned native oracle and scoped candidate agreed on tested direct and nested cases, union, intersection, and representative cycles. Policy replacement changed the expected decision after restart with the same persisted graph. Unsupported mappings, malformed policy, unavailable storage and exhausted read budgets produce unavailable. [Retained-graph comparison](../../../../../docs/src/reports/keto-scoped-local.md#policy-bundle-replacement-on-a-retained-graph)
 
 ## Exit gate
 
@@ -18,7 +18,7 @@ Pass the versioned differential matrix, graph ownership, rollback and ambiguous 
 
 ## Issue sequence
 
-1. [W-003](../docs/github-issues.md#w-003) Verify Keto Postgres transaction and freshness boundaries · after [W-001](../docs/github-issues.md#w-001) · [W-002](../docs/github-issues.md#w-002) · [#204](https://github.com/aRustyDev/MaPi/issues/204)
+1. [W-003](../docs/github-issues.md#w-003) Verify Keto SQLite transaction and freshness boundaries in the selected profile · after [W-001](../docs/github-issues.md#w-001) · [W-002](../docs/github-issues.md#w-002) · [#204](https://github.com/aRustyDev/MaPi/issues/204)
 2. [W-004](../docs/github-issues.md#w-004) Qualify scoped OPL evaluation against the upstream graph oracle · after [W-001](../docs/github-issues.md#w-001) · [W-002](../docs/github-issues.md#w-002) · [#205](https://github.com/aRustyDev/MaPi/issues/205)
 
 ## Existing work
