@@ -43,3 +43,18 @@ export function tupleReader(sql, memory) {
     },
   };
 }
+
+// A stale goroutine must not reach a later invocation's reader or SQL budget.
+// Reject malformed or mismatched envelopes before calling the current reader.
+export function invocationReader(memory, active) {
+  return (pointer, length, output, capacity) => {
+    try {
+      if (!Number.isSafeInteger(length) || length < 1 || length > 65536) return -1;
+      const current = active();
+      if (!current) return -1;
+      const q = JSON.parse(decoder.decode(new Uint8Array(memory(), pointer, length)));
+      if (typeof q?._mapi_invocation !== 'string' || q._mapi_invocation !== current.id) return -1;
+      return current.reader.read(pointer, length, output, capacity);
+    } catch { return -1; }
+  };
+}

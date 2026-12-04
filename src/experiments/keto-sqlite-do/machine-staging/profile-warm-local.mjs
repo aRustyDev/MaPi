@@ -9,7 +9,7 @@ const enc=new TextEncoder(),dec=new TextDecoder(), tuple={namespace:'Project',ob
 const fact={namespace:'Project',object:'proj_a',relation:'readers',subject_set:{namespace:'User',object:'alice'}};
 function create(){return instantiateReactor(module,memory=>({read_tuples(ptr,len,out,cap){const q=JSON.parse(dec.decode(new Uint8Array(memory(),ptr,len)));const rows=q.namespace==='Project'&&q.object==='proj_a'&&q.relation==='readers'?[fact]:[];const bytes=enc.encode(JSON.stringify(rows));if(bytes.length>cap)return -1;new Uint8Array(memory(),out,bytes.length).set(bytes);return bytes.length;}}));}
 function put(r,bytes){const p=r.keto_alloc(bytes.length);new Uint8Array(r.memory.buffer,p,bytes.length).set(bytes);}
-const old=enc.encode(JSON.stringify({policy,check:tuple})), prepared=enc.encode(JSON.stringify({check:tuple}));
+const old=enc.encode(JSON.stringify({policy,check:tuple})), prepared=enc.encode(JSON.stringify({check:tuple,invocation:'00000000-0000-4000-8000-000000000000'}));
 const warm=create();put(warm,enc.encode(policy));assert.equal(warm.keto_prepare_policy(),0);
 const memoryBefore=warm.memory.buffer.byteLength;
 const fresh=[], retained=[];

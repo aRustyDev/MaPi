@@ -2,7 +2,7 @@ import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import wasm from '../../../../.mapi/keto-sqlite-do/reactor.wasm';
 import policy from './policy.js';
 import { instantiateReactor } from '../wasi.js';
-import { tupleReader } from '../tuple-reader.js';
+import { tupleReader, invocationReader } from '../tuple-reader.js';
 import { fixtures, validDecisionInput } from './scope.js';
 const encoder = new TextEncoder();
 const graphName = scope => JSON.stringify([scope.tenantId, scope.projectId]);
@@ -12,17 +12,16 @@ const tuple = (scope, principalId, relation) => ({ namespace: 'Project', object:
 export class MachineGraph extends DurableObject {
   // This object alone owns the reactor. No request or decision is retained.
   #reactor;
-  #reader;
+  #active;
   #checks = 0;
-  #reset() { this.#reactor = undefined; this.#reader = undefined; this.#checks = 0; }
+  #reset() { this.#reactor = undefined; this.#active = undefined; this.#checks = 0; }
   #writeInput(bytes) {
     const pointer = this.#reactor.keto_alloc(bytes.length);
     new Uint8Array(this.#reactor.memory.buffer, pointer, bytes.length).set(bytes);
   }
   #prepare() {
     this.#reset();
-    this.#reactor = instantiateReactor(wasm, memory => ({read_tuples: (...args) => this.#reader ? this.#reader.read(...args) : -1}));
-    this.#reader = null;
+    this.#reactor = instantiateReactor(wasm, memory => ({read_tuples: invocationReader(memory, () => this.#active)}));
     this.#writeInput(encoder.encode(policy));
     if (this.#reactor.keto_prepare_policy() !== 0) throw Error('Policy unavailable');
   }
@@ -47,13 +46,14 @@ export class MachineGraph extends DurableObject {
       const sql = this.ctx.storage.sql;
       if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'tuples'").toArray().length) return 'deny';
       if (!this.#reactor || this.#checks >= 256) this.#prepare();
-      const input = encoder.encode(JSON.stringify({ check: tuple(scope, scope.principalId, 'read') }));
+      const invocation = crypto.randomUUID();
+      const input = encoder.encode(JSON.stringify({ check: tuple(scope, scope.principalId, 'read'), invocation }));
       // New budget and sticky failure state on every request; SQL always reads current rows.
-      this.#reader = tupleReader(sql, () => this.#reactor.memory.buffer);
+      this.#active = {id:invocation, reader:tupleReader(sql, () => this.#reactor.memory.buffer)};
       this.#writeInput(input);
       const result = this.#reactor.keto_check_prepared();
-      const failed = this.#reader.failed();
-      this.#reader = undefined;
+      const failed = this.#active.reader.failed();
+      this.#active = undefined;
       this.#checks++;
       if (failed || result > 1) { this.#reset(); return 'unavailable'; }
       return result === 1 ? 'allow' : 'deny';

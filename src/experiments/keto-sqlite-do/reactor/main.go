@@ -51,14 +51,15 @@ func preparePolicy() uint32 {
 //go:wasmexport keto_check_prepared
 func runPreparedCheck() uint32 {
 	var req struct {
-		Check *ketoapi.RelationTuple `json:"check"`
+		Check      *ketoapi.RelationTuple `json:"check"`
+		Invocation string                 `json:"invocation"`
 	}
-	if json.Unmarshal(input, &req) != nil || req.Check == nil || len(preparedPolicy) == 0 {
+	if json.Unmarshal(input, &req) != nil || req.Check == nil || len(preparedPolicy) == 0 || len(req.Invocation) != 36 {
 		input = nil
 		return 2
 	}
 	input = nil
-	return evaluate(preparedPolicy, req.Check)
+	return evaluate(preparedPolicy, req.Check, req.Invocation)
 }
 
 //go:wasmexport keto_check
@@ -76,15 +77,16 @@ func runCheck() uint32 {
 	if len(errs) != 0 {
 		return 2
 	}
-	return evaluate(namespaces, req.Check)
+	return evaluate(namespaces, req.Check, "")
 }
 
 // A new adapter and engine for every check: only parsed policy is retained.
-func evaluate(namespaces []namespace.Namespace, relation *ketoapi.RelationTuple) uint32 {
+func evaluate(namespaces []namespace.Namespace, relation *ketoapi.RelationTuple, invocation string) uint32 {
 	a, err := newAdapter(namespaces)
 	if err != nil {
 		return 2
 	}
+	a.invocation = invocation
 	t, err := a.ReadOnlyMapper().FromTuple(context.Background(), relation)
 	if err != nil || len(t) != 1 {
 		return 2
