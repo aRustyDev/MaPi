@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { registrationPostgres, registrationSchema } from "./registration-postgres.mjs";
+import { registrationResolverPostgres, releaseBindingSchema } from "./registration-resolver-postgres.mjs";
 
 
 const { PG_TEST_DSN: dsn, PG_TEST_MODULE: pgPath, HYDRA_TEST_ADMIN: admin, HYDRA_TEST_PUBLIC: origin, HYDRA_TEST_CLIENT_SECRET: secret } = process.env;
@@ -67,8 +69,10 @@ try {
   const firstTokens = await exchange(first), neighborTokens = await exchange(second);
   assert(firstTokens.refresh_token && neighborTokens.refresh_token);
   const sig = firstTokens.refresh_token.slice(firstTokens.refresh_token.indexOf(".") + 1);
-  const rows = await pool.query("SELECT request_id FROM hydra_oauth2_refresh WHERE signature=$1", [sig]); assert.equal(rows.rowCount, 1);
-  const grant = rows.rows[0].request_id;
+  const rows = await pool.query("SELECT request_id, nid::text AS nid FROM hydra_oauth2_refresh WHERE signature=$1", [sig]); assert.equal(rows.rowCount, 1);
+  const grant = rows.rows[0].request_id, network = rows.rows[0].nid;
+  await pool.query(registrationSchema); await pool.query(releaseBindingSchema);
+  const registrationDB = registrationPostgres(pool, network), resolverDB = registrationResolverPostgres(pool, network);
   await pool.query("CREATE TABLE mapi_hydra_grant (grant_id TEXT PRIMARY KEY, session_id TEXT NOT NULL)");
   await pool.query("CREATE TABLE mapi_hydra_mint (attempt_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, outcome TEXT NOT NULL)");
   const buildDir = process.env.MAPI_HYDRA_BUILD;
@@ -76,31 +80,56 @@ try {
   const wasm = await readFile(join(buildDir, "hydra-phase0.wasm"));
   const enginePaths = ["worker.mjs", "runtime.mjs", "session-fence.mjs", "kratos-release-boundary.mjs", "release-authority.mjs", "wasm_exec.js"];
   const engineModules = await Promise.all(enginePaths.map(async path => ({ type: "ESModule", path, contents: await readFile(join(buildDir, path), "utf8") })));
-  const files = [["fixture.mjs", "./kratos-real-refresh-fixture.mjs"], ["session-authority.mjs", "../../src/workers/kratos/session-authority.mjs"], ["telemetry.mjs", "../../src/workers/kratos/telemetry.mjs"]];
+  const files = [["fixture.mjs", "./kratos-real-refresh-fixture.mjs"], ["session-authority.mjs", "../../src/workers/kratos/session-authority.mjs"], ["telemetry.mjs", "../../src/workers/kratos/telemetry.mjs"], ["registration-owner.mjs", "./registration-owner.mjs"]];
   const modules = await Promise.all(files.map(async ([path, src]) => ({ type: "ESModule", path, contents: await readFile(new URL(src, import.meta.url), "utf8") })));
-  runtime = new Miniflare(convertV4MiniflareOptions({ host: "127.0.0.1", port: 0, telemetry: { enabled: false }, workers: [
-    { name: "release-fixture", compatibilityDate: "2026-11-25", modules, durableObjects: { SESSIONS: { className: "SessionStore", useSQLite: true }, MAPPING: { className: "FixtureMapping", useSQLite: true } }, serviceBindings: { HYDRA: { name: "hydra-engine", entrypoint: "HydraPhase0" }, LEGACY: { name: "hydra-legacy", entrypoint: "HydraPhase0" }, KRATOS: async request => fetch(publicURL + new URL(request.url).pathname, { headers: request.headers }) } },
+  let cleanupUnavailable = false;
+  function startRuntime() { runtime = new Miniflare(convertV4MiniflareOptions({ host: "127.0.0.1", port: 0, resourcePersistencePath: join(storage, "workerd"), telemetry: { enabled: false }, workers: [
+    { name: "release-fixture", compatibilityDate: "2026-11-25", modules, durableObjects: { SESSIONS: { className: "SessionStore", useSQLite: true }, REGISTRATIONS: { className: "RegistrationOwner", useSQLite: true } }, serviceBindings: { HYDRA: { name: "hydra-engine", entrypoint: "HydraPhase0" }, REGISTRATION_DB: { name: "release-fixture", entrypoint: "RegistrationDatabase" }, PG_NODE: async request => {
+      try { const { action, args } = await request.json();
+        if (action === "cleanup" && cleanupUnavailable) return new Response(null, { status: 503 });
+        const operations = { create: registrationDB.create, intent: registrationDB.lookup, cleanup: registrationDB.cleanup, bind: resolverDB.bind, resolve: resolverDB.lookup };
+        if (!operations[action]) return new Response(null, { status: 404 });
+        return Response.json((await operations[action](...args)) ?? null);
+      } catch { return new Response(null, { status: 503 }); }
+    }, LEGACY: { name: "hydra-legacy", entrypoint: "HydraPhase0" }, KRATOS: async request => fetch(publicURL + new URL(request.url).pathname, { headers: request.headers }) } },
     { name: "hydra-engine", compatibilityDate: "2026-11-25", modules: [...engineModules, { type: "CompiledWasm", path: "hydra-phase0.wasm", contents: wasm }], hyperdrives: { SPIKE_POSTGRES: dsn }, durableObjects: { SPIKE_FENCES: { className: "HydraSessionFence", useSQLite: true } }, bindings: { SPIKE_ISSUER: "https://hydra-phase0.invalid", SPIKE_SYSTEM_SECRET: process.env.HYDRA_TEST_SYSTEM_SECRET, SPIKE_BARRIERS: "true", SPIKE_KRATOS_RELEASE: "true" }, serviceBindings: { KRATOS_AUTHORITY: { name: "release-fixture", entrypoint: "AuthorityService" }, KRATOS_GRANT_BINDINGS: { name: "release-fixture", entrypoint: "GrantService" } } },
     { name: "hydra-legacy", compatibilityDate: "2026-11-25", modules: [...engineModules, { type: "CompiledWasm", path: "hydra-phase0.wasm", contents: wasm }], hyperdrives: { SPIKE_POSTGRES: dsn }, durableObjects: { SPIKE_FENCES: { className: "HydraSessionFence", useSQLite: true } }, bindings: { SPIKE_ISSUER: "https://hydra-phase0.invalid", SPIKE_SYSTEM_SECRET: process.env.HYDRA_TEST_SYSTEM_SECRET } },
-  ] }));
+  ] })); }
+  startRuntime();
   for (const responseType of ["token", "code token", "code"]) {
     const blocked = await runtime.dispatchFetch("http://localhost/oauth2/auth?" + new URLSearchParams({ response_type: responseType }));
     assert.equal(blocked.status, 503, `opt-in authorization ${responseType} must be blocked`);
   }
   assert.notEqual((await runtime.dispatchFetch("http://localhost/fixture/legacy-auth")).status, 503, "default-off authorization continues to the handler");
   const post = async (path, value) => runtime.dispatchFetch("http://localhost" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
-  const setup = await json(await post("/fixture/setup", { credential: login.session_token, kratosSession: login.session.id, identityId: identity.id, grant })); assert.equal(setup.linked, true);
+  const setup = await json(await post("/fixture/setup", { credential: login.session_token, code: first.code })); assert.equal(setup.linked, true);
   const barrier = (state) => post("/fixture/barrier", { action: "barrier", session: "kratos_fixture", phase: "after_commit", state }).then(json);
   await barrier("armed");
   const refresh = runtime.dispatchFetch("http://localhost/oauth2/token", { method: "POST", headers: { authorization: `Basic ${Buffer.from(`mapi-registration-test:${secret}`).toString("base64")}`, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: firstTokens.refresh_token }).toString() });
   let held = false; for (let i = 0; i < 150; i++) { if (await barrier("read") === "arrived") { held = true; break; } await new Promise(r => setTimeout(r, 100)); } assert(held, "post-commit barrier not reached");
   assert.equal((await fetch(adminURL + "/sessions/" + encodeURIComponent(login.session.id), { method: "DELETE" })).status, 204);
+  cleanupUnavailable = true;
   await barrier("pass");
   const denied = await refresh; assert.equal(denied.status, 400); const denial = await denied.json(); assert.equal(denial.error, "invalid_grant"); assert(!denial.access_token && !denial.refresh_token);
-  assert.deepEqual(await json(await runtime.dispatchFetch("http://localhost/fixture/closed")), { session: "kratos_fixture", grant });
-  const retained = await pool.query("SELECT COUNT(*)::int AS count FROM hydra_oauth2_refresh WHERE request_id=$1", [grant]); assert(retained.rows[0].count > 0, "fixture hook does not perform persisted cleanup");
+  const pending = await json(await runtime.dispatchFetch("http://localhost/fixture/state"));
+  assert.equal(pending.state, "cleanup_pending", "failed cleanup stays durable");
+  await runtime.dispose();
+  cleanupUnavailable = false;
+  startRuntime();
+  let cleaned = false;
+  for (let i = 0; i < 150; i++) {
+    const state = await json(await runtime.dispatchFetch("http://localhost/fixture/state"));
+    if (state.state === "cleaned") { cleaned = true; break; }
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert(cleaned, "durable cleanup did not finish");
+  assert.equal((await pool.query("SELECT COUNT(*)::int AS count FROM mapi_kratos_release_binding")).rows[0].count, 0, "cleaned session handle is erased");
+  for (const table of ["hydra_oauth2_code", "hydra_oauth2_access", "hydra_oauth2_refresh"]) {
+    const result = await pool.query(`SELECT COUNT(*)::int AS count FROM ${table} WHERE nid=$1 AND request_id=$2`, [network, grant]);
+    assert.equal(result.rows[0].count, 0, `target ${table} removed`);
+  }
   const adjacent = await json(await fetch(`${origin}/oauth2/token`, { method: "POST", headers: { authorization: `Basic ${Buffer.from(`mapi-registration-test:${secret}`).toString("base64")}`, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: neighborTokens.refresh_token }) })); assert(adjacent.refresh_token);
-  console.log("Pinned Hydra workerd held refresh denied after real Kratos revoke; exact cleanup hook invoked; persisted cleanup remains unimplemented.");
+  console.log("Pinned Hydra workerd held refresh denied after real Kratos revoke; exact durable grant cleanup completed and neighbor survived.");
 } finally {
   await runtime?.dispose(); await pool.end();
   if (kratos && kratos.exitCode === null && kratos.signalCode === null) { const exited = new Promise(r => kratos.once("exit", r)); kratos.kill("SIGTERM"); await exited; }

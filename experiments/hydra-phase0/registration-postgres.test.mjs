@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { registrationPostgres, registrationSchema } from "./registration-postgres.mjs";
+import { registrationResolverPostgres, releaseBindingSchema } from "./registration-resolver-postgres.mjs";
 const dsn = process.env.PG_TEST_DSN, modulePath = process.env.PG_TEST_MODULE;
 assert(dsn && modulePath, "PG_TEST_DSN and PG_TEST_MODULE required");
 assert.equal(new URL(dsn).hostname, "127.0.0.1", "Postgres fixture must be loopback");
@@ -15,11 +16,14 @@ const pool = new pg.Pool({ connectionString: dsn });
 const network = "00000000-0000-0000-0000-000000000001";
 const otherNetwork = "00000000-0000-0000-0000-000000000002";
 const store = registrationPostgres(pool, network);
+const resolver = registrationResolverPostgres(pool, network);
+const foreignResolver = registrationResolverPostgres(pool, otherNetwork);
 const storage = await mkdtemp(join(tmpdir(), "mapi-registration-pg-"));
 let runtime, loseAck = false, unavailable = false;
 try {
   for (const table of ["hydra_oauth2_code", "hydra_oauth2_access", "hydra_oauth2_refresh"]) await pool.query(`CREATE TABLE ${table} (nid UUID NOT NULL, signature TEXT NOT NULL, request_id TEXT NOT NULL, PRIMARY KEY(nid, signature))`);
   await pool.query(registrationSchema);
+  await pool.query(releaseBindingSchema);
   for (const table of ["hydra_oauth2_code", "hydra_oauth2_access", "hydra_oauth2_refresh"]) {
     await pool.query(`INSERT INTO ${table} VALUES ($1,'sig_a','grant_a'),($1,'sig_b','grant_b'),($2,'sig_a','grant_a')`, [network, otherNetwork]);
   }
@@ -49,12 +53,21 @@ try {
   await assert.rejects(store.create({ ...a, session: "foreign_session" }, "code.sig_a"));
   await assert.rejects(store.create({ ...a, registration: "foreign_registration" }, "code.sig_a"));
   await assert.rejects(store.lookup({ ...a, session: "foreign_session" }));
+  const binding = { scope: { projectId: "p", orgId: "o", origin: "https://example.test", generation: 1 }, handle: "a".repeat(64), sessionId: "s", identityId: "i" };
+  assert.deepEqual(await resolver.bind(a.registration, a.session, binding), { grant: "grant_a", inserted: true });
+  assert.equal((await resolver.lookup(a.session, "grant_a")).binding.handle, binding.handle);
+  assert.equal(await resolver.lookup(a.session, "grant_b"), null);
+  assert.equal(await resolver.lookup("foreign_session", "grant_a"), null);
+  assert.equal(await foreignResolver.lookup(a.session, "grant_a"), null);
+  await assert.rejects(resolver.bind(a.registration, a.session, { ...binding, identityId: "other" }));
   await call("a", "close");
   await runtime.dispose(); start();
   unavailable = true; await call("a", "reconcile");
   assert.equal((await call("a", "state")).state, "pending");
   unavailable = false; await call("a", "reconcile");
   assert.equal((await call("a", "state")).state, "cleaned");
+  assert.equal(await resolver.lookup(a.session, "grant_a"), null);
+  assert.equal((await pool.query("SELECT COUNT(*)::int AS count FROM mapi_kratos_release_binding")).rows[0].count, 0, "cleaned binding is erased");
   for (const table of ["hydra_oauth2_code", "hydra_oauth2_access", "hydra_oauth2_refresh"]) {
     const rows = await pool.query(`SELECT nid::text, request_id FROM ${table} ORDER BY nid, request_id`);
     assert.deepEqual(rows.rows.map(r => `${r.nid}:${r.request_id}`), [`${network}:grant_b`, `${otherNetwork}:grant_a`]);
@@ -62,5 +75,15 @@ try {
   assert.equal((await call("b", "state")).state, "linked");
   assert.equal(await store.cleanup({ ...a, grant: "grant_b" }), false);
   assert.equal(await store.cleanup({ ...a, grant: "grant_a" }), true);
+  await pool.query("INSERT INTO hydra_oauth2_code VALUES ($1,'sig_c','grant_c')", [network]);
+  const c = { provider: "kratos", registration: "registration_c", session: "session_c" };
+  await store.create(c, "code.sig_c");
+  const concurrent = await Promise.race([
+    Promise.allSettled([store.create(c, "code.sig_c"), store.cleanup({ ...c, grant: "grant_c" })]),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("registration cleanup did not settle")), 5000)),
+  ]);
+  assert.equal(concurrent[1].status, "fulfilled");
+  assert.equal(concurrent[1].value, true);
+  if (concurrent[0].status === "rejected") assert.match(concurrent[0].reason.message, /code unavailable|registration conflict/);
   console.log("Real PostgreSQL registration recovery and exact grant/network cleanup passed.");
 } finally { await runtime?.dispose(); await pool.end(); await rm(storage, { recursive: true, force: true }); }

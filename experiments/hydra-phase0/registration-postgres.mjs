@@ -8,6 +8,11 @@ CREATE TABLE IF NOT EXISTS mapi_kratos_registration (
   nid UUID NOT NULL, registration_id TEXT NOT NULL, session_id TEXT NOT NULL,
   grant_id TEXT NOT NULL, cleaned BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (nid, registration_id), UNIQUE (nid, grant_id)
+);
+CREATE TABLE IF NOT EXISTS mapi_kratos_release_binding (
+  nid UUID NOT NULL, registration_id TEXT NOT NULL, binding JSONB NOT NULL,
+  PRIMARY KEY (nid, registration_id),
+  FOREIGN KEY (nid, registration_id) REFERENCES mapi_kratos_registration(nid, registration_id)
 )`;
 
 export function registrationPostgres(pool, network) {
@@ -54,6 +59,9 @@ export function registrationPostgres(pool, network) {
     async cleanup(binding) {
       if (!valid(binding) || !id(binding.grant)) throw new Error("invalid cleanup");
       return transaction(async client => {
+        // Match create's code-row-before-registration order. The exact grant is
+        // supplied by a private trusted registration owner.
+        await client.query("SELECT signature FROM hydra_oauth2_code WHERE nid=$1 AND request_id=$2 FOR UPDATE", [network, binding.grant]);
         const result = await client.query(`SELECT grant_id, session_id, cleaned FROM mapi_kratos_registration
           WHERE nid = $1 AND registration_id = $2 FOR UPDATE`, [network, binding.registration]);
         const row = result.rows[0];
@@ -64,6 +72,7 @@ export function registrationPostgres(pool, network) {
           for (const table of ["hydra_oauth2_code", "hydra_oauth2_access", "hydra_oauth2_refresh"]) {
             await client.query(`DELETE FROM ${table} WHERE nid = $1 AND request_id = $2`, [network, binding.grant]);
           }
+          await client.query("DELETE FROM mapi_kratos_release_binding WHERE nid = $1 AND registration_id = $2", [network, binding.registration]);
           await client.query("UPDATE mapi_kratos_registration SET cleaned = TRUE WHERE nid = $1 AND registration_id = $2", [network, binding.registration]);
         }
         return true;
