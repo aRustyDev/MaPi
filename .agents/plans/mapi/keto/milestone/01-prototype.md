@@ -14,7 +14,9 @@ The pinned native oracle and scoped candidate agreed on tested direct and nested
 
 ## Exit gate
 
-Pass the versioned differential matrix, graph ownership, rollback and ambiguous outcome cases for the selected SQLite owner. No timeout, stale cached state or policy parse error may yield an allow. Record private route mounts, unsupported clauses and current candidate status.
+**Verified for the selected private SQLite profile.** W-003 verified mixed rollback, receipt replay after restart and caller disconnect, scope separation, pre-dispatch cancellation, a real deadline with a held decision, and hosted reads immediately after revoke. W-004 verified pinned native/scoped OPL decisions and policy bundle replacement on retained state. [Qualification results](../../../../../docs/src/reports/keto-prototype-qualification.md) · [Deadline and disconnect fixture](https://github.com/aRustyDev/MaPi/pull/344)
+
+The candidate report records the tested private routes and policy cases. Hosted disconnect-signal propagation remains a [hardening follow-up](https://github.com/aRustyDev/MaPi/issues/346). Hosted product Admin qualification continues in [#148](https://github.com/aRustyDev/MaPi/issues/148).
 
 ## Issue sequence
 
@@ -31,4 +33,4 @@ Pass the versioned differential matrix, graph ownership, rollback and ambiguous 
 - [F-002 Delegated grant creation and revocation](../phase/01-prototype/f-002-grant-mutation.md)
 - [C-001 Pinned Go/Wasm and OPL runtime](../phase/01-prototype/c-001-runtime-and-policy.md)
 - [C-002 Private tenant and project permission adapter](../phase/01-prototype/c-002-private-permission-adapter.md)
-- [C-003 Postgres transactions, freshness and receipts](../phase/01-prototype/c-003-transactions-and-receipts.md)
+- [C-003 SQLite transactions, freshness and receipts](../phase/01-prototype/c-003-transactions-and-receipts.md)
