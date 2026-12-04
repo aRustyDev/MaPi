@@ -1,7 +1,6 @@
 // Local synthetic fixture. This Worker must never be deployed.
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import app, { NextgenApplication as Application, ProjectRegistry } from '../../../worker/app.js';
-import { handleMachineIngress } from '../../../worker/machine-ingress.js';
 import { TalosProject } from '../../workers/talos/runtime.mjs';
 import { TalosMachine } from '../../workers/talos/machine.mjs';
 import MachinePermission from '../keto-sqlite-do/machine-fixture/worker.js';
@@ -41,6 +40,7 @@ export default {
     const url = new URL(request.url), path = url.pathname;
     const control = env.CONTROL.getByName('fixture');
     if (path === '/__fixture/health') return new Response('ok');
+    if (path === '/__fixture/route') return Response.json(await env.PROJECT_REGISTRY.getByName('projects').resolve(url.origin));
     if (path.startsWith('/__fixture/')) {
       const body = request.method === 'POST' ? await request.json() : {};
       if (path === '/__fixture/map') { await control.set(body.project, body.tenant); return new Response(null, { status: 204 }); }
@@ -59,7 +59,6 @@ export default {
       }
       return new Response(null, { status: 404 });
     }
-    if (path === '/_mapi/machine/project/status') return handleMachineIngress(request, env);
     return app.fetch(request, env);
   },
 };

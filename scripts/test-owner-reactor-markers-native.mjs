@@ -19,9 +19,11 @@ const noop=()=>{throw Error('Unexpected dependency');};
 const modules={
   'cloudflare:workers':{DurableObject:class {constructor(ctx,env){this.ctx=ctx;this.env=env;}}},
   './generated/baseline.json':{default:{}},'./wasm-module.js':{default:{}},
-  './wasi.js':{instantiateReactor:instantiate},'./sql.js':{execute:noop,sqliteError:noop},
+  './wasi.js':{instantiateReactor:instantiate},'./sql.js':{execute:noop,sqliteError:noop,stringifySQLResponse:noop},
   './registry.js':{canonicalOrigin:noop,ProjectRegistry:class {}},'./login-ui.js':{renderLogin:noop},
   './flow-proxy.js':{handleFlowProxy:noop},'./oauth-ingress.js':{handleOAuthIngress:noop,isOAuthRoute:noop},
+  './relocation-values.js': { RELOCATION_CHUNK_VERSION: 2, RELOCATION_RECONCILIATION_VERSION: 3 },
+  './machine-ingress.js': { handleMachineIngress: noop },
   './runtime-diagnostics.js':diagnostics,'./flow-diagnostics.js':{classifyFlowSubmission:noop},
   './owner-fence.js':{assertOwnerFence:noop,createOwnerFenceTable:noop,freezeOwnerFence:noop,initializeOwnerFence:noop,reserveMoveDestination:noop,retireOwnerFence:noop,withOwnerFence:noop},
   './relocation-source-identity.js':{sourceIdentityMatches:noop},

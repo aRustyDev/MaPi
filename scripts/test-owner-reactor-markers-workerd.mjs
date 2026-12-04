@@ -20,6 +20,8 @@ const master=Buffer.from(JSON.stringify({id:'synthetic-master',pem:key})).toStri
 const stubs={
   'registry.js':`export const canonicalOrigin=value=>new URL(value).origin; export class ProjectRegistry {}`,
   'login-ui.js':'renderLogin', 'flow-proxy.js':'handleFlowProxy', 'oauth-ingress.js':'handleOAuthIngress isOAuthRoute',
+  'machine-ingress.js':'handleMachineIngress',
+  'relocation-values.js':`export const RELOCATION_CHUNK_VERSION=2, RELOCATION_RECONCILIATION_VERSION=3;`,
   'flow-diagnostics.js':'classifyFlowSubmission',
   'relocation-source-identity.js':'sourceIdentityMatches',
   'relocation-manifest.js':'digestRelocationPage inspectRelocationDestination inspectRelocationSource prepareRelocationDestination restoreRelocationMetadata validateRelocationSourceSchema',
