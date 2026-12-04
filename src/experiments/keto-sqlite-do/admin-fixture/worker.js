@@ -74,12 +74,19 @@ export class PrivateAdminFixture extends KetoGraph {
       must(this.decide(), 'held mutation admission denied');
     });
   }
-  async heldMutation(run) {
+  async heldMutation(run, op) {
+    must(['held-create', 'aborted-create'].includes(op), 'invalid held operation');
     withOwnerFence(this.ctx.storage, route(run), () => must(this.decide(), 'held mutation admission denied'));
     must(!this.heldGate, 'held mutation already pending');
-    await new Promise(resolve => { this.heldGate = resolve; });
+    let timer;
+    const disposition = await new Promise(resolve => {
+      this.heldGate = resolve;
+      timer = setTimeout(() => resolve('abort'), 10000);
+    });
+    clearTimeout(timer);
     this.heldGate = null;
-    return this.write(run, 'held-create', 'create', 'held-grant', 'synthetic-eve');
+    must(disposition === 'proceed', 'held mutation aborted');
+    return this.write(run, op, 'create', op === 'held-create' ? 'held-grant' : 'aborted-grant', 'synthetic-eve');
   }
   isHeld() { return !!this.heldGate; }
   async revokeHeld(run) {
@@ -88,11 +95,16 @@ export class PrivateAdminFixture extends KetoGraph {
     await this.ctx.storage.sync();
     return 'revoked';
   }
-  releaseHeld() { must(this.heldGate, 'held mutation missing'); this.heldGate(); }
+  releaseHeld(disposition) {
+    must(['abort', 'proceed'].includes(disposition), 'invalid gate disposition');
+    if (!this.heldGate) return false;
+    this.heldGate(disposition);
+    return true;
+  }
   async recordHeld(run) {
     withOwnerFence(this.ctx.storage, route(run), () => {
       const sql = this.ctx.storage.sql;
-      must(!this.decide() && !one(sql, "SELECT id FROM fixture_grants WHERE id='held-grant'") && !one(sql, "SELECT op FROM fixture_audit WHERE op='held-create'") && !one(sql, "SELECT op FROM fixture_receipts WHERE op='held-create'"), 'held mutation left effects');
+      must(!this.decide() && !one(sql, "SELECT id FROM fixture_grants WHERE id IN ('held-grant','aborted-grant')") && !one(sql, "SELECT op FROM fixture_audit WHERE op IN ('held-create','aborted-create')") && !one(sql, "SELECT op FROM fixture_receipts WHERE op IN ('held-create','aborted-create')"), 'held mutation left effects');
       sql.exec('INSERT INTO fixture_held_proof VALUES (1)');
     });
     await this.ctx.storage.sync();
@@ -100,9 +112,9 @@ export class PrivateAdminFixture extends KetoGraph {
   heldEffects(run) {
     return withOwnerFence(this.ctx.storage, route(run), () => {
       const sql = this.ctx.storage.sql;
-      return {completed: !!one(sql, 'SELECT singleton FROM fixture_held_proof WHERE singleton=1'), allowed: this.decide(), grant: !!one(sql, "SELECT id FROM fixture_grants WHERE id='held-grant'"),
-        audit: !!one(sql, "SELECT op FROM fixture_audit WHERE op='held-create'"),
-        receipt: !!one(sql, "SELECT op FROM fixture_receipts WHERE op='held-create'")};
+      return {completed: !!one(sql, 'SELECT singleton FROM fixture_held_proof WHERE singleton=1'), allowed: this.decide(), grant: !!one(sql, "SELECT id FROM fixture_grants WHERE id IN ('held-grant','aborted-grant')"),
+        audit: !!one(sql, "SELECT op FROM fixture_audit WHERE op IN ('held-create','aborted-create')"),
+        receipt: !!one(sql, "SELECT op FROM fixture_receipts WHERE op IN ('held-create','aborted-create')")};
     });
   }
   async exercise(run, phase) {
@@ -174,19 +186,35 @@ export default { async fetch(request, env) {
     const result = await stub.exercise(input.run, input.phase);
     if (input.phase === 'initial') {
       await stub.prepareHeld(input.run);
-      // The held RPC and revoke are separate DO requests. Observe admission
-      // before the revoke, then wait for its durable acknowledgment to release.
-      const held = stub.heldMutation(input.run).then(value => ({value}), error => ({error:String(error)}));
-      let ready = false;
-      for (let i = 0; i < 100; i++) {
-        if (await stub.isHeld()) { ready = true; break; }
-        await new Promise(resolve => setTimeout(resolve, 10));
+      // Abort on any polling, revoke or acknowledgment failure. The gate has
+      // its own deadline, so even a failed release cannot strand the RPC.
+      async function race(op, simulateFailure) {
+        const held = stub.heldMutation(input.run, op).then(value => ({value}), error => ({error:String(error)}));
+        let disposition = 'abort', failure, outcome;
+        try {
+          let ready = false;
+          for (let i = 0; i < 100; i++) {
+            if (await stub.isHeld()) { ready = true; break; }
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          must(ready, 'held mutation not admitted');
+          if (simulateFailure) throw Error('simulated revoke failure');
+          must(await stub.revokeHeld(input.run) === 'revoked', 'revoke not acknowledged');
+          disposition = 'proceed';
+        } catch (error) { failure = error; }
+        finally {
+          try { await stub.releaseHeld(disposition); } catch (error) { failure ||= error; }
+          outcome = await held;
+        }
+        if (simulateFailure) {
+          must(String(failure).includes('simulated revoke failure') && outcome.error?.includes('held mutation aborted'), 'failure did not abort held mutation');
+        } else {
+          if (failure) throw failure;
+          must(outcome.error?.includes('synthetic admin denied'), `unexpected held result: ${JSON.stringify(outcome)}`);
+        }
       }
-      must(ready, 'held mutation not admitted');
-      try { must(await stub.revokeHeld(input.run) === 'revoked', 'revoke not acknowledged'); }
-      finally { await stub.releaseHeld(); }
-      const outcome = await held;
-      must(outcome.error?.includes('synthetic admin denied'), `unexpected held result: ${JSON.stringify(outcome)}`);
+      await race('aborted-create', true);
+      await race('held-create', false);
       await stub.recordHeld(input.run);
       result.heldRace = await stub.heldEffects(input.run);
       must(result.heldRace.completed && !result.heldRace.allowed && !result.heldRace.grant && !result.heldRace.audit && !result.heldRace.receipt, 'held mutation left effects');
