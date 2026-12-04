@@ -324,3 +324,22 @@ All attempted reads succeeded. The stock integrated fixture exited unsuccessfull
 Run `node src/workers/talos/issued-query-local.test.mjs` from the candidate checkout for codec parity, and `node src/experiments/talos-poc/verify.mjs` with the usual pinned Talos artifacts for lifecycle. Repeat the previous 45-second capacity command with `--reactors --observe-during-load --idle-sample` on fresh output paths. Add `--talos-only` for the isolated arm or `--held-load` for the integrated arm.
 
 To reproduce the separate bridge measurement, use a private copy of the codec test Worker and seed its ordinary-schema row once. Add a loopback-only fixture method that calls the generic `execute` or the precomputed `executeIssuedQuery` against that row for a bounded batch. Have the caller time each batch around a single HTTP request. Run the warmups and alternate the batch order as above. Keep the same stored row, SQL statement, arguments, decoded-value assertion, and post-batch change check in both arms.
+
+### Owner identity read reuse
+
+On December 4, 2026, the default-TTL machine owner reused the project ID that route admission had just checked against SQLite. The reuse stays inside the same synchronous turn after the final Talos generation check. Explicit TTL and ordinary status calls retain their existing identity lookup. The owner still checks recovery, the current fence, schema version, maintenance, and readiness. [Owner change #529](https://github.com/aRustyDev/MaPi/pull/529)
+
+The focused loopback fixture counted project ID calls only during one machine RPC per owner. Stock made two calls for each project and the candidate made one. The fixture separately exhausted the same two SQL statements against each provisioned owner schema. Each identity lookup read 203 catalog rows and one project row according to the local SQLite cursors. The 204-row difference applies to that identity lookup on the synthetic schema. [SQLite cursor accounting](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+
+The integrated comparison used clean stock revision `c49ebe31891b5550dd2c16eaaea7436367e1c6b1` and candidate `31630d9d3e5bef38d660c352f5b2cc0305aa2ba2`. Follow-up `b8e78ac21dc7a028d46aea77ce19382f44a2b58e` supplied the VM test's missing Node 24 base64 helper and left the measured Worker source identical. Each run used fresh loopback state, identical Wasm artifacts and runtimes, and the same 7,000/3,000 key population. The fixture scheduled 4,500 reads over 45 seconds with a separate held-revoke probe in each project. Process sampling followed the earlier comparisons.
+
+| Order | Owner identity read | Completed of 4,500 | Capacity / late misses | Successful p95 / p99 | Median sampled CPU | RSS growth |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Stock | 4,500 | 0 / 0 | 88.41 / 169.84 ms | 103.3% | 22.46 MiB/s |
+| 2 | Reused | 4,500 | 0 / 0 | 71.35 / 129.64 ms | 102.1% | 21.92 MiB/s |
+| 3 | Reused | 4,500 | 0 / 0 | 68.27 / 116.92 ms | 101.2% | 23.00 MiB/s |
+| 4 | Stock | 4,495 | 0 / 5 | 255.14 / 620.25 ms | 103.5% | 23.37 MiB/s |
+
+Every attempted request succeeded. The final stock fixture exited unsuccessfully on the five late slots. All four runs passed both live held-revocation probes, including a fresh denial after acknowledgment and denial of the stale request on release. Exact owner and registry snapshots matched when accounting for one handler start per completed scheduled read. The observed MaPi stores recorded zero SQLite row or audit deltas. The deliberate probe revocations ran in the Talos store. Candidate latency was lower in both short pairs, while total local workerd RSS still grew about 22–23 MiB/s. The focused count establishes the read saving. The short runs leave the cause of variable tails and hosted #199 capacity open.
+
+Run `node --experimental-vm-modules scripts/test-owner-machine-status-identity.mjs` from the candidate checkout for the synthetic default-TTL, explicit-TTL, ordinary status, denial and recovery checks. Run `node src/experiments/talos-machine-composition/test-local.mjs` with the pinned artifacts for the real composition and SQLite counts. For the stock comparison, use only the candidate's test Worker and driver in an isolated stock checkout and set the driver's identity call expectation to two. For capacity, use the same 45-second integrated command with `--held-load --reactors --observe-during-load --idle-sample` and fresh output paths.

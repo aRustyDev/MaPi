@@ -41,6 +41,8 @@ Local Go linker attribution identified a 12.35 MiB function lookup table. A scra
 
 Precomputing the pinned issued-key SQL reduced median local bridge batch time from 187 to 103 ms while preserving both fresh SQLite cursors and the lossless value codec. The integrated candidate completed 4,500 reads and passed both held-revoke probes. Hosted capacity remains open. [SQL bridge evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#issued-key-sql-preparation) · [SQL preparation #527](https://github.com/aRustyDev/MaPi/pull/527)
 
+Reusing the admitted project ID in the same owner turn reduced the default-TTL machine path from two identity lookups to one. The removed lookup read 204 SQLite rows when measured separately on the synthetic schema. Both short candidate load runs completed 4,500 reads and passed both held-revoke probes. Hosted capacity remains open. [Owner read evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#owner-identity-read-reuse) · [Owner change #529](https://github.com/aRustyDev/MaPi/pull/529)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
