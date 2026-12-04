@@ -138,3 +138,40 @@ gateway's effective context, compare direct and gateway decisions over a full
 differential matrix, measure per-call allocation and repeat controlled timings,
 and rerun the held-generation and owner-fence tests. This observation leaves
 [#199](https://github.com/aRustyDev/MaPi/issues/199) open.
+
+## Direct verification differential
+
+At MaPi `83d195e12bf67d53dcd19db2b9b956883bee7620` plus the local
+experiment, the pinned boot API permitted a single upstream `Public` and `Admin`
+instance to be wired through `NewAdminOnlyAdapter` and `PreBuiltAdmin`; both the
+gateway and direct call used that same adapter. The experiment rebuilt only a
+temporary local reactor and recreated the effective empty-request client IP,
+cache, gRPC transport and gateway path annotation context for the direct call.
+No upstream verifier or hash code was changed. The full procedure and limits
+are in the [local fixture](https://github.com/aRustyDev/MaPi/tree/main/src/experiments/talos-direct-differential).
+
+On macOS arm64, Go 1.26.9, Node 26.14.0 and Wrangler 4.165.0, the fixture
+passed the sequential synthetic matrix in local workerd using temporary SQLite
+storage. It compared valid, malformed, uninitialized and foreign project,
+expiry, rotation, revocation, wrong-IP restriction and injected verifier read
+failure outcomes. Both implementations returned unavailable for independent
+injected read failures; a mismatched project/owner denied in both. It compared
+SQLite change counters around the wrong-IP denial. The fixture used no hosted
+services. Its prior short timing comparison measured a separate prototype and
+cannot be attributed to this shared-context version.
+
+This is a bounded equivalence test, not proof of complete gateway context,
+all malformed inputs, concurrent behavior, end-to-end permission and owner
+fencing, or hosted performance. More exhaustive differential and held-revoke
+checks are required before considering a runtime change; #199 remains open.
+
+A follow-up at `9f000a612008be30e81aad09ac18bc5904f03e7e` plus the
+fixture correction repeated the local matrix. The initialized-project test now
+checks that project A's key allows in A both before and after its denial in B,
+then verifies B's own key. Both injected read-failure controls returned 204;
+each corresponding unavailable result was followed by an allow using the same
+key. The runner checked nine relevant generated upstream source preimages
+against pinned Talos commit `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`
+and the generated Wasm entry against the tracked overlay before the run. Those
+checks do not authenticate the entire generated tree or prebuilt native tools.
+The corrected local loopback matrix passed; the same limitations above apply.

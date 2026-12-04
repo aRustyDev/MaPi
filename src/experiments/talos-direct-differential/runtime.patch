@@ -1,0 +1,32 @@
+--- before
++++ after
+@@ -137,0 +138,29 @@
++  verifyMachineDirect(input) {
++    const { project, credential } = input ?? {};
++    if (typeof project !== 'string' || !project || project !== this.ctx.id.name ||
++        typeof credential !== 'string' || !credential || credential.length > 4096) {
++      return { decision: 'deny' };
++    }
++    try {
++      this.#initializeReactor();
++      const result = this.#call('talos_direct_verify', { project, credential });
++      if (result.status === 404) return { decision: 'deny' };
++      if (result.status !== 200) return { decision: 'unavailable' };
++      const verification = result.verification;
++      if (verification.is_valid === false && credentialDenials.has(verification.error_code)) return { decision: 'deny' };
++      const { key_id: keyId, actor_id: actorId, scopes = [] } = verification;
++      if (verification.is_valid !== true || verification.error_code ||
++          typeof keyId !== 'string' || !keyIdPattern.test(keyId) ||
++          !Array.isArray(scopes) || scopes.some(scope => typeof scope !== 'string')) {
++        return { decision: 'unavailable' };
++      }
++      if (typeof actorId !== 'string' || !actorId) return { decision: 'deny' };
++      const generation = this.#activeGeneration(keyId);
++      if (generation === undefined) return { decision: 'deny' };
++      return { decision: 'allow', project, keyId, actorId, scopes, generation };
++    } catch {
++      return { decision: 'unavailable' };
++    }
++  }
++
++

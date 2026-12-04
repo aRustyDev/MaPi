@@ -1,0 +1,45 @@
+--- before
++++ after
+@@ -27,0 +28,6 @@
++ "github.com/ory/talos/internal/service"
++ "github.com/ory/talos/internal/clientip"
++ "github.com/ory/talos/internal/cachecontrol"
++ runtime "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
++ "google.golang.org/grpc"
++ "google.golang.org/protobuf/encoding/protojson"
+@@ -34,0 +41,2 @@
++var directAdapter talosv2alpha1.ApiKeysServer
++var directMux = runtime.NewServeMux()
+@@ -97 +105,9 @@
+-	deps := &boot.ServerDependencies{Log: log, Writer: writer, Factory: factory, Provider: provider, HealthChecker: health.NewChecker(writer), Mode: boot.ModeAdmin}
++	verifier, err := factory.CreateVerifier(ctx)
++ if err != nil { return result(response{Error: err.Error()}) }
++ limiter, err := factory.GetOrCreateRateLimiter(ctx)
++ if err != nil { return result(response{Error: err.Error()}) }
++ public := service.NewPublic(verifier, factory.ProtoValidator(), limiter)
++ admin, err := factory.CreateAdmin(ctx)
++ if err != nil { return result(response{Error: err.Error()}) }
++ directAdapter = httpserver.NewAdminOnlyAdapter(admin, public)
++ deps := &boot.ServerDependencies{PreBuiltAdmin: directAdapter, Log: log, Writer: writer, Factory: factory, Provider: provider, HealthChecker: health.NewChecker(writer), Mode: boot.ModeAdmin}
+@@ -164,0 +181,21 @@
++//go:wasmexport talos_direct_verify
++func directVerify() uint64 {
++ var req struct { Project string `json:"project"`; Credential string `json:"credential"` }
++ if json.Unmarshal(input, &req) != nil { return result(map[string]any{"status":503}) }
++ if crypto.RouteCredential(req.Credential, []string{"mc"}).Type != crypto.CredentialTypeIssued { return result(map[string]any{"status":404}) }
++ pagination.SetProject(req.Project)
++ r, err := http.NewRequest("POST", "/v2alpha1/admin/apiKeys:verify", nil)
++ if err != nil { return result(map[string]any{"status":503}) }
++ r.Header.Set("Content-Type", "application/json")
++ ctx := cachecontrol.WithCacheControl(context.Background(), cachecontrol.CacheControl{})
++ ctx = clientip.WithRequestInfo(ctx, r)
++ var stream runtime.ServerTransportStream
++ ctx = grpc.NewContextWithServerTransportStream(ctx, &stream)
++ ctx, err = runtime.AnnotateIncomingContext(ctx, directMux, r, "/talos.v2alpha1.ApiKeys/AdminVerifyApiKey", runtime.WithHTTPPathPattern("/v2alpha1/admin/apiKeys:verify"))
++ if err != nil { return result(map[string]any{"status":503}) }
++ v, err := directAdapter.AdminVerifyApiKey(ctx, &talosv2alpha1.VerifyApiKeyRequest{Credential:req.Credential})
++ if err != nil { return result(map[string]any{"status":503}) }
++ b, err := (protojson.MarshalOptions{UseProtoNames:true, EmitUnpopulated:true}).Marshal(v)
++ if err != nil { return result(map[string]any{"status":503}) }
++ return result(map[string]any{"status":200,"verification":json.RawMessage(b)})
++}
