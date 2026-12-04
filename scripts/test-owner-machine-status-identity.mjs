@@ -31,7 +31,11 @@ const modules={
   './login-throttle.js':{admitLogin:noop},'./request-body.js':{readBoundedText:noop},'./relocation-coordinator.js':{RelocationCoordinator:class {}},
 };
 
-const context = vm.createContext({ Request, Response, Headers, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, crypto, console });
+// Workerd provides fromBase64; Node 24 does not. Keep the host fixture local.
+class FixtureUint8Array extends Uint8Array {
+  static fromBase64(value) { return new FixtureUint8Array(Buffer.from(value, 'base64')); }
+}
+const context = vm.createContext({ Request, Response, Headers, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array: FixtureUint8Array, crypto, console });
 const app = new vm.SourceTextModule(source, { context, identifier: 'machine-status-owner.mjs' });
 await app.link(specifier => { const values = modules[specifier]; if (!values) throw Error(`Unexpected import ${specifier}`); return new vm.SyntheticModule(Object.keys(values), function () { for (const [name, value] of Object.entries(values)) this.setExport(name, value); }, { context, identifier: specifier }); });
 await app.evaluate();
