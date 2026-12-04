@@ -66,7 +66,7 @@ export class SessionAuthority {
     return {status};
   }
   async #authenticate(scope, handle, browserProof) {
-    const observations = timing(this.timings, browserProof ? [13, 14, 15] : [13, 14], this.timingSink);
+    const observations = timing(this.timings, browserProof ? [13, 14, 15, 16] : [13, 14], this.timingSink);
     try {
       if (!validScope(scope) || !validToken(handle)) return { status: 'unauthenticated' };
       const key = scopeKey(scope);
@@ -87,7 +87,9 @@ export class SessionAuthority {
         if (proof.status === 'unauthenticated') observations.reject(15);
       }
       const stock = !browserProof || proof.status === 'fallback';
-      const result = stock ? await this.read(scope, binding.cookie) : proof;
+      const result = stock ? (browserProof ? await observations.measure(16, () => this.read(scope, binding.cookie)) : await this.read(scope, binding.cookie)) : proof;
+      if (browserProof && stock && result.status === 'unavailable') observations.fail(16);
+      if (browserProof && stock && result.status === 'unauthenticated') observations.reject(16);
       if (result.status !== 'active') return result;
       if (stock && (result.session.id !== binding.sessionId || result.session.identity.id !== binding.identityId)) return { status: 'unauthenticated' };
       // Recheck the local fence after the fresh authoritative session read.

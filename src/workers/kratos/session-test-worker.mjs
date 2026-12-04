@@ -126,6 +126,44 @@ async function verifyBrowserProjectionFence(namespace) {
   return {status:'ok'};
 }
 
+async function verifyBrowserTiming(namespace) {
+  const scope={projectId:crypto.randomUUID(),orgId:'org',origin:'https://example.invalid',generation:1};
+  const records=[];let stockReads=0,stockMode='active';
+  const authority=new SessionAuthority(namespace,async(_scope,cookie)=>{
+    stockReads++;
+    if(cookie==='fallback' && stockMode==='denied')return new Response(null,{status:401});
+    if(cookie==='fallback' && stockMode==='failed')return new Response(null,{status:503});
+    return Response.json({active:true,id:cookie,identity:{id:'identity',state:'active'},expires_at:'2099-01-01T00:00:00Z'});
+  },{timings:true,timingSink:record=>records.push(record),browserProof:async(_scope,binding)=>{
+    if(binding.sessionId.startsWith('fallback'))return {status:'fallback'};
+    if(binding.sessionId==='denied')return {status:'unauthenticated'};
+    if(binding.sessionId==='failed')return {status:'unavailable'};
+    return {status:'active',expiresAtMs:Date.parse('2099-01-01T00:00:00Z')};
+  }});
+  // Issue with the normal stock path; override its status only after binding.
+  const bind=async cookie=>authority.consume(scope,await authority.issue(scope,cookie));
+  const active=await bind('active'),fallback=await bind('fallback'),denied=await bind('denied'),failed=await bind('failed');
+  records.length=0;stockReads=0;
+  async function run(handle,expected,proofRejected,fallbackCount,fallbackRejected=0,fallbackFailed=0,proofFailed=0) {
+    const before=records.length;const result=await authority.authenticateBrowser(scope,handle);check(result.status===expected,'browser timing status');
+    const rows=records.slice(before),proof=rows.find(row=>row.boundary===15),stock=rows.find(row=>row.boundary===16);
+    check(proof?.count===1 && proof.rejected===proofRejected && proof.failed===proofFailed,'proof timing classification');
+    check(stock?.count===fallbackCount && stock.rejected===fallbackRejected && stock.failed===fallbackFailed,'fallback timing classification');
+  }
+  await run(active,'active',0,0);await run(fallback,'active',0,1);await run(denied,'unauthenticated',1,0);await run(failed,'unavailable',0,0,0,0,1);
+  stockMode='denied';await run(fallback,'unauthenticated',0,1,1);stockMode='failed';await run(fallback,'unavailable',0,1,0,1);
+  check(stockReads===3,'only fallback consulted stock');
+  const before=records.length;await authority.authenticate(scope,active);check(!records.slice(before).some(row=>row.boundary===16),'default stock path has no fallback boundary');
+  const silent=[];const disabled=new SessionAuthority(namespace,async(_scope,cookie)=>Response.json({active:true,id:cookie,identity:{id:'identity',state:'active'},expires_at:'2099-01-01T00:00:00Z'}),{timings:false,timingSink:row=>silent.push(row),browserProof:async()=>({status:'fallback'})});
+  const silentHandle=await disabled.consume(scope,await disabled.issue(scope,'silent'));check((await disabled.authenticateBrowser(scope,silentHandle)).status==='active' && silent.length===0,'disabled timings emit no records');
+  for(const row of records) {
+    check(JSON.stringify(Object.keys(row).sort())===JSON.stringify(['boundary','count','duration_ms','event','failed','observed','rejected','supported']),'numeric record fields');
+    for(const [key,value] of Object.entries(row))if(key!=='event')check(Number.isFinite(value),'non-numeric timing value');
+  }
+  check(!JSON.stringify(records).includes('fallback') && !JSON.stringify(records).includes('identity'),'timing input leaked');
+  return {status:'ok'};
+}
+
 export default { async fetch(request, env) {
   const body = await request.json();
   const authority = new SessionAuthority(env.SESSIONS, async (_scope, cookie) => {
@@ -144,6 +182,7 @@ export default { async fetch(request, env) {
     }
     if (body.action === 'verifyIdentityFence') return Response.json(await verifyIdentityFence(env.SESSIONS));
     if (body.action === 'verifyBrowserProjectionFence') return Response.json(await verifyBrowserProjectionFence(env.SESSIONS));
+    if (body.action === 'verifyBrowserTiming') return Response.json(await verifyBrowserTiming(env.SESSIONS));
     if (body.action === 'issue') return Response.json(await authority.issue(body.scope, body.credential || 'synthetic-session-1'));
     if (body.action === 'consume') return Response.json(await authority.consume(body.scope, body.token));
     if (body.action === 'listSelf') return Response.json(await authority.listSelf(body.scope, body.token, body.options));
