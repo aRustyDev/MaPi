@@ -13,8 +13,8 @@ export function liveSessionDigestSQL({database,ownerRole,readerRole,network,proj
   }
   const control=managed?.trustedControl;
   if (control !== undefined) {
-    if (!control || typeof control !== 'object' || Array.isArray(control) || Object.keys(control).sort().join(',') !== 'acknowledgeUnrelatedMemberships,adminGrantor,migrationInherit,provisionerFlags' || control.acknowledgeUnrelatedMemberships !== true ||
-        !ident.test(control.adminGrantor||'') || [ownerRole,readerRole,managed.migrationRole,managed.provisionerRole].includes(control.adminGrantor) || typeof control.migrationInherit !== 'boolean' ||
+    if (!control || typeof control !== 'object' || Array.isArray(control) || !['acknowledgeUnrelatedMemberships,adminGrantor,migrationInherit,provisionerFlags','acknowledgeUnrelatedMemberships,adminGrantor,inheritGrantor,migrationInherit,provisionerFlags'].includes(Object.keys(control).sort().join(',')) || control.acknowledgeUnrelatedMemberships !== true ||
+        !ident.test(control.adminGrantor||'') || [ownerRole,readerRole,managed.migrationRole,managed.provisionerRole].includes(control.adminGrantor) || (control.inheritGrantor !== undefined && (!ident.test(control.inheritGrantor||'') || [ownerRole,readerRole,managed.migrationRole,control.adminGrantor].includes(control.inheritGrantor))) || typeof control.migrationInherit !== 'boolean' ||
         !control.provisionerFlags || typeof control.provisionerFlags !== 'object' || Array.isArray(control.provisionerFlags) || Object.keys(control.provisionerFlags).sort().join(',') !== 'bypassrls,createdb,inherit,replication' || !Object.values(control.provisionerFlags).every(v=>typeof v==='boolean')) throw Error('Invalid trusted control scope');
   }
   const migrationFlags=control ? ` AND rolinherit=${control.migrationInherit}` : '';
@@ -28,7 +28,8 @@ export function liveSessionDigestSQL({database,ownerRole,readerRole,network,proj
     const rows=`pg_catalog.pg_auth_members x JOIN pg_catalog.pg_roles r ON r.oid=x.roleid JOIN pg_catalog.pg_roles u ON u.oid=x.member JOIN pg_catalog.pg_roles g ON g.oid=x.grantor`;
     const watched=control ? `'${ownerRole}','${readerRole}'` : `'${ownerRole}','${readerRole}','${m.migrationRole}','${m.provisionerRole}'`;
     const controlEdge=control ? `r.rolname='${m.migrationRole}' AND u.rolname='${m.provisionerRole}' AND g.rolname='${control.adminGrantor}' AND x.admin_option AND NOT x.inherit_option AND NOT x.set_option` : '';
-    const controlGuard=control ? `(SELECT count(*) FROM ${rows} WHERE ${controlEdge})<>1 OR EXISTS (SELECT 1 FROM ${rows} WHERE r.rolname='${m.migrationRole}' AND u.rolname='${m.provisionerRole}' AND NOT (${controlEdge})) OR` : '';
+    const inheritEdge=control?.inheritGrantor ? `r.rolname='${m.migrationRole}' AND u.rolname='${m.provisionerRole}' AND g.rolname='${control.inheritGrantor}' AND NOT x.admin_option AND x.inherit_option AND NOT x.set_option` : '';
+    const controlGuard=control ? `(SELECT count(*) FROM ${rows} WHERE ${controlEdge})<>1 OR ${inheritEdge ? `(SELECT count(*) FROM ${rows} WHERE ${inheritEdge})<>1 OR ` : ''}EXISTS (SELECT 1 FROM ${rows} WHERE r.rolname='${m.migrationRole}' AND u.rolname='${m.provisionerRole}' AND NOT (${controlEdge})${inheritEdge ? ` AND NOT (${inheritEdge})` : ''}) OR` : '';
     return `${controlGuard} (SELECT count(*) FROM ${rows} WHERE ${adminEdge})<>2 OR
       (SELECT count(*) FROM ${rows} WHERE ${temporary})<>${phase==='install' ? 1 : 0} OR
       EXISTS (SELECT 1 FROM ${rows} WHERE (r.rolname IN (${watched}) OR u.rolname IN (${watched})) AND NOT (${adminEdge})${phase==='install' ? ` AND NOT (${temporary})` : ''})`;
