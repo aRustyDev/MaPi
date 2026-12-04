@@ -26,7 +26,7 @@ See the [compatibility matrix](../../docs/source-spec.md#compatibility-and-accep
 
 ## Local candidate
 
-A [bounded native list cursor candidate](../../../../../../docs/src/reports/admin-list-cursor-local.md) has local route evidence. Graph and policy revision binding, a typed restart, and Keto-backed and hosted qualification remain open.
+A [private Keto-authorized cursor candidate](../../../../../../docs/src/reports/admin-list-cursor-local.md) has local route evidence including graph and policy revisions and a typed restart. Capacity, recovery, relocation and hosted qualification remain open.
 
 ## Issues and blockers
 

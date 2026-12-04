@@ -1,4 +1,4 @@
-//go:build wasip1 && mapi_management && mapi_admin_owner
+//go:build wasip1 && mapi_management && mapi_admin_owner && mapi_keto_split
 
 package api
 
@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -18,19 +19,22 @@ import (
 	"github.com/zitadel/nextgen/internal/service"
 )
 
-// The private profile bounds a full authorized projection to 100 people. The
-// reactor-local key intentionally invalidates cursors after an owner restart.
+// The reactor-local key intentionally invalidates cursors after an owner restart.
 var adminCursorKey struct {
 	sync.Once
 	key [32]byte
 	err error
 }
 
+func mapiListAction() string { return "list" }
+
+var errAdminListRestart = errors.New("admin list restart")
+
 type adminCursor struct {
 	Project string   `json:"p"`
 	Viewer  string   `json:"v"`
 	Limit   int      `json:"l"`
-	Offset  int      `json:"o"`
+	Cursor  string   `json:"c"`
 	Digest  [32]byte `json:"d"`
 }
 type adminReadPool struct {
@@ -101,44 +105,41 @@ func (r cloudflareRoutes) listProjectAdminsSnapshot(ctx context.Context, p gener
 		if e := requireProjectAccess(ctx, tx.Statements(), string(p.ProjectID), grantAccess, opDelete); e != nil {
 			return e
 		}
+		if !mapiKetoOwnerCheck("commit", string(p.ProjectID), scope.PrincipalType.String(), scope.PrincipalID, "list") {
+			return domain.ErrGrantNotFound()
+		}
+		revision, ok := mapiKetoOwnerRevision()
+		if !ok {
+			return domain.ErrUnavailable()
+		}
+		digest := sha256.Sum256(revision)
+		pageParams := p
+		if p.PageToken.Set && p.PageToken.Value != "" {
+			c, e := decodeAdminCursor(string(p.PageToken.Value))
+			if e != nil || c.Project != string(p.ProjectID) || c.Viewer != scope.PrincipalID || c.Limit != limit || c.Cursor == "" {
+				return domain.ErrRequestInvalid().WithDetails("invalid admin list cursor")
+			}
+			if c.Digest != digest {
+				return errAdminListRestart
+			}
+			pageParams.PageToken = generated.NewOptPageToken(generated.PageToken(c.Cursor))
+		}
 		pool := service.NewPool(adminReadPool{tx})
 		handler := *r.handler
 		handler.pool = pool
 		handler.grantService = service.NewGrantService(pool, service.StatementsUserRefResolver{Pool: pool}, "")
-		allParams := p
-		allParams.Limit = generated.NewOptLimit(100)
-		allParams.PageToken.Reset()
-		raw, e := handler.ListProjectAdmins(ctx, allParams)
+		raw, e := handler.ListProjectAdmins(ctx, pageParams)
 		if e != nil {
 			return e
 		}
-		all, ok := raw.(*generated.ListProjectAdminsResponse)
+		out, ok = raw.(*generated.ListProjectAdminsResponse)
 		if !ok {
 			return domain.ErrInternal(fmt.Errorf("unexpected admin response"))
 		}
-		if all.NextPageToken.Set && !all.NextPageToken.Null && all.NextPageToken.Value != "" {
-			return domain.ErrInternal(fmt.Errorf("admin list exceeds private profile bound"))
-		}
-		data, e := json.Marshal(all.Admins)
-		if e != nil {
-			return domain.ErrInternal(e)
-		}
-		digest := sha256.Sum256(data)
-		offset := 0
-		if p.PageToken.Set && p.PageToken.Value != "" {
-			c, e := decodeAdminCursor(string(p.PageToken.Value))
-			if e != nil || c.Project != string(p.ProjectID) || c.Viewer != scope.PrincipalID || c.Limit != limit || c.Digest != digest || c.Offset <= 0 || c.Offset >= len(all.Admins) {
-				return domain.ErrRequestInvalid().WithDetails("admin list cursor stale or invalid; restart listing")
-			}
-			offset = c.Offset
-		}
-		end := offset + limit
-		if end > len(all.Admins) {
-			end = len(all.Admins)
-		}
-		out = &generated.ListProjectAdminsResponse{Admins: all.Admins[offset:end]}
-		if end < len(all.Admins) {
-			token, e := encodeAdminCursor(adminCursor{Project: string(p.ProjectID), Viewer: scope.PrincipalID, Limit: limit, Offset: end, Digest: digest})
+		next := out.NextPageToken
+		out.NextPageToken.Reset()
+		if next.Set && !next.Null && next.Value != "" {
+			token, e := encodeAdminCursor(adminCursor{Project: string(p.ProjectID), Viewer: scope.PrincipalID, Limit: limit, Cursor: string(next.Value), Digest: digest})
 			if e != nil {
 				return domain.ErrInternal(e)
 			}
@@ -146,6 +147,9 @@ func (r cloudflareRoutes) listProjectAdminsSnapshot(ctx context.Context, p gener
 		}
 		return nil
 	})
+	if errors.Is(err, errAdminListRestart) {
+		return &generated.ListProjectAdminsBadRequest{Code: generated.ErrorCode("mapi.admin_list_restart"), Message: "Administrator list changed; restart listing."}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

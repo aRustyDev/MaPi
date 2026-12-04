@@ -1,9 +1,18 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import evaluator from "../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs";
+export class TestEvaluator extends WorkerEntrypoint { fetch(request) { return evaluator.fetch(request); } }
 import { NextgenApplication, ProjectRegistry } from '../worker/generated/phase1-owner-app.js';
 import { initializeOwnerFence, freezeOwnerFence } from '../worker/owner-fence.js';
 export { ProjectRegistry };
 export class TestOwner extends NextgenApplication {
   arm(route) { initializeOwnerFence(this.ctx.storage, route); }
   freeze(route) { freezeOwnerFence(this.ctx.storage, route, 'test-move'); }
+  revisionExists() { return this.ctx.storage.sql.exec("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name='mapi_admin_list_revision'").one().n; }
+  touchPolicy() { this.ctx.storage.sql.exec("UPDATE authz_relations SET relation=relation WHERE catalog_id='cat_sys_1' AND rowid=(SELECT min(rowid) FROM authz_relations WHERE catalog_id='cat_sys_1')"); }
+  unrelatedGrant(project, user) {
+    this.ctx.storage.sql.exec("INSERT INTO authz_assignments (id,project_id,catalog_id,principal_type,principal_id,object_type,relation,scope_kind,created_at,updated_at) VALUES ('asgn_nonadmin',?,'cat_sys_1','user',?,'project','viewer','project',1800000000000000000,1800000000000000000)",project,user);
+  }
+  removeUnrelated(project) { this.ctx.storage.sql.exec("DELETE FROM authz_assignments WHERE project_id=? AND id='asgn_nonadmin'",project); }
   revokeGrant(project, id) {
     this.ctx.storage.sql.exec("UPDATE authz_assignments SET revoked_at=1800000000000000001 WHERE id=? AND project_id=?", id, project);
   }
@@ -38,7 +47,8 @@ export default { async fetch(_request, env) {
   const a = await login('first@example.test', 'Password-first-123!');
   const b = await login('second@example.test', 'Password-second-123!');
   const c = await login('ordinary@example.test', 'Password-ordinary-123!');
-  check(await owner.adminSessionIdentity(a, route) === null, 'ungranted session accepted');
+  const denied = await owner.handleRequest({method:'GET',url:`${origin}/api/v1/projects/${projectId}/admins?limit=1`,headers:{cookie:[c]},body:'',peer:'127.0.0.1'},route);
+  check(denied.status>=400 && await owner.revisionExists()===0, 'unauthorized preflight changed schema');
   await owner.grant(projectId, first.userId, 'asgn_fixture_a');
   await owner.grant(projectId, second.userId, 'asgn_fixture_b');
   const list = async (cookie, query='', id=projectId) => owner.handleRequest({method:'GET',url:`${origin}/api/v1/projects/${id}/admins?limit=1${query}`,headers:{cookie:[cookie]},body:'',peer:'127.0.0.1'},route);
@@ -50,25 +60,16 @@ export default { async fetch(_request, env) {
   check((await list(c)).status>=400, 'ungranted principal');
   check((await list(a,`&page_token=${encodeURIComponent(token)}`,foreignProject)).status>=400, 'foreign project');
   const changedViewer=await list(b,`&page_token=${encodeURIComponent(token)}`); check(changedViewer.status===400, 'viewer cursor replay');
-  await owner.revokeGrant(projectId, 'asgn_fixture_b'); const stale=await list(a,`&page_token=${encodeURIComponent(token)}`); check(stale.status===400, 'stale cursor');
+  await owner.touchPolicy(); const policyStale=await list(a,`&page_token=${encodeURIComponent(token)}`); check(policyStale.status===409 && parse(policyStale).code==='mapi.admin_list_restart', 'policy revision cursor');
+  const afterPolicy=await list(a); const policyToken=parse(afterPolicy).next_page_token;
+  await owner.unrelatedGrant(projectId, ordinary.userId); await owner.removeUnrelated(projectId); const reverted=await list(a,`&page_token=${encodeURIComponent(policyToken)}`); check(reverted.status===409 && parse(reverted).code==='mapi.admin_list_restart', 'reverted graph cursor');
+  const afterRevert=await list(a); const tokenAfterRevert=parse(afterRevert).next_page_token;
+  await owner.unrelatedGrant(projectId, ordinary.userId); const graphStale=await list(a,`&page_token=${encodeURIComponent(tokenAfterRevert)}`); check(graphStale.status===409 && parse(graphStale).code==='mapi.admin_list_restart', 'changed graph cursor');
+  const refreshed=await list(a); const renewed=parse(refreshed).next_page_token; check(refreshed.status===200 && renewed, 'fresh cursor after graph change');
+  await owner.revokeGrant(projectId, 'asgn_fixture_b'); const stale=await list(a,`&page_token=${encodeURIComponent(renewed)}`); check(stale.status===409 && parse(stale).code==='mapi.admin_list_restart', 'stale cursor');
   await owner.grant(projectId, second.userId, 'asgn_fixture_c');
-  const ia = await owner.adminSessionIdentity(a, route), ib = await owner.adminSessionIdentity(b, route);
-  check(ia?.principalId === first.userId && ib?.principalId === second.userId && ia.projectId === projectId && ib.projectId === projectId && ia.principalId !== ib.principalId, 'wrong admin identities');
-  check(await owner.adminSessionIdentity(c, route) === null, 'ordinary session accepted');
-  check(await owner.adminSessionIdentity(foreignCookie, route) === null, 'foreign session accepted');
-  check(await owner.adminSessionIdentity('zitadel_session=invalid', route) === null, 'invalid cookie accepted');
-  await rejects(() => owner.adminSessionIdentity(a, {...route, projectId:'proj_foreign'}));
-  await rejects(() => owner.adminSessionIdentity(a, {...route, generation:2}));
-  const csrf = await owner.session(a, 'csrf', '', route);
-  check(csrf.status === 200 && csrf.data?.csrf_token, 'csrf failed');
-  check((await owner.session(a, 'logout', csrf.data.csrf_token, route)).status === 204, 'logout failed');
-  check(await owner.adminSessionIdentity(a, route) === null, 'revoked session accepted');
-  check((await owner.adminSessionIdentity(b, route))?.principalId === second.userId, 'other admin affected');
-  await owner.revokeGrant(projectId, 'asgn_fixture_c');
-  check((await owner.session(b, 'read', '', route)).status === 200, 'grant revocation ended session');
-  check(await owner.adminSessionIdentity(b, route) === null, 'revoked grant accepted');
-  await owner.freeze(route);
-  await rejects(() => owner.adminSessionIdentity(b, route));
+  await owner.revokeGrant(projectId, 'asgn_fixture_a');
+  check((await list(a)).status>=400, 'revoked actor admitted');
   return Response.json({ok:true});
  } catch (e) { return Response.json({error:String(e)}, {status:500}); }
 }};

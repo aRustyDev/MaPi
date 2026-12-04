@@ -138,6 +138,25 @@ try {
     }
     await writeFile(grantPath, grant);
   }
+  if (adminOwner) {
+    // The pinned SDK has no dedicated restart variant. Preserve its error
+    // body while returning a private 409 extension only for stale cursors.
+    const path = resolve(source, 'apps/api/internal/api/generated/oas_response_encoders_gen.go');
+    let encoder = await readFile(path, 'utf8');
+    const begin = encoder.indexOf('func encodeListProjectAdminsResponse(');
+    const end = encoder.indexOf('func encodeListProjectPreviewsResponse(', begin);
+    if (begin < 0 || end < 0) throw Error('Admin response encoder anchor missing');
+    let body = encoder.slice(begin, end);
+    const old = `case *ListProjectAdminsBadRequest:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(400)`;
+    const replacement = `case *ListProjectAdminsBadRequest:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if response.Code == "mapi.admin_list_restart" { w.WriteHeader(409) } else { w.WriteHeader(400) }`;
+    if (!body.includes(old)) throw Error('Admin bad request encoder anchor missing');
+    encoder = encoder.slice(0, begin) + body.replace(old, replacement) + encoder.slice(end);
+    await writeFile(path, encoder);
+  }
   const adapter = resolve(source, 'apps/api/internal/api/cloudflare_wasip1.go');
   let code = await readFile(adapter, 'utf8');
   const anchor = '\tmux := http.NewServeMux()';
@@ -145,7 +164,7 @@ try {
   code = code.replace(anchor, anchor + '\n\tconfigureMaPiManagement(h, server, mux)' + (adminOwner ? '\n\tconfigureMaPiAdminOwner(h, server, mux)' : '') + (events && graphDiagnostic !== 'no-mount' ? '\n\tconfigureMaPiEvents(h, server, mux)' : ''));
   await writeFile(adapter, code);
   const out = resolve('worker/generated', wasmName);
-  const tags = ['mapi_management', ...(adminOwner ? ['mapi_admin_owner'] : []), ...(ketoOwner ? ['mapi_keto_owner'] : []), ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
+  const tags = ['mapi_management', ...(adminOwner ? ['mapi_admin_owner'] : []), ...(ketoOwner ? ['mapi_keto_owner'] : []), ...(splitKetoOwner ? ['mapi_keto_split'] : []), ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
   execFileSync('go', ['build', `-tags=${tags}`, ...(noinline ? [noinlineTarget === 'generated' ? '-gcflags=github.com/zitadel/nextgen/internal/api/generated=-l' : '-gcflags=all=-l'] : []), '-trimpath', graphDump ? '-ldflags=-s -w -dumpdep' : '-ldflags=-s -w', '-buildmode=c-shared', '-o', out, './cmd/mapi-wasm'], { cwd: resolve(source, 'apps/api'), stdio: 'inherit', env: { ...process.env, GOWORK: 'off', GOOS: 'wasip1', GOARCH: 'wasm', CGO_ENABLED: '0', GOTOOLCHAIN: 'go1.26.9' } });
   if (!production && !combined) {
   let object = await readFile('worker/index.js', 'utf8');
@@ -167,7 +186,7 @@ try {
           sql: (ptr, size) => {`);
   }
   if (splitKetoOwner) {
-    app = 'import { createCapture, createReplay, classifyEvaluation } from "../../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs";\n' + app;
+    app = 'import { installListRevision } from "../../src/experiments/keto-sqlite-do/owner-snapshot/list-revision.mjs";\nimport { createCapture, createReplay, classifyEvaluation } from "../../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs";\n' + app;
     const field = '  #failAudit = 0;';
     if (!app.includes(field)) throw Error('Owner field anchor missing');
     app = app.replace(field, field + '\n  #ketoOwnerCheck;');
@@ -201,6 +220,16 @@ ${identityAnchor}`);
       return this.#handleRequest(request);
     });`);
     if (splitKetoOwner) {
+      // The local-only identity bridge verifies native authorization. It is
+      // not an external list route or a Keto decision.
+      const identityRead = '      return adminSessionIdentity(route, cookie, request => this.#handleRequest(request));';
+      if (!app.includes(identityRead)) throw Error('Admin identity read anchor missing');
+      app = app.replace(identityRead, `      this.#ketoOwnerCheck = (memory, ptr, length) => {
+        if (length === 65536) { new Uint8Array(memory(), ptr, 2).set([123, 125]); return 2; }
+        return 1;
+      };
+      try { return adminSessionIdentity(route, cookie, request => this.#handleRequest(request)); }
+      finally { this.#ketoOwnerCheck = undefined; }`);
       const current = `  handleRequest(request) {
     // Preserve the build scripts' insertion anchor while accepting owner authority.
     const route = arguments[1];
@@ -220,13 +249,22 @@ ${identityAnchor}`);
       this.#ketoOwnerCheck = check;
       try { return this.#handleRequest(request); } finally { this.#ketoOwnerCheck = undefined; }
     });
-    if (!admin || request.method === "GET") return run(undefined);
+    if (!admin) return run(undefined);
     const params = {sql:this.ctx.storage.sql,route,inTransaction:()=>this.#insideTransaction};
-    const capture = createCapture(params);
-    const preliminary = await run(capture.check);
-    const proof = capture.result();
+    let capture = createCapture(params);
+    let preliminary = await run(capture.check);
+    let proof = capture.result();
     if (!proof) return capture.failed() ? {status:503, headers:{}, body:null} : preliminary;
     try {
+      // Authenticate before installing revision tracking; then recapture the
+      // snapshot so the external decision and transaction see the same era.
+      if (request.method === "GET") {
+        installListRevision(this.ctx.storage);
+        capture = createCapture(params);
+        preliminary = await run(capture.check);
+        proof = capture.result();
+        if (!proof) return capture.failed() ? {status:503, headers:{}, body:null} : preliminary;
+      }
       const nonce = crypto.randomUUID();
       const body = JSON.stringify({nonce,binding:proof.binding,snapshot:proof.snapshot});
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(body))).toHex();
