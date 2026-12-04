@@ -29,6 +29,8 @@ Local follow-up measured the initialized Talos memory floor and compared early G
 
 The separate loopback capacity fixture passed the held-revoke and dependency-outage matrix on both runs. At 10,000 issued keys and 100 scheduled reads/s, two-minute runs achieved 82.47 and 70.52 successful reads/s including drain. Local results leave W-006 open. [Two-project capacity evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#local-two-project-capacity)
 
+The prepared Keto build completed 171,429 of 180,000 scheduled reads in a 30-minute loopback run at the 10,000-key population. Both in-load held-revocation probes passed and the owner and registry comparisons matched. The 95.24 successful reads/s and 1.18 s client p95 fell short of the workload bounds. [Sustained loopback evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#sustained-loopback-with-held-revocation)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
