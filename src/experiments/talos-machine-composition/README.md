@@ -68,8 +68,8 @@ For a local driver and HTTP transport control, add `--noop` instead of
 After preparing the same 10,000 keys, the scheduled requests use the same hosts,
 path and bearer keys, with two additional fixture-control headers. The
 explicitly enabled, authenticated local wrapper returns the expected response
-without calling admission services. The result is labeled `loopback-noop-control`;
-it is not an authorization or hosted performance measurement. The owner and
+without calling admission services. The `loopback-noop-control` result measures
+the local driver and HTTP path. The owner and
 registry snapshots must match exactly, including zero owner handler starts.
 The control cannot be combined with `--held-load`, whose probe requires real
 scheduled owner traffic.
@@ -77,15 +77,15 @@ scheduled owner traffic.
 Add `--idle-sample` to keep the local runtime alive for 15 seconds after the
 final owner and registry snapshots. The report records the idle start and end
 timestamps for an external local process RSS sample. Interruptions cancel the
-wait and proceed to the normal disposable-state cleanup.
+idle wait, retain the completed load evidence, and proceed to normal cleanup.
 
-In this scratch attribution variant, `--talos-only` calls the existing wrapped
-Talos verifier and fresh generation check; `--keto-only` calls the existing
-wrapped permission binding with the fixed synthetic host-selected fixture scope.
+Use `--talos-only` to call the existing wrapped Talos verifier and fresh
+generation check. `--keto-only` calls the existing wrapped permission binding
+with the synthetic fixture scope selected by host.
 Each retains the no-op control's authenticated wrapper, scheduled bearer keys,
-startup matrix and unchanged owner/registry requirement. These are component
-measurements, not end-to-end authorization or hosted evidence. Use neither
-with `--held-load`, and compare arms serially.
+startup matrix and unchanged owner and registry requirement. Keep those local
+component measurements separate from end-to-end qualification. Compare arms
+serially. Both component modes reject `--held-load`.
 
 Add `--observe-during-load` to poll the same read-only evidence endpoint for
 both projects every 3.5 seconds during the offer window. Each request is
