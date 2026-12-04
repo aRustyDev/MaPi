@@ -15,6 +15,7 @@
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
   - [Keto scoped adapter local integration](reports/keto-scoped-local.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
+  - [Keto owner snapshot experiment](reports/keto-owner-snapshot-local.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto private staging](reports/keto-private-staging.md)
   - [Delegated grant owner-boundary proof](reports/grant-owner-boundary-proof.md)
