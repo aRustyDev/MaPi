@@ -80,6 +80,6 @@ activation or PostgreSQL behavior.
 
 Run `just -f src/experiments/keto-sqlite-do/.justfile verify-policy-activation`
 to compare both pinned variants against native Keto with the same seeded graph
-retained across local workerd restarts. It also checks that a malformed bundled
-policy returns unavailable. This exercises deployment-time bundle replacement,
+retained across local workerd restarts. It also checks that a policy missing the mapped namespace and a malformed
+policy return unavailable. This exercises deployment-time bundle replacement,
 not a dynamic policy API or production activation.

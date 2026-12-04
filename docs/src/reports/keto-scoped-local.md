@@ -28,3 +28,11 @@ This does not validate real sessions, trusted production routing, the product's
 policy mapping or delegation semantics, hosted operation, commit-time
 reauthorization, or application integration. The 100-tuple proof limit and
 snapshot evaluation described in the [PoC report](keto-sqlite-do-poc.md) apply.
+
+## Policy bundle replacement on a retained graph
+
+At MaPi base `994f7d63ad350d12f6bd963d6328e170715a7cd3` plus the policy-activation fixture, `just -f src/experiments/keto-sqlite-do/.justfile verify-policy-activation` passed on Darwin arm64 with Node 26.14.0. The build pins Keto Community v26.2.0 at `e4393662cd2e744deeb79de77669e07b6ccf51f3`; reactor SHA-256 was `e17aea54f1e46286e14caec1e73aaea6ff775796e456c6ded1e4573a3e155e20`. Local workerd used a generated Wrangler configuration with compatibility date `2026-11-18`, SQLite migration `v1`, no named environment and temporary persistence; native Keto used a separately migrated temporary SQLite database. Both were seeded once with the same three synthetic tuples.
+
+The pinned intersection policy SHA-256 `7517ce5f1ff66d546640a219b4247bd33e3c7c7a39d502ddaeb562801115df15` allowed Alice and denied Bob in native Keto and the scoped candidate. After both processes restarted using the same databases and candidate graph name, the union policy SHA-256 `86d5a0592a1ba93f24cba2bbea67e4a0639f08958fd599f3c90555c8d4c8ed44` allowed both. A parsed one-namespace policy missing the mapped `File` namespace and a malformed policy separately produced candidate unavailable on the retained graph.
+
+Policy selection here is a local bundle replacement followed by process restart, not a dynamic activation API. The fixture identity selectors are synthetic; this does not qualify deployed policy rollout, concurrent activation, PostgreSQL, real caller authority, or version fencing.

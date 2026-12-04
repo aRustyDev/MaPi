@@ -8,6 +8,7 @@ import { once } from "node:events";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { instantiateReactor } from "./wasi.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const build = resolve(root, ".mapi/keto-sqlite-do");
@@ -173,6 +174,19 @@ try {
     await stopChild(worker, "workerd"); worker = undefined;
     await stopChild(server, "Keto"); server = undefined;
   }
+  // A syntactically valid policy that omits File cannot evaluate this route.
+  const incompatible = policies.intersection.bytes.toString("utf8").split("class Group")[0];
+  const wasm = new WebAssembly.Module(readFileSync(resolve(build, "reactor.wasm")));
+  const parser = instantiateReactor(wasm, () => ({ read_tuples: () => -1 }));
+  const bytes = new TextEncoder().encode(incompatible);
+  const pointer = parser.keto_alloc(bytes.length);
+  new Uint8Array(parser.memory.buffer, pointer, bytes.length).set(bytes);
+  assert.equal(parser.keto_parse(), 1, "incompatible policy must parse with one namespace");
+  writeFileSync(policyModule, `export default ${JSON.stringify(incompatible)};\n`);
+  await startWorker();
+  await scoped("alpha", "/fixture/check", { target }, 503, "unavailable");
+  console.log("Policy without the mapped namespace returned unavailable on the retained graph.");
+  await stopChild(worker, "workerd"); worker = undefined;
   // An invalid bundled policy is an evaluator error, never an allow.
   writeFileSync(policyModule, `export default ${JSON.stringify("class File { invalid !!!")};\n`);
   await startWorker();
