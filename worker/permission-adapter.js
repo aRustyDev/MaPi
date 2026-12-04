@@ -6,7 +6,8 @@
 export function createPermissionAdapter({ actions, decide }) {
   const allowedActions = new Set(actions);
 
-  return async function check(caller, target) {
+  return async function check(caller, target, { signal } = {}) {
+    if (signal?.aborted) return 'unavailable';
     if (!caller?.principalId || !caller.tenantId || !caller.projectId ||
         !target?.resourceType || !target.resourceId ||
         caller.tenantId !== target.tenantId || caller.projectId !== target.projectId ||
@@ -23,6 +24,7 @@ export function createPermissionAdapter({ actions, decide }) {
         resourceType: target.resourceType,
         resourceId: target.resourceId,
       });
+      if (signal?.aborted) return 'unavailable';
       if (decision === 'allow' || decision === 'deny') return decision;
     } catch {
       return 'unavailable';
