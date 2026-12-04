@@ -7,7 +7,7 @@ Reconciled December 4, 2026 from MaPi `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`
 | Stage | Disposition | Next dependency |
 | --- | --- | --- |
 | [W-005-D](0005-hosted-admission/prompts/goal-d-authorize-owner-commitment.md) | HOLD. Private commitment draft prepared. | Exact digest and destination approval, matching canonical OWNER comment, authenticated selector and fresh inventory. |
-| [W-006-A](0006-capacity-and-redaction/prompts/goal-a-prepare-capacity-evidence.md) | Local load preparation passed. | Provide the per-slot evidence and in-load probe protocols for the approved window. |
+| [W-006-A](0006-capacity-and-redaction/prompts/goal-a-prepare-capacity-evidence.md) | Local load preparation and full-volume per-slot rehearsal passed. | Review the in-load probe integration and validate the evidence writer in the approved environment. |
 | [W-006-C](0006-capacity-and-redaction/prompts/goal-c-collect-redaction-and-runtime.md) | Offline observer preparation passed. Live capture HOLD. | A named read-only observer, an approved shared window and evidence of same-pin audit and retirement with tracing disabled. |
 
 The staging queue owns the deployment pin. W-006-B has the single load writer and W-006-C observes the same approved interval. B returns the actual UTC interval, strict outcome, deployment continuity and cleanup to C after drain. W-006-D consumes both outcomes. [Candidate evidence](../refs/mvp-evidence.md)
