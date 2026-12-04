@@ -1,0 +1,22 @@
+{
+  "name": "mapi-talos-machine-control",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "staging": {
+      "name": "mapi-talos-machine-control-private-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": false },
+      "durable_objects": {
+        "bindings": [{
+          "name": "PROJECTS",
+          "class_name": "TalosProject",
+          "script_name": "mapi-talos-staging"
+        }]
+      }
+    }
+  }
+}
