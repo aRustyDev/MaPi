@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 const endpoint = 'http://127.0.0.1:18979/';
 const call = async request => (await fetch(endpoint, {method:'POST', body:JSON.stringify(request)})).json();
 const base = {projectId:'project-a',operator:'allowed'};
@@ -30,5 +31,17 @@ assert(Date.now()-start < 1700, 'authority deadline did not fire');
 const releaseStart=Date.now();
 assert.equal((await call({...base,operator:'delayed-release',action:'list',limit:2,cursor:''})).status,'unavailable');
 assert(Date.now()-releaseStart < 1700, 'post-read authority deadline did not fire');
+assert.equal((await call({...base,action:'list',limit:2,cursor:''})).status,'ok');
+const container = process.env.MAPI_OPERATOR_FIXTURE_CONTAINER;
+assert.match(container || '', /^[a-f0-9]{12,64}$/);
+const held = call({...base,operator:'terminate-backend',action:'list',limit:2,cursor:''});
+let terminated = false;
+for (let i=0; i<30 && !terminated; i++) {
+  const result = execFileSync('docker', ['exec', container, 'psql', '-qAt', '-U', 'postgres', '-d', 'postgres', '-c', "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='mapi_kratos_operator' AND state='idle in transaction'"], {encoding:'utf8'}).trim();
+  terminated = result === 't';
+  if (!terminated) await new Promise(resolve => setTimeout(resolve, 20));
+}
+assert(terminated, 'held operator backend not found');
+assert.equal((await held).status,'unavailable', 'terminated transaction released a result');
 assert.equal((await call({...base,action:'list',limit:2,cursor:''})).status,'ok');
 console.log('PASS private operator binding, stock PostgreSQL, pagination and projection');

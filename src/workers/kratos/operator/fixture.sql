@@ -13,6 +13,9 @@ INSERT INTO mapi_identity_owner SELECT id::text,id FROM identities WHERE id <> '
 CREATE ROLE mapi_operator LOGIN PASSWORD 'synthetic-reader';
 GRANT CONNECT ON DATABASE postgres TO mapi_operator;
 GRANT USAGE ON SCHEMA public TO mapi_operator;
-GRANT SELECT ON identities,mapi_identity_owner,mapi_identity_binding,mapi_identity_database TO mapi_operator;
+GRANT SELECT (id,state,schema_id,created_at,updated_at) ON identities TO mapi_operator;
+GRANT SELECT (identity_id) ON mapi_identity_owner TO mapi_operator;
+GRANT SELECT (project,organization,generation) ON mapi_identity_binding TO mapi_operator;
+GRANT SELECT (organization) ON mapi_identity_database TO mapi_operator;
 GRANT UPDATE (generation) ON mapi_identity_binding TO mapi_operator;
 GRANT UPDATE (organization) ON mapi_identity_database TO mapi_operator;

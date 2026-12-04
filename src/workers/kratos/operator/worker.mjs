@@ -26,6 +26,7 @@ export class KratosOperator extends WorkerEntrypoint {
     if (request.action === 'detail' && !uuid(request.id)) return {status:'invalid'};
     if (request.action === 'list' && (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 100 || typeof request.cursor !== 'string' || request.cursor.length > 2048)) return {status:'invalid'};
     let client;
+    let disconnected = false;
     try {
       const scope = await deadline(() => this.env.ROUTES.resolve(request.projectId), 1000);
       if (!validScope(scope) || scope.projectId !== request.projectId || scope.database !== this.env.DATABASE_ID) return {status:'unavailable'};
@@ -36,7 +37,10 @@ export class KratosOperator extends WorkerEntrypoint {
         try { cursor = decode(request.cursor); } catch { return {status:'invalid'}; }
         if (!cursor || cursor.scopeHash !== scopeHash || Object.keys(cursor).sort().join(',') !== 'createdAt,id,scopeHash' || !uuid(cursor.id) || !text(cursor.createdAt)) return {status:'invalid'};
       }
-      client = new pg.Client({ connectionString:this.env.KRATOS_POSTGRES.connectionString, connectionTimeoutMillis:2000, query_timeout:2500 });
+      client = new pg.Client({ connectionString:this.env.KRATOS_POSTGRES.connectionString, connectionTimeoutMillis:2000, query_timeout:2500, application_name:'mapi_kratos_operator' });
+      // Idle connection errors are emitted outside pending query promises.
+      client.on('error', () => { disconnected = true; });
+      client.on('end', () => { disconnected = true; });
       await client.connect();
       await client.query('BEGIN');
       await client.query("SET LOCAL lock_timeout = '500ms'; SET LOCAL statement_timeout = '2000ms'; SET LOCAL idle_in_transaction_session_timeout = '4000ms'");
@@ -59,7 +63,9 @@ export class KratosOperator extends WorkerEntrypoint {
       // Recheck trusted route and authorization before releasing the result.
       const current = await deadline(() => this.env.ROUTES.resolve(request.projectId), 1000);
       if (!sameScope(scope,current) || await deadline(() => this.env.AUTH.authorize(request.operator,current,request.action), 1000) !== true) { await client.query('ROLLBACK'); return {status:'denied'}; }
-      await client.query('COMMIT');
+      if (disconnected) return {status:'unavailable'};
+      const commit = await client.query('COMMIT');
+      if (disconnected || commit.command !== 'COMMIT') return {status:'unavailable'};
       return result;
     } catch { try { await client?.query('ROLLBACK'); } catch {} return {status:'unavailable'}; }
     finally { try { await client?.end(); } catch {} }
