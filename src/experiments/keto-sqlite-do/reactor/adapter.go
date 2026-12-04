@@ -71,7 +71,15 @@ func (a *adapter) MapUUIDsToStrings(_ context.Context, ids ...uuid.UUID) ([]stri
 	}
 	return out, nil
 }
-func newAdapter(namespaces []namespace.Namespace) (*adapter, error) {
+
+type readyConfig struct {
+	config  *config.Config
+	logger  *logrusx.Logger
+	tracer  *otelx.Tracer
+	network uuid.UUID
+}
+
+func newReadyConfig(namespaces []namespace.Namespace) (*readyConfig, error) {
 	ctx := context.Background()
 	log := logrusx.New("mapi-keto", "poc")
 	cfg, err := config.NewDefault(ctx, pflag.NewFlagSet("keto", pflag.ContinueOnError), log, configx.WithValue("dsn", "memory"))
@@ -89,8 +97,11 @@ func newAdapter(namespaces []namespace.Namespace) (*adapter, error) {
 	if err = cfg.Set(config.KeyLimitMaxReadWidth, 100); err != nil {
 		return nil, err
 	}
-	a := &adapter{config: cfg, logger: log, tracer: otelx.NewNoop(), network: uuid.Must(uuid.FromString("acb8fd7e-91d3-4ebf-88d1-2708a2e06621")), strings: make(map[uuid.UUID]string)}
-	return a, nil
+	return &readyConfig{config: cfg, logger: log, tracer: otelx.NewNoop(), network: uuid.Must(uuid.FromString("acb8fd7e-91d3-4ebf-88d1-2708a2e06621"))}, nil
+}
+
+func (r *readyConfig) newAdapter(invocation string) *adapter {
+	return &adapter{config: r.config, logger: r.logger, tracer: r.tracer, network: r.network, invocation: invocation, strings: make(map[uuid.UUID]string)}
 }
 
 //go:wasmimport mapi read_tuples
