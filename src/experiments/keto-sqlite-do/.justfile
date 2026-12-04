@@ -42,3 +42,6 @@ verify-mixed-scheduler:
 
 verify-mixed-product-local mode='ordinary':
     node verify-mixed-product-local.mjs {{mode}}
+
+verify-bounded-read-local mode='bounded':
+    node verify-bounded-read-local.mjs {{quote(mode)}}
