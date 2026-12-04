@@ -35,12 +35,15 @@ func readBinding(tx *pop.Connection, scope Scope) error {
 	if scope.Project == "" || scope.Organization == "" || scope.Generation < 1 {
 		return ErrRoute
 	}
-	var n int
-	if err := tx.Store.Get(&n, `SELECT count(*) FROM mapi_identity_binding b JOIN mapi_identity_database d ON d.organization=b.organization WHERE b.project=$1 AND b.organization=$2 AND b.generation=$3`, scope.Project, scope.Organization, scope.Generation); err != nil {
-		return err
-	}
-	if n != 1 {
+	var project string
+	// Hold both rows until the read transaction finishes. Concurrent generation
+	// rotation, rebinding, or database-owner changes must wait for this read.
+	err := tx.Store.Get(&project, `SELECT b.project FROM mapi_identity_binding b JOIN mapi_identity_database d ON d.organization=b.organization WHERE b.project=$1 AND b.organization=$2 AND b.generation=$3 FOR SHARE OF b,d`, scope.Project, scope.Organization, scope.Generation)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRoute
+	}
+	if err != nil {
+		return err
 	}
 	return nil
 }
