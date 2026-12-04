@@ -5,6 +5,14 @@ const text = x => typeof x === 'string' && x.length > 0 && x.length <= 512;
 const uuid = x => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const validScope = s => s && text(s.projectId) && text(s.orgId) && text(s.database) && text(s.origin) && text(s.objectName) && Number.isSafeInteger(s.generation) && s.generation > 0;
 const sameScope = (a,b) => validScope(a) && validScope(b) && ['projectId','orgId','database','origin','objectName','generation'].every(k => a[k] === b[k]);
+const deadline = async (operation, milliseconds) => {
+  let timer;
+  try { return await Promise.race([operation(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('authority timeout')), milliseconds); })]); }
+  finally { clearTimeout(timer); }
+};
+// Hash the explicitly selected scope fields as UTF-8. The cursor carries no
+// origin, project, organization or object names, and stays small for Unicode.
+const fingerprint = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([s.projectId,s.orgId,s.database,s.origin,s.objectName,s.generation])))), b => b.toString(16).padStart(2,'0')).join('');
 const encode = value => btoa(JSON.stringify(value)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 const decode = value => JSON.parse(atob(value.replaceAll('-','+').replaceAll('_','/')));
 const columns = `i.id::text AS id, i.state, i.schema_id, i.created_at::text AS created_at, i.updated_at::text AS updated_at`;
@@ -19,17 +27,19 @@ export class KratosOperator extends WorkerEntrypoint {
     if (request.action === 'list' && (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 100 || typeof request.cursor !== 'string' || request.cursor.length > 2048)) return {status:'invalid'};
     let client;
     try {
-      const scope = await this.env.ROUTES.resolve(request.projectId);
+      const scope = await deadline(() => this.env.ROUTES.resolve(request.projectId), 1000);
       if (!validScope(scope) || scope.projectId !== request.projectId || scope.database !== this.env.DATABASE_ID) return {status:'unavailable'};
-      if (await this.env.AUTH.authorize(request.operator, scope, request.action) !== true) return {status:'denied'};
+      if (await deadline(() => this.env.AUTH.authorize(request.operator, scope, request.action), 1000) !== true) return {status:'denied'};
+      const scopeHash = await fingerprint(scope);
       let cursor;
       if (request.action === 'list' && request.cursor) {
         try { cursor = decode(request.cursor); } catch { return {status:'invalid'}; }
-        if (!cursor || !sameScope(scope,cursor.scope) || !uuid(cursor.id) || !text(cursor.createdAt)) return {status:'invalid'};
+        if (!cursor || cursor.scopeHash !== scopeHash || Object.keys(cursor).sort().join(',') !== 'createdAt,id,scopeHash' || !uuid(cursor.id) || !text(cursor.createdAt)) return {status:'invalid'};
       }
-      client = new pg.Client({ connectionString:this.env.KRATOS_POSTGRES.connectionString });
+      client = new pg.Client({ connectionString:this.env.KRATOS_POSTGRES.connectionString, connectionTimeoutMillis:2000, query_timeout:2500 });
       await client.connect();
       await client.query('BEGIN');
+      await client.query("SET LOCAL lock_timeout = '500ms'; SET LOCAL statement_timeout = '2000ms'; SET LOCAL idle_in_transaction_session_timeout = '4000ms'");
       const locked = await client.query(`SELECT b.project FROM mapi_identity_binding b JOIN mapi_identity_database d ON d.organization=b.organization WHERE b.project=$1 AND b.organization=$2 AND b.generation=$3 FOR SHARE OF b,d`, [scope.projectId,scope.orgId,scope.generation]);
       if (locked.rowCount !== 1) { await client.query('ROLLBACK'); return {status:'unavailable'}; }
       let result;
@@ -44,11 +54,11 @@ export class KratosOperator extends WorkerEntrypoint {
         const rows = cursor ? await client.query(`SELECT ${columns}${from}WHERE (i.created_at,i.id)>($1::timestamp,$2::uuid) ORDER BY i.created_at,i.id LIMIT $3`,[cursor.createdAt,cursor.id,request.limit+1]) : await client.query(`SELECT ${columns}${from}ORDER BY i.created_at,i.id LIMIT $1`,[request.limit+1]);
         const identities = rows.rows.slice(0,request.limit);
         const last = identities.at(-1);
-        result = {status:'ok', identities, nextCursor:rows.rows.length > request.limit ? encode({scope,id:last.id,createdAt:last.created_at}) : null};
+        result = {status:'ok', identities, nextCursor:rows.rows.length > request.limit ? encode({scopeHash,id:last.id,createdAt:last.created_at}) : null};
       }
       // Recheck trusted route and authorization before releasing the result.
-      const current = await this.env.ROUTES.resolve(request.projectId);
-      if (!sameScope(scope,current) || await this.env.AUTH.authorize(request.operator,current,request.action) !== true) { await client.query('ROLLBACK'); return {status:'denied'}; }
+      const current = await deadline(() => this.env.ROUTES.resolve(request.projectId), 1000);
+      if (!sameScope(scope,current) || await deadline(() => this.env.AUTH.authorize(request.operator,current,request.action), 1000) !== true) { await client.query('ROLLBACK'); return {status:'denied'}; }
       await client.query('COMMIT');
       return result;
     } catch { try { await client?.query('ROLLBACK'); } catch {} return {status:'unavailable'}; }
