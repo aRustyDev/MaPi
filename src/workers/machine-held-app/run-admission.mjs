@@ -24,7 +24,7 @@ function evidence(sample, owner = false) {
 
 // This fixture observes the two MaPi owners and registry. Authorized fixture
 // mutations and the hold coordinator are outside the measured stores.
-export async function runHeldAdmission(client, pause = delay) {
+export async function runHeldAdmission(client, pause = delay, record = async () => {}) {
   const issued = new Map();
   const unresolved = new Map();
   const grants = new Set();
@@ -48,8 +48,10 @@ export async function runHeldAdmission(client, pause = delay) {
     const requestId = randomUUID();
     const input = { fixture, kind, requestId };
     unresolved.set(requestId, input);
+    await record({ event: 'issue-request', ...input });
     const result = await client.key('issue', input);
     const keyId = storeKey(result, fixture);
+    await record({ event: 'issued', fixture, requestId, keyId });
     unresolved.delete(requestId);
     const secret = result.body.secret;
     ensure(typeof secret === 'string' && /^[A-Za-z0-9_-]{1,4096}$/.test(secret), 'Fixture issue did not return a usable new key');
@@ -64,7 +66,9 @@ export async function runHeldAdmission(client, pause = delay) {
     const keys = [];
     for (const fixture of projects) {
       grants.add(fixture);
+      await record({ event: 'grant-pending', fixture });
       ensure(await client.grant(fixture, true) === 204, 'Fixture permission grant failed');
+      await record({ event: 'grant-set', fixture });
       keys.push({ main: await issue(fixture, 'allowed'), limited: await issue(fixture, 'wrong-scope'), ungranted: await issue(fixture, 'ungranted') });
     }
     for (const fixture of projects) {
@@ -95,6 +99,7 @@ export async function runHeldAdmission(client, pause = delay) {
       ensure(held, 'Owner did not reach the bounded generation hold');
       ensure((await client.key('revoke', { fixture, keyId: main.keyId })).status === 204, 'Talos revoke did not acknowledge');
       issued.delete(fixture + ':' + main.keyId);
+      await record({ event: 'revoked', fixture, keyId: main.keyId });
       // The first fresh request finishes while the older request is still held.
       ensure(await client.machine(fixture, main.secret) === 401, 'First fresh request did not deny after revoke');
       const release = await client.hold('release', control);
@@ -113,12 +118,13 @@ export async function runHeldAdmission(client, pause = delay) {
   finally {
     let cleanupFailed = false;
     for (const input of unresolved.values()) {
-      try { storeKey(await client.key('issue', input), input.fixture); } catch { cleanupFailed = true; }
+      try { const keyId = storeKey(await client.key('issue', input), input.fixture); await record({ event: 'issued', fixture: input.fixture, requestId: input.requestId, keyId }); } catch { cleanupFailed = true; }
     }
     for (const [id, input] of issued) {
       try {
         ensure([204, 409].includes((await client.key('revoke', input)).status), 'Fixture retirement failed');
         issued.delete(id);
+        await record({ event: 'revoked', ...input });
       } catch { cleanupFailed = true; }
     }
     // On failure release only after confirmed retirement of the held key.
@@ -133,7 +139,7 @@ export async function runHeldAdmission(client, pause = delay) {
     }
     if (pending) await pending.response;
     for (const fixture of grants) {
-      try { ensure(await client.grant(fixture, false) === 204, 'Fixture permission cleanup failed'); }
+      try { ensure(await client.grant(fixture, false) === 204, 'Fixture permission cleanup failed'); await record({ event: 'grant-cleared', fixture }); }
       catch { cleanupFailed = true; }
     }
     if (cleanupFailed) throw new Error('Fixture cleanup incomplete', { cause: failure });
@@ -172,12 +178,18 @@ function loopback(port, path, headers, input) {
         let body;
         try { if (bytes) body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
         catch { reject(new Error('Invalid fixture relay response')); return; }
-        accept({ status: res.statusCode, body });
+        accept({ status: res.statusCode, body, bytes });
       });
     });
     req.on('error', reject);
     req.end(payload);
   });
+}
+
+export function machineStatus(result) {
+  if (result.status === 200) ensure(isDeepStrictEqual(result.body, { ready: true }), 'Machine handler returned an unexpected response');
+  else ensure(result.bytes === 0, 'Machine denial returned a response body');
+  return result.status;
 }
 
 async function hostedClient(directory) {
@@ -199,8 +211,7 @@ async function hostedClient(directory) {
       const result = await loopback(8788, projectPath(index, '/_mapi/machine/project/status'), {
         ...appHeaders, ...extra, ...(credential === null ? {} : { authorization: 'Bearer ' + credential }),
       });
-      ensure(result.status !== 200 || result.body?.ready === true, 'Machine handler returned an unexpected response');
-      return result.status;
+      return machineStatus(result);
     },
     key: (operation, input) => loopback(8795, '/' + operation, { authorization: 'Bearer ' + talos }, input),
     hold: (operation, input) => loopback(8794, '/' + operation, { authorization: 'Bearer ' + hold }, input),
@@ -211,8 +222,13 @@ async function hostedClient(directory) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     ensure(process.argv.length === 3 && process.argv[2] === '--private-held-staging', 'Explicit held staging target required');
-    const client = await hostedClient(resolve('.mapi/machine-held-private'));
-    console.log(JSON.stringify(await runHeldAdmission(client)));
+    const directory = resolve('.mapi/machine-held-private');
+    const client = await hostedClient(directory);
+    const journal = await open(resolve(directory, 'admission-recovery-' + randomUUID() + '.jsonl'), 'wx', 0o600);
+    try {
+      const record = async entry => { await journal.write(JSON.stringify(entry) + '\n'); await journal.sync(); };
+      console.log(JSON.stringify(await runHeldAdmission(client, delay, record)));
+    } finally { await journal.close(); }
   } catch (error) {
     // Keep credentials, project IDs, receipts and relay responses out of output.
     console.error(error?.message === 'Fixture cleanup incomplete' ? 'Held admission run failed and fixture cleanup needs reconciliation.' : 'Held admission run failed. Check the private relay diagnostics.');

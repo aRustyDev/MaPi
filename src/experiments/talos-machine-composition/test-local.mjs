@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { runHeldAdmission } from '../../workers/machine-held-app/run-admission.mjs';
+import { runHeldAdmission, machineStatus } from '../../workers/machine-held-app/run-admission.mjs';
 const dir = dirname(fileURLToPath(import.meta.url)), root = resolve(dir, '../../..');
 const temp = mkdtempSync(resolve(tmpdir(), 'mapi-machine-'));
 async function port() { const s = createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(done => s.close(done)); return n; }
@@ -34,7 +34,7 @@ try {
  };
  writeVars(false); start();
  const call = (origin,path,{method='GET',data,token,headers={}}={}) => new Promise((done,reject) => {
-   const req = http.request({hostname:'127.0.0.1',port:p,path,method,headers:{host:new URL(origin).host,...(token?{authorization:`Bearer ${token}`} : {}),...headers}},res=>{ const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{const text=Buffer.concat(chunks).toString();let body;try{body=JSON.parse(text)}catch{}done({status:res.statusCode,body});}); });
+   const req = http.request({hostname:'127.0.0.1',port:p,path,method,headers:{host:new URL(origin).host,...(token?{authorization:`Bearer ${token}`} : {}),...headers}},res=>{ const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{const text=Buffer.concat(chunks).toString();let body;try{body=JSON.parse(text)}catch{}const result={status:res.statusCode,body};Object.defineProperty(result,'bytes',{value:Buffer.byteLength(text)});done(result);}); });
    req.on('error',reject);req.setTimeout(30000,()=>req.destroy(Error('request timed out')));if(data!==undefined) req.write(JSON.stringify(data));req.end();
  });
  const ready = async () => { for(let i=0;;i++){ if(child.exitCode!==null || i===150) throw Error('workerd failed to start'); try{if((await call(originA,'/__fixture/health')).status===200)break;}catch{} await delay(100); } };
@@ -125,7 +125,7 @@ try {
  const origins = [originA, originB];
  const qualification = await runHeldAdmission({
   evidence: index => evidence(origins[index]),
-  machine: async (index, token, headers) => (await machine(origins[index], token, headers)).status,
+  machine: async (index, token, headers) => machineStatus(await machine(origins[index], token, headers)),
   key: (operation, input) => control('keys', { operation, input }),
   hold: (operation, { fixture, ...input }) => control(operation + '-generation', { project: scopes[fixture].projectId, ...input }),
   grant: async (index, grant) => {
