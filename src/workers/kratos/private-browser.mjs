@@ -41,7 +41,7 @@ export class PrivateBrowser extends DurableObject {
           const current = await resolvePrototypeScope(request, this.dependencies.registry, this.dependencies.bindings);
           if (!sameScope(scope, current)) return new Response(null, {status:403, headers:{'cache-control':'no-store'}});
         } catch { return new Response(null, {status:403, headers:{'cache-control':'no-store'}}); }
-        return url.pathname === '/app' ? new Response('<!doctype html><title>Signed in</title><p>Signed in.</p>', {headers:{'content-type':'text/html; charset=utf-8', 'cache-control':'no-store', 'content-security-policy':"default-src 'none'; connect-src 'self'; frame-ancestors 'none'"}}) : new Response(null, {status:200, headers:{'cache-control':'no-store'}});
+        return url.pathname === '/app' ? new Response('<!doctype html><title>Signed in</title><p>Signed in.</p>', {headers:{'content-type':'text/html; charset=utf-8', 'cache-control':'no-store', 'content-security-policy':"default-src 'none'; frame-ancestors 'none'"}}) : new Response(null, {status:200, headers:{'cache-control':'no-store'}});
       }
       return new Response(null, {status:result.status === 'unauthenticated' ? 401 : 503, headers:{'cache-control':'no-store'}});
     }

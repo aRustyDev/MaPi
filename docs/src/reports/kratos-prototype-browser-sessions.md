@@ -102,7 +102,6 @@ The test checks the binary hash and version before starting Kratos:
 MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos node src/workers/kratos/private-browser-native.test.mjs
 ```
 
-The exact-entry test exposed that the landing page's content security policy
-blocked same-origin session requests; this revision permits same-origin
-connections. Hosted composition and the remaining approved journeys remain
-open under [#143](https://github.com/aRustyDev/MaPi/issues/143).
+The session checks use the browser context's request client, independently of
+the landing page's restrictive content security policy. Hosted composition and
+the remaining approved journeys remain open under [#143](https://github.com/aRustyDev/MaPi/issues/143).
