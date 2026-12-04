@@ -136,3 +136,9 @@ custody and migration design. It does not prove a concurrent revoke after the
 authority read, safe initial code admission, concurrent mint versus cleanup,
 real browser composition, or hosted behavior. The harness builds the Phase 0
 Wasm from the current experiment source and verified Hydra pin before testing.
+
+## Scoped post-commit barrier prerequisite
+
+The opt-in `SPIKE_BARRIER_SCOPED=true` mode restricts test barriers to the `after_commit` checkpoint for one privately configured `SPIKE_BARRIER_SESSION` and `SPIKE_BARRIER_GRANT`. The grant comes from the server-selected Hydra refresh request, not a client-supplied scope. Other grants in the same session and all other barrier phases pass without a hold. Missing or invalid scoped configuration fails the checkpoint closed. Default-off legacy fixture behavior is unchanged. Run `node experiments/hydra-phase0/barrier-scope.test.mjs` for the selection matrix; the held-refresh fixture above enables this mode for its synthetic grant.
+
+The [local report](../../docs/src/reports/hydra-grant-scoped-barrier-local.md) records the tested revision and limits. This is a local prerequisite, not a deployable hosted relay. A later private package must authenticate and restrict barrier controls, establish the grant-to-Kratos binding from trusted durable state, pin the exact deployment and scope, restrict access and lifecycle of the control channel, and provide a bounded recovery/cleanup plan. It must not expose `HydraPhase0.fixture` as a public route or rely on scope values from OAuth or test callers. The mode does not isolate concurrent refresh attempts for the same grant, make the authority observation atomic with revocation, or close #142.

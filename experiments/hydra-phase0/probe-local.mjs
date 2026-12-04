@@ -51,7 +51,7 @@ function dial(host, portNumber) {
 let runtime;
 if (mode === "workerd") {
   const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
-  const paths = ["worker.mjs", "runtime.mjs", "session-fence.mjs", "kratos-release-boundary.mjs", "release-authority.mjs", "wasm_exec.js"];
+  const paths = ["worker.mjs", "runtime.mjs", "session-fence.mjs", "kratos-release-boundary.mjs", "barrier-scope.mjs", "release-authority.mjs", "wasm_exec.js"];
   const modules = await Promise.all(paths.map(async (path) => ({
     type: "ESModule", path, contents: await readFile(join(buildDirectory, path), "utf8"),
   })));

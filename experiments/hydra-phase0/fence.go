@@ -74,14 +74,14 @@ func refreshFence(registry *hydra.RegistrySQL, host js.Value) *oauth2.Phase0Refr
 			return active, err
 		},
 		BeforeCommit: func() error {
-			value, err := wait(host.Call("checkpoint", sessionID, "before_commit"))
+			value, err := wait(host.Call("checkpoint", sessionID, "before_commit", grantID))
 			if err == nil && value.Type() == js.TypeBoolean && value.Bool() {
 				host.Set("dropCommitAck", true)
 			}
 			return err
 		},
 		Release: func(context.Context) (bool, error) {
-			if _, err := wait(host.Call("checkpoint", sessionID, "after_commit")); err != nil {
+			if _, err := wait(host.Call("checkpoint", sessionID, "after_commit", grantID)); err != nil {
 				return false, err
 			}
 			value, err := wait(host.Call("release", sessionID, attemptID, grantID))

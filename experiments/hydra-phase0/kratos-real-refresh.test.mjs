@@ -78,7 +78,7 @@ try {
   const buildDir = process.env.MAPI_HYDRA_BUILD;
   assert(buildDir, "MAPI_HYDRA_BUILD required");
   const wasm = await readFile(join(buildDir, "hydra-phase0.wasm"));
-  const enginePaths = ["worker.mjs", "runtime.mjs", "session-fence.mjs", "kratos-release-boundary.mjs", "release-authority.mjs", "wasm_exec.js"];
+  const enginePaths = ["worker.mjs", "runtime.mjs", "session-fence.mjs", "kratos-release-boundary.mjs", "barrier-scope.mjs", "release-authority.mjs", "wasm_exec.js"];
   const engineModules = await Promise.all(enginePaths.map(async path => ({ type: "ESModule", path, contents: await readFile(join(buildDir, path), "utf8") })));
   const files = [["fixture.mjs", "./kratos-real-refresh-fixture.mjs"], ["session-authority.mjs", "../../src/workers/kratos/session-authority.mjs"], ["telemetry.mjs", "../../src/workers/kratos/telemetry.mjs"], ["registration-owner.mjs", "./registration-owner.mjs"]];
   const modules = await Promise.all(files.map(async ([path, src]) => ({ type: "ESModule", path, contents: await readFile(new URL(src, import.meta.url), "utf8") })));
@@ -92,7 +92,7 @@ try {
         return Response.json((await operations[action](...args)) ?? null);
       } catch { return new Response(null, { status: 503 }); }
     }, LEGACY: { name: "hydra-legacy", entrypoint: "HydraPhase0" }, KRATOS: async request => fetch(publicURL + new URL(request.url).pathname, { headers: request.headers }) } },
-    { name: "hydra-engine", compatibilityDate: "2026-11-25", modules: [...engineModules, { type: "CompiledWasm", path: "hydra-phase0.wasm", contents: wasm }], hyperdrives: { SPIKE_POSTGRES: dsn }, durableObjects: { SPIKE_FENCES: { className: "HydraSessionFence", useSQLite: true } }, bindings: { SPIKE_ISSUER: "https://hydra-phase0.invalid", SPIKE_SYSTEM_SECRET: process.env.HYDRA_TEST_SYSTEM_SECRET, SPIKE_BARRIERS: "true", SPIKE_KRATOS_RELEASE: "true" }, serviceBindings: { KRATOS_AUTHORITY: { name: "release-fixture", entrypoint: "AuthorityService" }, KRATOS_GRANT_BINDINGS: { name: "release-fixture", entrypoint: "GrantService" } } },
+    { name: "hydra-engine", compatibilityDate: "2026-11-25", modules: [...engineModules, { type: "CompiledWasm", path: "hydra-phase0.wasm", contents: wasm }], hyperdrives: { SPIKE_POSTGRES: dsn }, durableObjects: { SPIKE_FENCES: { className: "HydraSessionFence", useSQLite: true } }, bindings: { SPIKE_ISSUER: "https://hydra-phase0.invalid", SPIKE_SYSTEM_SECRET: process.env.HYDRA_TEST_SYSTEM_SECRET, SPIKE_BARRIERS: "true", SPIKE_BARRIER_SCOPED: "true", SPIKE_BARRIER_SESSION: "kratos_fixture", SPIKE_BARRIER_GRANT: grant, SPIKE_KRATOS_RELEASE: "true" }, serviceBindings: { KRATOS_AUTHORITY: { name: "release-fixture", entrypoint: "AuthorityService" }, KRATOS_GRANT_BINDINGS: { name: "release-fixture", entrypoint: "GrantService" } } },
     { name: "hydra-legacy", compatibilityDate: "2026-11-25", modules: [...engineModules, { type: "CompiledWasm", path: "hydra-phase0.wasm", contents: wasm }], hyperdrives: { SPIKE_POSTGRES: dsn }, durableObjects: { SPIKE_FENCES: { className: "HydraSessionFence", useSQLite: true } }, bindings: { SPIKE_ISSUER: "https://hydra-phase0.invalid", SPIKE_SYSTEM_SECRET: process.env.HYDRA_TEST_SYSTEM_SECRET } },
   ] })); }
   startRuntime();

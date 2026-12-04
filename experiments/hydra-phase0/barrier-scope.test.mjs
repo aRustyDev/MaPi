@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { selectedCheckpoint } from './barrier-scope.mjs';
+const env = { SPIKE_BARRIER_SCOPED: 'true', SPIKE_BARRIER_SESSION: 'kratos_synthetic', SPIKE_BARRIER_GRANT: 'grant_synthetic' };
+assert.equal(selectedCheckpoint(env, 'kratos_synthetic', 'grant_synthetic', 'after_commit'), true);
+assert.equal(selectedCheckpoint(env, 'kratos_synthetic', 'grant_adjacent', 'after_commit'), false);
+assert.equal(selectedCheckpoint(env, 'kratos_foreign', 'grant_synthetic', 'after_commit'), false);
+assert.equal(selectedCheckpoint(env, 'kratos_synthetic', 'grant_synthetic', 'before_commit'), false);
+assert.throws(() => selectedCheckpoint({ ...env, SPIKE_BARRIER_GRANT: '' }, 'kratos_synthetic', 'grant_synthetic', 'after_commit'));
+assert.throws(() => selectedCheckpoint({ ...env, SPIKE_BARRIER_SESSION: 'sess_legacy' }, 'sess_legacy', 'grant_synthetic', 'after_commit'));
+assert.equal(selectedCheckpoint({}, 'legacy', 'any', 'before_commit'), true);
+console.log('PASS scoped post-commit checkpoint selection');
