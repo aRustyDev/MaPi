@@ -1,0 +1,31 @@
+# Talos MVP stage dispatch
+
+Dispatch began December 4, 2026 from `origin/main` at `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`. Git confirmed that `f4439e7`, the merge of PR #500, was an ancestor. The three opening stages used separate branches, worktrees and disposable fixture directories. The existing Talos session owned #529 and #530 and merged them during this dispatch. Those PRs provide source and loopback evidence for candidate selection. The protected inventory and qualification establish deployment identity. [Plan merge #500](https://github.com/aRustyDev/MaPi/pull/500) · [Owner identity change #529](https://github.com/aRustyDev/MaPi/pull/529) · [Local evidence #530](https://github.com/aRustyDev/MaPi/pull/530)
+
+## Evidence carried forward
+
+- W-001 through W-004 retain the matching local contract, lifecycle, pagination, expiry and restart evidence. The hosted trusted Admin replay and scoped Keto oracle have completed decisions. Edition provenance, broader inventory and hosted maintenance remain tracked. [Prototype evidence](talos-prototype.md) · [Admin replay #195](https://github.com/aRustyDev/MaPi/issues/195) · [Keto oracle #205](https://github.com/aRustyDev/MaPi/issues/205)
+- W-005-A retains the local admission evidence. W-005-B and W-005-C carry forward the private inventory and qualification reported for the timing-build pin. The active deployment and retirement evidence require verification before hosted use. [Admission evidence](talos-admission-runner.md) · [Canonical #198](https://github.com/aRustyDev/MaPi/issues/198)
+- The compact successor completed 127,367 of 180,000 arrivals at 70.74/s, with 3.11 s client p95 and 56 Talos memory-limit events. Its 3/s diagnostic had 299.6 ms client p95. The sustained prepared-Keto loopback completed 171,429 of 180,000 slots with 8,508 capacity misses and 63 late misses. Both held-revoke probes passed in that local fixture. The MVP capacity gate remains on HOLD. [Hosted measurements](https://github.com/aRustyDev/MaPi/issues/199#issuecomment-7419748551) · [Sustained loopback](talos-admission-runner.md#sustained-loopback-with-held-revocation) · [Recycle interval #490](https://github.com/aRustyDev/MaPi/issues/490)
+
+## Opening lane results
+
+### W-005-D · HOLD
+
+The canonical issue was closed as completed. The historical qualification passed the repository verifier, and the timing successor's recorded hashes matched the historical and provenance files. Two read-only comparisons found zero matching OWNER comments for the exact timing successor. The one-line draft remains in protected local state. The independent authority review confirmed the need for the exact OWNER commitment and fresh authorized inventory. [Canonical #198](https://github.com/aRustyDev/MaPi/issues/198) · [Historical successor comment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7418291814)
+
+### W-006-A · local preparation PASS
+
+The prescribed suite passed 32 tests in both runs. It covered preflight denial, deadline and concurrency misses, strict failure labels, schedule evidence and profile binding. A disposable rehearsal interrupted the reconciliation body with synthetic preflight and lifecycle clients, resumed to retire one recovered key, repeated with zero additional retirements and rejected a mismatched qualification digest. Canonical hosted preflight requires the exact deployment and separate launch approval. [Postflight #508](https://github.com/aRustyDev/MaPi/pull/508) · [Loopback #513](https://github.com/aRustyDev/MaPi/pull/513)
+
+The manifest calls for 10,000 keys split 7,000/3,000, 100 scheduled arrivals/s for 1,800 seconds and reconciliation of all 180,000 slots. Apply the warm regional p95 limit of 150 ms, 25% isolate memory headroom, the proposed 55 MiB uncompressed Talos bundle target and zero false allows or rejected effects. The hosted runner's optional post-drain file contains aggregate and per-second counters. Before launch, establish interruption-aware per-slot evidence and a bounded authenticated in-load probe protocol for both projects. Observe rejected effects independently. [Workload decision](https://github.com/aRustyDev/MaPi/issues/145#issuecomment-7402681393) · [Capacity tracker #199](https://github.com/aRustyDev/MaPi/issues/199)
+
+### W-006-C · offline preparation PASS
+
+Twelve synthetic tests passed for the telemetry sampler, reactor reducer and hosted analytics in both runs. The read-only observer uses the runner's protected actual UTC interval, strict outcome, deployment history and cleanup. Filter invocation rows by exact Worker or owning-Worker version. Periodic memory, storage and billing samples use namespace and UTC time and require continuity. Exercise and scan a real disposable canary and an invalid marker, then verify retirement with the writer. The collector leaves gaps for warm regional latency, SQL statement counts, scoped isolate headroom, exact cold-start counts and billed cost. Assign approved metric sources or report the gaps. [Version-filtered collector](https://github.com/aRustyDev/MaPi/pull/472) · [Startup observations](https://github.com/aRustyDev/MaPi/pull/510)
+
+## Hosted queue and MVP disposition
+
+W-006-B and live W-006-C are blocked. Authorize the exact commitment for canonical #198, authenticate the OWNER comment and verify the seven-Worker and seven-namespace pin under approved read-only access. Verify durable issue, rotation and revoke evidence with tracing disabled and retirement of all associated keys and grants on that pin. Reconcile prior journals. Approve the private region and workload and telemetry interval, with a single W-006-B writer and an approved read-only W-006-C observer. On deployment drift, return to W-005. [Private workload authorization](https://github.com/aRustyDev/MaPi/issues/145#issuecomment-7402681393) · [Hosted capacity #199](https://github.com/aRustyDev/MaPi/issues/199)
+
+The MVP disposition is HOLD pending the current candidate's W-006-B strict outcome and W-006-C evidence. No hosted measurement, relay startup or fixture mutation occurred during dispatch. W-007 and W-008 remain deferred. [Replacement-primary #200](https://github.com/aRustyDev/MaPi/issues/200) · [Release #201](https://github.com/aRustyDev/MaPi/issues/201)

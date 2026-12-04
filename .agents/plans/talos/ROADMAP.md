@@ -24,7 +24,7 @@ flowchart LR
 
 ## Current dispatch
 
-Run the private W-005-D commitment review, W-006-A local load preparation and W-006-C offline observer preparation in parallel. Reuse matching local and hosted evidence for earlier stages. [Dispatch for every stage](phase/INDEX.md)
+The private W-005-D review reached a commitment HOLD. W-006-A completed local load preparation and W-006-C completed offline observer preparation. Reuse matching local and hosted evidence for earlier stages. [Dispatch for every stage](phase/INDEX.md)
 
 The prepared-Keto/timing candidate has a reported private admission and tracing-disabled audit pass. Its own authenticated public OWNER line and an approved run window gate live load. Recheck the live pin, audit retirement and observer readiness first. W-006-B owns fixture changes. W-006-C captures the same window, then receives B’s strict outcome and cleanup. W-006-D decides whether the measured profile can advance. [Reviewed evidence](refs/mvp-evidence.md) · [Exact-deployment runbook](https://github.com/aRustyDev/MaPi/blob/a96b87ca140c94911a764d72041d80c1b0745ff6/src/workers/machine-held-app/LOAD.md)
 
