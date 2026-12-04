@@ -1,0 +1,41 @@
+{
+  "result": "passed",
+  "candidateManifestSha256": "cd1aa18929d84a8283600a7623497c52ef8ed1b49c3f9b7e2231c833d1b996b3",
+  "builds": 2,
+  "baselineEpoch": "1796401702",
+  "baselineSha256": "85943e070f955142f1dc70669f699e5afe57c5ae028ceec1e40c5e7b5ab737cb",
+  "nextgenWasmSha256": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07",
+  "assetSha256": "4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36",
+  "issuerWasmSha256": "eb027e757685928b278bfc786b9f14e126fb5ecc09f7b7807a2f224cbc9ae289",
+  "sourceScriptsSha256": {
+    "scripts/normalize-hydra-baseline.mjs": "d1efc787db57104b45fe04063ad7f78f6779f060fc7513a90854cf30214af68c",
+    "scripts/baseline.mjs": "ec57fec8e1a330c11f30243c0d83758d40571d6b6b898391202bf45374e88b03",
+    "scripts/hydra-package-inventory.mjs": "486ceee07380d632b1e84d6f59f858336363d76d561f33888364e41d87baa1c2"
+  },
+  "checkerSha256": "529ab78e3dda272b8e4dcda779cec381c4ac7804fee8fa54693d1e97af3d879d",
+  "goExecutableSha256": "318dee99db233501f6c419fbb4616e5a345ed0b831dbd6c7669b24e1ff8e9e2e",
+  "packages": {
+    "issuer": {
+      "size": 56057.32,
+      "modules": {
+        "713e8945b7d057a62103507986a401ce0e9ea87e-issuer.wasm": "eb027e757685928b278bfc786b9f14e126fb5ecc09f7b7807a2f224cbc9ae289",
+        "worker.js": "87afe610b93f0ebbe432cf0f61ed607ccdb3f07a6cc8ecf6329f9fb6104f7cd6"
+      }
+    },
+    "app": {
+      "size": 52681.77,
+      "modules": {
+        "app.js": "9f6853634a823746f216b6548b2a674ee98b0e3e948ef675628476d1148f23ed",
+        "c692b996d46842a5353a959d0aaf827d3ab79024-nextgen.wasm": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07"
+      }
+    },
+    "app-bootstrap": {
+      "size": 52681.77,
+      "modules": {
+        "app.js": "9f6853634a823746f216b6548b2a674ee98b0e3e948ef675628476d1148f23ed",
+        "c692b996d46842a5353a959d0aaf827d3ab79024-nextgen.wasm": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07"
+      }
+    }
+  },
+  "scope": "same host and shared caches; issuer Wasm supplied separately; timestamp normalization is a build transformation; not hosted or independent-builder evidence"
+}
