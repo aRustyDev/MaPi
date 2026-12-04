@@ -97,6 +97,56 @@ container ID, loopback port, dedicated local Docker Unix socket and run label;
 the controller refuses a different image, ID, label, name or published port.
 The private tunnel's resolver must resolve the pinned hostname to this same
 loopback endpoint and the certificate SAN must match it.
+The Compose entrypoint copies the mounted key into the container, assigns it
+to the PostgreSQL user and sets mode 0600 before starting the server. The
+disposable `outage-postgres-tls.test.mjs` verifies a successful TLS connection
+with the pinned hostname and rejection of a different hostname. It does not
+test a Cloudflare Tunnel. Hostname-based VPC services use the tunnel's resolver
+or an explicitly configured private resolver; `.invalid` does not resolve by
+itself. Supply a dedicated resolver reachable from that tunnel which maps the
+exact generated hostname to the reviewed origin address, and verify the actual
+mapping before provisioning. See [Workers VPC resolver configuration](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/terraform/#hostname-based-configuration).
+
+For offline packaging, prepare an owner-only JSON pin independently from the
+reviewed staging package. It must contain `confirmation` equal to
+`disposable-kratos-fault-engine-227`, the same `run`, `account`, a distinct
+fault `hyperdrive`, the two ordered `protectedHyperdrives`, the reviewed
+`verifier` Worker name, the SHA-256 of the source `engine.json` in
+`engineConfigSha256`, and an `artifacts` object with SHA-256 values for each of
+`worker.mjs`, `runtime.mjs`, `telemetry.mjs`, `sql.js`, `wasm_exec.js`,
+`kratos.wasm`, `kratos.memory.txt` and `identity.schema.txt`. Obtain the
+digests from the independently reviewed artifact evidence; deriving them from
+an unreviewed directory does not establish provenance. All IDs and hashes must
+be lowercase. No credentials belong in this pin.
+
+```sh
+node src/workers/kratos/prepare-fault-engine.mjs /absolute/reviewed/staging-package /absolute/new/private-output /absolute/private/fault-pin.json
+```
+
+The generator rejects drift, public routes, a protected Hyperdrive ID and an
+existing output directory. It copies the exact verified engine modules and
+preserves the reviewed engine config except for its unique fault Worker name
+and isolated Hyperdrive binding. It emits a route-free `engine.json`, a
+loopback-only local `local.json` with a remote binding to that engine, and
+`fault-manifest.json` with output digests. It does not deploy anything or
+verify the remote Hyperdrive's TLS/cache settings. Inspect and dry-run both
+configs and independently read back the fault resource before any separately
+authorized hosted run. The local adapter uses `127.0.0.1:18882`, rewrites
+only its own Origin to `https://localhost:18478`, uses the existing synthetic
+`fixture@example.invalid` admission, and exposes the private flow/session
+fixture; it is not the production browser or independent isolation proof.
+Its remote binding requires a separately authorized `wrangler dev` invocation
+with the generated `local.json` and explicit loopback IP and port. The secret
+for the copied engine must be supplied through the existing private workflow,
+not through the package or pin.
+
+Run the local packaging, adapter and TLS checks from the repository root:
+
+```sh
+node --test src/workers/kratos/prepare-fault-engine.test.mjs
+node src/workers/kratos/fault-engine-local.test.mjs
+node src/workers/kratos/outage-postgres-tls.test.mjs
+```
 
 Provision and independently read back a dedicated tunnel and VPC service with
 `type=tcp`, the pinned hostname and port, `app_protocol=postgresql`, the

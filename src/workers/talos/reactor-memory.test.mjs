@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { bootDiagnostics,callReactor,startReactor } from './reactor-memory.mjs';
+import { bootDiagnostics,callReactor,startReactor,initializeReactor } from './reactor-memory.mjs';
 
 test('startup diagnostics are bounded and stop collecting after startup',()=>{
  const diag=bootDiagnostics(6), enc=new TextEncoder();
@@ -53,4 +53,37 @@ test('failed initializer drops memory and reactor references and preserves the f
  const trapped={};const failed=bootDiagnostics();let caught=false;
  try{startReactor(trapped,()=>{trapped.memory=()=>{};throw undefined;},failed,()=>{throw Error('logging');});}catch(error){caught=true;assert.equal(error,undefined);}
  assert.equal(caught,true);assert.equal(trapped.memory,undefined);assert.equal(trapped.reactor,undefined);
+});
+
+
+test('opt-in observations contain only fixed lifecycle fields and optional memory',()=>{
+ const events=[],owner={},log=line=>events.push(JSON.parse(line)),diagnostic=bootDiagnostics(0);
+ initializeReactor(owner,()=>{owner.memory=()=>new ArrayBuffer(64);return {};},()=>{},diagnostic,'initial',log);
+ assert.deepEqual(events,[{event:'mapi.talos.reactor',phase:'start',reason:'initial'},{event:'mapi.talos.reactor',phase:'ready',reason:'initial',linearMemoryBytes:64}]);
+ events.length=0;
+ initializeReactor(owner,()=>{owner.memory=()=>{throw Error('private');};return {};},()=>{},bootDiagnostics(0),'retry',log);
+ assert.deepEqual(events,[{event:'mapi.talos.reactor',phase:'start',reason:'retry'},{event:'mapi.talos.reactor',phase:'ready',reason:'retry'}]);
+});
+
+test('observed startup and initialization failures never emit error or diagnostic text',()=>{
+ for(const stage of ['instantiate','initialize']){
+  const events=[],owner={},secret='private-synthetic-value',failure=Error(secret),diagnostic=bootDiagnostics();
+  assert.throws(()=>initializeReactor(owner,()=>{owner.memory=()=>new ArrayBuffer(8);diagnostic.write(new TextEncoder().encode(secret));if(stage==='instantiate')throw failure;return {};},()=>{if(stage==='initialize')throw failure;},diagnostic,'retry',line=>events.push(JSON.parse(line))),error=>error===failure);
+  assert.deepEqual(events,[{event:'mapi.talos.reactor',phase:'start',reason:'retry'},{event:'mapi.talos.reactor',phase:'failed',reason:'retry'}]);
+  assert.equal(owner.reactor,undefined);assert.equal(owner.memory,undefined);
+ }
+});
+
+test('disabled observations preserve existing diagnostic logging and log failures are harmless',()=>{
+ const events=[],owner={},old=console.error;
+ initializeReactor(owner,()=>({}),()=>{},bootDiagnostics(),undefined,line=>events.push(line));
+ assert.deepEqual(events,[]);
+ try {
+  console.error=message=>events.push(message);
+  const failure=Error('failure');const diagnostic=bootDiagnostics();
+  assert.throws(()=>initializeReactor(owner,()=>{diagnostic.write(new TextEncoder().encode('default diagnostic'));throw failure;},()=>{},diagnostic,undefined,line=>events.push(line)),error=>error===failure);
+  assert.deepEqual(events,['default diagnostic']);
+ } finally {console.error=old;}
+ const valid={};initializeReactor(valid,()=>{valid.memory=()=>new ArrayBuffer(4);return {};},()=>{},bootDiagnostics(0),'initial',()=>{throw Error('logger');});
+ assert.ok(valid.reactor);
 });

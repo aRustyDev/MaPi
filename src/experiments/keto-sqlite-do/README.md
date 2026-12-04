@@ -90,3 +90,24 @@ pre-dispatch cancelled request leaves the graph and marker untouched. A
 separate simulated lost reply after a completed real transaction resolves via
 the existing operation ID; a held test double checks suppression of an allow
 after cancellation. This does not interrupt a dispatched Durable Object RPC.
+
+### Local mixed product fixture
+
+With Node dependencies installed and pinned artifacts built, run the normal
+local mixed workload and its controlled-stop case from the repository root.
+
+```sh
+npm ci
+npm run build
+npm run baseline
+just -f src/experiments/keto-sqlite-do/.justfile reactor
+just -f src/experiments/keto-sqlite-do/.justfile verify-mixed-scheduler
+just -f src/experiments/keto-sqlite-do/.justfile verify-mixed-product-local
+just -f src/experiments/keto-sqlite-do/.justfile verify-mixed-product-local partial
+```
+
+The recipe builds both Admin owner variants. It provisions the fixtures on
+the native owner and switches to the split owner over the same temporary
+SQLite storage. Both relays bind to loopback and use local service bindings.
+The [D1 handoff](../../../docs/src/reports/keto-d1-c73b75d.md) has the fixture
+manifest, measured counters, evidence paths, and hosted telemetry sources.

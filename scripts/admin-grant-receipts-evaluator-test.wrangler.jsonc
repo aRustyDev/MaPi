@@ -1,0 +1,7 @@
+{
+  "name": "mapi-admin-grant-receipts-test-evaluator",
+  "main": "../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false
+}

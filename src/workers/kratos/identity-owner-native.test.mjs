@@ -1,6 +1,8 @@
 // Disposable stock Kratos PostgreSQL and local workerd; no hosted resources.
 import assert from 'node:assert/strict';
 import {prepareSQL,cleanupSQL,expireSessionSQL} from './stage-a-synthetic.mjs';
+import {liveSessionDigestSQL} from './live-session-digest-sql.mjs';
+import pg from 'pg';
 import { stageALane } from './stage-a-lanes.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
@@ -15,7 +17,7 @@ const database = lane.dedicatedDatabase ?? 'kratos';
 const binary=process.env.MAPI_KRATOS_BINARY || '/private/tmp/mapi-kratos-stock-v26/kratos';
 assert.equal(createHash('sha256').update(await readFile(binary)).digest('hex'),'d925cc8ecc2237d79c11c37d755ef7861748c6aceff697f6b16e0a00c3b369d4');
 const temp=await mkdtemp(join(tmpdir(),'mapi-owner-')), container='mapi-owner-'+randomBytes(8).toString('hex');
-let child,runtime,started=false;
+let child,aalChild,runtime,started=false;
 const sql=input=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database],{input,encoding:'utf8'}).trim();
 async function port(){const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 try {
@@ -27,7 +29,7 @@ try {
   const pub=await port();let admin;do{admin=await port();}while(admin===pub);
   const publicURL=`http://127.0.0.1:${pub}`,adminURL=`http://127.0.0.1:${admin}`;
   const schema=new URL('../../experiments/kratos-workers-poc/identity.schema.json',import.meta.url).pathname;
-  const config={version:'v1.3.0',serve:{public:{host:'127.0.0.1',port:pub,base_url:publicURL+'/'},admin:{host:'127.0.0.1',port:admin,base_url:adminURL+'/'}},selfservice:{default_browser_return_url:publicURL+'/welcome',allowed_return_urls:[publicURL],methods:{password:{enabled:true}},flows:{error:{ui_url:publicURL+'/error'},login:{ui_url:publicURL+'/login'},registration:{ui_url:publicURL+'/registration'},settings:{ui_url:publicURL+'/settings'},recovery:{ui_url:publicURL+'/recovery'},verification:{ui_url:publicURL+'/verification'}}},identity:{default_schema_id:'default',schemas:[{id:'default',url:'file://'+schema}]},hashers:{algorithm:'argon2'},log:{level:'error',leak_sensitive_values:false}};
+  const config={version:'v1.3.0',session:{whoami:{required_aal:'aal1'}},serve:{public:{host:'127.0.0.1',port:pub,base_url:publicURL+'/'},admin:{host:'127.0.0.1',port:admin,base_url:adminURL+'/'}},selfservice:{default_browser_return_url:publicURL+'/welcome',allowed_return_urls:[publicURL],methods:{password:{enabled:true}},flows:{error:{ui_url:publicURL+'/error'},login:{ui_url:publicURL+'/login'},registration:{ui_url:publicURL+'/registration'},settings:{ui_url:publicURL+'/settings'},recovery:{ui_url:publicURL+'/recovery'},verification:{ui_url:publicURL+'/verification'}}},identity:{default_schema_id:'default',schemas:[{id:'default',url:'file://'+schema}]},hashers:{algorithm:'argon2'},log:{level:'error',leak_sensitive_values:false}};
   const file=join(temp,'config.json');await writeFile(file,JSON.stringify(config));
   const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,DSN:dsn,SECRETS_COOKIE:randomBytes(32).toString('hex'),SECRETS_CIPHER:randomBytes(16).toString('hex')};
   execFileSync(binary,['migrate','sql','-c',file,'-e','--yes'],{env,stdio:'ignore',timeout:60000});child=spawn(binary,['serve','-c',file,'--dev'],{env,stdio:'ignore'});
@@ -51,6 +53,47 @@ try {
   const first=await login(),neighbor=await login();
   const whoami=token=>fetch(publicURL+'/sessions/whoami',{headers:{'X-Session-Token':token}});
   assert.equal((await whoami(first.session_token)).status,200);assert.equal((await whoami(neighbor.session_token)).status,200);
+  sql("CREATE ROLE mapi_digest_owner NOLOGIN; CREATE ROLE mapi_digest_reader LOGIN PASSWORD 'synthetic-digest-reader'; CREATE ROLE mapi_digest_unrelated NOLOGIN");
+  const setupDigest={database,ownerRole:'mapi_digest_owner',readerRole:'mapi_digest_reader',network:nid,project:lane.scope.projectId,organization:lane.scope.orgId,schemaId:lane.scope.schemaId,generation:lane.scope.generation,schemaVersion:lane.scope.schemaVersion,requiredAal:'aal1'};
+  const rejectedInstall=input=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']});
+  sql('GRANT mapi_digest_owner TO mapi_digest_unrelated');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('REVOKE mapi_digest_owner FROM mapi_digest_unrelated');
+  sql('GRANT SELECT (token) ON sessions TO mapi_digest_reader');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('REVOKE SELECT (token) ON sessions FROM mapi_digest_reader');
+  sql('GRANT UPDATE (active) ON sessions TO mapi_digest_reader');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('REVOKE UPDATE (active) ON sessions FROM mapi_digest_reader');
+  sql('GRANT DELETE ON identities TO mapi_digest_reader');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('REVOKE DELETE ON identities FROM mapi_digest_reader');
+  sql('GRANT MAINTAIN ON sessions TO mapi_digest_reader');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('REVOKE MAINTAIN ON sessions FROM mapi_digest_reader');
+  sql('ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO mapi_digest_unrelated');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM mapi_digest_unrelated');
+  sql('ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO mapi_digest_reader WITH GRANT OPTION');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM mapi_digest_reader');
+  sql('ALTER DEFAULT PRIVILEGES FOR ROLE mapi_digest_owner GRANT USAGE ON SCHEMAS TO mapi_digest_unrelated');assert.throws(()=>rejectedInstall(liveSessionDigestSQL(setupDigest)));sql('ALTER DEFAULT PRIVILEGES FOR ROLE mapi_digest_owner REVOKE USAGE ON SCHEMAS FROM mapi_digest_unrelated');
+  sql(liveSessionDigestSQL(setupDigest));
+  const digestClient=new pg.Client({connectionString:`postgres://mapi_digest_reader:synthetic-digest-reader@127.0.0.1:${dbPort}/${database}?sslmode=disable`});await digestClient.connect();
+  const tokenHash=value=>createHash('sha256').update(value).digest();
+  const inspect=async(session=first.session.id,identityId=stageIdentity.id,digest=tokenHash(first.session_token))=>(await digestClient.query('SELECT * FROM mapi_live_session.read_session($1,$2,$3)',[session,identityId,digest])).rows[0];
+  assert.equal((await inspect()).status,'active');
+  await assert.rejects(digestClient.query('SELECT token FROM public.sessions LIMIT 1'));
+  await assert.rejects(digestClient.query('SELECT config FROM public.identity_credentials LIMIT 1'));
+  assert.equal(sql("SELECT has_table_privilege('mapi_digest_reader','public.sessions','SELECT')"),'f');
+  assert.equal(sql("SELECT has_column_privilege('mapi_digest_owner','public.sessions','token','SELECT') AND NOT pg_has_role('mapi_digest_reader','mapi_digest_owner','MEMBER')"),'t');
+  assert.equal(sql("SELECT has_function_privilege('mapi_digest_unrelated','mapi_live_session.read_session(uuid,uuid,bytea)','EXECUTE')"),'f');
+  assert.equal((await inspect(first.session.id,identity.id)).status,'unauthenticated');
+  assert.equal((await inspect(first.session.id,stageIdentity.id,tokenHash('wrong'))).status,'unauthenticated');
+  assert.equal((await inspect(first.session.id,stageIdentity.id,Buffer.from('short'))).status,'unauthenticated');
+  sql(`UPDATE mapi_identity_binding SET generation=generation+1 WHERE project='${lane.scope.projectId}'`);assert.equal((await inspect()).status,'unauthenticated');sql(`UPDATE mapi_identity_binding SET generation=generation-1 WHERE project='${lane.scope.projectId}'`);
+  sql(`DELETE FROM mapi_identity_owner WHERE identity_id='${stageIdentity.id}'`);assert.equal((await inspect()).status,'unauthenticated');sql(`INSERT INTO mapi_identity_owner VALUES ('${stageEmail}','${stageIdentity.id}')`);
+  sql(`UPDATE identities SET state='inactive' WHERE id='${stageIdentity.id}'`);assert.equal((await whoami(first.session_token)).status,401);assert.equal((await inspect()).status,'unauthenticated');sql(`UPDATE identities SET state='active' WHERE id='${stageIdentity.id}'`);
+  sql(`UPDATE identities SET available_aal='aal2' WHERE id='${stageIdentity.id}'`);
+  const aalPub=await port();let aalAdmin;do{aalAdmin=await port();}while(aalAdmin===aalPub);const aalURL=`http://127.0.0.1:${aalPub}`;
+  const aalConfig={...config,session:{whoami:{required_aal:'highest_available'}},serve:{public:{host:'127.0.0.1',port:aalPub,base_url:aalURL+'/'},admin:{host:'127.0.0.1',port:aalAdmin,base_url:`http://127.0.0.1:${aalAdmin}/`}}};
+  const aalFile=join(temp,'aal-config.json');await writeFile(aalFile,JSON.stringify(aalConfig));aalChild=spawn(binary,['serve','-c',aalFile,'--dev'],{env,stdio:'ignore'});
+  let aalReady=false;for(let i=0;i<100;i++){if(aalChild.exitCode!==null)throw Error('AAL stock server exited');try{if((await fetch(aalURL+'/health/ready')).ok){aalReady=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(aalReady);
+  assert.equal((await fetch(aalURL+'/sessions/whoami',{headers:{'X-Session-Token':first.session_token}})).status,403);assert.equal((await inspect()).status,'fallback');sql(`UPDATE identities SET available_aal=NULL WHERE id='${stageIdentity.id}'`);
+  const savedMethods=sql(`SELECT authentication_methods::text FROM sessions WHERE id='${first.session.id}'`);
+  sql(`UPDATE sessions SET authentication_methods='[{}]'::jsonb WHERE id='${first.session.id}'`);assert.equal((await inspect()).status,'fallback');
+  const restoreMethods=new pg.Client({connectionString:dsn});await restoreMethods.connect();try{await restoreMethods.query('UPDATE sessions SET authentication_methods=$1::jsonb WHERE id=$2',[savedMethods,first.session.id]);}finally{await restoreMethods.end();}
+  sql(`UPDATE sessions SET token='synthetic-rotated-token' WHERE id='${first.session.id}'`);
+  assert.equal((await whoami(first.session_token)).status,401);assert.equal((await inspect()).status,'unauthenticated');
+  const repair=new pg.Client({connectionString:dsn});await repair.connect();try{await repair.query('UPDATE sessions SET token=$1 WHERE id=$2',[first.session_token,first.session.id]);}finally{await repair.end();}
+  assert.equal((await whoami(first.session_token)).status,200);assert.equal((await inspect()).status,'active');
+  const revoked=await login();assert.equal((await fetch(adminURL+'/sessions/'+revoked.session.id,{method:'DELETE'})).status,204);assert.equal((await whoami(revoked.session_token)).status,401);assert.equal((await inspect(revoked.session.id,stageIdentity.id,tokenHash(revoked.session_token))).status,'unauthenticated');
   assert.equal(sql(expireSessionSQL(stageIdentity.id,stageEmail,'00000000-0000-0000-0000-000000000000',first.session.id)),'0');
   assert.equal(sql(expireSessionSQL(identity.id,stageEmail,nid,first.session.id)),'0');
   assert.equal(sql(expireSessionSQL(stageIdentity.id,'stage-a-ffffffffffffffffffffffffffffffff@example.invalid',nid,first.session.id)),'0');
@@ -58,6 +101,11 @@ try {
   assert.equal(sql(expireSessionSQL(stageIdentity.id,stageEmail,nid,first.session.id)),'1');
   assert.equal(sql(`SELECT active AND expires_at<clock_timestamp() FROM sessions WHERE id='${first.session.id}'`),'t');
   assert.equal((await whoami(first.session_token)).status,401);assert.equal((await whoami(neighbor.session_token)).status,200);
+  assert.equal((await inspect()).status,'unauthenticated');assert.equal((await inspect(neighbor.session.id,stageIdentity.id,tokenHash(neighbor.session_token))).status,'active');
+  for(const requiredAal of ['highest_available','aal2','unknown']) {sql('DROP SCHEMA mapi_live_session CASCADE');sql(liveSessionDigestSQL({...setupDigest,requiredAal}));assert.equal((await inspect(neighbor.session.id,stageIdentity.id,tokenHash(neighbor.session_token))).status,'fallback');}
+  sql('DROP SCHEMA mapi_live_session CASCADE');sql(liveSessionDigestSQL({...setupDigest,network:'00000000-0000-0000-0000-000000000000'}));
+  assert.equal((await inspect(neighbor.session.id,stageIdentity.id,tokenHash(neighbor.session_token))).status,'unauthenticated');
+  await digestClient.end();sql('DROP SCHEMA mapi_live_session CASCADE; DROP OWNED BY mapi_digest_owner; DROP OWNED BY mapi_digest_reader; DROP ROLE mapi_digest_owner,mapi_digest_reader,mapi_digest_unrelated');
   sql(cleanupSQL(stageIdentity.id,stageEmail,nid));
   assert.equal((await fetch(adminURL+'/identities/'+stageIdentity.id,{method:'DELETE'})).status,204);
   sql(`DROP TABLE mapi_identity_owner,mapi_identity_binding,mapi_identity_database; DROP OWNED BY ${lane.ownerRole}; DROP ROLE ${lane.ownerRole}`);
@@ -91,4 +139,4 @@ try {
   sql('REVOKE SELECT (identifier) ON identity_credential_identifiers FROM mapi_owner');
   const unavailable=await runtime.dispatchFetch('http://caller.test/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({scope,identifier:'member@example.invalid'})});assert.equal(unavailable.status,503);
   console.log('PASS private owner: stock Kratos PostgreSQL, normalized identifier, scope, schema, inactive and unowned denials');
-} finally {await runtime?.dispose();if(child&&child.exitCode===null&&child.signalCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill('SIGTERM');await exited;}if(started)try{execFileSync('docker',['rm','-f',container],{stdio:'ignore'});}catch{}await rm(temp,{recursive:true,force:true});}
+} finally {await runtime?.dispose();for(const process of [aalChild,child])if(process&&process.exitCode===null&&process.signalCode===null){const exited=new Promise(r=>process.once('exit',r));process.kill('SIGTERM');await exited;}if(started)try{execFileSync('docker',['rm','-f',container],{stdio:'ignore'});}catch{}await rm(temp,{recursive:true,force:true});}

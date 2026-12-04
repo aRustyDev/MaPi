@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import wasm from '../../../.mapi/talos-poc/talos.wasm';
 import schema from '../../../.mapi/talos-poc/schema.json';
 import { instantiateReactor } from './wasi.mjs';
-import { bootDiagnostics, callReactor, startReactor } from './reactor-memory.mjs';
+import { bootDiagnostics, callReactor, initializeReactor } from './reactor-memory.mjs';
 import { execute, sqliteError } from '../../../worker/sql.js';
 import { prepareLastUsed, queueLastUsed, flushLastUsed } from './last-used.mjs';
 
@@ -25,6 +25,7 @@ const credentialDenials = new Set([
 export class TalosProject extends DurableObject {
   reactor;
   memory;
+  #reactorAttempts = 0;
   storagePrepared = false;
   enclosingMutation = false;
   fencedDispatch = false;
@@ -55,8 +56,10 @@ export class TalosProject extends DurableObject {
   #initializeReactor() {
     if (this.reactor) return;
     let output;
-    const diagnostic = bootDiagnostics();
-    startReactor(this, () => instantiateReactor(wasm, (memory) => {
+    const observed = this.env.TALOS_REACTOR_OBSERVATION === '1';
+    const reason = observed ? (this.#reactorAttempts++ === 0 ? 'initial' : 'retry') : undefined;
+    const diagnostic = bootDiagnostics(observed ? 0 : undefined);
+    initializeReactor(this, () => instantiateReactor(wasm, (memory) => {
       this.memory = memory;
       return {
         sql: (ptr, len) => {
@@ -77,14 +80,7 @@ export class TalosProject extends DurableObject {
           catch (error) { return error === rejected ? 1 : 2; }
         },
       };
-    }, diagnostic.write), diagnostic);
-    try {
-      this.#call('talos_init', { hmac: this.env.TALOS_HMAC });
-    } catch (error) {
-      this.reactor = undefined;
-      this.memory = undefined;
-      throw error;
-    }
+    }, diagnostic.write), () => this.#call('talos_init', { hmac: this.env.TALOS_HMAC }), diagnostic, reason);
   }
 
   #call(name, input) {

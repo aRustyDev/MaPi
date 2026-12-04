@@ -27,6 +27,37 @@ export function startReactor(owner, instantiate, diagnostic, log = console.error
   diagnostic.take();
 }
 
+// Emit fixed, aggregate lifecycle facts only. Observation failures must never
+// change initialization, and the optional number is not isolate-wide memory.
+function observeReactor(phase, reason, memory, log) {
+  try {
+    const event = { event: 'mapi.talos.reactor', phase, reason };
+    if (phase === 'ready') {
+      try {
+        const bytes = memory()?.byteLength;
+        if (Number.isSafeInteger(bytes) && bytes >= 0) event.linearMemoryBytes = bytes;
+      } catch {} // Memory measurement is optional.
+    }
+    log(JSON.stringify(event));
+  } catch {} // Telemetry must not affect the reactor.
+}
+
+// Covers both Wasm instantiation and talos_init without introducing an await.
+export function initializeReactor(owner, instantiate, initialize, diagnostic, reason, log = console.log) {
+  if (reason) observeReactor('start', reason, undefined, log);
+  try {
+    // Opt-in observations must never forward the raw Go startup diagnostic.
+    startReactor(owner, instantiate, diagnostic, reason ? () => {} : undefined);
+    initialize();
+  } catch (error) {
+    owner.reactor = undefined;
+    owner.memory = undefined;
+    if (reason) observeReactor('failed', reason, undefined, log);
+    throw error;
+  }
+  if (reason) observeReactor('ready', reason, owner.memory, log);
+}
+
 // mapi_release drops references to the pinned Go reactor's input/output slices; it does not zero Wasm memory.
 export function callReactor(reactor, memory, name, input) {
   const bytes = encoder.encode(JSON.stringify(input));
