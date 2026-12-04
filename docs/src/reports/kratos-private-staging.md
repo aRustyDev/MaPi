@@ -1,17 +1,34 @@
-# Private Kratos staging preparation
+# Kratos private staging
 
-## Candidate and package
+On December 4, 2026, the private Kratos engine and ingress were deployed in Woven against a dedicated database in the existing Neon project. The hosted smoke verified password login, session persistence across redeployment and rollback, and immediate session revocation. [Private staging issue #138](https://github.com/aRustyDev/MaPi/issues/138) · [Adoption decision](../decisions/kratos-private-staging.md)
 
-On December 3, 2026, the MaPi staging package used Kratos OSS v26.2.0 at `9d7085948039ffb8960160d4979f71527b5cf4d5`, Go 1.26.9, Binaryen 133, and Wrangler 4.165.0. The hosted compatibility date is `2026-12-02`. It reuses the packed-memory Worker, password login and session handlers, PostgreSQL socket transport, and the stock Argon2 comparator. Generated manifests record the configuration and module digests. [Adoption record](../decisions/kratos-private-staging.md) · [Kratos Worker PoC and patch points](kratos-workers-poc.md)
+## Build and deployment
 
-Wrangler dry runs passed for the private engine, ingress, and verifier. The engine upload was **41,418,724 bytes (40,447.97 KiB)** against the 55 MiB gate. The dry run used a placeholder Hyperdrive ID. The staging engine and ingress both require the real binding before deployment. [Staging package and runbook](https://github.com/aRustyDev/MaPi/tree/main/src/workers/kratos)
+The candidate is Kratos OSS v26.2.0 at `9d7085948039ffb8960160d4979f71527b5cf4d5`, built from MaPi revision `9d7ae4736f39d71e0d3e65af426e6aa4a8758ed0` with Go 1.26.9, Binaryen 133 and Wrangler 4.165.0. Workers use compatibility date `2026-12-02`. The patch points include packed Wasm initialization, the PostgreSQL socket bridge, password-only handlers, and a private native verifier using stock Argon2 parameters. [PoC patch points](kratos-workers-poc.md)
 
-## Hosted verifier
+The engine upload was **40,453.43 KiB**, below the 55 MiB package gate. Cloudflare reported **378 ms** startup. The packed Wasm restored 34,972,889 bytes of initial memory and matched the original image. Its SHA-256 is `086581e9eac14390e63999bedd912ade36668df8de5d8ed481c8e8533a7eb04b`. The identity schema SHA-256 is `5fb9d8106da2e29ccc362b43147148662668296e090ec6a4a9394d84053901bf`.
 
-The private Woven Worker `mapi-kratos-staging-verifier` was deployed as version `e26b2a58-c541-472e-838a-9848137d8fc2` with registry digest `sha256:321ed5ba2207b812dcc23e10a4826f8cc5de41fd017b37d3b55703106ba2767d`. It has no public routes, workers.dev hostname, or preview URLs. A loopback Wrangler proxy called it through a remote service binding. A correct synthetic Argon2id password returned 204, a wrong password returned 401, and an unsupported method returned 404. The first comparison took 5,764 ms and the following wrong-password and method checks took 455 ms combined. These are end-to-end timings through the proxy.
+| Worker or change | Version | Deployment ID |
+| --- | --- | --- |
+| Private verifier | `e26b2a58-c541-472e-838a-9848137d8fc2` | `04e9f7a7-b49f-4693-bb97-e2e47e27cbfb` |
+| Private ingress | `dccf3339-5dc1-4b83-b73e-1c9f9e2f23a0` | `2c6ea1fe-6ede-412a-923c-ed08631d3b6a` |
+| Initial engine | `f6f474f3-799b-4cde-8b94-65460549254d` | `19e71754-181a-4243-bbae-bb5a5cd73257` |
+| Engine redeployment | `9bcdf71d-1038-46c9-85dd-5e389ff030f6` | `58dc41aa-f50a-4e87-92ab-b4af8e675183` |
+| Engine rollback and active version | `f6f474f3-799b-4cde-8b94-65460549254d` | `81e6300a-1e23-4e28-b6f2-78806677648a` |
 
-## Database and session acceptance
+The engine, ingress, and verifier have workers.dev and preview URLs disabled and no attached custom domains. The ingress uses a service binding to the engine public entry point. The smoke reached the engine's revoke-only Admin entry point through a separate private service binding. The verifier uses image digest `sha256:321ed5ba2207b812dcc23e10a4826f8cc5de41fd017b37d3b55703106ba2767d`. The December 3 verifier probe returned 204 for a correct synthetic Argon2id password, 401 for an incorrect password, and 404 for an unsupported method.
 
-Woven's existing Neon origin passed direct PostgreSQL hostname and certificate verification. A dedicated Kratos database and separate migration and runtime roles are pending authorized provisioning access. Completing #138 requires deploying the engine and ingress, recording the database schema version, and passing the two-session login, restart, rollback, and revocation checks.
+## PostgreSQL and role checks
 
-The smoke driver validates explicit PostgreSQL connection and role settings and uses separate loopback surfaces for browser traffic, stock identity provisioning, and engine session revocation. It checks the active engine version before and after redeployment and rollback and verifies both browser state and PostgreSQL session rows. Five local tests passed for connection validation and the deployment checks. [Private staging issue #138](https://github.com/aRustyDev/MaPi/issues/138)
+The database is dedicated to Kratos staging in the existing Woven Neon project. Direct clients and Hyperdrive required hostname-verified TLS. The Hyperdrive configuration was read back with `verify-full`, its trusted CA, the restricted runtime role, and SQL caching disabled. The stock migration owner applied **338 migrations** through `20260114175904000000`. The runtime role had session read and write privileges without schema creation or role administration. A distinct readback role could select sessions and lacked write and identity-table read privileges. The temporary provisioning role option was removed. Staging credentials and the stable engine secret are retained in 1Password.
+
+## Hosted browser and session checks
+
+| Check | Observed result |
+| --- | --- |
+| Password login | Two independent Chromium contexts established two sessions for a synthetic identity. The first observed login took 7,262 ms and the next took 3,289 ms. The times are end-to-end through the loopback proxy. Isolate temperature was unobserved. |
+| Persistence | Both sessions returned 200 from WhoAmI and matched the same PostgreSQL rows before redeployment, on the new engine version, and after restoring the initial version. |
+| Immediate revocation | The private Admin DELETE returned 204. The first WhoAmI for the revoked session returned 401, and the neighboring session returned 200. PostgreSQL showed the target inactive and the neighbor active. |
+| Recovery and cleanup | Rollback restored the initial engine at 100 percent with the same schema. Reapplying the pinned migration and grants preserved the 338-entry ledger. The staging database contained zero identities and sessions after the synthetic cleanup. |
+
+Reproduce using the [private staging package and smoke runbook](https://github.com/aRustyDev/MaPi/tree/main/src/workers/kratos). Provision credentials through the authorized secrets store, use the verified direct database origin for migrations and readback, and keep the browser and Admin proxies on loopback. The smoke uses the staging password fixture UI. Hosted ZITADEL journeys, Hydra grant cleanup, and sustained workload qualification continue under their existing issues. aRustyDev owns the port, pinned builds, updates, and security patches. The authorized migration owner applies schema changes and records compatible Worker and schema versions. [Browser integration #143](https://github.com/aRustyDev/MaPi/issues/143) · [Live grant and session integration #142](https://github.com/aRustyDev/MaPi/issues/142) · [Runtime capacity #227](https://github.com/aRustyDev/MaPi/issues/227) · [Ownership decision](../decisions/kratos-private-staging.md)
