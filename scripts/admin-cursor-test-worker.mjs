@@ -53,7 +53,7 @@ export default { async fetch(_request, env) {
   check(denied.status>=400 && await owner.revisionExists()===0, 'unauthorized preflight changed schema');
   await owner.grant(projectId, first.userId, 'asgn_fixture_a');
   await owner.grant(projectId, second.userId, 'asgn_fixture_b');
-  const list = async (cookie, query='', id=projectId) => owner.handleRequest({method:'GET',url:`${origin}/api/v1/projects/${id}/admins?limit=1${query}`,headers:{cookie:[cookie]},body:'',peer:'127.0.0.1'},route);
+  const list = async (cookie, query='', id=projectId, limit=1) => owner.handleRequest({method:'GET',url:`${origin}/api/v1/projects/${id}/admins?limit=${limit}${query}`,headers:{cookie:[cookie]},body:'',peer:'127.0.0.1'},route);
   const parse = r => JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(r.body)));
   const firstPage=await list(a);
   if (env.MAPI_TEST_EVALUATOR_FAILURE === '1') { check(firstPage.status === 503, 'evaluator failure did not fail closed'); return Response.json({ok:true}); }
@@ -64,6 +64,7 @@ export default { async fetch(_request, env) {
   check((await list(a,`&page_token=${encodeURIComponent(token+'x')}`)).status===400, 'tampered cursor');
   check((await list(c)).status>=400, 'ungranted principal');
   check((await list(a,`&page_token=${encodeURIComponent(token)}`,foreignProject)).status>=400, 'foreign project');
+  check((await list(a,`&page_token=${encodeURIComponent(token)}`,projectId,2)).status===400, 'page limit cursor replay');
   const changedViewer=await list(b,`&page_token=${encodeURIComponent(token)}`); check(changedViewer.status===400, 'viewer cursor replay');
   try { await owner.evict(); } catch {}
   owner = env.OWNER.getByName('application');
