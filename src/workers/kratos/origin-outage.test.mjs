@@ -48,7 +48,7 @@ try {
   const verifierPort=await port();
   verifier=spawn(join(workerBuild,'kratos-verifier'),[],{env:{...minimal,VERIFIER_ADDRESS:`127.0.0.1:${verifierPort}`},stdio:'ignore'});
   await waitForVerifier(verifier,verifierPort);
-  const modules=await Promise.all(['worker.mjs','runtime.mjs','telemetry.mjs','wasm_exec.js','sql.js'].map(async path=>({type:'ESModule',path,contents:await readFile(join(workerBuild,path),'utf8')})));
+  const modules=await Promise.all(['worker.mjs','runtime.mjs','runtime-memory.mjs','telemetry.mjs','wasm_exec.js','sql.js'].map(async path=>({type:'ESModule',path,contents:await readFile(join(workerBuild,path),'utf8')})));
   for(const path of ['identity.schema.txt','kratos.memory.txt']) modules.push({type:'Text',path,contents:await readFile(join(workerBuild,path),'utf8')});
   const wasm=await readFile(join(workerBuild,'kratos.wasm'));modules.push({type:'CompiledWasm',path:'kratos.wasm',contents:wasm});
   const fixture=(await build({entryPoints:['src/workers/kratos/origin-outage-fixture.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers']})).outputFiles[0].text;
