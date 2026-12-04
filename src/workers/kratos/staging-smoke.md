@@ -1,0 +1,37 @@
+# Private staging database and persistence smoke
+
+Use only a dedicated synthetic database. The database operator provisions two distinct login roles: a migration role owning the database and `public` schema, and a runtime role with no ownership or administrative privileges. The migration role must be able to grant database CONNECT. The direct origin hostname must match its certificate. Configure the runtime Hyperdrive connection with its own runtime-role credentials and TLS verification; do not put credentials in repository files or logs. Obtain a stock Kratos v26.2.0 executable and a matching migration config and schema (the experiment's `kratos.yml` and `identity.schema.json` can be adapted to local paths). The migration script uses `DSN` and verifies the binary version. Set `KRATOS_BINARY`, `KRATOS_MIGRATION_CONFIG`, `KRATOS_MIGRATION_DSN`, `KRATOS_MIGRATION_ROLE`, `KRATOS_RUNTIME_ROLE`, `KRATOS_DB_ORIGIN` (direct hostname and port), and `KRATOS_DB_NAME` (dedicated staging database), then run:
+
+```sh
+node src/workers/kratos/stage-db.mjs
+```
+
+Each DSN must match the explicitly selected `KRATOS_DB_ORIGIN`, `KRATOS_DB_NAME`, and its corresponding migration, runtime, or readback role. Only the `sslmode=verify-full` and absolute-path `sslrootcert` query parameters are accepted; duplicate or other query parameters are rejected. Set these expected values independently from the DSNs after verifying the private staging origin. Migration and grants are repeatable with the same migration owner. The runtime grants cover existing and future tables and sequences in `public`; the runtime role cannot migrate. Validate database provider settings and roles independently; this script does not create databases, roles, passwords, or network resources. A previously provisioned role may carry additional grants, which this script does not revoke.
+
+For identity provisioning, start the stock v26.2.0 server in a separate terminal from the repository root. `KRATOS_STOCK_DSN` is a direct origin connection using the runtime role and `sslmode=verify-full` plus `sslrootcert`. The launcher creates a private temporary config with loopback public port 8791, admin port 8790, the experiment's identity schema, and fresh transient cookie and cipher secrets. It removes the config when stopped. Keep this server private and stop it after the smoke. Do not run another stock server against production data.
+
+```sh
+export KRATOS_BINARY=/absolute/path/to/kratos-v26.2.0
+# Set KRATOS_STOCK_DSN privately before running this command.
+node src/workers/kratos/stage-db-stock.mjs
+```
+
+Run separate private loopback proxies to browser ingress at `http://127.0.0.1:8788` and the engine's revoke-only `KratosAdmin` entrypoint at `http://127.0.0.1:8789`. Do not expose them publicly. In the smoke terminal set:
+
+```sh
+export KRATOS_PROVISION_URL=http://127.0.0.1:8790
+export KRATOS_ADMIN_URL=http://127.0.0.1:8789
+export KRATOS_WRANGLER="$PWD/node_modules/.bin/wrangler"
+export KRATOS_ENGINE_CONFIG=/absolute/private/build/engine.json
+# Set KRATOS_READBACK_DSN and KRATOS_READBACK_ROLE privately: SELECT on sessions.
+# Set the same verified KRATOS_DB_ORIGIN and KRATOS_DB_NAME used during migration.
+# Set KRATOS_REDEPLOY_COMMAND and KRATOS_ROLLBACK_COMMAND to JSON arrays of
+# executable and arguments; each must wait until its operation completes.
+node src/workers/kratos/staging-smoke.mjs
+```
+
+The smoke independently observes the engine's active deployment with the exact command `"$KRATOS_WRANGLER" deployments list --config "$KRATOS_ENGINE_CONFIG" --name mapi-kratos-staging-engine --json`. It requires one live version at 100%, a distinct version after redeploy, and the exact initially observed version after rollback. The deployment commands must use the same account and engine config. Set `CLOUDFLARE_ACCOUNT_ID` and Wrangler authentication consistently for all three commands. For example, use JSON arrays equivalent to `wrangler deploy --config /absolute/private/build/engine.json` and `wrangler rollback INITIAL_VERSION_ID --config /absolute/private/build/engine.json`; obtain `INITIAL_VERSION_ID` from the list command before starting. The hooks and independent observation must target that same private engine.
+
+Install npm dependencies and Playwright Chromium first. Select the reviewed private staging engine for both commands and confirm the rollback version is compatible with the current schema. For independent readback, use a clean environment with explicit `PGHOST`, `PGPORT`, `PGDATABASE` (the plain database name), `PGUSER`, `PGPASSWORD`, `PGSSLMODE=verify-full`, and `PGSSLROOTCERT` (absolute CA path), then run `psql -X -w -v ON_ERROR_STOP=1` in a private terminal and exit with `\q`. Supply the password privately and never in command arguments. Do not log SQL parameters or query output containing session identifiers.
+
+The driver provisions a random synthetic identity through stock admin, signs in from two independent browser contexts, checks both sessions in PostgreSQL, and repeats the checks after redeployment and rollback. It then revokes one session through the engine admin proxy and checks the target is inactive while its neighbor remains active, both through WhoAmI and SQL. It deletes the synthetic identity on exit; failed cleanup requires operator follow-up. Timing lines are observed end-to-end login durations and do not claim whether an isolate was cold or warm. Keep command output, environment, browser artifacts, proxy logs and database logs private. Do not enable tracing or record credentials, cookies, session IDs or SQL parameters in reports. This is a smoke check, not a load or migration rollback test.
