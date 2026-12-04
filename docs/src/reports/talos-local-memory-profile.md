@@ -71,3 +71,70 @@ The fixture initialized two isolated SQLite-backed objects, issued one synthetic
 The local diagnostic was subsequently isolated from the normal artifact path: its builder reconstructs the source in a private tree under `.mapi/talos-heap-profile/`, and the local-only Wrangler fixture aliases the runtime to that private tree. With the previously built diagnostic Wasm copied there, the two-project fixture passed again, including its lifecycle checks. The normal staging-config dry run separately packaged the uninstrumented Wasm with SHA-256 `b480c49598df40ac77c79095f08c85a677c5412047c7e857cc5640c261d958d6`, rather than the diagnostic artifact. An unexpected field added to the ignored profile manifest did not appear in the runner's output. That fixture retest reused the prior verified diagnostic artifact. No deployment occurred.
 
 The private-tree builder was subsequently executed on December 4, 2026, at diagnostic revision `49e8f3e` using the pinned Talos checkout and verified Binaryen archive. It produced a 56,631,459-byte optimized diagnostic artifact with SHA-256 `40248e3f60a6aa394e3215e62f7859e5e5dfdad30392c52da03f605999614844` (raw SHA-256 `b7a4346ddcb5075693acc0c65e3281460680d8422b454ae1db8f7a2556d40187`). The local profile passed the two-project issue, verification, rotation and revoke assertions. Linear memory measured 42.5 / 42.5 MiB after initialization and 50 / 52 MiB after 200 checks per project. The normal `.mapi/talos-poc/talos.wasm` SHA-256 remained `b480c49598df40ac77c79095f08c85a677c5412047c7e857cc5640c261d958d6` before and after the build and profile. This confirms the local build path and observed separation, not byte-identical Go builds or hosted performance.
+
+## Local GC tuning and initial memory attribution
+
+On December 4, 2026, an isolated checkout at MaPi `eadc91d5e84228530a3ae9dffaea482e5bf0e5d8` compared the existing two-project heap fixture with a diagnostic reactor setting `runtime/debug.SetGCPercent(50)` from the Wasm main package's `init`. The comparison used pinned Talos OSS `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`, Go 1.26.9, Binaryen 133 `-Oz`, Node 26.14.0, Wrangler 4.165.0, and macOS arm64 local workerd. Both projects retained separate reactors and SQLite Durable Objects throughout each run. The default reactor was the earlier private-tree diagnostic artifact (`40248e3f60a6aa394e3215e62f7859e5e5dfdad30392c52da03f605999614844`); the GC 50 diagnostic artifact was 56,633,268 bytes, SHA-256 `e32a4026e01b35211e1e8f8c0a2e50b662ac6deef6ee1881e8999d5bd915f54b` (raw `63d2ef3319b1a861542288ee75a79c33f88fab33b0d53654c053690441542022`). These are separately built, instrumented local artifacts, not the hosted artifact.
+
+| Observation | Default, two runs | GC 50, two runs |
+| --- | --- | --- |
+| Initialized linear memory, A / B | 42.5 / 42.5 MiB in both | 42 / 41.5 and 42 / 42 MiB |
+| After 200 verifications each | 50 / 52 and 50 / 51.5 MiB | 48 / 47.5 MiB in both |
+| HeapAlloc after 200 checks, A / B | 13.47 / 14.95 and 13.65 / 15.13 MiB | 10.79 / 10.57 and 10.87 / 11.12 MiB |
+| NumGC after 200 checks, A / B | 4 / 3 and 4 / 4 | 7 / 7 and 6 / 7 |
+| Verification and lifecycle interval | 2,261 and 3,649 ms | 14,340 and 3,684 ms |
+
+Each profile passed issue, 200 sequential verifications per project, rotation, predecessor denial, successor verification, revocation and denial. The GC 50 artifact also passed the separate local native and Worker SDK and lifecycle suite, including cross-project isolation, injected rollback, workerd restart and delayed maintenance. Expected fault-injection errors appeared in local logs. The interval includes requests and snapshots, is highly variable, and is neither CPU time nor a latency benchmark. These short tests suggest a modest linear-memory reduction, not a demonstrated hosted capacity improvement or acceptable CPU tradeoff; they do not justify changing the runtime setting.
+
+For a broader default-GC snapshot, a second diagnostic export added `StackSys`, `MSpanSys`, `MCacheSys`, `BuckHashSys`, `GCSys`, `OtherSys`, and `Sys` to the existing `runtime.ReadMemStats` values. Its optimized Wasm was 56,631,546 bytes, SHA-256 `01148870b3d2fa2fda378a4452f1644b78a34f681b2ed9273d61eeb52084f891` (raw `071f5013c2cbb5fb9c3e7774eea391f8d951ef69ccbdb186387bd178d8983aa2`). The two-project fixture passed again. At two-project initialization, each buffer was 44,564,480 bytes (42.5 MiB); each Go `Sys` was 12,713,984 bytes, including `HeapSys` of 9,142,272 / 9,175,040 bytes and `GCSys` of 2,704,960 / 2,689,600 bytes. At 200 checks the buffers were 52,428,800 / 52,953,088 bytes and `Sys` was 20,578,304 / 21,102,592 bytes. `Sys` is Go runtime accounting, not the whole Wasm buffer, and its categories must not be added to the module's data section as though they were disjoint physical allocations.
+
+The same extended diagnostic's optimized Wasm memory section declares 496 initial 64 KiB pages, or 32,505,856 bytes (31 MiB), before Go initialization grows the buffer. Parsing its data section found 100,000 active data segments with 28,781,309 payload bytes and a highest exclusive initialized address of 31,188,234 bytes (about 29.74 MiB); the earliest offset was 647,683. The 29,589,390-byte data *section* also includes encoding overhead. The high-water address is an extent, not a count of distinct occupied bytes; offsets may have gaps or overlap. It is not the total module size or the initialized runtime buffer. The unoptimized build had the same initial 496 pages and a slightly different data high-water address, 31,188,264. An unstripped build added a 2,546,149-byte custom section, but a usable data-address symbol attribution was not obtained; the presence of that metadata does not identify which libraries occupy the initialized data. The existing CEL, schema, and generated descriptor observations are candidates for investigation, not evidence that any particular component accounts for the floor.
+
+To reproduce the comparison in an isolated checkout, use the pinned source and ordinary build from the local-only heap fixture's `src/experiments/talos-heap-profile/README.md`, retaining a private generated source tree and adding a Wasip1-only main-package file calling `debug.SetGCPercent(50)` in `init`. Rebuild with Go 1.26.9, `GOOS=wasip1`, `GOARCH=wasm`, `CGO_ENABLED=0`, `-trimpath`, `-ldflags=-s -w`, and `-buildmode=c-shared`; optimize with the verified Binaryen 133 archive and the flags documented above. Update the private fixture manifest with the new raw and optimized SHA-256 values, and run the fixture in separate processes for each setting. For the broader snapshot, extend the private diagnostic export and its fixture decoder with the seven named counters, without the GC-setting file. To reproduce section values, decode the Wasm memory section's minimum pages and each active data segment's constant offset and payload length; calculate the maximum offset plus length. The diagnostic export, rebuilds and fixture are local-only and must not be deployed. Sampling, garbage not yet collected, separately built artifact hashes, page allocation, runtime accounting, concurrency and hosted isolate behavior remain limitations.
+
+## Exploratory direct machine verification
+
+At MaPi `eadc91d5e84228530a3ae9dffaea482e5bf0e5d8`, an isolated
+local-only prototype bypassed the HTTP recorder and gateway for private machine
+verification. The existing Talos admin adapter delegates to pinned upstream
+`service.Public.VerifyAPIKey`; the prototype invokes that same service after the
+existing issued-credential routing check. It keeps the current project-named
+Durable Object, fresh SQLite reads and final generation fence. The managed HTTP
+and lifecycle routes remained on their existing gateway. The prototype created
+a second public verifier during reactor initialization and is not a deployable
+change.
+
+On macOS arm64, Go 1.26.9 and Wrangler 4.165.0, two separate local workerd
+processes ran the existing synthetic heap fixture with the same unoptimized
+base and heap instrumentation. Only the prototype included the direct path. Each verified two freshly issued keys
+200 times per project, then checked rotation, predecessor denial, successor
+verification, revocation and denial. Including snapshots and lifecycle, the
+baseline elapsed 1,923 ms and the direct prototype 1,469 ms in one run each.
+At 200 checks, baseline linear buffers were 50 and 52.5 MiB; prototype buffers
+were 49.5 and 50 MiB. These samples are sensitive to GC and scheduling; they
+are not per-request latency distributions, allocation counts, or hosted memory
+measurements. Baseline Wasm SHA-256 was
+`98bc852fdfb6f4de638034c5a108ba18cd99d8af885909365a498f56e1423146`;
+prototype SHA-256 was
+`031be65db962917b1b37f5e1a9dc745f66f6433af22273c0021a4cdbb78bb087`.
+Both include the diagnostic heap export and neither is the optimized hosted
+artifact.
+
+The prototype also passed `node src/experiments/talos-poc/verify.mjs` with
+local native servers and `src/experiments/talos-poc/wrangler.jsonc`, no named
+environment and temporary isolated persistence. That suite covered generated
+SDKs, expiry, revoke, project isolation, rollback injections and restart;
+expected injected-failure logs appeared. No hosted calls or credentials were
+used.
+
+The gateway supplies request and gRPC context that the exploratory direct call
+did not reconstruct. The existing machine request has no forwarded IP fields;
+the prototype's absent IP resolves to nil and upstream CIDR restrictions fail
+closed, but equivalence across all context-dependent behavior, response
+mappings and malformed input has not been established. The prototype also
+constructs a second verifier, so startup memory and side effects require study.
+Before proposing a runtime change, use a shared service instance, preserve the
+gateway's effective context, compare direct and gateway decisions over a full
+differential matrix, measure per-call allocation and repeat controlled timings,
+and rerun the held-generation and owner-fence tests. This observation leaves
+[#199](https://github.com/aRustyDev/MaPi/issues/199) open.
