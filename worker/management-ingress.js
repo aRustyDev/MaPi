@@ -1,11 +1,13 @@
 import { logOverload } from './runtime-diagnostics.js';
-import { handleManagementIngress, isManagementRoute, isManagementRouteUnavailable, isValidManagementRoute } from './management-proxy.js';
+import { handleManagementIngress, isAdminManagementRoute, isManagementRoute, isManagementRouteUnavailable, isValidManagementRoute } from './management-proxy.js';
 const noStore = { 'cache-control': 'no-store' };
 
 // Shared by the separate management build and its local end-to-end harness.
 export async function handleManagementApp(request, env, fallback) {
   const url = new URL(request.url);
-  if (!isManagementRoute(request.method, url.pathname)) return fallback.fetch(request, env);
+  const admin = isAdminManagementRoute(request.method, url.pathname);
+  if (!admin && !isManagementRoute(request.method, url.pathname)) return fallback.fetch(request, env);
+  if (admin && env.MAPI_ADMIN_INTAKE_ENABLED !== '1') return new Response(null, { status: 404, headers: noStore });
   if (env.MAPI_MANAGEMENT_ENABLED !== '1') return new Response(null, { status: 404, headers: noStore });
   if (env.MAPI_MAINTENANCE === '1') return new Response(null, { status: 503, headers: noStore });
   try {
@@ -20,7 +22,8 @@ export async function handleManagementApp(request, env, fallback) {
         (env.MAPI_REQUIRE_OWNER_MAINTENANCE_CHECK === '1' && status.maintenance !== false)) {
       return new Response(null, { status: 503, headers: noStore });
     }
-    return handleManagementIngress(request, registry, env.NEXTGEN_APPLICATION);
+    if (admin && status.adminAuthorityReady !== true) return new Response(null, { status: 503, headers: noStore });
+    return handleManagementIngress(request, registry, env.NEXTGEN_APPLICATION, { admin });
   } catch (error) {
     logOverload(error, 'management');
     return new Response(null, { status: 503, headers: noStore });

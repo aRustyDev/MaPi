@@ -16,6 +16,14 @@ export function isManagementRoute(method, path) {
     (method === 'GET' && /^\/users\/user_[A-Za-z0-9_-]+$/.test(normalized));
 }
 
+// Admin routes are separately gated by the outer ingress and owner readiness.
+export function isAdminManagementRoute(method, path) {
+  const normalized = path.replace(/^\/api\/v1(?=\/)/, '');
+  return (method === 'POST' && normalized === '/grants') ||
+    (method === 'DELETE' && /^\/grants\/[^/%]+$/.test(normalized)) ||
+    (method === 'GET' && /^\/projects\/proj_[A-Za-z0-9_-]+\/admins$/.test(normalized));
+}
+
 export function isValidManagementRoute(route, origin) {
   return !!route && route.origin === origin &&
     typeof route.object_name === 'string' && !!route.object_name &&
@@ -33,9 +41,10 @@ export function isManagementRouteUnavailable(route) {
  * The caller selects this function only when the management feature is enabled.
  * A fresh authoritative registry lookup precedes every request.
  */
-export async function handleManagementIngress(request, registry, namespace) {
+export async function handleManagementIngress(request, registry, namespace, { admin = false } = {}) {
   const url = new URL(request.url);
-  if (!isManagementRoute(request.method, url.pathname)) return new Response(null, { status: 404, headers: noStore });
+  const adminRoute = admin && isAdminManagementRoute(request.method, url.pathname);
+  if (!adminRoute && !isManagementRoute(request.method, url.pathname)) return new Response(null, { status: 404, headers: noStore });
   try {
     const route = await registry.resolve(url.origin);
     if (!isValidManagementRoute(route, url.origin)) {
@@ -45,13 +54,23 @@ export async function handleManagementIngress(request, registry, namespace) {
     if (route.state !== 'active') return new Response(null, { status: 404, headers: noStore });
     const object = namespace.getByName(route.object_name);
     if (await object.identity() !== route.project_id) return new Response(null, { status: 503, headers: noStore });
+    const authority = { projectId: route.project_id, origin: route.origin, objectName: route.object_name, generation: route.generation };
+    if (adminRoute) {
+      const status = await object.status(false, authority);
+      if (status.adminAuthorityReady !== true || status.recoveryReady !== true ||
+          status.fenceReady !== true || status.maintenance !== false) return new Response(null, { status: 503, headers: noStore });
+    }
     const origin = request.headers.get('origin');
     if ((origin && origin !== route.origin) ||
         (request.method !== 'GET' && request.headers.get('sec-fetch-site') === 'cross-site')) {
       return new Response(null, { status: 403, headers: noStore });
     }
     const projects = url.searchParams.getAll('project_id');
-    if (projects.length > 1 || projects.some((project) => project !== route.project_id)) {
+    const normalized = url.pathname.replace(/^\/api\/v1(?=\/)/, '');
+    const pathProject = normalized.match(/^\/projects\/(proj_[A-Za-z0-9_-]+)\/admins$/)?.[1];
+    if (projects.length > 1 || projects.some((project) => project !== route.project_id) ||
+        (adminRoute && pathProject && pathProject !== route.project_id) ||
+        (adminRoute && !pathProject && projects.length !== 1)) {
       return new Response(null, { status: 403, headers: noStore });
     }
     const body = await readBoundedBody(request, maxBody);
@@ -64,10 +83,7 @@ export async function handleManagementIngress(request, registry, namespace) {
     const result = await object.handleRequest({
       method: request.method, url: target.toString(), headers,
       body: body.toBase64(), peer: request.headers.get('cf-connecting-ip') ?? '127.0.0.1',
-    }, {
-      projectId: route.project_id, origin: route.origin,
-      objectName: route.object_name, generation: route.generation,
-    });
+    }, authority);
     const outgoing = new Headers(noStore);
     for (const [name, values] of Object.entries(result.headers ?? {})) {
       if (responseHeaders.has(name.toLowerCase())) for (const value of values) outgoing.append(name, value);
