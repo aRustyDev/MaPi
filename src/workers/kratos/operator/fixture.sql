@@ -1,0 +1,11 @@
+CREATE TABLE mapi_identity_database (singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(singleton), organization TEXT NOT NULL UNIQUE);
+CREATE TABLE mapi_identity_binding (project TEXT PRIMARY KEY, organization TEXT NOT NULL REFERENCES mapi_identity_database(organization), generation BIGINT NOT NULL, schema_id TEXT NOT NULL, schema_version BIGINT NOT NULL);
+CREATE TABLE mapi_identity_owner (external_id TEXT PRIMARY KEY, identity_id UUID NOT NULL UNIQUE REFERENCES identities(id));
+INSERT INTO mapi_identity_database VALUES (true,'org-a');
+INSERT INTO mapi_identity_binding VALUES ('project-a','org-a',1,'default',1);
+INSERT INTO identities(id,schema_id,traits,created_at,updated_at,state) VALUES
+('10000000-0000-0000-0000-000000000001','default','{"secret":"synthetic-private"}','2026-01-01 00:00:00.123456','2026-01-01','active'),
+('10000000-0000-0000-0000-000000000002','default','{"secret":"synthetic-private"}','2026-01-01 00:00:00.123456','2026-01-01','active'),
+('10000000-0000-0000-0000-000000000003','default','{"secret":"synthetic-private"}','2026-01-02','2026-01-02','active'),
+('10000000-0000-0000-0000-000000000004','default','{"secret":"foreign"}','2026-01-03','2026-01-03','active');
+INSERT INTO mapi_identity_owner SELECT id::text,id FROM identities WHERE id <> '10000000-0000-0000-0000-000000000004';

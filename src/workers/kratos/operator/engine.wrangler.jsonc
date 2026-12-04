@@ -1,0 +1,30 @@
+{
+  "name": "kratos-operator-engine",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "vars": {
+    "DATABASE_ID": "db-a"
+  },
+  "services": [
+    {
+      "binding": "ROUTES",
+      "service": "kratos-operator-fixture",
+      "entrypoint": "Route"
+    },
+    {
+      "binding": "AUTH",
+      "service": "kratos-operator-fixture",
+      "entrypoint": "Auth"
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "KRATOS_POSTGRES",
+      "id": "00000000000000000000000000000000"
+    }
+  ]
+}
