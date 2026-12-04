@@ -7,6 +7,14 @@ const reply = (status) => new Response(null, { status, headers });
 // Private opt-in composition only; no public entry mounts this.
 export async function handleMachineIngress(request, env, ctx) {
   let stage = 'credentials';
+  const timing = env.MAPI_MACHINE_TIMING === '1' ? {} : null;
+  let started = timing ? Date.now() : 0;
+  const elapsed = () => {
+    if (!timing) return;
+    const now = Date.now();
+    timing[stage] = Math.min(3600000, Math.max(0, now - started));
+    started = now;
+  };
   const record = (outcome) => {
     try {
       ctx?.tracing?.getActiveSpan()?.setAttribute(`mapi.machine.${stage}`, outcome);
@@ -15,12 +23,17 @@ export async function handleMachineIngress(request, env, ctx) {
     }
   };
   const advance = (next) => {
+    elapsed();
     record('pass');
     stage = next;
   };
   const finish = (response) => {
     const outcome = response.status === 200 ? 'allow' : response.status === 503 ? 'unavailable' : 'deny';
+    elapsed();
     record(outcome);
+    if (timing) {
+      try { console.log(JSON.stringify({ event: 'mapi.machine.timing', outcome, ms: timing })); } catch {}
+    }
     if (outcome === 'unavailable' && env.MAPI_MACHINE_DIAGNOSTICS === '1') {
       try {
         console.warn(JSON.stringify({ event: 'mapi.machine.unavailable', stage }));

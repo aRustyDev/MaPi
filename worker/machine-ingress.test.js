@@ -73,3 +73,20 @@ test('records only admission stages and outcomes and survives observer failure',
   assert.equal((await handleMachineIngress(request(), env, ctx)).status, 503);
   assert.equal(state.dispatches, 0);
 });
+
+test('opt-in timing reports bounded stages without request or authority data', async (t) => {
+  const { env } = fixture();
+  const log = t.mock.method(console, 'log', () => {});
+  assert.equal((await handleMachineIngress(request('Bearer good'), env)).status, 200);
+  assert.equal(log.mock.callCount(), 0);
+  env.MAPI_MACHINE_TIMING = '1';
+  assert.equal((await handleMachineIngress(request('Bearer good'), env)).status, 200);
+  const event = JSON.parse(log.mock.calls[0].arguments[0]);
+  assert.equal(event.event, 'mapi.machine.timing');
+  assert.equal(event.outcome, 'allow');
+  assert.deepEqual(Object.keys(event.ms), ['credentials', 'maintenance', 'registry', 'tenant', 'verification', 'scope', 'permission', 'owner_gate']);
+  assert.ok(Object.values(event.ms).every(ms => Number.isInteger(ms) && ms >= 0 && ms <= 3600000));
+  assert.doesNotMatch(JSON.stringify(event), /good|project\.example|proj_a|tenant-a|actor-a|key-a|gen-4/);
+  log.mock.mockImplementation(() => { throw Error('unavailable sink'); });
+  assert.equal((await handleMachineIngress(request(), env)).status, 200);
+});

@@ -1244,7 +1244,15 @@ export class NextgenApplication extends DurableObject {
       }
       // Keep the credential check as the last asynchronous call. Re-read the
       // local owner fence afterwards so a move during either RPC fails closed.
-      const checked = await this.env.TALOS_MACHINE.checkMachineGeneration(eligibility);
+      const timingStart = this.env.MAPI_MACHINE_TIMING === '1' ? Date.now() : null;
+      let checked;
+      try {
+        checked = await this.env.TALOS_MACHINE.checkMachineGeneration(eligibility);
+      } finally {
+        if (timingStart !== null) {
+          try { console.log(JSON.stringify({ event: 'mapi.machine.generation_timing', ms: Math.min(3600000, Math.max(0, Date.now() - timingStart)) })); } catch {}
+        }
+      }
       if (checked?.decision === 'deny') return { decision: 'deny' };
       if (checked?.decision !== 'allow') return { decision: 'unavailable' };
       this.#detectFence();
