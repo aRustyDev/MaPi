@@ -59,6 +59,7 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   for (const name of ['preflight', 'prepare', 'verify', 'cleanup']) if (typeof fixture[name] !== 'function') fail(`Missing fixture operation: ${name}`);
   const aggregate = fixture.observationMode === 'aggregate-read-only';
   if (fixture.observationMode !== undefined && !aggregate) fail('Invalid observation mode');
+  if (fixture.heldProbes !== undefined && (!aggregate || typeof fixture.heldProbes !== 'function')) fail('Invalid held probes');
   if (aggregate && (typeof fixture.observe !== 'function' || typeof fixture.postflight !== 'function')) fail('Missing aggregate observation or deployment recheck');
   const call = async (name, ...args) => {
     const controller = new AbortController(); let timer;
@@ -85,7 +86,7 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   const successes = [0, 0];
   const active = new Set();
   const startWall = new Date().toISOString();
-  let start;
+  let start, offering = false, probeTask, probeController;
   // Reserve the path before preflight or any fixture mutation. Never block the scheduler on disk.
   let stream, closed, evidenceFailed = false;
   if (slotEvidencePath !== undefined) {
@@ -127,12 +128,31 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
       const loadStartedAt = new Date().toISOString();
       start = clock.now();
       previousScheduleCheck = start;
+      offering = true;
+      const startProbes = () => {
+        probeController = new AbortController();
+        let abortTimer, deadlineTimer;
+        const task = Promise.resolve().then(() => fixture.heldProbes({
+          offering: () => offering && !sinkFailed() && clock.now() < start + durationSeconds * 1000,
+          successCount: project => project === 0 || project === 1 ? successes[project] : undefined,
+        }, probeController.signal));
+        probeTask = Promise.race([
+          task,
+          new Promise((_, reject) => {
+            abortTimer = setTimeout(() => probeController.abort(), 40000);
+            deadlineTimer = setTimeout(() => reject(Error('deadline')), 45000);
+          }),
+        ]).then(value => ({ value }), () => ({ failed: true })).finally(() => {
+          clearTimeout(abortTimer); clearTimeout(deadlineTimer);
+        });
+      };
       for (let i = 0; i < total; i++) {
         const scheduled = start + i * 1000 / rate;
         const delay = scheduled - clock.now();
         if (delay > 0) await clock.sleep(delay);
         if (sinkFailed()) break;
         const checkedAt = clock.now();
+        if (fixture.heldProbes && !probeTask && checkedAt >= start + durationSeconds * 250 && checkedAt < start + durationSeconds * 1000) startProbes();
         const lag = Math.max(0, checkedAt - scheduled);
         maxScheduleLagMs = Math.max(maxScheduleLagMs, lag);
         maxSchedulerGapMs = Math.max(maxSchedulerGapMs, checkedAt - previousScheduleCheck);
@@ -176,15 +196,33 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
         task.finally(() => active.delete(task));
       }
       while (!sinkFailed() && clock.now() < start + durationSeconds * 1000) {
+        if (fixture.heldProbes && !probeTask) {
+          const probeAt = start + durationSeconds * 250;
+          if (clock.now() < probeAt) await clock.sleep(probeAt - clock.now());
+          if (!sinkFailed() && clock.now() < start + durationSeconds * 1000) startProbes();
+        }
         await clock.sleep(start + durationSeconds * 1000 - clock.now());
       }
+      offering = false;
       maxSchedulerGapMs = Math.max(maxSchedulerGapMs, clock.now() - previousScheduleCheck);
       await Promise.all(active);
+      const probeOutcome = probeTask ? await probeTask : undefined;
+      let heldProbes;
+      if (fixture.heldProbes) {
+        const rows = probeOutcome?.value;
+        const phases = ['admission', 'intent', 'arm', 'record-arm', 'park', 'traffic', 'revoke', 'fresh', 'journal', 'release', 'stale', 'finish', 'cleanup'];
+        if (Array.isArray(rows) && rows.length === 2 && rows.every(row => row && typeof row.passed === 'boolean' && typeof row.cleanup === 'boolean' && (row.failedAt === null || phases.includes(row.failedAt)))) {
+          heldProbes = rows.map(({ passed, cleanup, failedAt }) => ({ passed, cleanup, failedAt }));
+        }
+        record({ type: 'held-probes', results: heldProbes ?? null });
+      }
       if (!sinkFailed()) record({ type: 'schedule-complete', attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed });
       const elapsedMs = clock.now() - start;
       const loadEndedAt = new Date().toISOString();
       const schedule = { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed, maxScheduleLagMs, maxSchedulerGapMs, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets };
+      if (fixture.heldProbes) schedule.heldProbes = heldProbes ?? null;
       let runFailure = sinkFailed() ? loadFailure('slot-evidence-incomplete') : undefined;
+      if (fixture.heldProbes && (!heldProbes || heldProbes.some(row => !row.passed || !row.cleanup || row.failedAt !== null))) runFailure = loadFailure('held-probes-failed', runFailure);
       if (scheduleEvidencePath !== undefined) {
         try {
           const metadata = stream ? { scheduleComplete: !sinkFailed(), observedSlots: attempted + missed } : {};
@@ -214,6 +252,8 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
       failure = error;
       throw error;
     } finally {
+      offering = false;
+      if (probeTask) { probeController.abort(); await probeTask; }
       await Promise.all(active);
       try { await call('cleanup'); }
       catch { throw loadFailure('cleanup-unverified', failure); }
