@@ -1,17 +1,25 @@
 import { TalosProject as Runtime } from '../../workers/talos/runtime.mjs';
+export { TalosMachine } from '../../workers/talos/machine.mjs';
 
 export class TalosProject extends Runtime {
   failRotation = false;
   failReceipt = false;
+  failVerification = false;
   beforeReceipt() { if (this.failReceipt) { this.failReceipt = false; throw new Error('Injected receipt failure'); } }
   injectReceiptFailure() { this.failReceipt = true; }
   beforeQuery(query) {
+    if (this.failVerification && /FROM issued_api_keys/.test(query.statement)) {
+      this.failVerification = false;
+      throw new Error('Injected verification read failure');
+    }
     if (this.failRotation && /UPDATE issued_api_keys\s+SET status/i.test(query.statement)) {
       this.failRotation = false;
       throw new Error('Injected rotation failure');
     }
   }
   injectFailure() { this.failRotation = true; }
+  injectVerificationFailure() { this.failVerification = true; }
+  countChanges() { return this.ctx.storage.sql.exec('SELECT total_changes() AS count').one().count; }
   countKeys() { this.initialize(); return this.ctx.storage.sql.exec('SELECT count(*) AS count FROM issued_api_keys').one().count; }
   keyStatus(keyId) { this.initialize(); return this.ctx.storage.sql.exec('SELECT status FROM issued_api_keys WHERE key_id = ?', keyId).one().status; }
 
@@ -66,6 +74,21 @@ export default {
     if (!project) return new Response('Unauthorized', { status: 401 });
     const url = new URL(request.url);
     const object = env.PROJECTS.getByName(project);
+    if (env.TALOS_TEST === '1') {
+      if (request.method === 'GET' && url.pathname === '/__test/storage-changes') return Response.json(await object.countChanges());
+      if (request.method === 'POST' && url.pathname === '/__test/fail-verification') {
+        await object.injectVerificationFailure();
+        return new Response(null, { status: 204 });
+      }
+      if (request.method === 'POST' && url.pathname === '/__test/machine-verify') {
+        const { credential } = await request.json();
+        return Response.json(await env.TALOS_MACHINE.verifyMachine({ project, credential }));
+      }
+      if (request.method === 'POST' && url.pathname === '/__test/machine-generation') {
+        const { keyId, generation } = await request.json();
+        return Response.json(await env.TALOS_MACHINE.checkMachineGeneration({ project, keyId, generation }));
+      }
+    }
     if (env.TALOS_TEST === '1' && env.TALOS_LAST_USED === '1') {
       if (request.method === 'GET' && url.pathname === '/__test/pending-last-used') return Response.json(await object.pendingLastUsed());
       if (request.method === 'POST' && url.pathname === '/__test/fail-last-used-schedule') return Response.json(await object.failTestLastUsedSchedule());

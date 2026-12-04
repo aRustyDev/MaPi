@@ -8,14 +8,34 @@ import { prepareLastUsed, queueLastUsed, flushLastUsed } from './last-used.mjs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const rejected = Symbol('transaction failed');
+const verifyPath = '/v2alpha1/admin/apiKeys:verify';
+const networkId = '00000000-0000-0000-0000-000000000000';
+const keyIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const credentialDenials = new Set([
+  'VERIFICATION_ERROR_INVALID_FORMAT',
+  'VERIFICATION_ERROR_EXPIRED',
+  'VERIFICATION_ERROR_REVOKED',
+  'VERIFICATION_ERROR_NOT_FOUND',
+  'VERIFICATION_ERROR_SIGNATURE_INVALID',
+  'VERIFICATION_ERROR_IP_NOT_ALLOWED',
+  'VERIFICATION_ERROR_RATE_LIMITED',
+]);
 
 export class TalosProject extends DurableObject {
   reactor;
   memory;
+  storagePrepared = false;
   enclosingMutation = false;
 
   initialize() {
-    if (this.reactor) return;
+    if (!this.storagePrepared) {
+      this.#initializeStorage();
+      this.storagePrepared = true;
+    }
+    this.#initializeReactor();
+  }
+
+  #initializeStorage() {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_talos_schema (version INTEGER PRIMARY KEY)');
       if (this.env.TALOS_LAST_USED === '1') prepareLastUsed(this.ctx.storage.sql);
@@ -23,9 +43,13 @@ export class TalosProject extends DurableObject {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_issue_receipts (project TEXT NOT NULL, request_id TEXT NOT NULL, owner TEXT NOT NULL, digest_version INTEGER NOT NULL, digest TEXT NOT NULL, key_id TEXT NOT NULL, PRIMARY KEY (project, request_id))');
       if (this.ctx.storage.sql.exec('SELECT version FROM mapi_talos_schema WHERE version = 1').toArray().length) return;
       for (const statement of schema) this.ctx.storage.sql.exec(statement);
-      this.ctx.storage.sql.exec("INSERT OR IGNORE INTO networks (id, created_at, updated_at) VALUES ('00000000-0000-0000-0000-000000000000', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')");
+      this.ctx.storage.sql.exec("INSERT OR IGNORE INTO networks (id, created_at, updated_at) VALUES (?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')", networkId);
       this.ctx.storage.sql.exec('INSERT INTO mapi_talos_schema VALUES (1)');
     });
+  }
+
+  #initializeReactor() {
+    if (this.reactor) return;
     let output;
     let diagnostic = '';
     try { this.reactor = instantiateReactor(wasm, (memory) => {
@@ -74,6 +98,60 @@ export class TalosProject extends DurableObject {
   beforeQuery(_query) {}
   beforeReceipt() {}
 
+  // Verification can pass before permission is denied. Neither machine method
+  // initializes storage or queues a last-used write.
+  verifyMachine(input) {
+    const { project, credential } = input ?? {};
+    if (typeof project !== 'string' || !project || project !== this.ctx.id.name ||
+        typeof credential !== 'string' || !credential || credential.length > 4096) {
+      return { decision: 'deny' };
+    }
+    try {
+      this.#initializeReactor();
+      const body = encoder.encode(JSON.stringify({ credential })).toBase64();
+      const result = this.call('talos_request', { project, method: 'POST', url: verifyPath, body, issued_only: true });
+      if (result.status === 404) return { decision: 'deny' };
+      if (result.status !== 200) return { decision: 'unavailable' };
+      const verification = JSON.parse(decoder.decode(Uint8Array.fromBase64(result.body)));
+      if (verification.is_valid === false && credentialDenials.has(verification.error_code)) return { decision: 'deny' };
+      const { key_id: keyId, actor_id: actorId, scopes = [] } = verification;
+      if (verification.is_valid !== true || verification.error_code ||
+          typeof keyId !== 'string' || !keyIdPattern.test(keyId) ||
+          !Array.isArray(scopes) || scopes.some(scope => typeof scope !== 'string')) {
+        return { decision: 'unavailable' };
+      }
+      if (typeof actorId !== 'string' || !actorId) return { decision: 'deny' };
+      const generation = this.#activeGeneration(keyId);
+      if (generation === undefined) return { decision: 'deny' };
+      return { decision: 'allow', project, keyId, actorId, scopes, generation };
+    } catch {
+      return { decision: 'unavailable' };
+    }
+  }
+
+  checkMachineGeneration(input) {
+    const { project, keyId, generation } = input ?? {};
+    if (typeof project !== 'string' || !project || project !== this.ctx.id.name ||
+        typeof keyId !== 'string' || !keyIdPattern.test(keyId) ||
+        typeof generation !== 'string' || !generation || generation.length > 64) {
+      return { decision: 'deny' };
+    }
+    try {
+      return { decision: this.#activeGeneration(keyId) === generation ? 'allow' : 'deny' };
+    } catch {
+      return { decision: 'unavailable' };
+    }
+  }
+
+  #activeGeneration(keyId) {
+    const row = this.ctx.storage.sql.exec(`
+      SELECT updated_at FROM issued_api_keys
+      WHERE nid = ? AND key_id = ? AND status = 1
+        AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))
+    `, networkId, keyId).toArray()[0];
+    return row?.updated_at;
+  }
+
   handle(request) {
     this.initialize();
     if (request.method === 'POST' && new URL(request.url, 'https://private.invalid').pathname === '/v2alpha1/admin/issuedApiKeys') {
@@ -85,7 +163,7 @@ export class TalosProject extends DurableObject {
     }
     const response = this.call('talos_request', request);
     if (this.env.TALOS_LAST_USED === '1' && request.method === 'POST' &&
-        request.url === '/v2alpha1/admin/apiKeys:verify' && response.status === 200 &&
+        request.url === verifyPath && response.status === 200 &&
         request.project && this.ctx.id.name === request.project) {
       try {
         const verification = JSON.parse(atob(response.body));

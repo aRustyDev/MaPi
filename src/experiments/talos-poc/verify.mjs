@@ -49,11 +49,14 @@ async function verifyExpiry(base, token, database) {
   const initialStatus = await status();
   const warm = await post(base, verify, { credential: issue.body.secret }, token);
   assert.equal(warm.body.is_valid, true, 'fixture must verify before expiry');
+  const held = token ? await post(base, '/__test/machine-verify', { credential: issue.body.secret }, token) : null;
+  if (held) assert.equal(held.body.decision, 'allow');
   // Wait only until the server-provided expiry; no maintenance interval is needed.
   await delay(Math.max(0, expires - Date.now() + 50));
   const expired = await post(base, verify, { credential: issue.body.secret }, token);
   assert.equal(expired.body.is_valid, false);
   assert.equal(expired.body.error_code, 'VERIFICATION_ERROR_EXPIRED');
+  if (held) assert.deepEqual((await post(base, '/__test/machine-generation', held.body, token)).body, { decision: 'deny' });
   assert.equal(await status(), initialStatus, 'expiry must not require a stored status transition');
 }
 
@@ -118,6 +121,16 @@ try {
   const env = { WRANGLER_LOG_PATH: resolve(temp, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
   let worker = run(process.execPath, workerArgs, env), workerBase = `http://127.0.0.1:${workerPort}`;
   await ready(workerBase, worker);
+  const machineVerify = async (credential, token = tokenA) => (await post(workerBase, '/__test/machine-verify', { credential }, token)).body;
+  const generationCheck = async (claims, token = tokenA) => (await post(workerBase, '/__test/machine-generation', claims, token)).body;
+  const changes = async (token = tokenA) => (await (await fetch(workerBase + '/__test/storage-changes', { headers: { authorization: `Bearer ${token}` } })).json());
+  const machineDenied = { decision: 'deny' };
+  const unavailable = { decision: 'unavailable' };
+  const machinePayload = { name: 'machine', actor_id: 'machine-actor', scopes: ['project:read'], ttl: '3600s', metadata: { private: 'omitted' } };
+  const machineKey = (await post(workerBase, issued, machinePayload, tokenA)).body;
+  const emptyProjectChanges = await changes(tokenB);
+  assert.deepEqual(await machineVerify(machineKey.secret, tokenB), unavailable);
+  assert.equal(await changes(tokenB), emptyProjectChanges, 'verification must not initialize project storage');
   assert.equal((await post(workerBase, verify, { credential: 'eyJabc.def.ghi' }, tokenA)).status, 404);
   assert.equal((await post(workerBase, verify, { credential: 'mc_v1_example' }, tokenA)).status, 404);
   for (const credential of ['eyJabc.def.ghi', 'mc_v1_example']) assert.equal((await post(workerBase, verify + '?probe=1', { credential }, tokenA)).status, 404);
@@ -199,6 +212,33 @@ try {
   const empty = await get(workerBase, issued, tokenB);
   assert.equal(empty.status, 200); assert.deepEqual(empty.body.issued_api_keys || [], []); assert.ok(!empty.body.next_page_token);
   assert.equal((await get(workerBase, `${issued}/${workerInventory.id}`, tokenB)).status, 404);
+  const foreignMachineKey = (await post(workerBase, issued, machinePayload, tokenB)).body;
+  const machineChanges = await changes();
+  const beforeRotate = await machineVerify(machineKey.secret);
+  assert.equal(typeof beforeRotate.generation, 'string');
+  assert.deepEqual(beforeRotate, {
+    decision: 'allow', project: 'a', keyId: machineKey.issued_api_key.key_id,
+    actorId: 'machine-actor', scopes: ['project:read'], generation: beforeRotate.generation,
+  });
+  assert.deepEqual(await generationCheck(beforeRotate), { decision: 'allow' });
+  assert.deepEqual(await generationCheck({ ...beforeRotate, generation: 'different-generation' }), machineDenied);
+  assert.deepEqual(await generationCheck(beforeRotate, tokenB), machineDenied);
+  assert.deepEqual(await machineVerify(foreignMachineKey.secret), machineDenied);
+  assert.deepEqual(await machineVerify('eyJabc.def.ghi'), machineDenied);
+  assert.deepEqual(await machineVerify('arbitrary-unissued-credential'), machineDenied);
+  assert.equal((await post(workerBase, '/__test/fail-verification', {}, tokenA)).status, 204);
+  assert.deepEqual(await machineVerify(machineKey.secret), unavailable);
+  assert.equal(await changes(), machineChanges, 'valid, rejected and failed machine checks must not write');
+  const machineRotated = await post(workerBase, `${issued}/${beforeRotate.keyId}:rotate`, {}, tokenA);
+  assert.equal(machineRotated.status, 201);
+  assert.deepEqual(await generationCheck(beforeRotate), machineDenied);
+  const heldMachine = await machineVerify(machineRotated.body.secret);
+  assert.equal(heldMachine.decision, 'allow');
+  assert.equal((await post(workerBase, `${issued}/${heldMachine.keyId}:revoke`, {}, tokenA)).status, 204);
+  assert.deepEqual(await machineVerify(machineRotated.body.secret), machineDenied);
+  assert.deepEqual(await generationCheck(heldMachine), machineDenied);
+  const activeMachine = await machineVerify(foreignMachineKey.secret, tokenB);
+  assert.equal(activeMachine.decision, 'allow');
   async function pages(base, token) {
     const actor = `pages-${randomBytes(8).toString('hex')}`;
     const secrets = [];
@@ -385,6 +425,9 @@ try {
   })).status, 204);
 
   await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
+  assert.deepEqual(await generationCheck(heldMachine), machineDenied);
+  assert.deepEqual(await generationCheck(activeMachine, tokenB), { decision: 'allow' });
+  assert.deepEqual(await machineVerify(foreignMachineKey.secret, tokenB), activeMachine);
   assert.deepEqual(await receipt(lostId, adminA1), lostReceipt);
   const afterRestart = await owned(ownedPayload, tokenA, 'synthetic-admin-one');
   assert.equal(afterRestart.status, 201); assert.equal(afterRestart.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!afterRestart.body.secret);

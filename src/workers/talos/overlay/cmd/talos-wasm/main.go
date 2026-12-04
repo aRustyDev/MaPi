@@ -34,10 +34,11 @@ var input, output []byte
 var handler http.Handler
 
 type request struct {
-	Project string `json:"project"`
-	Method  string `json:"method"`
-	URL     string `json:"url"`
-	Body    []byte `json:"body"`
+	Project    string `json:"project"`
+	Method     string `json:"method"`
+	URL        string `json:"url"`
+	Body       []byte `json:"body"`
+	IssuedOnly bool   `json:"issued_only"`
 }
 type response struct {
 	Status  int         `json:"status"`
@@ -146,7 +147,8 @@ func handle() uint64 {
 		}
 		if json.Unmarshal(req.Body, &verification) == nil {
 			route := crypto.RouteCredential(verification.Credential, []string{"mc"})
-			if route.Type == crypto.CredentialTypeDerivedJWT || route.Type == crypto.CredentialTypeDerivedMacaroon {
+			if (req.IssuedOnly && route.Type != crypto.CredentialTypeIssued) ||
+				route.Type == crypto.CredentialTypeDerivedJWT || route.Type == crypto.CredentialTypeDerivedMacaroon {
 				return result(response{Status: http.StatusNotFound, Body: []byte(`{"error":"unsupported credential type"}`)})
 			}
 		}
