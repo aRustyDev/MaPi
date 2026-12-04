@@ -1,8 +1,8 @@
 // Compare a reviewed qualification pin with fresh authoritative metadata. This
 // comparison cannot authenticate the supplied records or establish #198 passed.
-const roles = ['app', 'hold', 'talos', 'talosControl', 'keto', 'tenant'];
-const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging'];
-const namespaceRoles = ['appOwner', 'appRegistry', 'hold', 'keto', 'talos'];
+const roles = ['app', 'hold', 'talos', 'talosControl', 'keto', 'tenant', 'outage'];
+const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging','mapi-machine-outage-private-staging'];
+const namespaceRoles = ['appOwner', 'appRegistry', 'githubPing', 'hold', 'keto', 'talos', 'outage'];
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const hash = /^[0-9a-f]{64}$/i;
 const etag = /^[\x21-\x7e]{1,256}$/;

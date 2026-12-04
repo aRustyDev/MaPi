@@ -4,20 +4,39 @@ import { verifyDeploymentPin } from './talos-deployment-pin.mjs';
 import { performance } from 'node:perf_hooks';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const fail = message => { throw Error(message); };
 const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
 const percentile = (values, p) => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] : null;
 
-export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000 } = {}) {
+
+function validateAggregate(value) {
+  const hex = /^[a-f0-9]{64}$/i, uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  const valid = (row, owner) => row && uuid.test(row.bootId ?? '') && hex.test(row.schemaDigest ?? '') && integer(row.changes,0,Number.MAX_SAFE_INTEGER) && (!owner || (integer(row.handlerStarts,0,Number.MAX_SAFE_INTEGER) && integer(row.auditEvents,0,Number.MAX_SAFE_INTEGER)));
+  if (!value || !valid(value.registry,false) || !Array.isArray(value.owners) || value.owners.length !== 2 || !value.owners.every(row => valid(row,true))) fail('Invalid aggregate observation');
+}
+function compareAggregate(before, after, successes) {
+  if (!isDeepStrictEqual(before.registry, after.registry)) fail('Registry evidence changed');
+  for (let i=0;i<2;i++) {
+    const a=before.owners[i], b=after.owners[i];
+    if (a.bootId!==b.bootId || a.schemaDigest!==b.schemaDigest || a.changes!==b.changes || a.auditEvents!==b.auditEvents || b.handlerStarts-a.handlerStarts!==successes[i]) fail('Owner evidence changed unexpectedly');
+  }
+}
+
+export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000, qualificationTimeoutMs = timeoutMs } = {}) {
   if (!integer(keyCount, 10, 10000) || keyCount % 10 || !integer(rate, 1, 100) ||
-      !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000)) fail('Invalid load bounds');
+      !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000) || !integer(qualificationTimeoutMs, 100, 120000)) fail('Invalid load bounds');
   const target = fixture?.target, revision = fixture?.revision;
   if (typeof target !== 'string' || typeof revision !== 'string' || !/^[A-Za-z0-9_.-]{1,80}$/.test(target) || !/^[a-f0-9]{7,64}$/i.test(revision)) fail('Invalid target or revision');
   for (const name of ['preflight', 'prepare', 'verify', 'cleanup']) if (typeof fixture[name] !== 'function') fail(`Missing fixture operation: ${name}`);
+  const aggregate = fixture.observationMode === 'aggregate-read-only';
+  if (fixture.observationMode !== undefined && !aggregate) fail('Invalid observation mode');
+  if (aggregate && (typeof fixture.observe !== 'function' || typeof fixture.postflight !== 'function')) fail('Missing aggregate observation or deployment recheck');
   const call = async (name, ...args) => {
     const controller = new AbortController(); let timer;
-    const deadline = name === 'prepare' || name === 'cleanup' ? lifecycleTimeoutMs : timeoutMs;
+    const deadline = name === 'prepare' || name === 'cleanup' ? lifecycleTimeoutMs :
+      ['preflight', 'postflight'].includes(name) ? qualificationTimeoutMs : timeoutMs;
     try {
       return await Promise.race([
         Promise.resolve().then(() => fixture[name](...args, controller.signal)),
@@ -27,6 +46,7 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   };
   const total = rate * durationSeconds, latencies = [], buckets = [];
   let attempted = 0, completed = 0, errors = 0, falseAllows = 0, missed = 0, peakConcurrency = 0;
+  const successes = [0, 0];
   const active = new Set();
   const startWall = new Date().toISOString();
   let start;
@@ -37,6 +57,8 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     const prepared = await call('prepare', { keyCount, projectKeys: [keyCount * 0.7, keyCount * 0.3] });
     if (!prepared || prepared.projectKeys?.[0] !== keyCount * 0.7 || prepared.projectKeys?.[1] !== keyCount * 0.3 || prepared.isolated !== true) fail('Fixture did not confirm isolated issued keys');
     const projectKeys = [keyCount * 0.7, keyCount * 0.3];
+    const before = aggregate ? await call('observe') : null;
+    if (aggregate) validateAggregate(before);
     const loadStartedAt = new Date().toISOString();
     start = performance.now();
     for (let i = 0; i < total; i++) {
@@ -58,6 +80,10 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
       const task = (async () => {
         try {
           const result = await call('verify', { project, keyIndex, sequence: i });
+          if (aggregate) {
+            if (!result || result.expected !== 'allow' || result.decision !== 'allow' || result.status !== 200 || !isDeepStrictEqual(result.body, {ready:true})) throw Error('invalid read-only completion');
+            successes[project]++; completed++; bucket.completed++; return;
+          }
           if (!result || !['allow', 'deny', 'unavailable'].includes(result.decision) || !['allow', 'deny'].includes(result.expected) ||
               !integer(result.dispatches, 0, Number.MAX_SAFE_INTEGER) || !integer(result.mutations, 0, Number.MAX_SAFE_INTEGER) || !integer(result.successAudits, 0, Number.MAX_SAFE_INTEGER)) throw Error('invalid observation');
           if ((result.expected === 'deny' && result.decision === 'allow') || (result.decision !== 'allow' && (result.dispatches || result.mutations || result.successAudits)) || (result.expected === 'deny' && (result.dispatches || result.mutations || result.successAudits))) { falseAllows++; bucket.falseAllows++; }
@@ -74,7 +100,9 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     }
     await Promise.all(active);
     const elapsedMs = performance.now() - start;
-    return { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
+    const loadEndedAt = new Date().toISOString();
+    if (aggregate) { const after = await call('observe'); validateAggregate(after); compareAggregate(before, after, successes); verifyDeploymentPin(preflight.qualified, await call('postflight')); }
+    return { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
   } finally {
     await Promise.all(active);
     await call('cleanup');
@@ -86,7 +114,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const [fixturePath] = process.argv.slice(2);
     if (!fixturePath || process.argv.length !== 3) fail('Supply a private fixture module');
     const fixture = (await import(pathToFileURL(resolve(fixturePath)).href)).default;
-    const result = await run(fixture);
+    const result = await run(fixture, { qualificationTimeoutMs: 60_000 });
     console.log(JSON.stringify(result, null, 2));
     if (!result.passed) process.exitCode = 1;
   } catch {
