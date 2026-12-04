@@ -6,11 +6,11 @@
 
 Reproduce the observed stock fixture and qualify the candidate WASM ABI, PostgreSQL transactions and credential verifier boundaries.
 
-The [Cloudflare feasibility assessment](https://github.com/aRustyDev/mapi/blob/main/docs/src/reports/kratos-cloudflare-feasibility.md) records the source review and projected service seams. It identifies a scoped SQLite Durable Object as the native storage comparison for W-002 after the stock fixture and PostgreSQL transaction bridge are measured. Runtime qualification is pending. Use a stock Container as the control for the supported password profile.
+The [Cloudflare feasibility assessment](https://github.com/aRustyDev/mapi/blob/main/docs/src/reports/kratos-cloudflare-feasibility.md) records the source review and projected service seams. The password profile uses stock Kratos v26.2.0 as its control and compares PostgreSQL through Hyperdrive with a scoped SQLite Durable Object.
 
 The [PoC report](../docs/kratos-workers-poc.md) records passing stock, local and hosted password and immediate-revocation checks for PostgreSQL through Hyperdrive and SQLite Durable Objects. Both hosted backends used the same packed Wasm and private verifier Container and passed forced transaction rollback. The complete upload was 40,447.85 KiB, below the 55 MiB gate; platform startup was 88–90 ms. Whole-isolate peak memory, first-request decompression latency, concurrency and additional failure checks remain unqualified.
 
-The local PostgreSQL Worker fixture observes cancellation after session insertion and confirms no partial rows, one committed retry, and session survival after a Worker restart. Hosted transaction behavior and resource qualification remain in #213.
+The local PostgreSQL Worker fixture observes cancellation after session insertion and confirms no partial rows, one committed retry, and session survival after a Worker restart. Hosted cancellation and resource qualification remain tracked in [#213](https://github.com/aRustyDev/MaPi/issues/213).
 
 ## Exit gate
 
