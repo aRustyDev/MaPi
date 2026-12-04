@@ -20,7 +20,7 @@ func DigestCookie(request *http.Request, name string, secrets [][]byte, persiste
  for _, key := range secrets { if len(key) == 0 { return empty,false }; encryption := sha256.Sum256(key); keys = append(keys,key,encryption[:]) }
  store := sessions.NewCookieStore(keys...)
  store.Options.MaxAge = 0
- if persistent { store.Options.MaxAge = int(lifespan.Seconds()); store.MaxAge(store.Options.MaxAge) }
+ if persistent { store.Options.MaxAge = int(lifespan / time.Second); store.MaxAge(store.Options.MaxAge) }
  // New decodes directly; Get can return a previously cached session from a
  // different store attached to the same request context.
  cookie, err := store.New(request, name)
