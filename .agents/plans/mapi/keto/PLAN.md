@@ -7,7 +7,7 @@
 3. For Admin mutations, the target project's owner rechecks authorization at the actual commit. Use the authoritative grant generation and preserve exactly one terminal outcome and product audit. A retry carrying the same scoped mutation key consults the stored outcome. Never blindly resubmit after a transport timeout.
 4. Return a public success only when the scoped grant effect and promised audit can be read back and the later fresh-decision requirement holds. Recovery reconciles Postgres tuples and MaPi owner records before the graph is available again. [Recovery contract](docs/recovery.md)
 
-Local native Nextgen session and grant integration is recorded in the [native Admin owner local report](../../../docs/src/reports/native-admin-owner-local.md). Keto co-compilation, hosted verification, concurrent commit-fence testing, and release gates remain open.
+Local native Nextgen session and grant integration is recorded in the [native Admin owner local report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/native-admin-owner-local.md). Keto co-compilation, hosted verification, concurrent commit-fence testing, and release gates remain open.
 
 ## Critical path and handoff
 
