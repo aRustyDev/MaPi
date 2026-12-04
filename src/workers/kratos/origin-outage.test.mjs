@@ -10,13 +10,14 @@ import {build} from 'esbuild';
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
 import pg from 'pg';
 import {cleanupAll, waitForVerifier} from './origin-outage-helpers.mjs';
+import {createOriginUnavailable,createDisposablePostgresController} from './qualification-origin-outage.mjs';
 
 const workerBuild=process.env.KRATOS_WORKER_BUILD, binary=process.env.MAPI_KRATOS_BINARY;
 if (!workerBuild || !binary) throw Error('Set KRATOS_WORKER_BUILD and MAPI_KRATOS_BINARY to local pinned artifacts');
 const version=execFileSync(binary,['version'],{encoding:'utf8',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
 assert.match(version,/v26\.2\.0/); assert.match(version,/9d7085948039ffb8960160d4979f71527b5cf4d5/);
-const root=await mkdtemp(join(tmpdir(),'mapi-outage-')); const suffix=randomBytes(6).toString('hex');
-const names=[`mapi-outage-a-${suffix}`,`mapi-outage-b-${suffix}`];
+const root=await mkdtemp(join(tmpdir(),'mapi-outage-')); const suffix=randomBytes(12).toString('hex');
+const names=[`mapi-outage-${suffix}`,`mapi-outage-neighbor-${suffix}`];
 const password=randomBytes(20).toString('hex'), secret=randomBytes(32).toString('hex'), cipher=randomBytes(16).toString('hex');
 const minimal={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR};
 const docker=(...args)=>execFileSync('docker',args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],env:minimal}).trim();
@@ -28,7 +29,7 @@ const getPort=(name,port)=>Number(docker('port',name,`${port}/tcp`).split(':').a
 const count=name=>Number(docker('exec',name,'psql','-U','kratos','-d','kratos','-At','-c','SELECT count(*) FROM sessions'));
 try {
   const fixedPorts=[await port(),await port()]; assert.notEqual(...fixedPorts);
-  for (const [i,name] of names.entries()) { docker('run','-d','--name',name,'--label','mapi.fixture=origin-outage','-e','POSTGRES_USER=kratos','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=kratos','-p',`127.0.0.1:${fixedPorts[i]}:5432`,'postgres:17-alpine'); createdNames.push(name); }
+  for (const [i,name] of names.entries()) { docker('run','-d','--name',name,'--label','mapi.fixture=origin-outage-227','--label',`mapi.run=${suffix}`,'-e','POSTGRES_USER=kratos','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=kratos','-p',`127.0.0.1:${fixedPorts[i]}:5432`,'postgres:17-alpine'); createdNames.push(name); }
   for (const name of names) await wait(()=>{try{return docker('exec',name,'pg_isready','-U','kratos')!=='';}catch{return false;}},name);
   const ports=names.map(n=>getPort(n,5432)); assert.notEqual(ports[0],ports[1]);
   const dsns=ports.map(p=>`postgres://kratos:${password}@127.0.0.1:${p}/kratos?sslmode=disable`);
@@ -66,18 +67,20 @@ try {
   async function login(lane){const f=await start(lane), r=await submit(lane,f);assert.equal(r.status,200);const data=await r.json();const exchange=await call(lane,`/__nextgen/sessions/exchange?project_id=project-${lane}`,{handoff_token:data.handoff_token},f.cookie);assert.equal(exchange.status,200);return exchange.headers.get('set-cookie').split(';')[0];}
   const a=await login('a'), b=await login('b'), pending=await start('a');
   const status=async(lane,cookie)=>(await (await call(lane,'/session',null,cookie)).json()).status;
-  assert.equal(await status('a',a),'active');assert.equal(await status('b',b),'active');const before=count(names[0]);
-  docker('stop','--time','0',names[0]);
-  assert.equal(await status('a',a),'unavailable');
-  const failed=await submit('a',pending);const data=await failed.json();assert.ok([502,503].includes(failed.status));assert.equal(data.code,'flow.unavailable');assert.equal(data.handoff_token,undefined);assert.equal(failed.headers.get('set-cookie'),null);
-  assert.equal(await status('b',b),'active');
-  docker('start',names[0]);await wait(()=>{try{return docker('exec',names[0],'pg_isready','-U','kratos')!=='';}catch{return false;}},'restored PostgreSQL');
-  assert.equal(getPort(names[0],5432),ports[0]);
-  const direct=new pg.Client({connectionString:dsns[0],connectionTimeoutMillis:5000});
-  try {await direct.connect(); const result=await direct.query('SELECT count(*)::int AS count FROM sessions');assert.equal(result.rows[0].count,before);} finally {await direct.end();}
-  assert.equal(await status('a',a),'active');
-  assert.equal(count(names[0]),before);assert.equal(await status('b',b),'active');
-  console.log(JSON.stringify({session:'unavailable',password:'unavailable',passwordHttpStatus:failed.status,sessionIssued:false,neighborActive:true,restored:true,recovery:'same-runtime',wasmSha256:createHash('sha256').update(wasm).digest('hex')}));
+  const run=suffix,uuid='11111111-1111-1111-1111-111111111111';
+  // This local test has no hosted tunnel: pin readback is deliberately a stub.
+  const dockerHost=docker('context','inspect','--format','{{.Endpoints.docker.Host}}');assert.ok(dockerHost.startsWith('unix://'));
+  const pin={confirmation:'disposable-kratos-origin-outage-227',containerId:docker('inspect','--format','{{.Id}}',names[0]),run,containerName:`mapi-outage-${run}`,dockerSocket:dockerHost.slice('unix://'.length),port:ports[0],hostname:`db-${run}.outage.invalid`,tunnel:uuid,vpcService:uuid,ca:uuid,hyperdrive:'c'.repeat(32),neighborHyperdrive:'d'.repeat(32),engineVersionDigest:'e'.repeat(64),neighborVersionDigest:'f'.repeat(64)};
+  let passwordHttpStatus;
+  const outage=createOriginUnavailable({pin,verifyPin:async()=>true,
+    controller:createDisposablePostgresController(pin),
+    session:async lane=>({status:await status(lane?'b':'a',lane?b:a)}),preparePassword:async()=>pending,
+    password:async flow=>{const failed=await submit('a',flow),data=await failed.json();passwordHttpStatus=failed.status;assert.ok([502,503].includes(failed.status));assert.equal(data.code,'flow.unavailable');assert.equal(data.handoff_token,undefined);assert.equal(failed.headers.get('set-cookie'),null);return {status:'unavailable',sessionIssued:false};},
+    sessionCount:async()=>count(names[0]),
+    waitReady:async()=>{await wait(()=>{try{return docker('exec',names[0],'pg_isready','-U','kratos')!=='';}catch{return false;}},'restored PostgreSQL');assert.equal(getPort(names[0],5432),ports[0]);const direct=new pg.Client({connectionString:dsns[0],connectionTimeoutMillis:5000});try{await direct.connect();await direct.query('SELECT 1');}finally{await direct.end();}},
+  });
+  const result=await outage();
+  console.log(JSON.stringify({...result,passwordHttpStatus,recovery:'same-runtime',wasmSha256:createHash('sha256').update(wasm).digest('hex')}));
 } catch(error) { failure=error; } finally {
   try { await cleanupAll([
     () => runtime?.dispose(),

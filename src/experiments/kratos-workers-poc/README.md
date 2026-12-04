@@ -68,3 +68,74 @@ just -f .justfile cancellation-probe /tmp/kratos-cancellation-probe
 ```
 
 Expected output ends with `PASS pending cancellation, already-aborted input, listener cleanup and successful operation`. See the [probe observation](../../../docs/src/reports/kratos-workers-poc.md#host-to-go-cancellation-probe) for the tested environment and remaining gaps.
+
+## Isolated hosted outage preparation
+
+`src/workers/kratos/qualification-origin-outage.mjs` provides the
+`originUnavailable` callback expected by `qualification-load.mjs`. It has no
+cloud provisioning or default credentials. The checked-in
+`outage-postgres.compose.yaml` describes a separate, disposable PostgreSQL
+origin; it must not point to either existing Neon database, role, tunnel,
+Hyperdrive configuration, or data volume. This is preparation only: no hosted
+origin outage has been qualified. The outage engine must use the reviewed
+candidate build, but a separately bound disposable-origin Worker is a distinct
+deployment; independent review must decide whether its evidence satisfies the
+exact-candidate requirement for #227.
+
+For a separately reviewed run, generate a random 24-character lowercase hex
+run ID, an unused local loopback port, and a private owner-only directory. In
+that directory prepare a password file and a private CA plus PostgreSQL server
+certificate and key for exactly `db-<run>.outage.invalid`. Ensure the
+PostgreSQL container's server process owns or can read the key under
+PostgreSQL's restrictive key-permission rules. Keep the password, key,
+manifest and private bindings out of logs and source control. Set
+`MAPI_OUTAGE_RUN`, `MAPI_OUTAGE_PORT` and `MAPI_OUTAGE_DIR` to these reviewed
+values, and use a unique Compose project name derived from the same run ID
+with the explicit compose file. Apply the stock migrations and synthetic
+fixture to this origin using distinct fixture-only roles. Pin its full Docker
+container ID, loopback port, dedicated local Docker Unix socket and run label;
+the controller refuses a different image, ID, label, name or published port.
+The private tunnel's resolver must resolve the pinned hostname to this same
+loopback endpoint and the certificate SAN must match it.
+
+Provision and independently read back a dedicated tunnel and VPC service with
+`type=tcp`, the pinned hostname and port, `app_protocol=postgresql`, the
+uploaded private CA and `cert_verification_mode=verify_full`; use a separate
+cache-disabled Hyperdrive bound only to the fixture runtime role. See
+[Cloudflare's VPC custom CA configuration](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/#custom-ca-and-client-certificates).
+The older `hosted-postgres.mjs` PoC disables certificate verification and
+must not be used as the TLS-qualified setup for this check. Prepare a separate
+route-free Worker binding to this exact origin and a separate unmodified
+neighbor. Confirm their deployment versions, bindings, database destinations,
+CA, TLS hostname and cache settings before and after the exercise. Keep both
+runtime Hyperdrive IDs distinct and do not replace the healthy pilot lanes.
+
+Construct the callback with a reviewed `pin` containing the explicit
+`disposable-kratos-origin-outage-227` confirmation, full container ID,
+`containerName`, `run`, `dockerSocket`, `port`, `hostname`, `tunnel`,
+`vpcService`, `ca`, `hyperdrive`, `neighborHyperdrive`, `engineVersionDigest`
+and `neighborVersionDigest`. Provide the controller from
+`createDisposablePostgresController(pin)`, a read-only `verifyPin` that checks
+all the reviewed local and Cloudflare bindings, `session(lane, signal)`,
+`preparePassword(signal)`, `password(pending, signal)`,
+`sessionCount(signal)` and `waitReady(pin, signal)`. These private adapters
+must honor abort and settle their operations; `password` must return typed
+`unavailable` and `sessionIssued:false` only when no handoff or session was
+issued. They must never expose cookies, credentials or raw SQL rows. Supply
+this callback as `originUnavailable` to `createQualificationFixture`.
+
+The callback checks both sessions live, prepares the target password flow,
+records its session count, stops only the guarded container, and requires a
+typed closed session and password plus a live neighbor. It always attempts to
+restart the same container after a stop attempt, even after cancellation,
+then rechecks the binding, both sessions and the original session count. Any
+ambiguous stop, cleanup, readback, count, or probe result fails the callback;
+reconcile the private fixture before retrying. Afterward, remove only the
+recorded disposable resources and fixture data through their reviewed cleanup
+procedure; never mutate the existing staging databases or shared tunnel. The
+local tests cover orchestration and controller guards; hosted TLS, origin
+isolation and fault recovery remain unproven until the separate hosted run.
+The existing `origin-outage.test.mjs` also exercises this callback and its
+guarded controller with two disposable local stock PostgreSQL origins and the
+real local Kratos Worker. Its Cloudflare pin verifier is a stub, and those
+local origins do not establish the hosted TLS or tunnel properties.
