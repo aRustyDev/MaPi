@@ -111,10 +111,8 @@ setup, least-privilege check and cleanup against the migrated stock schema.
 It also verifies the expiry update against stock PostgreSQL, rejects mismatched
 scope, and checks stock WhoAmI denial alongside a live neighbor. The disposable
 `capacity-traffic-native.test.mjs` independently checks immediate private
-browser denial and a live neighbor with stock Kratos and SQLite; it does not
-execute the PostgreSQL update. Hosted expiry remains to be executed separately.
-The hosted driver has not been run; the existing local native Chromium and
-PostgreSQL owner tests exercise those parts separately.
+browser denial and a live neighbor with stock Kratos and SQLite. The hosted
+runs below execute the guarded PostgreSQL update.
 
 ## Private Stage A deployment
 
@@ -157,7 +155,7 @@ node src/workers/kratos/prepare-stage-a-secondary.mjs /absolute/private/pin.json
 
 The package contains `scope.json`, `owner.json`, and `browser.json` for private staging, the corresponding loopback proxy configs, and a manifest with the exact scope and ports. The stage uses an independent `SYNTHETIC_BOOTSTRAP_TOKEN` from the approved secret workflow. The local relay uses the `secondary` argument and a certificate for `kratos-secondary.localhost`. Start the browser, bootstrap, and Admin proxies using their explicit configs and the loopback ports above. With the bootstrap proxy active, feed the token on stdin to `node src/workers/kratos/synthetic-bootstrap-client.mjs secondary`.
 
-To reuse the Stage A stock Admin and browser smoke, set `SYNTHETIC_STAGE_LANE=secondary`, `MAPI_STAGE_A_SYNTHETIC=dedicated-kratos-stage-a-143-secondary`, the exact secondary database and role references, and the secondary stock Admin and revoke-only proxy URLs. Both lane guards reject the other lane's reserved database. The test uses three independent browser contexts and verifies the unaffected session through the browser and direct PostgreSQL readback.
+To reuse the Stage A stock Admin and browser smoke, set `SYNTHETIC_STAGE_LANE=secondary`, `MAPI_STAGE_A_SYNTHETIC=dedicated-kratos-stage-a-143-secondary`, the exact secondary database and role references, and the secondary stock Admin and revoke-only proxy URLs. Both lane guards reject the other lane's reserved database. The current driver uses four independent browser contexts and verifies the unaffected session through the browser and direct PostgreSQL readback.
 
 Local workerd started both private registries and browsers, refused the primary bootstrap token on the secondary lane, and confirmed that each browser rejected the other origin. The secondary role and ownership setup also passed against stock Kratos v26.2.0 and disposable PostgreSQL. Wrangler dry runs measured 87.65 KiB for scope, 189.71 KiB for owner lookup, and 39.67 KiB for the browser before compression. The deployment and hosted browser observations follow below. [Browser integration #143](https://github.com/aRustyDev/MaPi/issues/143) · [Capacity qualification #227](https://github.com/aRustyDev/MaPi/issues/227)
 
@@ -178,4 +176,10 @@ Each lane completed three independent password sign-ins and reloads. The private
 
 The primary engine and ingress remained at `f6f474f3-799b-4cde-8b94-65460549254d` and `dccf3339-5dc1-4b83-b73e-1c9f9e2f23a0`, with identity schema SHA-256 `5fb9d8106da2e29ccc362b43147148662668296e090ec6a4a9394d84053901bf`. The secondary engine and ingress remained at `db30e5fd-8aa4-4656-882f-89a754db5113` and `bc2dddb0-96fd-4d48-a0fe-d414b17bc233`, with identity schema SHA-256 `7b46df83b26688388afe1563bc5ec647e690dd3e539563871798855d6cb86081`.
 
-The secondary smoke used a process-scoped resolver to route the canonical secondary hostname to its IPv4 loopback relay while preserving its Host header and browser origin. This run covers password entry, session validation, Admin revocation, and self-service sign-out. Hosted expiry, Hydra login and consent composition, and a common exact pilot build across both lanes remain open. [Browser acceptance #143](https://github.com/aRustyDev/MaPi/issues/143) · [Session integration #142](https://github.com/aRustyDev/MaPi/issues/142)
+The first secondary smoke used a process-scoped resolver to route the canonical secondary hostname to its IPv4 loopback relay while preserving its Host header and browser origin. [Browser acceptance #143](https://github.com/aRustyDev/MaPi/issues/143)
+
+### Hosted session expiry
+
+Both lanes passed the four-context expiry fixture on December 4, 2026, using the reviewed driver revision `692a4e0b747f531fbb90f8514ca0851404bb90f1` and the same ten Worker versions and two identity schemas recorded above. The driver used the built-in IPv4 loopback transport while preserving each browser origin. It required exactly one PostgreSQL update, scoped by the synthetic owner, network, identity and fourth session ID. The next live session check returned 401 for that session and 200 for the unaffected third session. PostgreSQL still showed the expired row with its active flag set. The same run independently passed immediate Admin revocation on the first session and browser sign-out on the second.
+
+Each lane rechecked its five active Worker deployments at 100% and stock migration head `20260114175904000000` with 338 entries. Both databases returned to zero identities, sessions and synthetic ownership rows. Hydra login, consent and the hosted grant race remain open, as do qualification of a common exact build and the sustained workload. [Expiry driver review](https://github.com/aRustyDev/MaPi/pull/434) · [Session integration #142](https://github.com/aRustyDev/MaPi/issues/142) · [Capacity qualification #227](https://github.com/aRustyDev/MaPi/issues/227)
