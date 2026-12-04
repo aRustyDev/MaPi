@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { registrationPostgres, registrationSchema } from "./registration-postgres.mjs";
 import { stockCodeGrant } from "./stock-code-grant.mjs";
+import { fixedGrantReadback } from "./fixed-grant-readback.mjs";
 
 const { PG_TEST_DSN: dsn, PG_TEST_MODULE: pgPath, HYDRA_TEST_ADMIN: admin, HYDRA_TEST_PUBLIC: origin, HYDRA_TEST_CLIENT_SECRET: secret } = process.env;
 assert.equal(new URL(dsn).hostname, "127.0.0.1");
@@ -86,12 +87,23 @@ try {
   assert(firstTokens.access_token && firstTokens.refresh_token && secondTokens.access_token && secondTokens.refresh_token);
   const secondRows = await pool.query("SELECT request_id FROM hydra_oauth2_refresh WHERE signature=$1 AND nid=$2", [secondTokens.refresh_token.slice(secondTokens.refresh_token.indexOf(".") + 1), network]);
   assert.equal(secondRows.rowCount, 1); const grantB = secondRows.rows[0].request_id; assert.notEqual(grantA, grantB); assert.equal(grantB,secondGrant);
+  const scope = {network, registration:'registration_a', session:'session_a', grant:grantA, subject:'synthetic-subject', client:'mapi-registration-test'};
+  const readback = fixedGrantReadback(pool, scope);
+  assert.equal(await readback(), 'linked');
+  await pool.query("UPDATE hydra_oauth2_access SET subject='foreign-subject' WHERE nid=$1 AND request_id=$2",[network,grantA]);
+  assert.equal(await readback(), 'unavailable');
+  await pool.query("UPDATE hydra_oauth2_access SET subject='synthetic-subject' WHERE nid=$1 AND request_id=$2",[network,grantA]);
+  assert.equal(await readback(), 'linked');
+  for (const changed of [{subject:'foreign-subject'},{client:'foreign-client'},{session:'foreign-session'},{grant:grantB}]) {
+    assert.equal(await fixedGrantReadback(pool, {...scope,...changed})(), 'unavailable');
+  }
   for (const table of ["hydra_oauth2_access", "hydra_oauth2_refresh"]) {
     const before = await pool.query(`SELECT request_id FROM ${table} WHERE nid=$1 AND request_id = ANY($2)`, [network, [grantA, grantB]]);
     assert.deepEqual(new Set(before.rows.map(r => r.request_id)), new Set([grantA, grantB]));
   }
   await call("a", "close"); await call("a", "reconcile");
   assert.equal((await call("a", "state")).state, "cleaned");
+  assert.equal(await readback(), "cleaned");
   for (const table of ["hydra_oauth2_code", "hydra_oauth2_access", "hydra_oauth2_refresh"]) {
     const after = await pool.query(`SELECT request_id FROM ${table} WHERE nid=$1 AND request_id = ANY($2)`, [network, [grantA, grantB]]);
     assert(!after.rows.some(r => r.request_id === grantA));
