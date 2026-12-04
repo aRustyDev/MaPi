@@ -17,7 +17,7 @@ git -C "$checkout" archive "$pin" | tar -x -C "$tmp/source"
 mkdir -p "$tmp/source/mapiidentity"
 cp "$root/src/workers/kratos/identity-postgres.go.in" "$tmp/source/mapiidentity/identity.go"
 cp "$root/src/workers/kratos/identity-postgres_test.go.in" "$tmp/source/mapiidentity/identity_test.go"
-container=$(docker run -d --rm -e POSTGRES_PASSWORD=synthetic -p 127.0.0.1::5432 postgres:17-alpine)
+container=$(docker run -d --rm --tmpfs /var/lib/postgresql/data:rw,size=512m -e POSTGRES_PASSWORD=synthetic -p 127.0.0.1::5432 postgres:17-alpine)
 for _ in {1..60}; do if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then break; fi; sleep 1; done
 docker exec "$container" pg_isready -U postgres >/dev/null
 docker exec "$container" createdb -U postgres org_a
