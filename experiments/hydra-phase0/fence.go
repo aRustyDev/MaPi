@@ -84,7 +84,7 @@ func refreshFence(registry *hydra.RegistrySQL, host js.Value) *oauth2.Phase0Refr
 			if _, err := wait(host.Call("checkpoint", sessionID, "after_commit")); err != nil {
 				return false, err
 			}
-			value, err := wait(host.Call("release", sessionID, attemptID))
+			value, err := wait(host.Call("release", sessionID, attemptID, grantID))
 			if err != nil {
 				return false, err
 			}
