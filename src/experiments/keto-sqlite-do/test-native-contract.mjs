@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,7 +18,9 @@ let diagnostics = '';
 async function request(base, path, method = 'GET', body) {
   const response = await fetch(base + path, { method, redirect: 'manual', signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null, location: response.headers.get('location') };
+  let parsed = null;
+  if (text) { try { parsed = JSON.parse(text); } catch { parsed = text; } }
+  return { status: response.status, body: parsed, location: response.headers.get('location') };
 }
 try {
   const migration = spawnSync(executable, ['migrate', 'up', '--yes', '--config', config], { encoding: 'utf8' });
@@ -42,6 +44,38 @@ try {
     assert.equal(response.status, who === 'bob' && !suffix ? 403 : 200, `${method} ${suffix} ${who}: ${JSON.stringify(response)}`);
     assert.deepEqual(response.body, { allowed: who === 'alice' });
   }
+  for (const [base, path, method, status] of [
+    [read, '/relation-tuples/check/', 'GET', 404],
+    [read, '/relation-tuples/check/openapi/', 'POST', 404],
+    [read, '/relation-tuples/check', 'PUT', 405],
+    [read, '/admin/relation-tuples', 'PUT', 404],
+    [write, '/relation-tuples/check', 'GET', 404],
+    [write, '/admin/relation-tuples/', 'PUT', 404],
+    [write, '/admin/relation-tuples', 'GET', 405],
+  ]) {
+    const response = await request(base, path, method);
+    assert.equal(response.status, status, `${method} ${path}`);
+    assert.equal(response.location, null, `${method} ${path} must not redirect`);
+  }
+  const created = { ...owner, object: 'put-test' };
+  const put = await request(write, '/admin/relation-tuples', 'PUT', created);
+  assert.equal(put.status, 201);
+  assert.deepEqual(put.body, { ...created, subject_set: { ...created.subject_set, relation: '' } });
+  assert.ok(put.location?.startsWith('/relation-tuples?'));
+  const located = await request(read, put.location);
+  assert.equal(located.status, 200);
+  assert.deepEqual(located.body.relation_tuples, [put.body]);
+  assert.equal((await request(write, '/admin/relation-tuples?namespace=File&object=put-test', 'DELETE')).status, 204);
+  assert.deepEqual((await request(read, put.location)).body.relation_tuples, []);
+  assert.equal((await request(read, '/relation-tuples/check/openapi', 'POST', { ...owner, relation: 'view' })).body.allowed, true, 'filtered delete must preserve other objects');
+  // Go internal-package rules require the harness to live inside the pinned source module.
+  const clientFile = resolve(build, 'source', `mapi-client-${process.pid}.go`);
+  try {
+    copyFileSync(resolve(root, 'src/experiments/keto-sqlite-do/test-generated-client.go'), clientFile);
+    const client = spawnSync('go', ['run', '-mod=readonly', clientFile, new URL(read).host], { cwd: resolve(build, 'source'), encoding: 'utf8', env: { ...process.env, GOWORK: 'off', GOTOOLCHAIN: 'go1.26.9' }, timeout: 120000 });
+    assert.equal(client.status, 0, `generated client: ${client.error || client.stderr}`);
+    process.stdout.write(client.stdout);
+  } finally { rmSync(clientFile, { force: true }); }
   const invalid = await request(write, '/admin/relation-tuples', 'PATCH', [patch('delete', owner), patch('invalid', owner)]);
   assert.equal(invalid.status, 400);
   assert.equal((await request(read, '/relation-tuples/check/openapi', 'POST', { ...owner, relation: 'view' })).body.allowed, true, 'invalid batch must not delete');
