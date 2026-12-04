@@ -4,6 +4,7 @@ import policy from './policy.js';
 import { instantiateReactor } from '../wasi.js';
 import { tupleReader, invocationReader } from '../tuple-reader.js';
 import { fixtures, validDecisionInput } from './scope.js';
+import { observeReactor } from './reactor-observation.js';
 const encoder = new TextEncoder();
 const graphName = scope => JSON.stringify([scope.tenantId, scope.projectId]);
 const tuple = (scope, principalId, relation) => ({ namespace: 'Project', object: scope.projectId, relation, subject_set: { namespace: 'User', object: principalId } });
@@ -14,16 +15,26 @@ export class MachineGraph extends DurableObject {
   #reactor;
   #active;
   #checks = 0;
+  #needsRecovery = false;
+  #observe(phase, reason) { observeReactor(this.env.MAPI_KETO_LIFECYCLE_DIAGNOSTICS === '1', phase, reason, this.#reactor); }
   #reset() { this.#reactor = undefined; this.#active = undefined; this.#checks = 0; }
   #writeInput(bytes) {
     const pointer = this.#reactor.keto_alloc(bytes.length);
     new Uint8Array(this.#reactor.memory.buffer, pointer, bytes.length).set(bytes);
   }
-  #prepare() {
+  #prepare(reason) {
     this.#reset();
-    this.#reactor = instantiateReactor(wasm, memory => ({read_tuples: invocationReader(memory, () => this.#active)}));
-    this.#writeInput(encoder.encode(policy));
-    if (this.#reactor.keto_prepare_policy() !== 0) throw Error('Policy unavailable');
+    this.#observe('start', reason);
+    try {
+      this.#reactor = instantiateReactor(wasm, memory => ({read_tuples: invocationReader(memory, () => this.#active)}));
+      this.#writeInput(encoder.encode(policy));
+      if (this.#reactor.keto_prepare_policy() !== 0) throw Error('Policy unavailable');
+      this.#needsRecovery = false;
+      this.#observe('ready', reason);
+    } catch (error) {
+      this.#observe('failed', reason);
+      throw error;
+    }
   }
   async setReader(scope, grant) {
     try {
@@ -45,7 +56,10 @@ export class MachineGraph extends DurableObject {
     try {
       const sql = this.ctx.storage.sql;
       if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'tuples'").toArray().length) return 'deny';
-      if (!this.#reactor || this.#checks >= 256) this.#prepare();
+      if (!this.#reactor || this.#checks >= 256) {
+        const reason = this.#needsRecovery ? 'retry' : this.#reactor ? 'quota' : 'initial';
+        this.#prepare(reason);
+      }
       const invocation = crypto.randomUUID();
       const input = encoder.encode(JSON.stringify({ check: tuple(scope, scope.principalId, 'read'), invocation }));
       // New budget and sticky failure state on every request; SQL always reads current rows.
@@ -55,9 +69,17 @@ export class MachineGraph extends DurableObject {
       const failed = this.#active.reader.failed();
       this.#active = undefined;
       this.#checks++;
-      if (failed || result > 1) { this.#reset(); return 'unavailable'; }
+      if (failed || result > 1) {
+        this.#needsRecovery = true;
+        this.#reset();
+        return 'unavailable';
+      }
       return result === 1 ? 'allow' : 'deny';
-    } catch { this.#reset(); return 'unavailable'; }
+    } catch {
+      this.#needsRecovery = true;
+      this.#reset();
+      return 'unavailable';
+    }
   }
 }
 // Trusted ingress owns the verified principal and resolved tenant/project.

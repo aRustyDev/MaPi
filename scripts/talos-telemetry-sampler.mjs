@@ -7,11 +7,11 @@ import { pathToFileURL } from 'node:url';
 const MAX_EVENT=1024*1024, MAX_SECRETS=100;
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const patterns={authorization:/\bauthorization\b\s*["']?\s*[:=]\s*["']?\s*(?:bearer|basic)\s+(?!\[redacted\]|<redacted>|redacted)[^\s"',}]+/i,cookie:/\b(?:set-cookie|cookie)\b\s*["']?\s*[:=]\s*["']?\s*[^\s"',;}=]+=[^\s"',;}]+/i,apiKey:/\b(?:x-api-key|api[_-]?key)\b\s*["']?\s*[:=]\s*["']?\s*(?!\[redacted\]|redacted|null)[^\s"',}]{4,}/i};
-export function createSampler(secrets=[]){
+export function createSampler(secrets=[], onEvent){
  if(!Array.isArray(secrets)||secrets.length>MAX_SECRETS||!secrets.every(x=>typeof x==='string'&&x.length>=12&&x.length<=4096))throw Error('Invalid canaries');
  const stats={events:0,authorization:0,cookie:0,apiKey:0,knownSecret:0,malformed:0,oversized:0};
  let buffer='',depth=0,inString=false,escaped=false;
- function consume(event){stats.events++;const strings=[];const visit=v=>{if(typeof v==='string')strings.push(v);else if(v&&typeof v==='object')for(const [k,x] of Object.entries(v)){strings.push(k);visit(x);}};visit(event);const text=[JSON.stringify(event),...strings];for(const [name,re] of Object.entries(patterns))if(text.some(x=>re.test(x)))stats[name]++;if(secrets.some(s=>text.some(x=>x.includes(s))))stats.knownSecret++;}
+ function consume(event){stats.events++;const strings=[];const visit=v=>{if(typeof v==='string')strings.push(v);else if(v&&typeof v==='object')for(const [k,x] of Object.entries(v)){strings.push(k);visit(x);}};visit(event);const text=[JSON.stringify(event),...strings];for(const [name,re] of Object.entries(patterns))if(text.some(x=>re.test(x)))stats[name]++;if(secrets.some(s=>text.some(x=>x.includes(s))))stats.knownSecret++;onEvent?.(event);}
  return {
   push(chunk){for(const c of chunk){if(depth===0){if(/\s/.test(c))continue;if(c!=='{'&&c!=='['){stats.malformed++;throw Error('Invalid tail stream');}buffer=c;depth=1;inString=false;escaped=false;continue;}buffer+=c;if(buffer.length>MAX_EVENT){stats.oversized++;throw Error('Tail event too large');}if(inString){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')inString=false;}else if(c==='"')inString=true;else if(c==='{'||c==='[')depth++;else if(c==='}'||c===']'){depth--;if(depth===0){try{consume(JSON.parse(buffer));}catch{stats.malformed++;throw Error('Invalid tail event');}buffer='';}}}},
   finish(){if(depth!==0){stats.malformed++;throw Error('Incomplete tail event');}return {...stats};}
