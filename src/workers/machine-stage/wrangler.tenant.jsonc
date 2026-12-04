@@ -1,0 +1,7 @@
+{
+  "name": "mapi-machine-tenant-private-staging",
+  "main": "tenant-worker.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false
+}
