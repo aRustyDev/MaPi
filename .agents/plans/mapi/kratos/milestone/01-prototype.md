@@ -26,6 +26,10 @@ The native v26.2.0 PostgreSQL test uses two organization databases to verify dup
 - [#142](https://github.com/aRustyDev/mapi/issues/142) Live Kratos session authority, grant-scoped Hydra cleanup and hosted race.
 - [#143](https://github.com/aRustyDev/mapi/issues/143) Official ZITADEL login integration and hosted approved browser journeys.
 
+## Browser and session evidence
+
+The retained ZITADEL component passed against stock Kratos v26.2.0 and the workerd SQLite session store. The first live application read after direct revocation denied access. Separate local fixtures cover interrupted-submit fencing and scoped inventory. The combined browser harness exercises a foreign origin against one backend with fixture admission. [Local browser and session report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md)
+
 ## Phase plans
 
 - [F-001 Identity, schema and owner mapping](../phase/01-prototype/f-001-identities.md)
