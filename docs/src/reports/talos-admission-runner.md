@@ -109,3 +109,94 @@ A separate run on the same exact private deployment provisioned 700 and 300 keys
 Use the protected qualification commitment and the authenticated loopback relays in the [load runbook](https://github.com/aRustyDev/MaPi/blob/main/src/workers/machine-held-app/LOAD.md). The runner accepts an explicit `--schedule-evidence PATH` option as of [#393](https://github.com/aRustyDev/MaPi/pull/393). It retains client aggregates before postflight and cleanup even if the final gate fails. Use `scripts/talos-hosted-analytics.mjs` for Worker and Durable Object metrics and the same window. Keep the qualification, recovery journals, relay logs and raw analytics private.
 
 The pricing drivers are Worker requests and CPU, Durable Object requests and active duration, SQLite rows read or written and retained storage. The duration sample covered approximately 458 GB-s for the MaPi owner, 413 GB-s for Keto, 50 GB-s for Talos and 40 GB-s for the registry. Actual billed amounts depend on allocation and monthly included usage. [Cloudflare Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) · [Workers analytics](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/)
+
+## Hosted successor capacity run
+
+The second full-profile run used the exact seven Worker versions that passed
+[successor admission](talos-machine-staging-preparation.md#hosted-successor-admission-and-audit).
+It used Talos OSS v26.2.0 with the compact 54.06 MiB Worker bundle, the warm
+Keto evaluator, the reduced owner schema probes and the scoped audit control.
+The source, exact Wasm digests, evidence and privacy settings are recorded with
+the [successor OWNER commitment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7418291814).
+The full schedule used 10,000 disposable issued keys in the 7,000/3,000 project
+split. The client scheduled 100 arrivals per second for 30 minutes and preserved
+late slots and concurrency-cap misses separately. [Runbook](https://github.com/aRustyDev/MaPi/blob/main/src/workers/machine-held-app/LOAD.md)
+
+### Full-window capacity
+
+The driver measured `17:11:52.433Z` through `17:41:52.933Z` on December 4,
+2026. All 180,000 arrivals were scheduled. It attempted **127,380** and
+completed **127,367** successfully, or **70.74/s** after drain. Thirteen
+attempts failed. Of the **52,620** missed slots, **52,605** reached the
+128-request concurrency cap and **15** were late. Maximum monotonic
+scheduler gap was 72.38 ms. Client p95 was **3.11 s** and p99 was **3.63 s**.
+The runner preserved the schedule. Its generic strict-gate error gave no reason for the missing final qualification record. [Strict-result follow-up](https://github.com/aRustyDev/MaPi/issues/433)
+Cloudflare's independent post-run inventory still matched all seven version
+and namespace pins. The journal confirmed all 10,000 keys retired and both
+fixture grants withdrawn. [Scheduler evidence](https://github.com/aRustyDev/MaPi/issues/401#issuecomment-7419413703)
+
+The hosted path also exceeded the warm latency target. App wall time was
+3.05 s p95 across the full period and 3.01 s p95 in a four-minute sample
+after ten minutes of sustained traffic. In the full window, regional app
+p95 ranged from 2.77 s in EWR to 3.15 s in DFW, with 2.84 s in IAD and
+2.97 s in ATL. These are platform invocation statistics. Client throughput divides
+successful completions by elapsed time, including drain.
+
+| Runtime | CPU p95 / p99 | Memory p99 | SQLite rows read / written |
+| --- | ---: | ---: | ---: |
+| App Worker | 2.46 / 4.85 ms | 32.4 MiB | n/a |
+| Talos Durable Object | 3.80 / 5.76 ms | 193.2 MiB | 507,004 / 2,132 |
+| Keto Durable Object | 33.95 / 42.27 ms | 63.8 MiB | 764,269 / 1 |
+| MaPi owner Durable Object | 0.75 / 2.48 ms | 166.6 MiB | 112,813,440 / 0 |
+| MaPi registry Durable Object | 0.87 / 1.40 ms | 13.2 MiB | 5,421,444 / 0 |
+
+Cloudflare counted **56 Talos exceeded-memory events** in the periodic
+sample. Durable Object memory percentiles reflect isolate samples. The app
+owner invocation dataset reported disconnect and memory-limit statuses;
+its sampled counts do not attribute the 13 client errors to a service.
+Periodic storage rolls can straddle the sample boundaries. Talos write
+counts include deliberate lifecycle traffic. The application recorded about
+193.7 CPU seconds, 636,435 subrequests, and a maximum startup CPU sample of
+342.8 ms. An exact cold-start count was unavailable. The four Durable Object
+namespaces above accumulated roughly 1,230 GB-s of active duration. Requests,
+CPU, active duration, rows and retained storage are separate billing drivers.
+[Durable Object metrics](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/) · [Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+
+### Held revocation, redaction and audit
+
+During the schedule each project issued and retired a single independent
+probe key outside the load pool. The real final-dispatch gate confirmed the old
+request was held. Each project acknowledged a revoke, denied a fresh request
+with that key, and denied the stale request once released. The separately
+isolated admission matrix measured zero rejected handler starts and owner
+changes. The concurrent probe verified the hold, acknowledgment and reply order.
+
+A 90-second exact-version tail sampled 308 app events and 366 Talos events.
+The scanner found no authorization, cookie or API-key header value, and no
+known-secret canary value. The supplied canaries included one real disposable
+probe credential and a separate invalid marker. Twenty invalid-marker requests
+were denied. This is bounded redaction evidence. The same deployment also read
+one issue, rotation and revoke from its durable lifecycle audit with tracing
+disabled, as recorded in the successor admission report.
+
+
+### Cohort and gate
+
+A separate 1,000-key diagnostic used 700 and 300 keys and scheduled 3/s for
+five minutes after the full cohort was retired. All 900 requests completed
+successfully, with zero errors and missed slots. The strict read-only owner
+comparison and deployment pin passed. Client p95/p99 was **299.6 ms / 1.55 s**.
+Cloudflare app wall time was **255.7 ms / 1.17 s**. Talos sampled memory was
+92.9 MiB p99 with zero memory-limit events in the diagnostic window. All
+1,000 keys and both temporary diagnostic grants were retired. The subsequent
+post-load fixture again denied eight fresh and two stale-held requests after
+revoke and four injected binding failures, with zero rejected handler starts,
+SQLite changes or success audit entries.
+
+[#199](https://github.com/aRustyDev/MaPi/issues/199) and W-006 remain open.
+The successor meets the package-size target and demonstrates held revocation,
+bounded redaction, and durable audit on the tested version set. The full run
+missed capacity, latency and memory targets, and the lower-rate run still
+missed latency. There is no approved rollout limit. Independently reviewed
+local Keto setup optimization prepares the next candidate and needs a new
+hosted pass. [Keto follow-up](https://github.com/aRustyDev/MaPi/pull/429)
