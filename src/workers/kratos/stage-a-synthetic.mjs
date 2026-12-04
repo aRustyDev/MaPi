@@ -60,6 +60,12 @@ export function prepareSQL(id,email,network,database,laneName) {
 }
 export function cleanupSQL(id,email,network) {check(id,email,network);return `DELETE FROM mapi_identity_owner WHERE external_id='${email}' AND identity_id='${id}'::uuid;`;}
 export function sessionSQL(id) {if(!uuid.test(id||'')) throw Error('invalid synthetic identity');return `SELECT id::text FROM sessions WHERE identity_id='${id}'::uuid AND active=true ORDER BY id;`;}
+// The update remains in the dedicated migration connection and requires the
+// exact synthetic owner as well as the stock network, identity and session.
+export function expireSessionSQL(id,email,network,session) {
+  check(id,email,network);if(!uuid.test(session||'')) throw Error('invalid synthetic session');
+  return `WITH expired AS (UPDATE sessions SET expires_at=clock_timestamp()-interval '1 minute' WHERE id='${session}'::uuid AND nid='${network}'::uuid AND identity_id='${id}'::uuid AND active=true AND expires_at>clock_timestamp() AND EXISTS (SELECT 1 FROM mapi_identity_owner WHERE external_id='${email}' AND identity_id='${id}'::uuid) RETURNING id) SELECT count(*) FROM expired;`;
+}
 // Chromium must not inherit database DSNs or other operator environment.
 export function stageABrowserEnvironment(env) {
   return Object.fromEntries(['PATH','HOME','TMPDIR'].filter(key=>typeof env[key]==='string').map(key=>[key,env[key]]));
