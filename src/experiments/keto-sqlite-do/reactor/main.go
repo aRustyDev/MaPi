@@ -8,7 +8,6 @@ import (
 	"unsafe"
 
 	"github.com/ory/keto/internal/check"
-	"github.com/ory/keto/internal/namespace"
 	"github.com/ory/keto/ketoapi"
 	"github.com/ory/keto/schema"
 )
@@ -17,7 +16,7 @@ import (
 var engine = check.NewEngine
 
 var input []byte
-var preparedPolicy []namespace.Namespace
+var preparedPolicy *readyConfig
 
 //go:wasmexport keto_alloc
 func alloc(size uint32) unsafe.Pointer {
@@ -44,7 +43,11 @@ func preparePolicy() uint32 {
 	if len(errs) != 0 || len(namespaces) == 0 {
 		return 2
 	}
-	preparedPolicy = namespaces
+	ready, err := newReadyConfig(namespaces)
+	if err != nil {
+		return 2
+	}
+	preparedPolicy = ready
 	return 0
 }
 
@@ -54,7 +57,7 @@ func runPreparedCheck() uint32 {
 		Check      *ketoapi.RelationTuple `json:"check"`
 		Invocation string                 `json:"invocation"`
 	}
-	if json.Unmarshal(input, &req) != nil || req.Check == nil || len(preparedPolicy) == 0 || len(req.Invocation) != 36 {
+	if json.Unmarshal(input, &req) != nil || req.Check == nil || preparedPolicy == nil || len(req.Invocation) != 36 {
 		input = nil
 		return 2
 	}
@@ -77,16 +80,16 @@ func runCheck() uint32 {
 	if len(errs) != 0 {
 		return 2
 	}
-	return evaluate(namespaces, req.Check, "")
-}
-
-// A new adapter and engine for every check: only parsed policy is retained.
-func evaluate(namespaces []namespace.Namespace, relation *ketoapi.RelationTuple, invocation string) uint32 {
-	a, err := newAdapter(namespaces)
+	ready, err := newReadyConfig(namespaces)
 	if err != nil {
 		return 2
 	}
-	a.invocation = invocation
+	return evaluate(ready, req.Check, "")
+}
+
+// A fresh adapter and engine retain request-scoped state for every check.
+func evaluate(ready *readyConfig, relation *ketoapi.RelationTuple, invocation string) uint32 {
+	a := ready.newAdapter(invocation)
 	t, err := a.ReadOnlyMapper().FromTuple(context.Background(), relation)
 	if err != nil || len(t) != 1 {
 		return 2
