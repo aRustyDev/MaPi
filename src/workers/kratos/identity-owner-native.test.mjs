@@ -1,6 +1,6 @@
 // Disposable stock Kratos PostgreSQL and local workerd; no hosted resources.
 import assert from 'node:assert/strict';
-import {prepareSQL,cleanupSQL} from './stage-a-synthetic.mjs';
+import {prepareSQL,cleanupSQL,expireSessionSQL} from './stage-a-synthetic.mjs';
 import { stageALane } from './stage-a-lanes.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
@@ -43,6 +43,21 @@ try {
   assert.equal(sql(`SELECT organization FROM mapi_identity_binding WHERE project='${lane.scope.projectId}'`), lane.scope.orgId);
   assert.equal(sql(`SELECT count(*) FROM mapi_identity_owner WHERE external_id='${stageEmail}' AND identity_id='${stageIdentity.id}'`),'1');
   assert.equal(sql(`SELECT has_column_privilege('${lane.ownerRole}','identity_credentials','config','SELECT')`),'f');
+  async function login() {
+    const flow=await (await fetch(publicURL+'/self-service/login/api')).json();
+    const response=await fetch(publicURL+'/self-service/login?flow='+encodeURIComponent(flow.id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({method:'password',identifier:stageEmail,password:'synthetic-stage-a-72!'})});
+    assert.equal(response.status,200);return response.json();
+  }
+  const first=await login(),neighbor=await login();
+  const whoami=token=>fetch(publicURL+'/sessions/whoami',{headers:{'X-Session-Token':token}});
+  assert.equal((await whoami(first.session_token)).status,200);assert.equal((await whoami(neighbor.session_token)).status,200);
+  assert.equal(sql(expireSessionSQL(stageIdentity.id,stageEmail,'00000000-0000-0000-0000-000000000000',first.session.id)),'0');
+  assert.equal(sql(expireSessionSQL(identity.id,stageEmail,nid,first.session.id)),'0');
+  assert.equal(sql(expireSessionSQL(stageIdentity.id,'stage-a-ffffffffffffffffffffffffffffffff@example.invalid',nid,first.session.id)),'0');
+  assert.equal(sql(expireSessionSQL(stageIdentity.id,stageEmail,nid,neighbor.session.id.replace(/^./,neighbor.session.id[0]==='0'?'1':'0'))),'0');
+  assert.equal(sql(expireSessionSQL(stageIdentity.id,stageEmail,nid,first.session.id)),'1');
+  assert.equal(sql(`SELECT active AND expires_at<clock_timestamp() FROM sessions WHERE id='${first.session.id}'`),'t');
+  assert.equal((await whoami(first.session_token)).status,401);assert.equal((await whoami(neighbor.session_token)).status,200);
   sql(cleanupSQL(stageIdentity.id,stageEmail,nid));
   assert.equal((await fetch(adminURL+'/identities/'+stageIdentity.id,{method:'DELETE'})).status,204);
   sql(`DROP TABLE mapi_identity_owner,mapi_identity_binding,mapi_identity_database; DROP OWNED BY ${lane.ownerRole}; DROP ROLE ${lane.ownerRole}`);

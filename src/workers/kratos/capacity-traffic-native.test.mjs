@@ -15,6 +15,8 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {createCapacityTraffic} from './capacity-traffic.mjs';
 import {item} from './capacity-seed-core.mjs';
 import operatorProxy from './capacity-operator-local-proxy.mjs';
+import {chromium} from 'playwright';
+import {stageASession} from './stage-a-synthetic.mjs';
 const require=createRequire(import.meta.url),pkg=require.resolve('@zitadel/components/package.json');
 assert.equal(JSON.parse(await readFile(pkg,'utf8')).version,'0.7.0');
 const asset=await readFile(join(dirname(pkg),'dist/standalone.mjs'));
@@ -59,6 +61,28 @@ try {
     }catch{if(!res.headersSent)res.writeHead(500);res.end();}});
     await new Promise((resolve,reject)=>server.once('error',reject).listen(18476+i,'127.0.0.1',resolve));servers.push(server);
   }
+  // Real browser sessions against the private entry and stock SQLite. The
+  // PostgreSQL test separately executes the exact staged migration SQL.
+  const browser=await chromium.launch({headless:true,env:minimal});
+  try {
+    const contexts=[],sessionIds=[];
+    for(let i=0;i<2;i++) {
+      const context=await browser.newContext({ignoreHTTPSErrors:true});contexts.push(context);
+      const page=await context.newPage();await page.goto(origins[0]+'/login');
+      await page.getByLabel('Email').fill(backends[0].email);
+      await page.getByTestId('zitadel-input-password').fill(manifests[0].passwords[0]);
+      await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL(origins[0]+'/app');
+      assert.equal(await stageASession(context,'primary'),200);
+      const current=await (await fetch(backends[0].adminURL+'/identities/'+backends[0].identity.id+'/sessions')).json();
+      const added=current.filter(session=>!sessionIds.includes(session.id));assert.equal(added.length,1);sessionIds.push(added[0].id);
+    }
+    const code="import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=c.execute(\"UPDATE sessions SET expires_at='2000-01-01T00:00:00Z' WHERE id=? AND nid=? AND identity_id=? AND active=1\",sys.argv[2:]); c.commit(); print(r.rowcount)";
+    const nid=execFileSync('python3',['-c',"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('SELECT nid FROM identities WHERE id=?',(sys.argv[2],)).fetchone()[0])",join(temp,'kratos-0.sqlite'),backends[0].identity.id],{encoding:'utf8'}).trim();
+    assert.equal(execFileSync('python3',['-c',code,join(temp,'kratos-0.sqlite'),sessionIds[0],nid,backends[0].identity.id],{encoding:'utf8'}).trim(),'1');
+    assert.equal(await stageASession(contexts[0],'primary'),401);assert.equal(await stageASession(contexts[1],'primary'),200);
+    assert.equal(execFileSync('python3',['-c',"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('SELECT active FROM sessions WHERE id=?',(sys.argv[2],)).fetchone()[0])",join(temp,'kratos-0.sqlite'),sessionIds[0]],{encoding:'utf8'}).trim(),'1');
+    for(const id of sessionIds)assert.equal((await fetch(backends[0].adminURL+'/sessions/'+id,{method:'DELETE'})).status,204);
+  } finally {await browser.close();}
   const operatorPaths=[],operatorTokens=[],operatorEnvs=[];
   for(let i=0;i<2;i++) {
     const token=randomBytes(32).toString('base64url');operatorTokens.push(token);operatorPaths.push(join(temp,`operator-${i}`));await writeFile(operatorPaths[i],token,{mode:0o600});
@@ -90,7 +114,7 @@ try {
   const submitHeld={i:0,path:'/self-service/login',entered:Promise.withResolvers(),resume:Promise.withResolvers()};hold=submitHeld;const stopSubmit=new AbortController();
   const uncertain=traffic.browser({project:0,identity:0},stopSubmit.signal);await submitHeld.entered.promise;stopSubmit.abort();submitHeld.resume.resolve();await assert.rejects(uncertain);
   assert.deepEqual(await traffic.close(),{contextsClosed:true,cleanupComplete:false});traffic=null;
-  console.log('PASS two-project capacity traffic: real component, stock Kratos, live reads, logout and abort');
+  console.log('PASS two-project capacity traffic: real component, stock Kratos, expiry, live reads, logout and abort');
 } finally {
   await traffic?.close();await runtime?.dispose();for(const server of servers)await new Promise(r=>server.close(r));await Promise.all(children.map(stop));await rm(temp,{recursive:true,force:true});
 }

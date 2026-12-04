@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {stageAGuard,prepareSQL,cleanupSQL,sessionSQL,stageABrowserEnvironment,assertStageAAppURL} from './stage-a-synthetic.mjs';
+import {stageAGuard,prepareSQL,cleanupSQL,sessionSQL,expireSessionSQL,stageABrowserEnvironment,assertStageAAppURL} from './stage-a-synthetic.mjs';
 import proxy from './synthetic-admin-local-proxy.mjs';
 const env={MAPI_STAGE_A_SYNTHETIC:'dedicated-kratos-stage-a-143',KRATOS_SYNTHETIC_DB_NAME:'kratos_stage',KRATOS_DB_NAME:'kratos_stage',KRATOS_DB_ORIGIN:'db.example.invalid:5432',KRATOS_MIGRATION_ROLE:'migration',KRATOS_RUNTIME_ROLE:'runtime',KRATOS_OWNER_ROLE:'mapi_kratos_owner_143',KRATOS_NETWORK_ID:'11111111-1111-1111-1111-111111111111',KRATOS_MIGRATION_DSN:'postgres://migration:synthetic@db.example.invalid:5432/kratos_stage?sslmode=verify-full&sslrootcert=%2Ftmp%2Fca',STAGE_A_PROVISION_URL:'http://127.0.0.1:18791',STAGE_A_REVOKE_URL:'http://127.0.0.1:18790'};
 assert.equal(stageAGuard(env).hostname,'db.example.invalid');
@@ -8,6 +8,8 @@ for(const change of [{MAPI_STAGE_A_SYNTHETIC:''},{KRATOS_SYNTHETIC_DB_NAME:'othe
 const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', email='stage-a-0123456789abcdef0123456789abcdef@example.invalid', network=env.KRATOS_NETWORK_ID;
 assert.match(prepareSQL(id,email,network,'kratos_stage'),/GRANT CONNECT ON DATABASE "kratos_stage"/);
 assert.match(cleanupSQL(id,email,network),/WHERE external_id=/);assert.match(sessionSQL(id),/AND active=true/);
+assert.match(expireSessionSQL(id,email,network,id),/nid='11111111-1111-1111-1111-111111111111'::uuid AND identity_id=/);
+for(const bad of ['',"';DROP TABLE sessions;--"])assert.throws(()=>expireSessionSQL(id,email,network,bad));
 for(const bad of ["';DROP TABLE identities;--",'foreign@example.invalid']) assert.throws(()=>prepareSQL(id,bad,network,'kratos_stage'));
 assert.throws(()=>prepareSQL(id,email,network,'db;drop'));
 let observed='';const service={fetch(req){observed=req.url;return new Response(null,{status:204});}};

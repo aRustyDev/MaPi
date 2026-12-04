@@ -90,12 +90,17 @@ proxy 18788, bootstrap proxy 18789 and HTTPS browser origin 18476. Start
 `wrangler dev --config src/workers/kratos/wrangler.synthetic-admin-local.jsonc --ip 127.0.0.1 --port 18790`, alongside the bootstrap and browser proxies
 and HTTPS relay above. Once the private services and owner database binding
 are prepared, run `node src/workers/kratos/stage-a-browser-driver.mjs`. It
-checks three separate component sign-ins and reloads and identifies each session
+checks four separate component sign-ins and reloads and identifies each session
 by private PostgreSQL readback. It revokes the first session through the engine's
 private Admin entry point and checks immediate denial. It rejects a cross-origin
 logout attempt for the second session, signs out through the browser, and checks
 that replaying the old application cookie returns 401. After both operations,
 PostgreSQL and the private browser still recognize the third session. The
+fourth session is expired using the dedicated migration connection, scoped by
+the exact synthetic owner, stock network, identity and session. The update
+leaves its active flag set; the next private session check must return 401 while
+the third session remains live. The expired row is removed with the synthetic
+identity during cleanup. The
 driver prints no identity, credential, session ID or DSN. Stop the local
 proxies and stock admin afterwards.
 
@@ -103,6 +108,11 @@ Locally, `node src/workers/kratos/stage-a-synthetic.test.mjs` verifies the
 synthetic guard, SQL input restrictions and revoke-only proxy. The disposable
 stock PostgreSQL `identity-owner-native.test.mjs` also executes Stage A's
 setup, least-privilege check and cleanup against the migrated stock schema.
+It also verifies the expiry update against stock PostgreSQL, rejects mismatched
+scope, and checks stock WhoAmI denial alongside a live neighbor. The disposable
+`capacity-traffic-native.test.mjs` independently checks immediate private
+browser denial and a live neighbor with stock Kratos and SQLite; it does not
+execute the PostgreSQL update. Hosted expiry remains to be executed separately.
 The hosted driver has not been run; the existing local native Chromium and
 PostgreSQL owner tests exercise those parts separately.
 

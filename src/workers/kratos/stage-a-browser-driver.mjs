@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { psqlEnvironment } from './stage-db-dsn.mjs';
-import { stageAGuard, prepareSQL, cleanupSQL, sessionSQL, stageABrowserEnvironment, assertStageAAppURL, stageASession } from './stage-a-synthetic.mjs';
+import { stageAGuard, prepareSQL, cleanupSQL, sessionSQL, expireSessionSQL, stageABrowserEnvironment, assertStageAAppURL, stageASession } from './stage-a-synthetic.mjs';
 import { loopbackOrigin, stageALane } from './stage-a-lanes.mjs';
 import { contextSessionHandle, syntheticHTTPS } from './synthetic-https-client.mjs';
 const laneName = process.env.SYNTHETIC_STAGE_LANE;
@@ -27,7 +27,7 @@ try {
   const resolver = browserHostname === 'localhost' ? [] : ['--host-resolver-rules=MAP ' + browserHostname + ' 127.0.0.1'];
   browser=await chromium.launch({headless:true,env:stageABrowserEnvironment(process.env),args:resolver});
   const sessions=[];const contexts=[];const pages=[];
-  for(let i=0;i<3;i++) {
+  for(let i=0;i<4;i++) {
     const before=psql(sessionSQL(identityId)).split('\n').filter(Boolean);
     const context=await browser.newContext({ignoreHTTPSErrors:true});contexts.push(context);
     const page=await context.newPage();pages.push(page);page.setDefaultTimeout(15000);
@@ -47,9 +47,14 @@ try {
   }
   const adminRevocation=await fetch(revoke+'/sessions/'+encodeURIComponent(sessions[0]),{method:'DELETE'});
   if(adminRevocation.status!==204 || (await stageASession(contexts[0],laneName))!==401) throw Error();
-  if((await stageASession(contexts[1],laneName))!==200 || (await stageASession(contexts[2],laneName))!==200) throw Error();
+  if((await stageASession(contexts[1],laneName))!==200 || (await stageASession(contexts[2],laneName))!==200 || (await stageASession(contexts[3],laneName))!==200) throw Error();
   const afterRevocation=psql(sessionSQL(identityId)).split('\n').filter(Boolean);
-  if(afterRevocation.length!==2 || !afterRevocation.includes(sessions[1]) || !afterRevocation.includes(sessions[2])) throw Error();
+  if(afterRevocation.length!==3 || !sessions.slice(1).every(id=>afterRevocation.includes(id))) throw Error();
+
+  if(psql(expireSessionSQL(identityId,email,process.env.KRATOS_NETWORK_ID,sessions[3]))!=='1') throw Error();
+  if((await stageASession(contexts[3],laneName))!==401 || (await stageASession(contexts[2],laneName))!==200) throw Error();
+  const afterExpiry=psql(sessionSQL(identityId)).split('\n').filter(Boolean);
+  if(afterExpiry.length!==3 || !sessions.slice(1).every(id=>afterExpiry.includes(id))) throw Error();
 
   const savedHandle=await contextSessionHandle(contexts[1],origin);
   if(await syntheticHTTPS({origin,operation:'foreignLogout',handle:savedHandle})!==403) throw Error();
@@ -58,8 +63,8 @@ try {
   await pages[1].waitForURL(origin+'/login');
   if((await syntheticHTTPS({origin,operation:'session',handle:savedHandle}))!==401 || (await stageASession(contexts[2],laneName))!==200) throw Error();
   const remaining=psql(sessionSQL(identityId)).split('\n').filter(Boolean);
-  if(remaining.length!==1 || remaining[0]!==sessions[2]) throw Error();
-  console.log('PASS synthetic browser login, immediate Admin revocation, same-origin sign-out and neighboring session.');
+  if(remaining.length!==2 || !remaining.includes(sessions[2]) || !remaining.includes(sessions[3])) throw Error();
+  console.log('PASS synthetic browser login, immediate Admin revocation, expiry, same-origin sign-out and neighboring session.');
 } catch {
   console.error('Stage A synthetic browser proof failed; reconcile its synthetic identity privately.');process.exitCode=1;
 } finally {
