@@ -37,7 +37,17 @@ npx wrangler dev --config src/workers/talos/staging-keys/wrangler.loopback.jsonc
   --env-file "$TALOS_FIXTURE_LOOPBACK_ENV_FILE" --ip 127.0.0.1 --port 8791 --inspector-port 0
 ```
 
-The loopback caller accepts only authenticated POST requests to `/issue`,
-`/rotate` and `/revoke`. Keep returned keys and request IDs private, and revoke
+The loopback lifecycle routes are authenticated POST requests to `/issue`,
+`/rotate` and `/revoke`. The two scoped read routes are described below. Keep returned keys and request IDs private, and revoke
 disposable keys at the end of the run. The caller exists only for localhost
 development. Do not deploy it.
+
+## Tracing-disabled machine audit
+
+On the integrated held profile, configure `TALOS_MACHINE_EVIDENCE_PROJECT` with the protected project A ID in the authority and held control. Supply the same independent 64-character lowercase hexadecimal `TALOS_MACHINE_EVIDENCE_TOKEN` to both services, and set `TALOS_MACHINE_EVIDENCE=1` on the authority. Keep this token separate from the relay, project, HMAC and Admin evidence credentials. The held control exposes only a binding RPC. The existing authenticated held loopback adds `POST /audit` with `{fixture, keyId}`. It returns counts only within the configured project and rejects the other fixture. The ordinary synthetic staging routes have no audit endpoint.
+
+The held loopback also supports `POST /rotationReceipt` for the fixture principal. It returns a successor ID without key material. Keep both identifiers in the protected recovery journal. A missing receipt inside the scoped control returns `{"status":404}`. A bodyless `404` is a relay or authentication failure and does not prove the absence of a receipt.
+
+Verify the exact authority and `wrangler.held.jsonc` control versions have traces disabled before collecting audit evidence. With the existing held loopback on port 8795, run `node src/workers/machine-held-app/run-machine-audit.mjs --private-held-audit`. It verifies issue, secret-free replay, rotation and revoke counts, rejects malformed and out-of-scope reads, and retires its disposable keys. The local `machine-evidence-test` exercises the same driver and loopback with real Talos SQLite, including a lost rotation response and a journal error.
+
+If `machine-audit-recovery-*.jsonl` lacks `retirement-confirmed`, reconcile it before reusing the fixture. Replay a pending issue by its recorded request ID, revoke its predecessor to a terminal 204 or 409, and resolve any pending rotation through the scoped receipt. Revoke the known or recovered successor. Retry an unavailable or bodyless receipt response using the same authenticated relay. Keep all records private.

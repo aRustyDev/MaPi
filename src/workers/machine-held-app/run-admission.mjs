@@ -209,11 +209,16 @@ export function machineStatus(result) {
   return result.status;
 }
 
+export async function heldKeyClient(directory) {
+  const token = await relayToken(directory, 'talos-loopback.env', 'TALOS_FIXTURE_LOOPBACK_TOKEN');
+  return (operation, input) => loopback(8795, '/' + operation, { authorization: 'Bearer ' + token }, input);
+}
+
 export async function hostedClient(directory, includeOutage = false) {
-  const [app, hold, talos, keto] = await Promise.all([
+  const [app, hold, key, keto] = await Promise.all([
     relayToken(directory, 'relay.env', 'HELD_APP_LOOPBACK_TOKEN'),
     relayToken(directory, 'hold-loopback.env', 'HOLD_LOOPBACK_TOKEN'),
-    relayToken(directory, 'talos-loopback.env', 'TALOS_FIXTURE_LOOPBACK_TOKEN'),
+    heldKeyClient(directory),
     relayToken(directory, 'keto-loopback.env', 'KETO_FIXTURE_GATE'),
   ]);
   const outage = includeOutage ? await relayToken(directory, 'outage-loopback.env', 'OUTAGE_LOOPBACK_TOKEN') : null;
@@ -232,7 +237,7 @@ export async function hostedClient(directory, includeOutage = false) {
       return machineStatus(result);
     },
     ...(outage ? { outage: (operation,input) => loopback(8797, '/' + operation, {authorization:'Bearer ' + outage}, input) } : {}),
-    key: (operation, input) => loopback(8795, '/' + operation, { authorization: 'Bearer ' + talos }, input),
+    key,
     hold: (operation, input) => loopback(8794, '/' + operation, { authorization: 'Bearer ' + hold }, input),
     async grant(index, grant) { return (await loopback(8796, '/fixture/grant', { 'x-fixture-gate': keto }, { index, grant })).status; },
   };

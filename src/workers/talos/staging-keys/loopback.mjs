@@ -1,6 +1,6 @@
 import { readBoundedText } from '../../../../worker/request-body.js';
 
-const methods = new Set(['issue', 'rotate', 'revoke']);
+const methods = new Set(['issue', 'rotate', 'revoke', 'audit', 'rotationReceipt']);
 const ascii = new TextEncoder();
 
 export default {

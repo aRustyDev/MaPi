@@ -1,5 +1,7 @@
 // Local-only harness. Never deploy.
 import { TalosProject as Runtime } from './runtime.mjs';
+import { changeFixtureKey, readFixtureAudit, readFixtureRotationReceipt } from './staging-keys/control.mjs';
+import keyLoopback from './staging-keys/loopback.mjs';
 export class TalosProject extends Runtime {
   async snapshot() {
     this.initialize();
@@ -12,6 +14,16 @@ export class TalosProject extends Runtime {
   setEvidence(value) { this.env.TALOS_MACHINE_EVIDENCE = value; }
 }
 export default { async fetch(req, env) {
+  if (new URL(req.url).pathname !== '/') return keyLoopback.fetch(req, {
+    ...env,
+    FIXTURE_KEYS: {
+      issue: input => changeFixtureKey(env, 'issue', input),
+      rotate: input => changeFixtureKey(env, 'rotate', input),
+      revoke: input => changeFixtureKey(env, 'revoke', input),
+      audit: input => readFixtureAudit(env, input),
+      rotationReceipt: input => readFixtureRotationReceipt(env, input),
+    },
+  });
   if (req.headers.get('authorization') !== 'Bearer local-harness-only') return new Response(null, {status:401});
   const input = await req.json(), obj = env.PROJECTS.getByName(input.object ?? 'proj_a');
   try {
