@@ -133,8 +133,7 @@ cleanup remain open.
 
 `live-session-digest-sql.mjs` generates installation SQL for a single reviewed
 project, organization, database, network, schema, generation and explicit
-reviewed WhoAmI assurance policy. Only a pinned `aal1` policy may use the
-narrow active result; all other policies return `fallback`. The caller must
+reviewed WhoAmI assurance policy. A pinned `aal1` policy and a narrowly proven password-only `highest_available` profile may use the active result; all other policies return `fallback`. The caller must
 independently verify the policy and fence changes before enabling the path.
 It creates a
 new private schema and a fixed-search-path `SECURITY DEFINER` function. The
@@ -175,3 +174,25 @@ These tests use a synthetic token digest, not the separately prototyped stock
 cookie codec. Browser-issued cookie equivalence, codec integration,
 assurance fallback, concurrent fencing, hosted role installation and memory
 qualification remain open. [Cookie codec prototype](https://github.com/aRustyDev/MaPi/pull/467) · [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+
+## Password-only highest-available parity prerequisite
+
+At MaPi base `8763739199a3e97eaaf0bcf916d70a3553c3b5d5`, the generated routine admits `highest_available` only when the original network, owner, scope, digest, active and expiry checks pass, cached available AAL is NULL or `aal1`, the authentication methods contain one fully supported password `aal1` entry with conservative UTC RFC3339 time and field types, and the identity has exactly one network-scoped password credential with a known object configuration, nonempty password hash and identifier. Any other credential strategy, malformed or unrecognized configuration, malformed or legacy authentication method, unsupported assurance policy, or AAL2 metadata falls back to stock WhoAmI. PostgreSQL runs the function with UTC timezone to avoid interpreting the stock timestamp-without-time-zone expiry in the reader's timezone. These checks deliberately cover a subset of stock-valid sessions.
+
+The function owner receives the additional password configuration and identifier columns only for a `highest_available` installation; the reader still receives function execution only. Neither credential configuration, password hash, identifier, session token nor input digest appears in the function result. The owner must remain isolated, non-login and unable to grant access; review its permissions and role membership as part of installation. The pinned SQL input must represent the actual effective WhoAmI configuration for the same deployment; stale or changed policy is not detected by the routine itself. Do not wire or install it until deployment policy pinning, stock cookie validation, session fencing, fallback handling, least privilege, and rollback have been independently reviewed.
+
+Local disposable PostgreSQL 17 and checksum-verified native Kratos v26.2.0 tests compared an actual password API login with stock WhoAmI, using the pinned source schema to verify the omitted WhoAmI setting defaults to `highest_available`. They passed the active password case, stock 403 and routine fallback for a TOTP second factor and cached AAL2, unknown credential type, malformed password JSON and case-variant keys, missing identifier, malformed/legacy AMR and timestamps, wrong digest, inactive/expired session, role isolation and a non-UTC reader expiry check. They do not prove a hosted configuration, browser cookie integration, concurrency with changing credentials, broader credential strategies, or the #227 capacity gate.
+
+Reproduce from the repository root with dependencies installed and Docker available:
+
+```sh
+node src/workers/kratos/live-session-digest-sql.test.mjs
+SYNTHETIC_STAGE_LANE=primary MAPI_KRATOS_SOURCE=/path/to/pinned/kratos MAPI_KRATOS_BINARY=/path/to/checksum-verified/kratos node src/workers/kratos/identity-owner-native.test.mjs
+```
+
+The fixture checks the upstream commit and binary hash, uses synthetic credentials and a disposable database, and does not print or return credential hashes. No hosted or vault resources were accessed.
+
+The installer rejects the zero network UUID and requires a nonempty stock session token before comparing a digest. The local native fixture confirms that an empty token and SHA-256 of the empty string are rejected by both stock WhoAmI and the routine. The highest-available installation exports only `read_session_highest_available`; the existing `aal1` and unsupported-policy installations retain `read_session`. The local fixture verifies that each policy's other routine name is absent and cannot be invoked. A later reader must use a fixed allowlist selected from independently verified effective configuration; a distinct name detects a mismatched installation, not runtime policy drift.
+
+The installed schema ID and version must match the effective Kratos schema registry and the selected owner binding; the routine does not read or validate the deployed registry. Provision fresh dedicated owner and reader roles with no previous direct, inherited or default privileges. The guards do not establish that a reused owner has no unrelated pre-existing grants. Before installation and after rollback, inspect role memberships, table and column grants, default privileges and ownership; explicitly revoke the function/schema access and every column grant made to the dedicated owner before removing or reusing either role. This local test uses disposable roles and removes their grants; hosted installation remains separately gated.
