@@ -85,3 +85,24 @@ registration row, while `cleanup` locks the registration row before deleting
 the code row. Concurrent calls can therefore deadlock and must not be treated
 as a qualified production lock order. A deployed integration needs a consistent
 lock order and a test that exercises registration, mint and cleanup concurrently.
+
+The experimental `SPIKE_KRATOS_RELEASE=true` mode adds a post-commit check to
+this Phase 0 Worker's existing refresh-response hook. It accepts only a
+`kratos_` fence key and requires a private `KRATOS_GRANT_BINDINGS.lookup`
+result matching the exact session and grant, including a trusted binding for
+`KRATOS_AUTHORITY.authenticate`. A confirmed inactive result requests
+`closeGrant(session, grant)` on that private resolver; an unavailable or
+missing binding denies the response without requesting cleanup. The existing
+fence must still release the same attempt and epoch after the live check. The
+opt-in mode denies all other token grant types, including initial authorization
+codes. With the flag absent, existing Phase 0 behavior is retained.
+
+No production grant resolver is implemented here. Its durable, authenticated
+lookup and exact-grant cleanup contract must be composed with the registration
+owner and actual issuer before enabling this mode. The current experiment does
+not make initial authorization codes safe, establish automatic revocation
+propagation, or prove a revoke racing after the live check. Run
+`node experiments/hydra-phase0/kratos-release-boundary.test.mjs` for the local
+workerd test using the actual SQLite-backed Kratos SessionAuthority and a
+synthetic WhoAmI response and resolver. That test exercises the release
+function, not a complete Hydra token exchange or real Kratos origin.

@@ -4,6 +4,9 @@ import "./wasm_exec.js";
 import module from "./hydra-phase0.wasm";
 import { runHydra } from "./runtime.mjs";
 import { SessionFence } from "./session-fence.mjs";
+import { releaseKratosGrant } from "./kratos-release-boundary.mjs";
+
+const envFlag = env => env.SPIKE_KRATOS_RELEASE === "true";
 
 let startupProbeID;
 let startupProbeCalls = 0;
@@ -58,6 +61,11 @@ export class HydraPhase0 extends WorkerEntrypoint {
     }
     const body = request.method === "POST" ? await request.text() : "";
     if (body.length > 16_384) return new Response(null, { status: 413 });
+    // The opt-in boundary currently covers refresh only. Never issue an
+    // initial code or client-credentials token through this fixture mode.
+    if (envFlag(this.env) && url.pathname === "/oauth2/token" && new URLSearchParams(body).get("grant_type") !== "refresh_token") {
+      return new Response(null, { status: 503 });
+    }
     const headers = Object.fromEntries([...request.headers].map(([name, value]) => [name, [value]]));
     const attempts = new Map();
     const env = this.env;
@@ -73,8 +81,9 @@ export class HydraPhase0 extends WorkerEntrypoint {
           attempts.set(id, admitted.epoch);
           return id;
         },
-        async release(session, id) {
+        async release(session, id, grant) {
           const fence = sessionFence(env, session);
+          if (envFlag(env)) return releaseKratosGrant({ session, grant, attempt: id, epoch: attempts.get(id), fence, resolver: env.KRATOS_GRANT_BINDINGS, authority: env.KRATOS_AUTHORITY });
           if (!await fence.settle(id, "committed")) return false;
           return fence.release(id, attempts.get(id));
         },
