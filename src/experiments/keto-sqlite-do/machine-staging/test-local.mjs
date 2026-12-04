@@ -65,13 +65,35 @@ try {
   assert.equal(await call('check', input(rows[0])), 'allow');
   const warmSnapshot = await call('snapshot', rows[0]);
   const boundary = {}; const durations = [];
-  for (let i=0; i<260; i++) {
+  // The initial allow above is check 1; finish check 256 without recycling.
+  for (let i=0; i<255; i++) {
     const started = performance.now();
     assert.equal(await call('check', input(rows[0])), 'allow');
-    const elapsed = performance.now()-started; if (i >= 5 && i < 250) durations.push(elapsed); if (i>=253 && i<=256) boundary[i+2] = elapsed;
+    const elapsed = performance.now()-started; if (i >= 5 && i < 250) durations.push(elapsed); if (i>=253) boundary[i+2] = elapsed;
   }
-  durations.sort((a,b)=>a-b); console.log('Warm check duration ms:', JSON.stringify({n:durations.length,p50:durations[Math.ceil(durations.length*.5)-1],p95:durations[Math.ceil(durations.length*.95)-1],boundary}));
   assert.deepEqual(await call('snapshot', rows[0]), warmSnapshot);
+  for (let i = 0; i < 20 && !events().some(event => event.phase === 'ready' && event.reason === 'initial'); i++) await delay(50);
+  assert.equal(events().filter(event => event.phase === 'ready' && event.reason === 'initial').length, 1);
+  assert.equal(events().filter(event => event.reason === 'quota').length, 0);
+  // Revoke after the last permitted warm read. The very next read must both
+  // replace the reactor and deny on fresh SQLite state.
+  assert.equal(await call('grant', { index: 0, grant: false }), 'ok');
+  const afterRevoke = await call('snapshot', rows[0]);
+  let started = performance.now();
+  assert.equal(await call('check', input(rows[0])), 'deny');
+  boundary[257] = performance.now() - started;
+  assert.deepEqual(await call('snapshot', rows[0]), afterRevoke);
+  for (let i = 0; i < 20 && !events().some(event => event.phase === 'ready' && event.reason === 'quota'); i++) await delay(50);
+  assert.equal(events().filter(event => event.phase === 'start' && event.reason === 'quota').length, 1);
+  assert.equal(events().filter(event => event.phase === 'ready' && event.reason === 'quota').length, 1);
+  assert.equal(await call('grant', { index: 0, grant: true }), 'ok');
+  const afterRegrant = await call('snapshot', rows[0]);
+  started = performance.now();
+  assert.equal(await call('check', input(rows[0])), 'allow');
+  boundary[258] = performance.now() - started;
+  for (let i = 0; i < 3; i++) assert.equal(await call('check', input(rows[0])), 'allow');
+  assert.deepEqual(await call('snapshot', rows[0]), afterRegrant);
+  durations.sort((a,b)=>a-b); console.log('Warm check duration ms:', JSON.stringify({n:durations.length,p50:durations[Math.ceil(durations.length*.5)-1],p95:durations[Math.ceil(durations.length*.95)-1],boundary}));
   assert.equal(await call('poison', rows[0]), 'ok');
   const poisoned = await call('snapshot', rows[0]);
   assert.equal(await call('check', input(rows[0])), 'unavailable');
