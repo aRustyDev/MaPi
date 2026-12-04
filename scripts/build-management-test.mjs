@@ -10,7 +10,7 @@ const combined = process.env.MAPI_MANAGEMENT_COMBINED === '1';
 const phase1 = process.env.MAPI_PHASE1_OWNER === '1';
 if (phase1 && (!production || !combined)) throw Error('Phase 1 owner requires the production combined build');
 const events = process.env.MAPI_EVENTS_TEST === '1';
-if (adminOwner && (!production || !combined || events)) throw Error('Admin owner requires the production combined build');
+if (adminOwner && (!phase1 || !production || !combined || events)) throw Error('Admin owner requires the production Phase 1 build');
 const graphDiagnostic = process.env.MAPI_EVENTS_GRAPH_DIAGNOSTIC || '';
 const graphDump = process.env.MAPI_EVENTS_GRAPH_DUMP === '1';
 if (graphDump && (!events || !combined || production)) throw Error('Graph dumps are diagnostic only');
@@ -149,6 +149,23 @@ try {
   }
   let app = await readFile('worker/app.js', 'utf8');
   app = app.replace('"./generated/baseline.json"', '"./baseline.json"').replace('"./wasm-module.js"', `"./${wasmName}"`).replace(/from "\.\/([^"/]+\.js)"/g, 'from "../$1"');
+  if (phase1 && adminOwner) {
+    app = 'import { isAdminManagementRoute } from "../management-proxy.js";\n' + app;
+    const requestAnchor = '    const route = arguments[1];\n    return this.#withRoute(route, () => this.#handleRequest(request));';
+    if (!app.includes(requestAnchor)) throw Error('Admin request anchor missing');
+    app = app.replace(requestAnchor, `    const route = arguments[1];
+    const admin = isAdminManagementRoute(request.method, new URL(request.url).pathname);
+    if (admin && this.env.MAPI_ADMIN_OWNER_ENABLED !== "1") return { status: 404, headers: {}, body: null };
+    return this.#withRoute(route, () => {
+      if (admin && (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true)) return { status: 503, headers: {}, body: null };
+      return this.#handleRequest(request);
+    });`);
+    const statusAnchor = '      fenceReady,\n      wasmMemoryBytes:';
+    if (!app.includes(statusAnchor)) throw Error('Admin status anchor missing');
+    app = app.replace(statusAnchor, `      fenceReady,
+      adminAuthorityReady: this.env.MAPI_ADMIN_OWNER_ENABLED === "1" && this.#fenceArmed && fenceReady && configurationReady && this.#admitRoute(this.#authority),
+      wasmMemoryBytes:`);
+  }
   if (phase1) {
     const fenceImports = [...app.matchAll(/^import \{([^}]+)\} from "\.\.\/owner-fence\.js";$/gm)];
     const fenceNames = fenceImports.length === 1 ? fenceImports[0][1].split(',').map(name => name.trim()) : [];

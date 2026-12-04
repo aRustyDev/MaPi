@@ -17,9 +17,9 @@ func configureMaPiAdminOwner(h *Handler, server *generated.Server, mux *http.Ser
 	server.MountMaPiAdminOwner(mux, "/api/v1")
 }
 
-func (r cloudflareRoutes) ownerContext(ctx context.Context, project string) (context.Context, error) {
+func (r cloudflareRoutes) ownerContext(ctx context.Context, project string, allowProjectSecret bool) (context.Context, error) {
 	scope, ok := GetScopeContext(ctx)
-	if !ok || scope.ProjectID != r.projectID || project != r.projectID || scope.PrincipalType != domain.AuthzPrincipalTypeUser || scope.PrincipalID == "" {
+	if !ok || scope.ProjectID != r.projectID || project != r.projectID || (scope.PrincipalType != domain.AuthzPrincipalTypeUser && !(allowProjectSecret && scope.PrincipalType == domain.AuthzPrincipalTypeSKProj && scope.PrincipalID == project)) || scope.PrincipalID == "" {
 		return nil, domain.ErrGrantNotFound()
 	}
 	if err := requireProjectAccess(ctx, r.handler.pool.Statements(), project, grantAccess, opDelete); err != nil {
@@ -33,23 +33,23 @@ func (r cloudflareRoutes) ownerContext(ctx context.Context, project string) (con
 	}), nil
 }
 func (r cloudflareRoutes) CreateGrant(ctx context.Context, req *generated.CreateGrantRequest, p generated.CreateGrantParams) (generated.CreateGrantRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID))
+	ctx, err := r.ownerContext(ctx, string(p.ProjectID), true)
 	if err != nil {
 		return nil, err
 	}
 	return r.handler.CreateGrant(ctx, req, p)
 }
 func (r cloudflareRoutes) DeleteGrant(ctx context.Context, p generated.DeleteGrantParams) (generated.DeleteGrantRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID))
+	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false)
 	if err != nil {
 		return nil, err
 	}
 	return r.handler.DeleteGrant(ctx, p)
 }
-func (r cloudflareRoutes) QueryGrants(ctx context.Context, req *generated.QueryGrantsRequest, p generated.QueryGrantsParams) (generated.QueryGrantsRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID))
+func (r cloudflareRoutes) ListProjectAdmins(ctx context.Context, p generated.ListProjectAdminsParams) (generated.ListProjectAdminsRes, error) {
+	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false)
 	if err != nil {
 		return nil, err
 	}
-	return r.handler.QueryGrants(ctx, req, p)
+	return r.handler.ListProjectAdmins(ctx, p)
 }
