@@ -71,7 +71,7 @@ try {
   assert.equal(new URL(config.serve.public.base_url).origin,serviceURL);
   const image=managed ? (process.env.MAPI_PG18_IMAGE || 'sha256:32ca0af8e77bfb8c6610c488e4691f83f972a3e9e64d3b02facf3ab111ad5500') : 'postgres:17-alpine';
   if(managed) assert.match(image,/^sha256:[0-9a-f]{64}$/);
-  container=execFileSync('docker',['run','-d','--rm','--pull=never','--tmpfs',managed?'/var/lib/postgresql:rw,size=512m':'/var/lib/postgresql/data:rw,size=512m','-e','POSTGRES_PASSWORD=synthetic','-p','127.0.0.1::5432',image],{encoding:'utf8'}).trim();
+  container=execFileSync('docker',['run','-d','--rm',...(managed?['--pull=never']:[]),'--tmpfs',managed?'/var/lib/postgresql:rw,size=512m':'/var/lib/postgresql/data:rw,size=512m','-e','POSTGRES_PASSWORD=synthetic','-p','127.0.0.1::5432',image],{encoding:'utf8'}).trim();
   for(let i=0;i<60;i++){try{execFileSync('docker',['exec',container,'pg_isready','-U','postgres'],{stdio:'ignore'});break;}catch{await new Promise(r=>setTimeout(r,1000));}}
   const pgPort=Number(execFileSync('docker',['port',container,'5432/tcp'],{encoding:'utf8'}).trim().split(':').at(-1));
   const db=managed?'fixture':'postgres';
@@ -177,5 +177,8 @@ try {
 } finally {
   await browser?.close();await runtime?.dispose();
   if(kratos && kratos.exitCode===null && kratos.signalCode===null){const exited=new Promise(r=>kratos.once('exit',r));kratos.kill('SIGTERM');await exited;}
-  if(server)await new Promise(r=>server.close(r));if(container){execFileSync('docker',['rm','-f',container],{stdio:'ignore'});assert.throws(()=>execFileSync('docker',['inspect',container],{stdio:'ignore'}),'disposable database removed');}await rm(temp,{recursive:true,force:true});
+  if(server)await new Promise(r=>server.close(r));
+  try {
+    if(container){execFileSync('docker',['rm','-f',container],{stdio:'ignore'});assert.throws(()=>execFileSync('docker',['inspect',container],{stdio:'ignore'}),'disposable database removed');}
+  } finally { await rm(temp,{recursive:true,force:true}); }
 }
