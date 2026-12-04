@@ -1,27 +1,34 @@
 // Private #199 fixture. Module initialization performs no I/O.
-import { createHash, randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { request } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { resolve } from 'node:path';
-import { parseEnv, promisify } from 'node:util';
+import { parseEnv } from 'node:util';
 import { collectHeldDeployment, protectedJson } from '../../../scripts/talos-deployment-collector.mjs';
 import { readBenchmarkJsonResponse } from '../../../scripts/phase1-benchmark-inventory.mjs';
-const execFileAsync=promisify(execFile), directory=resolve('.mapi/machine-held-private');
+import { authenticateQualification, qualificationDigest, qualificationDirectory, readQualificationInputs } from './load-qualification.mjs';
+export { verifyQualification } from './load-qualification.mjs';
 const ensure=(ok)=>{if(!ok)throw Error('Private load fixture unavailable');};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i, hex=/^[a-f0-9]{64}$/;
 async function protectedText(path){const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);try{const st=await file.stat();ensure(st.isFile()&&(st.mode&0o777)===0o600&&st.size<=262144);return await file.readFile('utf8');}finally{await file.close();}}
-async function token(name,key){const parsed=parseEnv(await protectedText(resolve(directory,name)));ensure(hex.test(parsed[key]??''));return parsed[key];}
-async function gh(args,signal){const {stdout}=await execFileAsync('gh',args,{signal,maxBuffer:2*1024*1024,timeout:30000});return JSON.parse(stdout);}
-export async function verifyQualification(raw,issue,comments){
- const qualified=JSON.parse(raw);ensure(qualified?.issue===198&&qualified.passed===true&&issue?.state==='closed'&&issue?.state_reason==='completed');
- const digest=createHash('sha256').update(raw).digest('hex');
- const matches=comments.flat().filter(x=>x?.author_association==='OWNER'&&typeof x.body==='string').flatMap(x=>[...x.body.matchAll(/^Talos #198 qualification SHA-256: ([a-f0-9]{64})$/gm)].map(m=>m[1]));
- ensure(matches.length===1&&matches[0]===digest);return qualified;
-}
+async function token(path,key){const parsed=parseEnv(await protectedText(path));ensure(hex.test(parsed[key]??''));return parsed[key];}
 function loopback(port,path,headers,body,signal){const payload=body===undefined?undefined:JSON.stringify(body);return new Promise((done,fail)=>{const req=request({hostname:'127.0.0.1',port,path,method:body===undefined?'GET':'POST',headers:{...headers,...(payload===undefined?{}:{'content-type':'application/json'})},agent:false,signal},res=>{let size=0;const chunks=[];res.on('data',c=>{size+=c.length;if(size>8192)res.destroy();else chunks.push(c);});res.on('error',()=>fail(Error('Relay unavailable')));res.on('end',()=>{try{done({status:res.statusCode,body:size?JSON.parse(Buffer.concat(chunks).toString('utf8')):null});}catch{fail(Error('Invalid relay response'));}});});req.on('error',()=>fail(Error('Relay unavailable')));req.end(payload);});}
+
+export function captureLifecycleClient(talosToken, ketoToken, send = loopback) {
+  return {
+    key(operation, input, signal = AbortSignal.timeout(25_000)) {
+      ensure(operation === 'issue' || operation === 'revoke');
+      return send(8795, `/${operation}`, { authorization: `Bearer ${talosToken}` }, input, signal);
+    },
+    grant(index, grant, signal = AbortSignal.timeout(25_000)) {
+      ensure((index === 0 || index === 1) && typeof grant === 'boolean');
+      return send(8796, '/fixture/grant', { 'x-fixture-gate': ketoToken }, { index, grant }, signal);
+    },
+  };
+}
+
 async function bounded(items,limit,fn,signal){let next=0,failed;await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{while(!failed && next<items.length){if(signal.aborted){failed=Error('Aborted');break;}const item=items[next++];try{await fn(item);}catch(e){failed=e;}}}));if(failed)throw failed;}
 // Only lifecycle setup and cleanup retry. Each scheduled verification is sent once.
 async function retryLifecycle(operation, signal) {
@@ -35,14 +42,16 @@ async function retryLifecycle(operation, signal) {
  }
  throw Error('Lifecycle relay unavailable');
 }
-export function createLoadFixture({ configuredKeyCount = 10000 } = {}) {
+export function createLoadFixture({ configuredKeyCount = 10000, qualificationProfile } = {}) {
  ensure([1000,10000].includes(configuredKeyCount));
+ const directory = qualificationDirectory(qualificationProfile);
  const targetCounts=[configuredKeyCount*0.7,configuredKeyCount*0.3];
- let qualified,qualificationRaw,provenance,app,talos,keto,journal,preparing,serial=Promise.resolve(),keys=[[],[]],unresolved=new Map(),issued=new Map(),grants=new Set();
+ let qualified,qualificationInputs,qualificationSha256,provenance,app,lifecycleClient,journal,preparing,serial=Promise.resolve(),keys=[[],[]],unresolved=new Map(),issued=new Map(),grants=new Set();
+ const authenticate = (inputs, signal) => authenticateQualification(qualificationProfile, inputs, signal);
  const record=entry=>{serial=serial.then(async()=>{await journal.write(JSON.stringify(entry)+'\n');await journal.sync();});return serial;};
  const api=async(path,signal)=>{const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${provenance.accountId}${path}`,{headers:{authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`},redirect:'error',signal});ensure(response.ok);const value=await readBenchmarkJsonResponse(response);ensure(value.success===true);return value;};
- const key=(op,input,signal)=>retryLifecycle(attempt=>loopback(8795,'/'+op,{authorization:`Bearer ${talos}`},input,attempt),signal);
- const grant=(i,on,signal)=>retryLifecycle(attempt=>loopback(8796,'/fixture/grant',{'x-fixture-gate':keto},{index:i,grant:on},attempt),signal);
+ const key=(op,input,signal)=>retryLifecycle(attempt=>lifecycleClient.key(op,input,attempt),signal);
+ const grant=(i,on,signal)=>retryLifecycle(attempt=>lifecycleClient.grant(i,on,attempt),signal);
  const issue=async(fixture,signal)=>{
   for(let replacement=0;replacement<4;replacement++) {
    const requestId=randomUUID(),input={fixture,kind:'allowed',requestId};
@@ -65,16 +74,23 @@ export function createLoadFixture({ configuredKeyCount = 10000 } = {}) {
  return {
   target:'held-private',revision:process.env.MAPI_TALOS_LOAD_FIXTURE_REVISION,observationMode:'aggregate-read-only',
   async preflight(signal){
-   const [raw,p,fixtures,a,t,k,issueInfo,comments]=await Promise.all([protectedText(resolve(directory,'qualification.json')),protectedJson(resolve(directory,'load-provenance.json')),protectedJson(resolve(directory,'fixtures.json')),token('relay.env','HELD_APP_LOOPBACK_TOKEN'),token('talos-loopback.env','TALOS_FIXTURE_LOOPBACK_TOKEN'),token('keto-loopback.env','KETO_FIXTURE_GATE'),gh(['api','repos/aRustyDev/MaPi/issues/198'],signal),gh(['api','repos/aRustyDev/MaPi/issues/198/comments','--paginate','--slurp'],signal)]);
-   qualified=await verifyQualification(raw,issueInfo,comments);qualificationRaw=raw;provenance=p;app=a;talos=t;keto=k;ensure(process.env.CLOUDFLARE_API_TOKEN&&Array.isArray(fixtures)&&fixtures.length===2&&fixtures.every((x,i)=>x.projectId===qualified.deployment?.projects?.[i]));
+   const [inputs,fixtures,a,t,k]=await Promise.all([readQualificationInputs(qualificationProfile),protectedJson(resolve(directory,'fixtures.json')),token(resolve(directory,'relay.env'),'HELD_APP_LOOPBACK_TOKEN'),token(resolve(directory,'talos-loopback.env'),'TALOS_FIXTURE_LOOPBACK_TOKEN'),token(resolve(directory,'keto-loopback.env'),'KETO_FIXTURE_GATE')]);
+   qualified=await authenticate(inputs,signal);qualificationInputs=inputs;qualificationSha256=qualificationDigest(inputs.raw);provenance=JSON.parse(inputs.provenanceRaw);app=a;ensure(process.env.CLOUDFLARE_API_TOKEN&&Array.isArray(fixtures)&&fixtures.length===2&&fixtures.every((x,i)=>x.projectId===qualified.deployment?.projects?.[i]));
    const live=await collectHeldDeployment({accountId:provenance.accountId,provenance,qualified,get:path=>api(path,signal)});
    const identity=await loopback(8788,'/identity',{'x-fixture-gate':app},undefined,signal);ensure(identity.status===200&&identity.body?.service==='mapi-machine-held-private-staging');
-   const samples=await this.observe(signal);ensure(samples.registry&&samples.owners.length===2);return {verified:true,qualified,live};
+   const samples=await this.observe(signal);ensure(samples.registry&&samples.owners.length===2);
+   lifecycleClient=captureLifecycleClient(t,k);
+   return {verified:true,qualified,live,qualificationSha256,ownerCommentId:inputs.ownerCommentId,lifecycleClient};
   },
-  async postflight(signal){const [issueInfo,comments,live]=await Promise.all([gh(['api','repos/aRustyDev/MaPi/issues/198'],signal),gh(['api','repos/aRustyDev/MaPi/issues/198/comments','--paginate','--slurp'],signal),collectHeldDeployment({accountId:provenance.accountId,provenance,qualified,get:path=>api(path,signal)})]);await verifyQualification(qualificationRaw,issueInfo,comments);return live;},
+  async postflight(signal){
+   const inputs=qualificationProfile===undefined ? qualificationInputs : await readQualificationInputs(qualificationProfile);
+   ensure(qualificationDigest(inputs.raw)===qualificationSha256 && inputs.ownerCommentId===qualificationInputs.ownerCommentId);
+   const [,live]=await Promise.all([authenticate(inputs,signal),collectHeldDeployment({accountId:provenance.accountId,provenance,qualified,get:path=>api(path,signal)})]);
+   return live;
+  },
   async prepare({keyCount,projectKeys},signal){
    preparing=(async()=>{ensure(keyCount===configuredKeyCount&&projectKeys[0]===targetCounts[0]&&projectKeys[1]===targetCounts[1]);journal=await open(resolve(directory,`load-recovery-${randomUUID()}.jsonl`),'wx',0o600);
-   await record({event:'profile',qualificationSha256:createHash('sha256').update(qualificationRaw).digest('hex')});
+   await record({event:'profile',qualificationSha256,qualificationProfile,ownerCommentId:qualificationInputs.ownerCommentId});
    for(const i of [0,1]){await record({event:'grant-pending',fixture:i});grants.add(i);ensure((await grant(i,true,signal)).status===204);await record({event:'grant-set',fixture:i});}
    const tasks=Array.from({length:configuredKeyCount},(_,index)=>index%10<7?0:1);
    try { await bounded(tasks,4,i=>issue(i,signal),signal); }
