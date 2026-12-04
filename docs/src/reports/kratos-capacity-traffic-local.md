@@ -81,6 +81,32 @@ readback mismatch. The disposable PostgreSQL fixture exercises one real seeded
 lane and a stub lane; the Chromium fixture uses two real traffic lanes and stub
 seed/readback adapters. Neither fixture establishes hosted capacity evidence.
 
+## Candidate live-session tuple reader
+
+`live-session-service.mjs` is an unbound private RPC candidate for inspecting
+an already trusted session/identity tuple. Its example Worker has no public
+route and is not bound to the browser or session authority. It pins project,
+origin, object, organization, database and stock network; verifies the current
+database binding and generation; and reads the stock session, identity and
+owner rows with server-side timeouts. A missing, revoked, expired, inactive or
+foreign tuple is unauthenticated; a database failure or unsupported assurance
+profile is unavailable. It returns no stock token, cookie or credential data.
+The reader accepts only the narrow password AAL1 profile and rejects identities
+with other credential types. A dedicated least-privilege role and independently
+verified cache-disabled Hyperdrive would be required before any deployment.
+
+The disposable stock Kratos v26.2.0/PostgreSQL and local workerd fixture
+compared live, revoked, expired, inactive and foreign tuples, verified a
+neighboring session, and tested a missing-column privilege as unavailable.
+It also found a **blocking compatibility gap**: after the stock session token
+is replaced, the old token fails stock WhoAmI with 401 but the tuple still
+looks active to this reader. Stock WhoAmI also verifies the signed cookie and
+applies its configured assurance-level policy. The current tuple read does
+neither. It must not be connected to authorization until a separately reviewed
+credential and assurance fence proves equivalent behavior. This local slice
+does not address the observed hosted memory failures or establish a capacity
+improvement; those require an exact candidate and hosted measurement.
+
 The HTTPS client accepts a self-signed certificate only on the two fixed
 loopback names. Node session probes and logout connect directly to 127.0.0.1
 while retaining the canonical host, session cookie, and logout Origin; Chromium
