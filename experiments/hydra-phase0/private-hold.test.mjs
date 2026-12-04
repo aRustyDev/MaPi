@@ -34,6 +34,9 @@ try {
   await runtime.dispose();
   runtime = start();
   assert.equal(await call('arrive', { grant: 'grant_b' }), 'pass');
+  assert.equal(await call('legacy'), 'pass');
+  assert.equal(await call('legacy-arm'), 'armed');
+  assert.equal(await call('legacy'), 'arrived');
   assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'armed');
   assert.equal(await call('arrive'), 'arrived');
   await runtime.dispose();
@@ -43,6 +46,7 @@ try {
   await new Promise(resolve => setTimeout(resolve, 1700));
   assert.equal(await call('arrive', { grant: 'grant_b' }), 'pass');
   assert.equal(await call('arrive'), 'rollback');
+  assert.equal(await call('legacy'), 'arrived');
   assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'rollback');
   assert.equal(await call('release', { credential: 'synthetic-allowed' }), 'unavailable');
   assert.equal(await call('arm', { credential: 'synthetic-allowed' }), 'unavailable');

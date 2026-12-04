@@ -5,7 +5,7 @@ import module from "./hydra-phase0.wasm";
 import { runHydra } from "./runtime.mjs";
 import { SessionFence } from "./session-fence.mjs";
 import { releaseKratosGrant } from "./kratos-release-boundary.mjs";
-import { selectedCheckpoint } from "./barrier-scope.mjs";
+import { checkpointDispatch } from "./barrier-scope.mjs";
 import { controlPrivateHold } from "./private-hold.mjs";
 
 const envFlag = env => env.SPIKE_KRATOS_RELEASE === "true";
@@ -91,10 +91,10 @@ export class HydraPhase0 extends WorkerEntrypoint {
           return fence.release(id, attempts.get(id));
         },
         async checkpoint(session, phase, grant) {
-          if (env.SPIKE_BARRIERS !== "true") return;
-          if (!selectedCheckpoint(env, session, grant, phase)) return;
+          const mode = checkpointDispatch(env, session, grant, phase);
+          if (mode === "skip") return;
           const fence = sessionFence(env, session);
-          const checkpoint = action => env.SPIKE_PRIVATE_HOLD === "true"
+          const checkpoint = action => mode === "private"
             ? fence.privateCheckpoint(grant, action)
             : fence.barrier(phase, action);
           let state = await checkpoint("arrive");

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { selectedCheckpoint } from './barrier-scope.mjs';
+import { selectedCheckpoint, checkpointDispatch } from './barrier-scope.mjs';
 const env = { SPIKE_BARRIER_SCOPED: 'true', SPIKE_BARRIER_SESSION: 'kratos_synthetic', SPIKE_BARRIER_GRANT: 'grant_synthetic' };
 assert.equal(selectedCheckpoint(env, 'kratos_synthetic', 'grant_synthetic', 'after_commit'), true);
 assert.equal(selectedCheckpoint(env, 'kratos_synthetic', 'grant_adjacent', 'after_commit'), false);
@@ -8,4 +8,11 @@ assert.equal(selectedCheckpoint(env, 'kratos_synthetic', 'grant_synthetic', 'bef
 assert.throws(() => selectedCheckpoint({ ...env, SPIKE_BARRIER_GRANT: '' }, 'kratos_synthetic', 'grant_synthetic', 'after_commit'));
 assert.throws(() => selectedCheckpoint({ ...env, SPIKE_BARRIER_SESSION: 'sess_legacy' }, 'sess_legacy', 'grant_synthetic', 'after_commit'));
 assert.equal(selectedCheckpoint({}, 'legacy', 'any', 'before_commit'), true);
+const privateEnv = { ...env, SPIKE_PRIVATE_HOLD: 'true', SPIKE_BARRIERS: 'true' };
+assert.equal(checkpointDispatch(privateEnv, 'kratos_synthetic', 'grant_synthetic', 'after_commit'), 'private');
+assert.equal(checkpointDispatch(privateEnv, 'kratos_synthetic', 'grant_synthetic', 'before_commit'), 'skip');
+assert.equal(checkpointDispatch(privateEnv, 'kratos_synthetic', 'grant_adjacent', 'after_commit'), 'skip');
+assert.throws(() => checkpointDispatch({ ...privateEnv, SPIKE_BARRIER_SCOPED: 'false' }, 'kratos_synthetic', 'grant_synthetic', 'after_commit'));
+assert.throws(() => checkpointDispatch({ ...privateEnv, SPIKE_BARRIERS: 'false' }, 'kratos_synthetic', 'grant_synthetic', 'after_commit'));
+assert.equal(checkpointDispatch({ SPIKE_BARRIERS: 'true' }, 'legacy', 'grant', 'before_commit'), 'legacy');
 console.log('PASS scoped post-commit checkpoint selection');
