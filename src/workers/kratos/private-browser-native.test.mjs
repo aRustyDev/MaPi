@@ -1,0 +1,71 @@
+// Disposable stock Kratos, local workerd and real Chromium. No hosted state.
+import assert from 'node:assert/strict';
+import {createHash, randomBytes} from 'node:crypto';
+import {execFileSync, spawn} from 'node:child_process';
+import {createServer} from 'node:https';
+import {createServer as createSocketServer} from 'node:net';
+import {createRequire} from 'node:module';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
+import {build} from 'esbuild';
+import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
+import {chromium} from 'playwright';
+
+const require = createRequire(import.meta.url);
+const pkg = require.resolve('@zitadel/components/package.json');
+assert.equal(JSON.parse(await readFile(pkg,'utf8')).version,'0.7.0');
+const asset = await readFile(join(dirname(pkg),'dist/standalone.mjs'));
+assert.equal(createHash('sha256').update(asset).digest('hex'),'4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36');
+const binary = process.env.MAPI_KRATOS_BINARY || '/private/tmp/mapi-kratos-stock-v26/kratos';
+assert.equal(createHash('sha256').update(await readFile(binary)).digest('hex'),'d925cc8ecc2237d79c11c37d755ef7861748c6aceff697f6b16e0a00c3b369d4');
+const version = execFileSync(binary,['version'],{encoding:'utf8'});
+assert.match(version,/v26\.2\.0/); assert.match(version,/9d7085948039ffb8960160d4979f71527b5cf4d5/);
+const temp = await mkdtemp(join(tmpdir(),'mapi-private-native-'));
+let kratos, runtime, browser, server;
+async function port() { const s=createSocketServer(); await new Promise(r=>s.listen(0,'127.0.0.1',r)); const p=s.address().port; await new Promise(r=>s.close(r)); return p; }
+try {
+  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(temp,'key.pem'),'-out',join(temp,'cert.pem'),'-days','1','-subj','/CN=localhost'],{stdio:'ignore'});
+  const publicPort=await port(); let adminPort; do { adminPort=await port(); } while (adminPort===publicPort);
+  const publicURL=`http://127.0.0.1:${publicPort}`, adminURL=`http://127.0.0.1:${adminPort}`, serviceURL='http://127.0.0.1:8788';
+  const schema=new URL('../../experiments/kratos-workers-poc/identity.schema.json',import.meta.url).pathname;
+  const config={version:'v1.3.0',serve:{public:{host:'127.0.0.1',port:publicPort,base_url:serviceURL+'/'},admin:{host:'127.0.0.1',port:adminPort,base_url:adminURL+'/'}},selfservice:{default_browser_return_url:serviceURL+'/welcome',allowed_return_urls:[serviceURL],methods:{password:{enabled:true}},flows:{error:{ui_url:serviceURL+'/error'},login:{ui_url:serviceURL+'/login',lifespan:'5m'},registration:{ui_url:serviceURL+'/registration'},settings:{ui_url:serviceURL+'/settings'},recovery:{ui_url:serviceURL+'/recovery'},verification:{ui_url:serviceURL+'/verification'},logout:{after:{default_browser_return_url:serviceURL+'/login'}}}},identity:{default_schema_id:'default',schemas:[{id:'default',url:'file://'+schema}]},hashers:{algorithm:'argon2'},log:{level:'error',leak_sensitive_values:false}};
+  const configFile=join(temp,'kratos.json'); await writeFile(configFile,JSON.stringify(config));
+  const env={...process.env,DSN:`sqlite://${join(temp,'kratos.sqlite')}?_fk=true`,SECRETS_COOKIE:randomBytes(32).toString('hex'),SECRETS_CIPHER:randomBytes(16).toString('hex')};
+  execFileSync(binary,['migrate','sql','-c',configFile,'-e','--yes'],{env,stdio:'ignore',timeout:30000});
+  kratos=spawn(binary,['serve','-c',configFile,'--dev'],{env,stdio:'ignore'});
+  let ready=false; for(let i=0;i<100;i++){ if(kratos.exitCode!==null) throw Error('Kratos exited'); try {if((await fetch(publicURL+'/health/ready')).ok){ready=true;break;}}catch{} await new Promise(r=>setTimeout(r,100)); } assert.ok(ready);
+  const password='synthetic-password-72!';
+  const created=await fetch(adminURL+'/identities',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email:'member@example.invalid'},credentials:{password:{config:{password}}}})});
+  assert.equal(created.status,201); const identity=await created.json();
+  const observations=[];
+  const nativeBinding=async request=>{
+    const original=new URL(request.url); assert.equal(original.origin,serviceURL);
+    assert.ok(['/self-service/login/browser','/self-service/login/flows','/self-service/login','/sessions/whoami'].includes(original.pathname));
+    const target=new URL(original.pathname+original.search,publicURL);
+    const response=await fetch(target,{method:request.method,headers:request.headers,redirect:'manual',...(request.method==='POST'?{body:await request.arrayBuffer()}: {})});
+    if(original.pathname==='/sessions/whoami' && response.ok){const session=await response.clone().json(); observations.push(session.id);}
+    return response;
+  };
+  const bundle=await build({entryPoints:[new URL('./private-browser-native-fixture.mjs',import.meta.url).pathname],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers']});
+  runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[{name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},IDENTITY_OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture'},serviceBindings:{KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}})}}]}));
+  await runtime.ready;
+  server=createServer({key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))},async(req,res)=>{try{const url=new URL(req.url,`https://${req.headers.host}`); const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);const response=await runtime.dispatchFetch(url.href,{method:req.method,headers,...(body.length?{body}: {})});const out=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)out['set-cookie']=cookies;res.writeHead(response.status,out);res.end(Buffer.from(await response.arrayBuffer()));}catch(e){console.error(e);res.writeHead(500);res.end();}});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`https://localhost:${server.address().port}`;
+  const seed=await runtime.dispatchFetch('http://private-browser-fixture.test/seed',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({origin,identityId:identity.id})});assert.equal(seed.status,204);
+  browser=await chromium.launch({headless:true});
+  async function signIn(){const context=await browser.newContext({ignoreHTTPSErrors:true}), page=await context.newPage();page.setDefaultTimeout(10000);await page.goto(origin+'/login');await page.getByLabel('Email').fill('member@example.invalid');await page.getByTestId('zitadel-input-password').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL('**/app');assert.equal((await page.reload()).status(),200);assert.equal(await page.evaluate(()=>fetch('/app/session').then(r=>r.status)),200);const sessionId=observations.at(-1);assert.ok(sessionId);return {context,page,sessionId};}
+  const missing=await browser.newContext({ignoreHTTPSErrors:true}); const missingPage=await missing.newPage(); assert.equal((await missingPage.goto(origin+'/app')).status(),401); await missing.close();
+  const first=await signIn(), neighbor=await signIn(); assert.notEqual(first.sessionId,neighbor.sessionId);
+  const revoked=await fetch(adminURL+'/sessions/'+encodeURIComponent(first.sessionId),{method:'DELETE'});assert.equal(revoked.status,204);
+  assert.equal(await first.page.evaluate(()=>fetch('/app/session').then(r=>r.status)),401);
+  assert.equal((await first.page.reload()).status(),401);
+  assert.equal(await neighbor.page.evaluate(()=>fetch('/app/session').then(r=>r.status)),200);
+  assert.equal((await neighbor.page.reload()).status(),200);
+  await first.context.close();await neighbor.context.close();
+  console.log('PASS exact private browser entry: pinned component, two Chromium sign-ins and reloads, stock revoke, immediate 401 and live neighboring session');
+} finally {
+  await browser?.close();await runtime?.dispose();
+  if(kratos && kratos.exitCode===null && kratos.signalCode===null){const exited=new Promise(r=>kratos.once('exit',r));kratos.kill('SIGTERM');await exited;}
+  if(server)await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true});
+}

@@ -79,3 +79,30 @@ In the two-project Chromium fixture, a scoped MaPi handle closes and writes one 
 The local fixture derives scope from MaPi's persisted registry and checks the stored owner against the selected stock Kratos Admin endpoint. It uses in-memory flow storage and loopback application and RPC endpoints. Private staging still requires authorized binding provisioning and connection to the PostgreSQL ownership adapter. Hosted identity lifecycle and token cleanup remain tracked with the staging integration.
 
 The prototype inventory covers sessions consumed by the MaPi authority and filters them with live checks for active state and stored expiry. Broader stock inactive inventory and cursor behavior under concurrent changes remain pilot work. [Browser contract](https://github.com/aRustyDev/MaPi/issues/216) · [Session checks](https://github.com/aRustyDev/MaPi/issues/219) · [Hosted session lifecycle](https://github.com/aRustyDev/MaPi/issues/142) · [Pilot inventory follow-up](https://github.com/aRustyDev/MaPi/issues/330)
+
+## Exact private entry with native Kratos
+
+At the revision containing `private-browser-native.test.mjs`, a disposable
+SQLite-backed stock Kratos v26.2.0 and local workerd exercised the actual
+`private-browser.mjs` default entry through its service binding. Chromium used
+the pinned component to sign in twice to the same synthetic identity. Both
+sessions survived a landing-page reload. A stock Admin revoke of the first
+session returned 204; its next `/app/session` and landing reload returned 401,
+while the neighboring session remained authorized and reloaded successfully.
+A missing session also received 401. The fixture seeds local registry, scope
+and owner rows; its binding accepts only the fixed private engine origin and a
+small allowlist of public Kratos paths, then forwards to the disposable local
+server. It does not exercise hosted owner provisioning or #142's Hydra race.
+
+The run used Node 26.14.0 on macOS arm64, the component and native binary
+hashes listed above, and an isolated temporary database and workerd state.
+The test checks the binary hash and version before starting Kratos:
+
+```sh
+MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos node src/workers/kratos/private-browser-native.test.mjs
+```
+
+The exact-entry test exposed that the landing page's content security policy
+blocked same-origin session requests; this revision permits same-origin
+connections. Hosted composition and the remaining approved journeys remain
+open under [#143](https://github.com/aRustyDev/MaPi/issues/143).
