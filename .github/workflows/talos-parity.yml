@@ -47,6 +47,7 @@ jobs:
             src/experiments/talos-machine-composition/capacity-noop.test.mjs \
             src/experiments/talos-machine-composition/capacity-observer.test.mjs \
             src/workers/talos/reactor-memory.test.mjs \
+            src/workers/talos/issued-query.test.mjs \
             src/experiments/keto-sqlite-do/machine-staging/reactor-observation.test.js
       - uses: actions/setup-go@v5
         if: steps.changes.outputs.run == 'true'
@@ -55,6 +56,9 @@ jobs:
           cache: false
       - run: npm ci
         if: steps.changes.outputs.run == 'true'
+      - name: Verify issued-key SQLite codec
+        if: steps.changes.outputs.run == 'true'
+        run: node src/workers/talos/issued-query-local.test.mjs
       - name: Verify Talos parity
         if: steps.changes.outputs.run == 'true'
         run: |

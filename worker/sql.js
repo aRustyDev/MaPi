@@ -1,6 +1,6 @@
 // Use SQLite to convert integer columns to decimal text before crossing V8's
 // number boundary. Nextgen stores Unix nanoseconds and requires exact int64s.
-function columnPair(column) {
+export function columnPair(column) {
   return "CASE WHEN typeof(" + column + ") = 'integer' THEN printf('%lld', " + column +
     ") ELSE " + column + " END, typeof(" + column + ")";
 }
@@ -213,7 +213,7 @@ function bind(statement, args) {
   return { sql, values };
 }
 
-function decodePair(value, type) {
+export function decodePair(value, type) {
   if (type === "integer") return { integer: value };
   if (type === "blob") return { blob: new Uint8Array(value).toBase64() };
   return value;
