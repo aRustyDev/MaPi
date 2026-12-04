@@ -56,9 +56,9 @@ func (r cloudflareRoutes) DeleteGrant(ctx context.Context, p generated.DeleteGra
 	return r.handler.DeleteGrant(ctx, p)
 }
 func (r cloudflareRoutes) ListProjectAdmins(ctx context.Context, p generated.ListProjectAdminsParams) (generated.ListProjectAdminsRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false, "")
+	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false, mapiListAction())
 	if err != nil {
 		return nil, err
 	}
-	return r.handler.ListProjectAdmins(ctx, p)
+	return r.listProjectAdminsSnapshot(ctx, p)
 }

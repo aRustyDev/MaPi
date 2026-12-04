@@ -24,6 +24,10 @@ Build on the [PoC plan](../../phase/00-poc/f-003-administrator-list.md). Prerequ
 
 See the [compatibility matrix](../../docs/source-spec.md#compatibility-and-acceptance-matrix) for setup and actions.
 
+## Local candidate
+
+A [private Keto-authorized cursor candidate](../../../../../../docs/src/reports/admin-list-cursor-local.md) has local route evidence including graph and policy revisions and a typed restart. Capacity, recovery, relocation and hosted qualification remain open.
+
 ## Issues and blockers
 
 - [W-006](../../docs/github-issues.md#w-006). After [W-003](../../docs/github-issues.md#w-003) · [W-004](../../docs/github-issues.md#w-004). Existing references [#72](../../docs/existing-work.md#issue-72) · [#146](../../docs/existing-work.md#issue-146) · [#148](../../docs/existing-work.md#issue-148).
