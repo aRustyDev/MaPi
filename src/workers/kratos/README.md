@@ -20,3 +20,21 @@ npx wrangler dev --config src/workers/kratos/wrangler.admin-local.jsonc --ip 127
 The admin proxy forwards only session revocation. It cannot provision identities; use a separate temporary stock Kratos admin server on loopback against the staging database for synthetic identity setup and cleanup. The generator fails if the pinned Worker adapter differs from the expected source. It removes raw runtime error messages from Worker logs and adds the `KRATOS_ENABLED` deployment variable: setting it to `false` and redeploying the private engine disables both browser and admin requests. This switch requires a deployment and does not revoke existing database sessions.
 
 Keep the generated `staging-manifest.json` and the packed-memory manifest with deployment evidence. To use an uploaded verifier image, set `KRATOS_VERIFIER_IMAGE` to its digest-pinned URI in the staging account registry. Run Wrangler dry runs for all three configs from the same generated package. Record the engine’s complete uncompressed upload and enforce the 55 MiB gate. Persisted Worker and Container logs are disabled in this staging lane.
+
+## Browser adapter compatibility fixture
+
+Run `node src/workers/kratos/browser-compatibility.test.mjs` for the local
+synthetic adapter matrix. The adapter reads upstream redirects manually and
+uses only their flow ID; it does not forward the upstream Location. This
+prototype accepts no client `return_to` parameter or field. Its retained login
+component follows its fixed `/app` completion path.
+
+A missing upstream CSRF node fails flow initialization with 502. A missing
+flow cookie, missing or foreign Origin on a submission, expired flow, foreign
+flow ID, or supplied return target is rejected with 403. Unknown, native,
+admin, and trailing-slash paths return 404; an unsupported method on a known
+alias returns 405 with `Allow`. The matrix checks that these rejected requests
+do not dispatch to the backend or issue a handoff. It uses a synthetic backend;
+the separate `browser-component-kratos.test.mjs` checks the retained component
+against stock Kratos and a local workerd session authority. The matrix does not
+establish hosted behavior or complete issue #216.

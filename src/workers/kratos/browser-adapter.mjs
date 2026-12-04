@@ -47,20 +47,22 @@ export class BrowserAdapter {
   async dispatch(request, scope) {
     const url = new URL(request.url);
     if (!scope?.projectId || !scope.orgId || (!Number.isSafeInteger(scope.generation) || scope.generation < 1) || url.origin !== scope.origin || new URL(scope.origin).protocol !== 'https:') return error(403);
-    const origin = request.headers.get('origin');
-    if ((origin && origin !== scope.origin) || (request.method !== 'GET' && origin !== scope.origin)) return error(403);
     let path = url.pathname;
     if (path.startsWith('/__nextgen/')) path = path.slice('/__nextgen'.length);
     if (!path.startsWith('/api/v1/')) path = '/api/v1' + path;
     const match = /^\/api\/v1\/flows\/flow_([A-Za-z0-9_-]+)(\/submit)?$/.exec(path);
-    const start = path === '/api/v1/flows' && request.method === 'POST';
-    const exchange = path === '/api/v1/sessions/exchange' && request.method === 'POST';
-    if (!start && !exchange && !(match && ((request.method === 'GET' && !match[2]) || (request.method === 'POST' && match[2])))) return error(404);
+    const start = path === '/api/v1/flows';
+    const exchange = path === '/api/v1/sessions/exchange';
+    if (!start && !exchange && !match) return error(404);
+    const allowed = match && !match[2] ? 'GET' : 'POST';
+    if (request.method !== allowed) return Response.json({ code: 'flow.unavailable', message: 'Sign-in could not be completed.' }, { status: 405, headers: { ...noStore, allow: allowed } });
+    const origin = request.headers.get('origin');
+    if ((origin && origin !== scope.origin) || (request.method !== 'GET' && origin !== scope.origin)) return error(403);
     const projects = url.searchParams.getAll('project_id');
     if ([...url.searchParams.keys()].some(k => k !== 'project_id') || projects.length > 1 || projects.some(p => p !== scope.projectId) || (exchange && projects.length !== 1)) return error(403);
     if (start) {
       let input; try { input = await json(request); } catch { return error(); }
-      if (input.project_id !== scope.projectId || input.purpose !== 'login') return error(403);
+      if (input.project_id !== scope.projectId || input.purpose !== 'login' || Object.hasOwn(input, 'return_to')) return error(403);
       const init = await this.backend('/self-service/login/browser', 'GET');
       if (init.status !== 303 || !init.headers.get('location')) return error(502);
       const flowId = new URL(init.headers.get('location'), this.baseURL).searchParams.get('flow');
