@@ -30,6 +30,14 @@ path. Mutation batches commit through `transactionSync` and acknowledge after
 storage synchronization. The fixture selectors and fault-injection headers are
 local test interfaces.
 
+The candidate PATCH accepts an optional `Idempotency-Key` of 1–64 letters,
+digits, underscores or hyphens. A keyed batch records its normalized body
+digest in the same SQLite transaction as its tuple writes. Replaying the
+same key and batch in the owning graph returns 204 without reapplying it.
+Reusing the key with a different batch returns 409. Other graph objects
+track their own keys. This private fixture behavior extends the native
+oracle's tuple contract.
+
 See the [evidence report](../../../docs/src/reports/keto-sqlite-do-poc.md) for
 the tested versions, results, and remaining qualification work.
 
