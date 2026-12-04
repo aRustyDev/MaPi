@@ -16,12 +16,14 @@ test('control requires explicit marker, local enablement and fixture authenticat
   for (const badRequest of [
     request({ headers: { ...headers, 'x-fixture-token': 'wrong' } }),
     request({ headers: { ...headers, authorization: 'Basic bad' } }),
+    request({ headers: { ...headers, authorization: 'Bearer bad,credential' } }),
     request({ headers: { ...headers, 'x-capacity-noop': '0' } }),
     request({ method: 'POST' }), request({ url: `${url}?x=1` }), request({ url: 'http://localhost:1234/other' }),
   ]) assert.equal((await capacityNoop(badRequest, env)).status, 404);
   for (const host of ['localhost:1234', 'localhost:1235']) {
     const response = await capacityNoop(request({ url: `http://${host}/_mapi/machine/project/status` }), env);
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), { ready: true });
   }
 });
@@ -47,7 +49,7 @@ test('component controls use host-selected trusted scopes and wrapped bindings',
   const calls = [];
   const componentEnv = { ...env, MAPI_CAPACITY_ORIGINS: JSON.stringify(scopes),
     TALOS_MACHINE: {
-      async verifyMachine(input) { calls.push(['verify', input]); return { decision: 'allow', project: input.project, keyId: 'key', generation: 'gen', scopes: ['project:read'] }; },
+      async verifyMachine(input) { calls.push(['verify', input]); return { decision: 'allow', project: input.project, actorId: 'pa', keyId: 'key', generation: 'gen', scopes: ['project:read'] }; },
       async checkMachineGeneration(input) { calls.push(['generation', input]); return { decision: 'allow' }; },
     },
     MAPI_MACHINE_PERMISSION: { async decide(input) { calls.push(['permission', input]); return 'allow'; } },
@@ -55,6 +57,7 @@ test('component controls use host-selected trusted scopes and wrapped bindings',
   componentEnv.MAPI_CAPACITY_ARM = 'talos-only';
   assert.equal((await capacityNoop(request(), componentEnv)).status, 200);
   assert.deepEqual(calls, [['verify', { project: 'a', credential: 'synthetic-key' }], ['generation', { project: 'a', keyId: 'key', generation: 'gen' }]]);
+  assert.equal((await capacityNoop(request({ url: 'http://localhost:1235/_mapi/machine/project/status' }), componentEnv)).status, 503);
   calls.length = 0;
   componentEnv.MAPI_CAPACITY_ARM = 'keto-only';
   assert.equal((await capacityNoop(request({ url: 'http://localhost:1235/_mapi/machine/project/status' }), componentEnv)).status, 200);
