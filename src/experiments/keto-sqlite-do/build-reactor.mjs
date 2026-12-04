@@ -28,7 +28,7 @@ for (const [name, version, dir] of [
   rmSync(destination, { recursive: true, force: true });
   cpSync(info.Dir, destination, { recursive: true });
   execFileSync("chmod", ["-R", "u+w", destination]);
-  execFileSync("go", ["mod", "edit", `-replace=${name}=${destination}`], { cwd: candidate, env });
+  execFileSync("go", ["mod", "edit", `-replace=${name}=../modules/${dir}`], { cwd: candidate, env });
 }
 const logrus = resolve(build, "modules/logrus");
 writeFileSync(resolve(logrus, "terminal_check_wasip1.go"), 'package logrus\n\nfunc isTerminal(int) bool { return false }\n');
