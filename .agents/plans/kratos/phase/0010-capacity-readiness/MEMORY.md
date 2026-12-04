@@ -26,4 +26,36 @@ Verify [0006](../0006-private-staging/PLAN.md), [0008](../0008-operator-reads/PL
 | During work | Check or test executed, observed outcome, evidence location and active job handle when applicable |
 | Handoff | Completed and open criteria, verified rollback or cleanup, reviewer, next dependency |
 
-No new run was performed while writing this plan.
+## December 4 execution checkpoint
+
+The read-only readiness check pinned GitHub `main` at `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`. The orchestration and assignment worktrees started clean at that revision. Sol owns dispatch, review and the staging queue. A1, B1 and C1 started in separate worktrees and fixtures. B1 reused the merged implementation and released its slot to D1 while the browser evidence was replayed.
+
+- Stage 0006 carries forward the hosted stock baseline under [#138](https://github.com/aRustyDev/MaPi/issues/138). Stage 0008 carries forward private operator reads under [#223](https://github.com/aRustyDev/MaPi/issues/223). Live serving pins and permissions still need readback.
+- [#488](https://github.com/aRustyDev/MaPi/pull/488) and [#496](https://github.com/aRustyDev/MaPi/pull/496) supply local parity and private package preparation. [#512](https://github.com/aRustyDev/MaPi/pull/512) supplies the hosted cookie verifier receipt. [#505](https://github.com/aRustyDev/MaPi/pull/505) and [#514](https://github.com/aRustyDev/MaPi/pull/514) supply the role rehearsal and its isolation failure. The last rehearsal removed both temporary roles and stopped before creating Hyperdrive.
+- Open [#458](https://github.com/aRustyDev/MaPi/pull/458) is a separate tuple prototype. Draft [#459](https://github.com/aRustyDev/MaPi/pull/459) is the streamed memory comparison that failed the hosted preflight. Neither supplies a passing 0010 candidate.
+- A3 is first in the Kratos staging queue. The readiness check found no active reservation for the Kratos lanes in the reviewed issue, PR and chat index. Confirm exclusive ownership immediately before any hosted action. The private-staging decision covers the named synthetic environment. Provider authority for any isolation remediation outside the selected database is unresolved.
+- The hosted gate is open under [#227](https://github.com/aRustyDev/MaPi/issues/227). Candidate selection and the hosted reader manifest remain open. Stage 0011 remains blocked.
+
+### Reviewed local handoffs
+
+| Assignment | Independently reviewed head | Published revision | Check |
+| --- | --- | --- | --- |
+| A1 | `8e3bc29c2900c11f4a5a7c66b52cc2b6e4af49f1` | `1adeddc557089b68f190a9562186538c6d1099bb` in [#532](https://github.com/aRustyDev/MaPi/pull/532) | Managed PostgreSQL 18 strict, trusted-control and parallel-edge fixtures passed. Hosted foreign object isolation remains open. |
+| B1 | `c49ebe31891b5550dd2c16eaaea7436367e1c6b1` | Existing [#488](https://github.com/aRustyDev/MaPi/pull/488), [#496](https://github.com/aRustyDev/MaPi/pull/496) and [#512](https://github.com/aRustyDev/MaPi/pull/512) | Independent local stock Chromium replay and package dry runs passed. Hosted scoped reader parity remains open. |
+| C1 | `ed1c89000745e640e62aab90a52aea5fc8a2b140` | `5f2b2e5c1db4421450d374842a08d1fde0b7c981` in [#535](https://github.com/aRustyDev/MaPi/pull/535) | The real local harness passed all scheduled counts and 20/20 mixed overlap in each lane after the 50 ms cadence repair. Twelve runner tests passed. |
+| D1 | `f75bb3b6f02b2d101aeddeb31696ba61883172b1` | `d7b1b84042e6da913b704b058ce44ba4267b470e` in [#531](https://github.com/aRustyDev/MaPi/pull/531) | Two disposable local stock rollback rehearsals passed with independent ledger and teardown checks. Hosted restore pins require current readback. |
+
+All three changes merged after their exact reviewed heads passed GitHub checks. Synthetic fixture processes and containers were removed. The [local evidence report](../../../../../docs/src/reports/kratos-capacity-traffic-local.md#stage-0010-local-readiness-and-rollback) records both C1 outcomes, timings, package inputs and coverage limits.
+
+### Hosted pins to recheck
+
+The published common-engine build is MaPi `692a4e0b747f531fbb90f8514ca0851404bb90f1` with stock Kratos v26.2.0 at `9d7085948039ffb8960160d4979f71527b5cf4d5`. Its Wasm and identity schema SHA-256 values were `1059334fd7f44721bdef08e4e4c68d6a241ffaf1a57b0816783e682138638e11` and `7b46df83b26688388afe1563bc5ec647e690dd3e539563871798855d6cb86081`.
+
+| Historical observation | Worker version | Deployment | Traffic |
+| --- | --- | --- | ---: |
+| Primary common engine after streamed rollback | `e4ba7a70-58b0-4608-a187-b22c40438345` | `2c95bf32-1371-4add-adb8-61cf8002bd78` | 100% |
+| Secondary common engine | `ac8cffd4-a045-4a08-a06b-68b21eafd22b` | `d31fb1c0-86b2-4fe2-8764-65f95a180eff` | 100% |
+| Primary stock browser during last smoke | `8848e850-8473-4855-848c-bcceb9658beb` | `f4034c97-dc80-4775-b3e8-860d25843bc0` | 100% |
+| Primary private cookie verifier | `eb24cf83-8ca1-46ed-a513-ca5cb84c4c90` | `70ad8032-0ece-4f25-ac25-e0f4c727f75d` | |
+
+A3 needs a fresh two-lane serving inventory before selecting a candidate or restore target. The Woven database owner owns the unresolved isolation proof and the approved origin decision. Sol owns A3 admission and the exclusive window once the proof is available. Stage 0010 remains incomplete. Stage 0011 stays blocked pending a passing preflight tied to the same candidate. [Stage stop point](NOTES.md#december-4-stop-point)
