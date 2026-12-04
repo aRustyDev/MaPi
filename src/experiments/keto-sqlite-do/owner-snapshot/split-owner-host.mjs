@@ -28,8 +28,8 @@ export function createReplay({sql,route,inTransaction,proof}) {
       const binding={project:x.project,principalType:x.principalType,principal:x.principal,action:x.action,route};
       if(JSON.stringify(binding)!==JSON.stringify(proof.binding))return 0;
       if ((x.phase==='begin' && inTransaction()) || (x.phase==='commit' && (!inTransaction() || !admitted))) return 0;
-      assertSnapshotUnchanged(db,route,x.principal,proof.snapshot);
-      if(x.phase==='begin') admitted=true; else consumed=true;
+      if(x.phase==='begin') admitted=true;
+      else { assertSnapshotUnchanged(db,route,x.principal,proof.snapshot); consumed=true; }
       return 1;
     } catch { consumed=true; return 0; }
   };
