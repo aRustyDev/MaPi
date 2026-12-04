@@ -39,4 +39,4 @@ The exact build and schema pass adopted browser and real-origin revocation evide
 - [C-005 Operational evidence and upgrade qualification](../phase/02-mvp/c-005-observability.md)
 - [C-006 Credential continuity, recovery and authority transfer](../phase/02-mvp/c-006-recovery-cutover.md)
 
-The [private staging preparation report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-private-staging.md) records the deployed verifier, package validation, and the remaining #138 database and session checks.
+The private staging engine and ingress passed password sign-in, persistence after redeployment and rollback, and immediate revocation through cache-disabled Hyperdrive on Woven Neon. Hosted ZITADEL, Hydra grant integration, and capacity remain pilot gates. [Private staging deployment and #138 verification](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-private-staging.md)
