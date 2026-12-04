@@ -29,7 +29,7 @@ const getPort=(name,port)=>Number(docker('port',name,`${port}/tcp`).split(':').a
 const count=name=>Number(docker('exec',name,'psql','-U','kratos','-d','kratos','-At','-c','SELECT count(*) FROM sessions'));
 try {
   const fixedPorts=[await port(),await port()]; assert.notEqual(...fixedPorts);
-  for (const [i,name] of names.entries()) { const id=docker('run','-d','--name',name,'--label','mapi.fixture=origin-outage-227','--label',`mapi.run=${suffix}`,'-e','POSTGRES_USER=kratos','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=kratos','-p',`127.0.0.1:${fixedPorts[i]}:5432`,'postgres:17-alpine'); createdIds.push(id);assert.match(id,/^[a-f0-9]{64}$/); }
+  for (const [i,name] of names.entries()) { const id=docker('run','-d','--name',name,'--label','mapi.fixture=origin-outage-227','--label',`mapi.run=${suffix}`,'-e','POSTGRES_USER=kratos','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=kratos','-p',`127.0.0.1:${fixedPorts[i]}:5432`,'postgres:17-alpine'); assert.match(id,/^[a-f0-9]{64}$/);createdIds.push(id); }
   for (const name of createdIds) await wait(()=>{try{return docker('exec',name,'pg_isready','-U','kratos')!=='';}catch{return false;}},name);
   const ports=createdIds.map(n=>getPort(n,5432)); assert.notEqual(ports[0],ports[1]);
   const dsns=ports.map(p=>`postgres://kratos:${password}@127.0.0.1:${p}/kratos?sslmode=disable`);
