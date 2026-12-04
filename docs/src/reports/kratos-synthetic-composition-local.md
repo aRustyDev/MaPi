@@ -90,10 +90,13 @@ proxy 18788, bootstrap proxy 18789 and HTTPS browser origin 18476. Start
 `wrangler dev --config src/workers/kratos/wrangler.synthetic-admin-local.jsonc --ip 127.0.0.1 --port 18790`, alongside the bootstrap and browser proxies
 and HTTPS relay above. Once the private services and owner database binding
 are prepared, run `node src/workers/kratos/stage-a-browser-driver.mjs`. It
-checks two separate component sign-ins and reloads, identifies each session by
-private PostgreSQL readback, revokes the first through the engine's private
-Admin entry point, and checks immediate denial and an active neighboring
-session. It prints no identity, credential, session ID or DSN. Stop the local
+checks three separate component sign-ins and reloads and identifies each session
+by private PostgreSQL readback. It revokes the first session through the engine's
+private Admin entry point and checks immediate denial. It rejects a cross-origin
+logout attempt for the second session, signs out through the browser, and checks
+that replaying the old application cookie returns 401. After both operations,
+PostgreSQL and the private browser still recognize the third session. The
+driver prints no identity, credential, session ID or DSN. Stop the local
 proxies and stock admin afterwards.
 
 Locally, `node src/workers/kratos/stage-a-synthetic.test.mjs` verifies the
