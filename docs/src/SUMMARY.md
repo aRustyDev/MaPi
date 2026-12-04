@@ -19,6 +19,7 @@
   - [Keto Admin owner verification](reports/keto-owner-snapshot-local.md)
   - [Keto SQLite Prototype qualification](reports/keto-prototype-qualification.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
+  - [Keto machine warm evaluator local preparation](reports/keto-machine-warm-local.md)
   - [Keto private staging](reports/keto-private-staging.md)
   - [Keto private staging storage decision](decisions/keto-private-staging.md)
   - [Delegated grant owner-boundary proof](reports/grant-owner-boundary-proof.md)

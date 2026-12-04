@@ -41,6 +41,15 @@ try {
   assert.equal(await call('grant', { index: -1, grant: true }), 'unavailable');
   assert.equal(await call('grant', { index: 0, grant: true }), 'ok');
   assert.equal(await call('check', input(rows[0])), 'allow');
+  const warmSnapshot = await call('snapshot', rows[0]);
+  const boundary = {};
+  for (let i=0; i<260; i++) {
+    const started = performance.now();
+    assert.equal(await call('check', input(rows[0])), 'allow');
+    if (i>=253 && i<=256) boundary[i+2] = performance.now()-started;
+  }
+  console.log('Local loopback warm boundary elapsed ms:', JSON.stringify(boundary));
+  assert.deepEqual(await call('snapshot', rows[0]), warmSnapshot);
   assert.equal(await call('check', { ...input(rows[0]), principalId: 'bob' }), 'deny');
   assert.equal(await call('check', input(rows[1])), 'deny');
   assert.equal(await call('check', input(rows[2])), 'deny');

@@ -23,3 +23,5 @@ npx wrangler deploy --config src/experiments/keto-sqlite-do/machine-staging/wran
 ```
 
 The local harness uses a disposable workerd database and a separate local-only HTTP test proxy; never deploy `test-worker.js`. It checks named bindings, a write-free fresh deny, grant/allow, unauthorized actor and cross-scope denial, first denial after revoke, and persistence across restart. A dry run confirms packaging only. Deployment and hosted observations require separate authorization and recorded exact artifacts, account, fixture scope and versions. This is not an approved product authorization policy, #148 Admin integration, commit authority, #205 oracle qualification, or the broader #150 adoption decision.
+
+For the local retained-reactor candidate and its limitations, see [warm evaluator preparation](../../../../docs/src/reports/keto-machine-warm-local.md). It has not been deployed.
