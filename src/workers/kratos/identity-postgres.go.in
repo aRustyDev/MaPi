@@ -186,7 +186,18 @@ func lookupPasswordOwner(ctx context.Context, reg driver.Registry, scope Scope, 
 			return nil
 		}
 		var owner string
-		err = tx.Store.Get(&owner, `SELECT o.identity_id::text FROM mapi_identity_owner o JOIN identities i ON i.id=o.identity_id JOIN mapi_identity_binding b ON b.project=$6 JOIN mapi_identity_database d ON d.organization=b.organization AND d.singleton=TRUE JOIN identity_credentials ic ON ic.identity_id=i.id JOIN identity_credential_types ict ON ict.id=ic.identity_credential_type_id JOIN identity_credential_identifiers ici ON ici.identity_credential_id=ic.id AND ici.identity_credential_type_id=ict.id WHERE i.id=$1 AND i.nid=$2 AND ic.nid=$2 AND ici.nid=$2 AND i.state='active' AND i.schema_id=$3 AND ict.name=$4 AND ici.identifier=$5 AND b.organization=$7 AND b.generation=$8 AND b.schema_id=$3 AND b.schema_version=$9 LIMIT 1`, i.ID.String(), i.NID, schemaID, identity.CredentialsTypePassword, sqlidentity.NormalizeIdentifier(identity.CredentialsTypePassword, identifier), scope.Project, scope.Organization, scope.Generation, schemaVersion)
+		err = tx.Store.Get(&owner, `SELECT o.identity_id::text
+FROM mapi_identity_owner o
+JOIN identities i ON i.id = o.identity_id
+JOIN mapi_identity_binding b ON b.project = $6
+JOIN mapi_identity_database d ON d.organization = b.organization AND d.singleton = TRUE
+JOIN identity_credentials ic ON ic.identity_id = i.id
+JOIN identity_credential_types ict ON ict.id = ic.identity_credential_type_id
+JOIN identity_credential_identifiers ici ON ici.identity_credential_id = ic.id AND ici.identity_credential_type_id = ict.id
+WHERE i.id = $1 AND i.nid = $2 AND ic.nid = $2 AND ici.nid = $2
+  AND i.state = 'active' AND i.schema_id = $3 AND ict.name = $4 AND ici.identifier = $5
+  AND b.organization = $7 AND b.generation = $8 AND b.schema_id = $3 AND b.schema_version = $9
+LIMIT 1`, i.ID.String(), i.NID, schemaID, identity.CredentialsTypePassword, sqlidentity.NormalizeIdentifier(identity.CredentialsTypePassword, identifier), scope.Project, scope.Organization, scope.Generation, schemaVersion)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
