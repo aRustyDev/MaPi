@@ -116,3 +116,43 @@ test('rejects an unrelated protected origin even when the bound configuration ha
     ...pin, hyperdrive: [{ ...pin.hyperdrive[0], id: 'd'.repeat(32) }],
   }, { token, fetcher: () => assert.fail('Uncovered Worker binding reached the Cloudflare API') }), /exact Worker bindings/);
 });
+
+test('attests VPC-backed Hyperdrive and rejects service, tunnel, resolver and TLS drift', async () => {
+  const service = '44444444-4444-4444-4444-444444444444';
+  const tunnel = '55555555-5555-5555-5555-555555555555';
+  const resolverIps = ['10.9.0.53'];
+  const vpcPin = { ...pin, hyperdrive: [{ ...pin.hyperdrive[0], vpc: { service, tunnel, resolverIps } }] };
+  const records = endpoints();
+  const servicePath = '/connectivity/directory/services/' + service;
+  const hyperdrivePath = '/hyperdrive/configs/' + configId;
+  records[hyperdrivePath] = {
+    id: configId, origin: { scheme: 'postgresql', service_id: service, database: 'synthetic_kratos', user: 'runtime' },
+    caching: { disabled: true },
+  };
+  records[servicePath] = {
+    service_id: service, type: 'tcp', app_protocol: 'postgresql', tcp_port: 5432,
+    host: { hostname: host, resolver_network: { tunnel_id: tunnel, resolver_ips: [...resolverIps] } },
+    tls_settings: { cert_verification_mode: 'verify_full', certificate_authority: ca },
+  };
+  const result = await observeQualificationCloudflare(vpcPin, { token, fetcher: read(records) });
+  const direct = await observeQualificationCloudflare(pin, { token, fetcher: read(endpoints()) });
+  assert.deepEqual(result.hyperdrive, direct.hyperdrive);
+  for (const value of [service, tunnel, host, ca, ...resolverIps]) assert(!JSON.stringify(result).includes(value));
+
+  const wrongBinding = structuredClone(records);
+  wrongBinding[hyperdrivePath].origin.service_id = version;
+  await assert.rejects(observeQualificationCloudflare(vpcPin, { token, fetcher: read(wrongBinding) }), /Hyperdrive VPC origin/);
+  for (const change of [
+    s => { s.service_id = deployment; },
+    s => { s.tcp_port = 5433; },
+    s => { s.host.hostname = 'other.synthetic.invalid'; },
+    s => { s.host.resolver_network.tunnel_id = version; },
+    s => { s.host.resolver_network.resolver_ips = []; },
+    s => { s.tls_settings.certificate_authority = version; },
+    s => { s.tls_settings.cert_verification_mode = 'verify_ca'; },
+  ]) {
+    const drift = structuredClone(records);
+    change(drift[servicePath]);
+    await assert.rejects(observeQualificationCloudflare(vpcPin, { token, fetcher: read(drift) }), /Workers VPC origin or TLS/);
+  }
+});

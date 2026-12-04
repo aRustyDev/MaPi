@@ -1,6 +1,7 @@
 // Independent Control Plane observations for private qualification.
 import { createHash } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -52,6 +53,13 @@ function originProof(origin) {
     Number.isInteger(origin.port) && origin.port >= 1 && origin.port <= 65535 &&
     typeof origin.database === 'string' && typeof origin.user === 'string' && versionId.test(origin.ca ?? ''),
     'Invalid Hyperdrive review pin');
+  if (origin.vpc !== undefined) {
+    const vpc = origin.vpc;
+    requireCondition(vpc && Object.keys(vpc).sort().join(',') === 'resolverIps,service,tunnel' &&
+      versionId.test(vpc.service ?? '') && versionId.test(vpc.tunnel ?? '') &&
+      Array.isArray(vpc.resolverIps) && vpc.resolverIps.every(value => typeof value === 'string' && isIP(value) !== 0) &&
+      origin.host.length > 0 && isIP(origin.host) === 0, 'Invalid Hyperdrive VPC review pin');
+  }
   return origin;
 }
 
@@ -116,13 +124,28 @@ export async function observeQualificationCloudflare({ account, workers, hyperdr
   async function observeOrigin(expected) {
     const config = await read('hyperdrive/configs/' + expected.id);
     const origin = config.origin;
-    requireCondition(config.id === expected.id && origin?.scheme === 'postgresql' && origin.host === expected.host &&
-      origin.port === expected.port && origin.database === expected.database && origin.user === expected.user &&
-      config.caching?.disabled === true && config.mtls?.sslmode === 'verify-full' && config.mtls?.ca_certificate_id === expected.ca,
-      'Unexpected Hyperdrive origin, role, cache or TLS');
+    requireCondition(config.id === expected.id && origin?.database === expected.database &&
+      origin?.user === expected.user && config.caching?.disabled === true, 'Unexpected Hyperdrive origin, role or cache');
+    if (expected.vpc) {
+      requireCondition(['postgres', 'postgresql'].includes(origin.scheme) && origin.service_id === expected.vpc.service &&
+        origin.host == null && origin.port == null && config.mtls == null, 'Unexpected Hyperdrive VPC origin');
+      const service = await read('connectivity/directory/services/' + expected.vpc.service);
+      const resolver = service.host?.resolver_network;
+      const tls = service.tls_settings;
+      requireCondition(service.service_id === expected.vpc.service && service.type === 'tcp' &&
+        service.app_protocol === 'postgresql' && service.tcp_port === expected.port &&
+        service.host?.hostname === expected.host && resolver?.tunnel_id === expected.vpc.tunnel &&
+        isDeepStrictEqual(resolver?.resolver_ips ?? [], expected.vpc.resolverIps) &&
+        tls?.cert_verification_mode === 'verify_full' && tls?.certificate_authority === expected.ca &&
+        tls?.client_certificate == null, 'Unexpected Workers VPC origin or TLS');
+    } else {
+      requireCondition(origin.scheme === 'postgresql' && origin.service_id == null && origin.host === expected.host &&
+        origin.port === expected.port && config.mtls?.sslmode === 'verify-full' && config.mtls?.ca_certificate_id === expected.ca,
+        'Unexpected Hyperdrive origin or TLS');
+    }
     return {
       configuration: createHash('sha256').update(expected.id).digest('hex'),
-      database: digest([origin.host, origin.port, origin.database]),
+      database: digest([expected.host, expected.port, expected.database]),
     };
   }
 
