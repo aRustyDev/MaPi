@@ -18,11 +18,11 @@ try {
   identityId=identity.id;
   psql(prepareSQL(identityId,email,process.env.KRATOS_NETWORK_ID,process.env.KRATOS_DB_NAME));setup=true;
   browser=await chromium.launch({headless:true,env:stageABrowserEnvironment(process.env)});
-  const sessions=[];const contexts=[];
+  const sessions=[];const contexts=[];const pages=[];
   for(let i=0;i<2;i++) {
     const before=psql(sessionSQL(identityId)).split('\n').filter(Boolean);
     const context=await browser.newContext({ignoreHTTPSErrors:true});contexts.push(context);
-    const page=await context.newPage();page.setDefaultTimeout(15000);
+    const page=await context.newPage();pages.push(page);page.setDefaultTimeout(15000);
     const pageResult=await page.goto(origin+'/login');if(pageResult?.status()!==200) throw Error();
     await page.getByLabel('Email').fill(email);
     await page.getByTestId('zitadel-input-password').fill(password);
@@ -37,11 +37,15 @@ try {
     if(added.length!==1 || after.length!==i+1 || !/^[0-9a-f-]{36}$/i.test(added[0])) throw Error();
     sessions.push(added[0]);
   }
-  const revoked=await fetch('http://127.0.0.1:18790/sessions/'+encodeURIComponent(sessions[0]),{method:'DELETE'});
-  if(revoked.status!==204 || (await stageASession(contexts[0])).status()!==401 || (await stageASession(contexts[1])).status()!==200) throw Error();
+  const cookie=(await contexts[0].cookies()).find(item=>item.name==='__Host-mapi_session');
+  if(!cookie || (await contexts[0].request.post(origin+'/app/logout',{headers:{origin:'https://foreign.invalid'},maxRedirects:0})).status()!==403) throw Error();
+  if((await stageASession(contexts[0])).status()!==200) throw Error();
+  await pages[0].getByRole('button',{name:'Sign out',exact:true}).click();
+  await pages[0].waitForURL(origin+'/login');
+  if((await contexts[0].request.get(origin+'/app/session',{headers:{cookie:'__Host-mapi_session='+cookie.value},maxRedirects:0})).status()!==401 || (await stageASession(contexts[1])).status()!==200) throw Error();
   const remaining=psql(sessionSQL(identityId)).split('\n').filter(Boolean);
   if(remaining.length!==1 || remaining[0]!==sessions[1]) throw Error();
-  console.log('PASS synthetic browser login, live revocation and neighboring session.');
+  console.log('PASS synthetic browser logout, exact revoked session and neighboring session.');
 } catch {
   console.error('Stage A synthetic browser proof failed; reconcile its synthetic identity privately.');process.exitCode=1;
 } finally {

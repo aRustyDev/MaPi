@@ -129,11 +129,27 @@ export class SessionStore extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS bindings (continuation TEXT PRIMARY KEY, handle TEXT UNIQUE, scope TEXT NOT NULL, cookie TEXT NOT NULL, session_id TEXT NOT NULL, identity_id TEXT NOT NULL, expires INTEGER NOT NULL)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS bindings_inventory ON bindings (scope, identity_id, session_id)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS logout_intents (scope TEXT NOT NULL, handle TEXT NOT NULL, cookie TEXT, session_id TEXT NOT NULL, complete INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(scope, handle))');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS identity_state (
       scope TEXT NOT NULL, identity_id TEXT NOT NULL, epoch INTEGER NOT NULL, enabled INTEGER NOT NULL,
       PRIMARY KEY (scope, identity_id)
     )`);
   }
+  beginLogout(scope, handle) {
+    return this.ctx.storage.transactionSync(() => {
+      let row = this.sql.exec('SELECT cookie, session_id, complete FROM logout_intents WHERE scope = ? AND handle = ?', scope, handle).toArray()[0];
+      if (!row) {
+        const binding = this.sql.exec('DELETE FROM bindings WHERE scope = ? AND handle = ? AND expires > ? RETURNING cookie, session_id', scope, handle, Date.now()).toArray()[0];
+        if (!binding) return null;
+        this.sql.exec('INSERT INTO logout_intents (scope, handle, cookie, session_id) VALUES (?, ?, ?, ?)', scope, handle, binding.cookie, binding.session_id);
+        row = { ...binding, complete: 0 };
+      }
+      return { cookie: row.cookie, sessionId: row.session_id, complete: !!row.complete };
+    });
+  }
+  intentCount() { return this.sql.exec("SELECT count(*) AS n FROM logout_intents").one().n; }
+  logoutComplete(scope, handle) { return this.sql.exec('SELECT complete FROM logout_intents WHERE scope = ? AND handle = ?', scope, handle).toArray()[0]?.complete === 1; }
+  completeLogout(scope, handle) { this.sql.exec('UPDATE logout_intents SET complete = 1, cookie = NULL WHERE scope = ? AND handle = ?', scope, handle); }
   identityEpoch(scope, identityId) {
     const row = this.sql.exec('SELECT epoch, enabled FROM identity_state WHERE scope = ? AND identity_id = ?', scope, identityId).toArray()[0];
     return row?.enabled === 0 ? null : (row?.epoch ?? 0);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { kratosBrowserCleanup } from './logout-kratos.mjs';
+import { kratosBrowserCleanup, kratosBrowserReceiptCleanup } from './logout-kratos.mjs';
 let active = true, submissions = 0, adminStatus = 200, publicStatus = 200;
 const service = { async fetch(request) {
   const url = new URL(request.url);
@@ -21,4 +21,10 @@ publicStatus = 200; adminStatus = 200;
 assert.equal(await cleanup({}, 'synthetic', 'session'), true);
 assert.equal(await cleanup({}, 'synthetic', 'session'), true);
 assert.equal(submissions, 1);
+const receipt = kratosBrowserReceiptCleanup(service, 'https://kratos.example');
+publicStatus = 401; assert.equal(await receipt({}, 'synthetic', 'session'), false);
+publicStatus = 200; assert.equal(await receipt({}, 'synthetic', 'other-session'), false);
+assert.equal(await receipt({}, 'synthetic', 'session'), true);
+const failed = kratosBrowserReceiptCleanup({fetch: async () => { throw Error('unavailable'); }}, 'https://kratos.example');
+await assert.rejects(failed({}, 'synthetic', 'session'));
 console.log('stock browser logout protocol fixture: passed');
