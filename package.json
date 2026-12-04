@@ -27,6 +27,7 @@
     "test:hot-path-guard": "node scripts/test-hot-path-guard.mjs",
     "test:flow-throttle": "node scripts/test-flow-throttle.mjs",
     "test:management-proxy": "node scripts/test-management-proxy.mjs",
+    "test:admin-intake": "node scripts/test-admin-intake.mjs",
     "build:management": "node scripts/build-management.mjs",
     "build:management-test": "node scripts/build-management-test.mjs",
     "build:combined": "node scripts/build-combined.mjs",
