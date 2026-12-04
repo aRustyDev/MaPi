@@ -27,6 +27,7 @@
   - [Keto B1 create receipt qualification](reports/keto-b1-035a710.md)
   - [Keto SQLite Prototype qualification](reports/keto-prototype-qualification.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
+  - [Keto D1 local mixed runner](reports/keto-d1-c73b75d.md)
   - [Keto machine warm evaluator local preparation](reports/keto-machine-warm-local.md)
   - [Keto private staging](reports/keto-private-staging.md)
   - [Keto private staging storage decision](decisions/keto-private-staging.md)
