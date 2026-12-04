@@ -1,0 +1,13 @@
+{
+  "name": "mapi-talos-admin-replay-loopback",
+  "main": "loopback.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [
+    { "binding": "APP", "service": "mapi-nextgen-talos-admin-private-staging", "remote": true },
+    { "binding": "TALOS_CONTROL", "service": "mapi-nextgen-talos-admin-private-staging", "entrypoint": "TalosAdminControl", "remote": true },
+    { "binding": "EVIDENCE", "service": "mapi-talos-admin-authority-private-staging", "entrypoint": "TalosAdminEvidence", "remote": true },
+    { "binding": "BOOTSTRAP", "service": "mapi-nextgen-talos-admin-bootstrap-private-staging", "remote": true }
+  ]
+}

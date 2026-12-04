@@ -62,3 +62,12 @@ test('early client disconnect is not counted as deliberate loss', async () => {
     assert.deepEqual(await proxy.outcome, {state:'downstream-closed'});
   } finally { await proxy.close(); await stop(upstream); }
 });
+
+
+test('captures only the original Location in memory when explicitly enabled', async () => {
+  const upstream = createServer((_req, res) => res.writeHead(201, {location:'/fixture/key'}).end('{"secret":"never-returned"}'));
+  await listen(upstream);
+  const proxy = await armTransportLoss({target:`http://127.0.0.1:${upstream.address().port}/issue`, expectedStatus:201, captureLocation:true});
+  try { assert.deepEqual(await send(proxy.url, proxy.gate), {headers:false}); assert.deepEqual(await proxy.outcome, {state:'dropped',status:201,location:'/fixture/key'}); }
+  finally { await proxy.close(); await stop(upstream); }
+});
