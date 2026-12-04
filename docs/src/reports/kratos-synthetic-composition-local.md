@@ -55,3 +55,50 @@ run `wrangler dev --config src/workers/kratos/wrangler.synthetic-browser-local.j
 bindings and therefore reach hosted Workers when run. They must not be deployed
 or exposed beyond loopback. Provisioning and cleanup of synthetic database
 rows and session revocation need their own approved procedure.
+
+## Stage A guarded browser driver
+
+`stage-a-browser-driver.mjs` prepares and removes one randomly named synthetic
+identity and its exact MaPi owner row. It checks stock password-credential and
+network association before inserting fixed organization/project binding rows,
+grants only the owner lookup columns and required row-lock privileges to the
+pre-existing dedicated `mapi_kratos_owner_143` role, and refuses a privileged
+or inherited role or one that can read credential configuration. Table creation,
+fixed binding rows and role grants persist after the proof; the driver deletes
+only its exact owner row and synthetic identity. If creation or cleanup is
+interrupted, reconcile the `stage-a-…@example.invalid` identity and its owner
+row privately before another run. This procedure must only target a dedicated
+synthetic database and requires separate authorization before hosted changes.
+
+For an approved run, configure the independent expected values
+`MAPI_STAGE_A_SYNTHETIC=dedicated-kratos-stage-a-143`,
+`KRATOS_SYNTHETIC_DB_NAME`, `KRATOS_DB_NAME`, `KRATOS_DB_ORIGIN`,
+`KRATOS_MIGRATION_ROLE`, `KRATOS_RUNTIME_ROLE`,
+`KRATOS_OWNER_ROLE=mapi_kratos_owner_143`, and `KRATOS_NETWORK_ID`.
+The two database names must match. Supply `KRATOS_MIGRATION_DSN` privately;
+it must match the independent origin, database and migration role and use
+`sslmode=verify-full` with an absolute CA path. Supply `KRATOS_STOCK_DSN`
+privately for the separate restricted runtime role, and select the pinned stock
+binary in `KRATOS_BINARY`. The owner role must already exist as a distinct,
+non-administrative login with no role memberships. Do not use these commands
+against a shared or production database.
+
+The run uses only these fixed local listeners: `STAGE_A_PROVISION_URL=http://127.0.0.1:18791`,
+`STAGE_A_REVOKE_URL=http://127.0.0.1:18790`, stock public 18792, browser
+proxy 18788, bootstrap proxy 18789 and HTTPS browser origin 18476. Start
+`node src/workers/kratos/stage-a-stock-admin.mjs` and the explicitly bound
+`wrangler dev --config src/workers/kratos/wrangler.synthetic-admin-local.jsonc --ip 127.0.0.1 --port 18790`, alongside the bootstrap and browser proxies
+and HTTPS relay above. Once the private services and owner database binding
+are prepared, run `node src/workers/kratos/stage-a-browser-driver.mjs`. It
+checks two separate component sign-ins and reloads, identifies each session by
+private PostgreSQL readback, revokes the first through the engine's private
+Admin entry point, and checks immediate denial and an active neighboring
+session. It prints no identity, credential, session ID or DSN. Stop the local
+proxies and stock admin afterwards.
+
+Locally, `node src/workers/kratos/stage-a-synthetic.test.mjs` verifies the
+synthetic guard, SQL input restrictions and revoke-only proxy. The disposable
+stock PostgreSQL `identity-owner-native.test.mjs` also executes Stage A's
+setup, least-privilege check and cleanup against the migrated stock schema.
+The hosted driver has not been run; the existing local native Chromium and
+PostgreSQL owner tests exercise those parts separately.
