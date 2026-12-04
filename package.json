@@ -118,5 +118,8 @@
     "esbuild": "0.28.2",
     "playwright": "^1.65.1",
     "wrangler": "4.165.0"
+  },
+  "dependencies": {
+    "pg": "8.16.3"
   }
 }
