@@ -1,0 +1,21 @@
+{
+  // Qualification template: placeholders must be independently reviewed.
+  // No real identifiers, secrets, routes or deployment are included.
+  "name": "mapi-kratos-race-stage-input",
+  "main": "race-stage-input.mjs",
+  "compatibility_date": "2026-12-04",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "CASE_MODE": "disabled", "CASE_PIN_TTL_MS": "5000" },
+  "durable_objects": { "bindings": [
+    { "name": "CASE_INPUT_STORE", "class_name": "StageRaceInput" },
+    { "name": "SESSIONS", "class_name": "SessionStore", "script_name": "replace-with-private-browser" },
+    { "name": "REGISTRY", "class_name": "ProjectRegistry", "script_name": "replace-with-private-scope" },
+    { "name": "BINDINGS", "class_name": "SyntheticScopeBindings", "script_name": "replace-with-private-scope" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StageRaceInput"] }],
+  "services": [
+    { "binding": "INPUT_AUTH", "service": "replace-with-private-input-auth" },
+    { "binding": "KRATOS", "service": "replace-with-private-kratos-ingress" }
+  ]
+}
