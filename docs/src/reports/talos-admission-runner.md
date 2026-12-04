@@ -259,3 +259,28 @@ Every attempted read succeeded. Both held-revoke probes and the strict owner and
 Process samples were taken about every five seconds within each timed window. The RSS column uses the largest measured sum across the two workerd processes. Growth is the change from the first to the last sample divided by the time between samples. The samples do not attribute memory to a reactor or isolate. The last trial accounted for all 4,500 arrivals. Floating-point subtraction rounded its offer window to `44999.99999999999` ms and incorrectly marked it interrupted, which the scheduler regression now covers. Hosted #199 and the recycle follow-up remain open. [Recycle-interval follow-up #490](https://github.com/aRustyDev/MaPi/issues/490)
 
 Use the sustained fixture command with `45` seconds and a new output file for each fresh checkout. Keep the binaries, scheduling, probe behavior and process-sampling cadence fixed when comparing the scratch variants.
+
+### Loopback component attribution
+
+On December 4, 2026, six matched loopback runs compared the HTTP no-op, wrapped Talos verification and generation, wrapped Keto decisions, and the complete machine-status path. Each run provisioned 7,000 and 3,000 keys, then scheduled 4,500 reads over 45 seconds. All runs used the same MaPi, Talos, and prepared Keto Wasm artifacts as the sustained run, with clean source `8687d8cece778a29fbee404664f8cc675f2a7601` and the runtime matrix above. An earlier no-op pilot failed exact snapshot equality. The reported comparison used the same opt-in read-only observer in every arm to keep the actors observed during the schedule, then took final snapshots and sampled 15 seconds of idle time. The control requests added two fixture authentication headers. The ordinary startup matrix ran in every arm. [Loopback controls #520](https://github.com/aRustyDev/MaPi/pull/520)
+
+| Order | Path | Completed of 4,500 | Capacity / late misses | Successful p95 / p99 | Median sampled CPU | RSS growth | Peak load / final idle RSS |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | HTTP no-op | 4,500 | 0 / 0 | 2.73 / 8.75 ms | 16.4% | 3.13 MiB/s | 1.93 / 1.93 GiB |
+| 2 | Integrated | 4,044 | 441 / 15 | 2,019.88 / 4,819.15 ms | 101.3% | 20.57 MiB/s | 2.72 / 2.74 GiB |
+| 3 | Talos only | 4,500 | 0 / 0 | 10.78 / 19.28 ms | 61.9% | 8.06 MiB/s | 2.16 / 2.16 GiB |
+| 4 | Keto only | 4,500 | 0 / 0 | 10.68 / 59.69 ms | 35.7% | 4.45 MiB/s | 2.02 / 1.99 GiB |
+| 5 | Integrated | 4,498 | 0 / 2 | 134.78 / 373.05 ms | 109.1% | 21.83 MiB/s | 2.75 / 2.79 GiB |
+| 6 | HTTP no-op | 4,500 | 0 / 0 | 2.68 / 9.00 ms | 20.1% | 2.87 MiB/s | 1.93 / 1.92 GiB |
+
+Every attempted scheduled request succeeded. Final owner and registry snapshots matched in all six runs. The controls recorded zero owner starts. The integrated owners recorded one start per successful scheduled read, with no SQLite row-change or audit deltas. Four of 22 observer reads failed in the first integrated arm. All other arms completed 24 observer reads without errors. Held revocation during scheduled traffic remains covered by the separate sustained run.
+
+RSS is the sum across two local workerd processes. Growth uses the first and last samples in each timed window. CPU is the summed process percentage, where 100% represents one logical core. Samples occurred roughly every 3.5 seconds. The two integrated runs had similar RSS growth and a large difference in tail latency. RSS stayed elevated over both 15-second idle windows. The isolated arms bracket the local workload cost. They omit app routing, tenant and owner execution and can share workerd and binding overhead. These measurements leave actor allocation and hosted isolate headroom unresolved. [Workerd RSS follow-up #518](https://github.com/aRustyDev/MaPi/issues/518)
+
+Use the pinned inputs and run each path serially with a new output file. [Loopback fixture](https://github.com/aRustyDev/MaPi/tree/main/src/experiments/talos-machine-composition#local-two-project-capacity)
+
+```sh
+node src/experiments/talos-machine-composition/capacity-local.mjs 45 /tmp/talos-attribution.json --reactors --observe-during-load --idle-sample
+```
+
+Append `--noop`, `--talos-only`, or `--keto-only` for the matching control. Run the command as shown for the integrated path. Record the process samples separately and compare the reported load and idle timestamps. Hosted #199 remains open.

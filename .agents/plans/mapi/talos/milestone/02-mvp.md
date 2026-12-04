@@ -33,6 +33,8 @@ The prepared Keto build completed 171,429 of 180,000 scheduled reads in a 30-min
 
 Six shorter loopback trials showed similar process RSS growth at recycle intervals of 256, 1,024 and 4,096 checks. One no-replacement run still recorded a 913 ms p95. The 256-check default stays in place while hosted qualification remains open. [Recycle-interval evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#prepared-keto-recycle-interval-comparison) · [Follow-up #490](https://github.com/aRustyDev/MaPi/issues/490)
 
+Matched loopback controls completed all 4,500 reads at about 3 ms p95 for HTTP no-op and 11 ms p95 for each isolated wrapped service. The integrated repeats had higher RSS growth and p95s of 135 ms and 2.02 s. Exact hosted qualification remains open. [Loopback attribution evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#loopback-component-attribution) · [Workerd RSS follow-up #518](https://github.com/aRustyDev/MaPi/issues/518)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
