@@ -3,7 +3,7 @@
 const hex=/^[0-9a-f]{64}$/;
 const id=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const exact=(a,b)=>a && b && a.caseDigest===b.caseDigest && a.hydraVersion===b.hydraVersion && a.kratosVersion===b.kratosVersion && a.bindingDigest===b.bindingDigest;
-const valid=p=>p && hex.test(p.caseDigest||'') && hex.test(p.bindingDigest||'') && id.test(p.hydraVersion||'') && id.test(p.kratosVersion||'');
+const valid=p=>p && ['caseDigest','bindingDigest','hydraVersion','kratosVersion'].every(k=>typeof p[k]==='string') && hex.test(p.caseDigest) && hex.test(p.bindingDigest) && id.test(p.hydraVersion) && id.test(p.kratosVersion);
 const timeout=async (call, ms)=>{let timer;try{return await Promise.race([Promise.resolve().then(call),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('deadline')),ms);})]);}finally{clearTimeout(timer);}};
 
 // This API cannot provision a case, select a grant or session, or expose a
