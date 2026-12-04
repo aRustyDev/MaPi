@@ -56,7 +56,7 @@ The sustained workload driver is separate from the smoke.
 node src/workers/kratos/qualification-load.mjs /absolute/private/fixture.mjs /absolute/private/reviewed-pin.json /absolute/new/evidence.json
 ```
 
-Use a reviewed JSON record containing `deployment` and `stockArgon2`. The deployment record includes the account, build revision, upstream Kratos pin, browser asset and configuration digests, ordered project binding and database digests, migration ledger and identity schema digests, and Worker names, versions, deployments, traffic shares, upload sizes and startup measurements. Export a private fixture object with the operations below. Setup and outage operations must honor the supplied abort signal, await all child work, and use a recoverable synthetic data scope. A run with unconfirmed quiescence keeps cleanup unverified. Reconcile the private synthetic scope before repeating an interrupted run.
+Use a reviewed JSON record containing `deployment` and `stockArgon2`. The deployment record includes the account, build revision, upstream Kratos pin, browser asset and configuration digests, ordered project binding, database, and Hyperdrive configuration ID digests, migration ledger and identity schema digests, and Worker names, versions, deployments, traffic shares, upload sizes and startup measurements. Export a private fixture object with the operations below. Setup and outage operations must honor the supplied abort signal, await all child work, and use a recoverable synthetic data scope. A run with unconfirmed quiescence keeps cleanup unverified. Reconcile the private synthetic scope before repeating an interrupted run.
 
 | Fixture operation | Required observation |
 | --- | --- |
@@ -64,7 +64,17 @@ Use a reviewed JSON record containing `deployment` and `stockArgon2`. The deploy
 | `prepare` | Independently count exactly 10,000 synthetic identities per project, verify isolation, and read the deployed Argon2 parameters for comparison with the stock control. |
 | `warm`, `session`, `password`, `browser`, `management` | Verify both project warm-ups, return typed live outcomes, and verify warm password sign-in and concurrent private operator calls. |
 | `originUnavailable` | Observe a typed closed session read and password attempt, no issued session, an active neighboring project, and restored origin health. |
-| `metrics`, `characterize` | Report observations for the exact version IDs and healthy test window, with sample counts, CPU, memory, overloads, verification queue, DB and component timings. Separately measure cold behavior, controlled saturation and pool disposal. |
+| `metrics`, `characterize` | Report observations for the exact version IDs and healthy test window, with sample counts, CPU, memory, overloads, verification queue, DB and component timings. Include the pinned Hyperdrive analytics for both project lanes. Separately measure cold behavior, controlled saturation and pool disposal. |
 | `cleanup` | Verify synthetic rows and temporary fault state were removed. |
 
 The driver schedules the hot project at 20 session reads and two password attempts per second for 30 minutes. The secondary project adds one read per second as an isolation check. Browser batches run 20 journeys per project at concurrency four, then repeat with concurrent operator traffic. The driver reports missed arrivals without sending catch-up bursts and requires a concurrent management observation for each mixed-mode browser journey. It creates the evidence file before contacting the fixture. Passing its gates produces evidence for review. Pilot qualification also requires inspecting the live binding topology and measurement provenance and running the separate hosted browser and Hydra lifecycle scenarios.
+
+### Hyperdrive metrics
+
+For a healthy load window, gather the GraphQL analytics from the same two dedicated Hyperdrive configurations. Use a Cloudflare credential authorized to read analytics for the Woven account. Supply it as `CLOUDFLARE_API_TOKEN` through the existing secret workflow.
+
+```sh
+node src/workers/kratos/qualification-hyperdrive.mjs /absolute/private/window.json /absolute/new/hyperdrive-evidence.json
+```
+
+The input uses `account`, the runner's exact ISO UTC `startedAt` and `finishedAt`, and the two ordered `configurations` IDs. A fixture can call `collectHyperdrive` directly and include the result as `metrics.hyperdrive`. The runner requires the configuration digests to match the reviewed pin and fails the cache gate if any sampled query was a cache hit. Report the query and error counts as Cloudflare analytics estimates. The latency values describe query execution and new origin connections as observed by Hyperdrive. Peak waiting clients measures pool contention. The evidence still needs Worker timing, overloads, phase-specific failures and pool disposal. [Hyperdrive metrics and analytics](https://developers.cloudflare.com/hyperdrive/observability/metrics/)

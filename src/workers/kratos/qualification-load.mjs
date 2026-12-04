@@ -29,12 +29,12 @@ function deployment(record) {
       !Array.isArray(record.projects) || record.projects.length !== 2 ||
       !Array.isArray(record.workers) || record.workers.length < roles.length) fail('Invalid deployment observation');
   const projects = Array.from(record.projects, project => {
-    if (!hash.test(project?.binding ?? '') || !hash.test(project.database ?? '') ||
+    if (!hash.test(project?.binding ?? '') || !hash.test(project.database ?? '') || !hash.test(project.hyperdrive ?? '') ||
         !hash.test(project.schema ?? '') || !/^\d{20}$/.test(project.migrationHead ?? '') ||
         !count(project.migrations, 1)) fail('Invalid project observation');
-    return { binding: project.binding, database: project.database, schema: project.schema, migrationHead: project.migrationHead, migrations: project.migrations };
+    return { binding: project.binding, database: project.database, hyperdrive: project.hyperdrive, schema: project.schema, migrationHead: project.migrationHead, migrations: project.migrations };
   });
-  if (projects[0].binding === projects[1].binding || projects[0].database === projects[1].database) fail('Two independent projects required');
+  if (['binding', 'database', 'hyperdrive'].some(key => projects[0][key] === projects[1][key])) fail('Two independent projects required');
   const workers = Array.from(record.workers, worker => {
     if ((!roles.includes(worker?.role) && !optionalRoles.includes(worker?.role)) || !/^[a-z][a-z0-9-]{0,62}$/.test(worker.name ?? '') ||
         !uuid.test(worker.version ?? '') || !uuid.test(worker.deployment ?? '') || worker.traffic !== 100 ||
@@ -154,6 +154,22 @@ async function browserRuns(runtime, profile, management) {
   }));
 }
 
+function hyperdriveDiagnostics(record, window, target) {
+  const counts = ['queries', 'errors', 'cacheHits', 'successfulQuerySamples', 'poolLocations', 'openConnections', 'maxPoolSize', 'waitingClients'];
+  const latencies = ['averageQueryMs', 'averageOriginConnectMs'];
+  if (record?.startedAt !== window.startedAt || record?.finishedAt !== window.finishedAt ||
+      !Array.isArray(record.lanes) || record.lanes.length !== 2) fail('Missing measured Hyperdrive diagnostics');
+  return record.lanes.map((lane, index) => {
+    if (lane?.configuration !== target.projects[index].hyperdrive || counts.some(key => !count(lane[key])) ||
+        latencies.some(key => !ms(lane[key])) || !lane.queries || !lane.successfulQuerySamples ||
+        !lane.poolLocations || !lane.maxPoolSize || lane.errors > lane.queries || lane.cacheHits > lane.queries) fail('Missing measured Hyperdrive diagnostics');
+    return {
+      configuration: lane.configuration,
+      ...Object.fromEntries([...counts, ...latencies].map(key => [key, lane[key]])),
+    };
+  });
+}
+
 function diagnostics(record, window, target) {
   const metrics = ['cpuLimit', 'memoryLimit', 'overload', 'pendingVerificationPeak', 'databaseFailures', 'memoryPeakBytes'];
   if (!record || !ms(record.cpuP95Ms) || !count(record.requestSamples, 1) || !count(record.memoryPeakBytes, 1) ||
@@ -163,6 +179,7 @@ function diagnostics(record, window, target) {
   return {
     cpuP95Ms: record.cpuP95Ms,
     requestSamples: record.requestSamples,
+    hyperdrive: hyperdriveDiagnostics(record.hyperdrive, window, target),
     ...Object.fromEntries(metrics.map(key => [key, record[key]])),
     timings: Object.fromEntries(stages.map(stage => [stage, record.timings[stage]])),
     timingSamples: Object.fromEntries(stages.map(stage => [stage, record.timingSamples[stage]])),
@@ -235,6 +252,7 @@ export async function qualify(fixture, reviewed, { profile = pilot, signal } = {
       warmSignIn: latencyPassed(result.sustained[1].p95Ms) && result.browser.every(run => latencyPassed(run.p95Ms)),
       browser: result.browser.every(run => run.completed === profile.browsers && run.errors === 0 && (!run.management || run.overlap === profile.browsers)),
       runtime: ['cpuLimit', 'memoryLimit', 'overload'].every(key => result.diagnostics[key] === 0),
+      cache: result.diagnostics.hyperdrive.every(lane => lane.cacheHits === 0),
       characterization: result.characterization.saturatedClosed && result.characterization.poolDisposed,
       origin: result.outagePassed,
       deployment: result.pinUnchanged,

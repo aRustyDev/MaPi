@@ -55,3 +55,14 @@ The secondary engine used the optimized Wasm from [the code-flow build](kratos-w
 A secondary Admin revoke returned 204. The next WhoAmI for the target returned 401, and the other three sessions stayed active. The following 20 Chromium password logins at concurrency four recorded **3,266 ms p95**, with observations from 1,928 to 3,273 ms. Both secondary Workers were at the pinned versions throughout. Direct PostgreSQL audit found the full stock migration ledger and zero synthetic identities and sessions in both staging databases before and after the check.
 
 The secondary check exercised the password fixture. The sustained two-project run, isolate classification, unavailable-origin exercise, concurrent operator traffic and hosted adopted journeys are still open. [Reproduction and capacity runner](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#secondary-stage-and-two-project-qualification) · [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+## Hyperdrive analytics readback
+
+The read-only collector observed both dedicated staging Hyperdrive configurations between 18:00 UTC on December 3 and 16:00 UTC on December 4, 2026. It queried Cloudflare GraphQL analytics with the authorized Woven session and returned counts and timings for the two pinned configuration IDs.
+
+| Staging lane | Estimated queries | Estimated errors | Estimated cache hits | Mean query latency | Peak waiting clients per location |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Primary | 1,691 | 0 | 0 | 2 ms | 1 |
+| Secondary | 1,468 | 0 | 0 | 2 ms | 0 |
+
+These are historical lane totals across prior staging fixtures. The sustained capacity report still needs the exact pilot interval, Worker versions, request outcomes and Worker-side timings. The pool count is a contention gauge. [Collector and fixture instructions](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#hyperdrive-metrics) · [Cloudflare metric definitions](https://developers.cloudflare.com/hyperdrive/observability/metrics/)

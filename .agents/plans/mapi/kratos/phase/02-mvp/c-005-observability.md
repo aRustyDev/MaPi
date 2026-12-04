@@ -36,3 +36,5 @@ Open question. Profiler overhead and collector policy.
 ## Other milestones for this item
 
 [Kratos Production](../../phase/03-production/c-005-observability.md)
+
+The collector returned query latency and pool contention from both dedicated staging Hyperdrive configurations. The hosted workload still requires its own exact deployment window. [Hyperdrive readback evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-private-staging.md#hyperdrive-analytics-readback)
