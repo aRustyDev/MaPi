@@ -103,6 +103,16 @@ func TestRealKratosTransaction(t *testing.T) {
 	if _, err := a.Persister().GetConnection(ctx).Store.Exec("UPDATE identity_credential_identifiers SET identifier=$1 WHERE identifier=$2", "synthetic@example.invalid", "renamed@example.invalid"); err != nil {
 		t.Fatal(err)
 	}
+	got, err = lookupPasswordOwner(ctx, a, s, "default", 1, "synthetic@example.invalid", func() error {
+		_, err := a.Persister().GetConnection(ctx).Store.Exec("UPDATE mapi_identity_binding SET generation=2 WHERE project='a'")
+		return err
+	})
+	if err != nil || got != "" {
+		t.Fatalf("stale binding between reads: %q %v", got, err)
+	}
+	if _, err := a.Persister().GetConnection(ctx).Store.Exec("UPDATE mapi_identity_binding SET generation=1 WHERE project='a'"); err != nil {
+		t.Fatal(err)
+	}
 	conn := a.Persister().GetConnection(ctx)
 	if _, err := conn.Store.Exec("UPDATE identities SET state='inactive' WHERE id=$1", first.IdentityID); err != nil {
 		t.Fatal(err)
