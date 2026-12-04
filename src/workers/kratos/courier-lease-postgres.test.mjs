@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { claimCourierMessage } from './courier-lease.mjs';
+import { scanQueuedCourierIds } from './courier-scan.mjs';
+
+const container = process.env.MAPI_COURIER_PG_CONTAINER;
+if (!/^[a-f0-9]{12,64}$/.test(container || '')) throw new Error('missing disposable fixture container');
+const args = ['exec', '-i', container, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres'];
+const run = (sql) => execFileSync('docker', args, { input: sql, encoding: 'utf8' }).trim();
+const query = (sql, params) => new Promise((resolve, reject) => {
+  const types = sql.includes('INSERT INTO mapi_courier_leases') ? 'uuid,uuid,uuid,integer' : 'uuid,integer,uuid,integer';
+  const values = params.map(p => p === null ? 'NULL' : typeof p === 'number' ? String(p) : `'${p}'`).join(',');
+  const child = spawn('docker', args); let out = ''; let err = '';
+  child.stdout.on('data', c => { out += c; }); child.stderr.on('data', c => { err += c; });
+  child.on('error', reject);
+  child.on('close', code => code ? reject(new Error(err)) : resolve({ rows: out.trim() ? out.trim().split('\n').map(value => types.startsWith('uuid,uuid') ? { token: value } : { id: value }) : [] }));
+  child.stdin.end(`PREPARE fixture(${types}) AS ${sql}; EXECUTE fixture(${values});`);
+});
+const db = { query };
+const networkId = '00000000-0000-0000-0000-000000000001';
+const other = '00000000-0000-0000-0000-000000000002';
+const messageId = '10000000-0000-0000-0000-000000000001';
+const claim = (scope, seconds = 2) => claimCourierMessage(db, { networkId: scope, messageId, leaseSeconds: seconds });
+// Fixture rows were inserted by courier-postgres.test.mjs in the stock schema.
+assert.equal(await claim(other), null);
+const contenders = await Promise.all([claim(networkId), claim(networkId)]);
+assert.equal(contenders.filter(Boolean).length, 1);
+const initial = contenders.find(Boolean);
+assert.equal(await claim(networkId), null);
+// Independent connections model worker restart. The existing bounded scan still
+// finds the queued message even when the wakeup was lost.
+assert.ok((await scanQueuedCourierIds(db, { networkId, limit: 1 })).ids.includes(messageId));
+await new Promise(resolve => setTimeout(resolve, 2200));
+const recovered = await claim(networkId);
+assert.ok(recovered);
+assert.notEqual(recovered, initial);
+assert.equal(run(`SELECT count(*) FROM mapi_courier_leases WHERE token = '${initial}' AND expires_at > clock_timestamp()`), '0');
+assert.equal(await claim(other), null);
+await assert.rejects(claimCourierMessage(db, { networkId, messageId, leaseSeconds: 301 }), RangeError);
+run(`UPDATE courier_messages SET status = 2 WHERE id = '${messageId}'; UPDATE mapi_courier_leases SET expires_at = clock_timestamp() - interval '1 second' WHERE message_id = '${messageId}';`);
+assert.equal(await claim(networkId), null);
+console.log('PASS atomic lease, expiry recovery and network isolation');
