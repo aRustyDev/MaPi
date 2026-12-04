@@ -1,0 +1,25 @@
+{
+  "name": "mapi-hydra-issuer-isolated-local",
+  "account_id": "4d90c2d31b480584f8f878d2f62848ab",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "vars": { "MAPI_HYDRA_CANDIDATE_ENABLED": "0", "MAPI_HYDRA_NEW_ISOLATED_NAMESPACE": "1" },
+  "secrets": { "required": ["HYDRA_SYSTEM_SECRET", "HYDRA_COOKIE_SECRET"] },
+  "services": [{ "binding": "HYDRA_SESSION_AUTHORITY", "service": "mapi-hydra-app-isolated-local", "entrypoint": "HydraSessionAuthority" }],
+  "durable_objects": {
+    "bindings": [{ "name": "ISSUER", "class_name": "Issuer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Issuer"] }],
+  "env": {
+    "staging": {
+      "name": "mapi-hydra-issuer-isolated-staging",
+      "workers_dev": false,
+      "vars": { "MAPI_HYDRA_CANDIDATE_ENABLED": "0", "MAPI_HYDRA_NEW_ISOLATED_NAMESPACE": "1" },
+      "secrets": { "required": ["HYDRA_SYSTEM_SECRET", "HYDRA_COOKIE_SECRET"] },
+      "services": [{ "binding": "HYDRA_SESSION_AUTHORITY", "service": "mapi-hydra-app-isolated-staging", "entrypoint": "HydraSessionAuthority" }],
+      "durable_objects": { "bindings": [{ "name": "ISSUER", "class_name": "Issuer" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Issuer"] }]
+    }
+  }
+}

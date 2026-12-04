@@ -1,0 +1,13 @@
+{
+  "name": "mapi-hydra-issuer-recovery-local-test",
+  "main": "issuer-recovery-test-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "ISSUER", "class_name": "RecoveryIssuerTest" }, { "name": "ISSUER_LEGACY", "class_name": "RecoveryIssuerLegacyTest" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RecoveryIssuerTest", "RecoveryIssuerLegacyTest"] }],
+  "vars": {
+    "HYDRA_SYSTEM_SECRET": "fixture-system-secret-0123456789abcdef",
+    "HYDRA_COOKIE_SECRET": "fixture-cookie-secret-0123456789abcdef",
+    "MAPI_HYDRA_NEW_ISOLATED_NAMESPACE": "1"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "format": "mapi-hydra-inert-bootstrap-v1",
+  "candidateManifestSha256": "cd1aa18929d84a8283600a7623497c52ef8ed1b49c3f9b7e2231c833d1b996b3",
+  "issuerCandidateConfigSha256": "e9adbf80b7eb93d0cb8e1e6936dd3ca005e60a61a4acb8b22c449d6e66940a94",
+  "inertModuleSha256": "c541f5091366801735b341084fed8d0a19bd4d02c6739c1c38e6ac6f1fa902b9",
+  "inertConfigSha256": "d30002f88549143d5fcba82441506e89310c2ff6edecba502c458c0181b153f2",
+  "preparationScriptSha256": "cfabbc3ab01475b8eec0700f1bf33564cf8de83ff81a8240f3382d0db9928673",
+  "reportedKiB": 0.53,
+  "scope": "local dry run only; not deployment, namespace history, old-event proof, or review"
+}

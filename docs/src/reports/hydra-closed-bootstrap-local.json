@@ -1,0 +1,15 @@
+{
+  "format": "mapi-hydra-closed-bootstrap-v1",
+  "candidateManifestSha256": "cd1aa18929d84a8283600a7623497c52ef8ed1b49c3f9b7e2231c833d1b996b3",
+  "prebuiltReceiptSha256": "a129edaf74994b7f21c2c504db1bb74a24eabd98ce1ac98b246422732942b396",
+  "issuerSourceConfigSha256": "d9f2c35b0433be3a94799205ed6934fa7227156ddf4a8ad43a97a6b38007f97a",
+  "closedIssuerConfigSha256": "85d23b921272702fad7357fc2234624d68d216253d9e517a08d4f8b5df5e8df6",
+  "preparationScriptSha256": "d05a1526fdbdb582ea24b94e26ca08451eb292417befd8511c791d6ac59d9b05",
+  "issuerReportedKiB": 56057.32,
+  "minimumHeadroomBytes": 268979,
+  "modules": {
+    "713e8945b7d057a62103507986a401ce0e9ea87e-issuer.wasm": "eb027e757685928b278bfc786b9f14e126fb5ecc09f7b7807a2f224cbc9ae289",
+    "worker.js": "87afe610b93f0ebbe432cf0f61ed607ccdb3f07a6cc8ecf6329f9fb6104f7cd6"
+  },
+  "scope": "local dry run only; not a deployment, namespace-freshness proof, or old-event drain"
+}
