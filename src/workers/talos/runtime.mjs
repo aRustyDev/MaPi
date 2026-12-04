@@ -9,6 +9,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const rejected = Symbol('transaction failed');
 const verifyPath = '/v2alpha1/admin/apiKeys:verify';
+const networkId = '00000000-0000-0000-0000-000000000000';
 const keyIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const credentialDenials = new Set([
   'VERIFICATION_ERROR_INVALID_FORMAT',
@@ -42,7 +43,7 @@ export class TalosProject extends DurableObject {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_issue_receipts (project TEXT NOT NULL, request_id TEXT NOT NULL, owner TEXT NOT NULL, digest_version INTEGER NOT NULL, digest TEXT NOT NULL, key_id TEXT NOT NULL, PRIMARY KEY (project, request_id))');
       if (this.ctx.storage.sql.exec('SELECT version FROM mapi_talos_schema WHERE version = 1').toArray().length) return;
       for (const statement of schema) this.ctx.storage.sql.exec(statement);
-      this.ctx.storage.sql.exec("INSERT OR IGNORE INTO networks (id, created_at, updated_at) VALUES ('00000000-0000-0000-0000-000000000000', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')");
+      this.ctx.storage.sql.exec("INSERT OR IGNORE INTO networks (id, created_at, updated_at) VALUES (?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')", networkId);
       this.ctx.storage.sql.exec('INSERT INTO mapi_talos_schema VALUES (1)');
     });
   }
@@ -145,9 +146,9 @@ export class TalosProject extends DurableObject {
   #activeGeneration(keyId) {
     const row = this.ctx.storage.sql.exec(`
       SELECT updated_at FROM issued_api_keys
-      WHERE key_id = ? AND status = 1
+      WHERE nid = ? AND key_id = ? AND status = 1
         AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))
-    `, keyId).toArray()[0];
+    `, networkId, keyId).toArray()[0];
     return row?.updated_at;
   }
 
