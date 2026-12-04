@@ -30,12 +30,18 @@ try {
   assert.equal(await call('arm', { credential: 'synthetic-allowed', duration: '1500' }), 'armed');
   assert.equal(await call('arm', { credential: 'synthetic-allowed' }), 'unavailable');
   assert.equal(await call('release', { credential: 'synthetic-allowed' }), 'unavailable');
+  // A new deployment selects B in the same session while A's hold persists.
+  await runtime.dispose();
+  runtime = start();
+  assert.equal(await call('arrive', { grant: 'grant_b' }), 'pass');
+  assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'armed');
   assert.equal(await call('arrive'), 'arrived');
   await runtime.dispose();
   runtime = start();
   assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'arrived');
   // Caller is lost; after expiry the persisted hold can only roll back.
   await new Promise(resolve => setTimeout(resolve, 1700));
+  assert.equal(await call('arrive', { grant: 'grant_b' }), 'pass');
   assert.equal(await call('arrive'), 'rollback');
   assert.equal(await call('read', { credential: 'synthetic-allowed' }), 'rollback');
   assert.equal(await call('release', { credential: 'synthetic-allowed' }), 'unavailable');

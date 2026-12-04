@@ -163,12 +163,6 @@ export class SessionFence extends DurableObject {
 
   barrier(phase, state) {
     if (!["before_commit", "after_commit", "drop_ack", "pause_cleanup"].includes(phase)) throw new Error("invalid barrier phase");
-    if (phase === "after_commit") {
-      const hold = this.sql.exec("SELECT expires_at FROM private_hold WHERE id=1").toArray()[0];
-      if (hold && hold.expires_at <= Date.now()) {
-        this.sql.exec("UPDATE test_barrier SET state='rollback' WHERE phase='after_commit' AND state IN ('armed','arrived')");
-      }
-    }
     if (state === "arrive") {
       this.sql.exec("UPDATE test_barrier SET state = 'arrived' WHERE phase = ? AND state = 'armed'", phase);
     } else if (state !== "read") {
@@ -180,13 +174,26 @@ export class SessionFence extends DurableObject {
     return row?.state ?? "pass";
   }
 
+  // A previous deployment may have armed a different grant in this session.
+  // Check the durable grant before reading or changing its barrier state.
+  privateCheckpoint(grant, operation) {
+    validateID(grant);
+    if (!["arrive", "read"].includes(operation)) throw new Error("invalid private checkpoint");
+    const hold = this.sql.exec("SELECT grant_id, expires_at FROM private_hold WHERE id=1").toArray()[0];
+    if (!hold || hold.grant_id !== grant) return "pass";
+    if (hold.expires_at <= Date.now()) {
+      this.sql.exec("UPDATE test_barrier SET state='rollback' WHERE phase='after_commit' AND state IN ('armed','arrived')");
+    }
+    return this.barrier("after_commit", operation);
+  }
+
   // Atomic SQLite state transition; configured server scope is checked by the
   // private control entrypoint before this method is invoked.
   privateHold(action, grant, durationMs) {
     validateID(grant);
     return this.ctx.storage.transactionSync(() => {
-      const current = this.barrier("after_commit", "read");
       const hold = this.sql.exec("SELECT grant_id FROM private_hold WHERE id=1").toArray()[0];
+      const current = hold ? this.privateCheckpoint(grant, "read") : this.barrier("after_commit", "read");
       if (action === "read") return hold?.grant_id === grant ? current : "unavailable";
       if (action === "arm") {
         if (hold || current !== "pass" || !Number.isSafeInteger(durationMs) || durationMs < 100 || durationMs > 10000) return "unavailable";

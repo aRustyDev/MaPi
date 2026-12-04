@@ -94,11 +94,14 @@ export class HydraPhase0 extends WorkerEntrypoint {
           if (env.SPIKE_BARRIERS !== "true") return;
           if (!selectedCheckpoint(env, session, grant, phase)) return;
           const fence = sessionFence(env, session);
-          let state = await fence.barrier(phase, "arrive");
+          const checkpoint = action => env.SPIKE_PRIVATE_HOLD === "true"
+            ? fence.privateCheckpoint(grant, action)
+            : fence.barrier(phase, action);
+          let state = await checkpoint("arrive");
           const deadline = Date.now() + 15_000;
           while (state === "arrived" && Date.now() < deadline) {
             await new Promise((resolve) => setTimeout(resolve, 60));
-            state = await fence.barrier(phase, "read");
+            state = await checkpoint("read");
           }
           if (state !== "pass") throw new Error("staging barrier interrupted processing");
           return phase === "before_commit" && await fence.barrier("drop_ack", "read") === "armed";
