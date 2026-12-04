@@ -33,3 +33,5 @@ Open question. Exact ZITADEL flow nodes and verifier capacity.
 [Kratos PoC](../../phase/00-poc/f-002-password-browser.md) · [Kratos Prototype](../../phase/01-prototype/f-002-password-browser.md)
 
 The [synthetic private composition preparation](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-synthetic-composition-local.md) records the route-free bindings and remaining hosted provisioning gates.
+
+The [local capacity seed preparation](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-capacity-seed-local.md) records the password and background cohorts, recovery guard and remaining hosted qualification.
