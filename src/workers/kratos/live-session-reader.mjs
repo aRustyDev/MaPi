@@ -9,6 +9,8 @@ const digest = /^[0-9a-f]{64}$/;
 const unavailable = () => ({status: 'unavailable'});
 const readSession = `SELECT status, expires_at
   FROM mapi_live_session.read_session($1::uuid, $2::uuid, pg_catalog.decode($3, 'hex'))`;
+const readSessionHighestAvailable = `SELECT status, expires_at
+  FROM mapi_live_session.read_session_highest_available($1::uuid, $2::uuid, pg_catalog.decode($3, 'hex'))`;
 
 function exact(value, fields) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
@@ -16,11 +18,17 @@ function exact(value, fields) {
 }
 
 export class KratosLiveSessionReader extends WorkerEntrypoint {
-  async read(scope,tuple) {
+  read(scope, tuple) {
+    return this.#read(scope, tuple, 'aal1', readSession);
+  }
+  readHighestAvailable(scope, tuple) {
+    return this.#read(scope, tuple, 'highest_available', readSessionHighestAvailable);
+  }
+  async #read(scope, tuple, requiredAal, statement) {
     const pinned = this.env.KRATOS_SESSION_SCOPE;
     const connectionString = this.env.KRATOS_SESSION_POSTGRES?.connectionString;
     if (!exact(scope, operatorScopeFields) || !exact(pinned, operatorScopeFields) ||
-        !sameOperatorScope(scope, pinned) || this.env.KRATOS_SESSION_REQUIRED_AAL !== 'aal1' ||
+        !sameOperatorScope(scope, pinned) || this.env.KRATOS_SESSION_REQUIRED_AAL !== requiredAal ||
         !exact(tuple, ['sessionId', 'identityId', 'digest']) ||
         typeof tuple.sessionId !== 'string' || !uuid.test(tuple.sessionId) ||
         typeof tuple.identityId !== 'string' || !uuid.test(tuple.identityId) ||
@@ -38,7 +46,7 @@ export class KratosLiveSessionReader extends WorkerEntrypoint {
       await client.connect();
       await client.query("BEGIN; SET LOCAL lock_timeout='500ms'; SET LOCAL statement_timeout='2000ms'; SET LOCAL idle_in_transaction_session_timeout='4000ms'");
       transaction = true;
-      const result = await client.query(readSession, [tuple.sessionId, tuple.identityId, tuple.digest]);
+      const result = await client.query(statement, [tuple.sessionId, tuple.identityId, tuple.digest]);
       if (disconnected || result.rowCount !== 1 || result.rows.length !== 1) return unavailable();
       const {status, expires_at: expiry} = result.rows[0];
       if (!['active', 'unauthenticated', 'fallback'].includes(status)) return unavailable();

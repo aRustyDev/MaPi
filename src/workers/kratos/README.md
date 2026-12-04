@@ -76,17 +76,21 @@ and Playwright Chromium. It seeds local scope and owner fixtures for the run.
 
 ### Scoped PostgreSQL session read
 
-The private browser can use the reviewed profile
-`kratos-v26.2.0-password-aal1-v1` for `GET /app` and `GET /app/session`.
+The private browser can use `kratos-v26.2.0-password-aal1-v1` or
+`kratos-v26.2.0-password-highest-available-v1` for `GET /app` and
+`GET /app/session`.
 Omitting `KRATOS_SESSION_READ_PROFILE` or setting it to `off` uses stock
 WhoAmI. The profile requires the exact eight-field `KRATOS_SESSION_SCOPE`,
 the named `KRATOS_COOKIE_DIGEST` service, and the named
 `KRATOS_LIVE_SESSION_READER` service. The reader template has no HTTP routes.
 Use a distinct cache-disabled Hyperdrive configuration with hostname-verified
 TLS and the dedicated PostgreSQL role that can execute only the read routine.
-Keep the profile off when the engine's effective WhoAmI policy differs from
-`aal1`. The current common staging build uses the stock `highest_available`
-default, so this profile stays off there.
+Each profile selects its own named reader method and SQL routine. The reader's
+`KRATOS_SESSION_REQUIRED_AAL` must agree with that method. Keep the profile
+off until independent readback confirms that the engine's effective WhoAmI
+policy, schema registry, reader installation, bindings and versions match.
+The common staging build uses the stock `highest_available` policy. Both
+hosted browser configurations currently omit the profile and use stock WhoAmI.
 
 The private browser compares current PostgreSQL state with the digest of the
 stored stock cookie, then rechecks the local session handle and current project

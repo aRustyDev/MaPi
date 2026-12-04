@@ -21,6 +21,13 @@ assert.equal(JSON.parse(await readFile(pkg,'utf8')).version,'0.7.0');
 const asset = await readFile(join(dirname(pkg),'dist/standalone.mjs'));
 assert.equal(createHash('sha256').update(asset).digest('hex'),'4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36');
 const binary = process.env.MAPI_KRATOS_BINARY || '/private/tmp/mapi-kratos-release/kratos';
+const options = process.argv.slice(2);
+assert.ok(options.length === 0 || (options.length === 1 && options[0] === '--highest-available'));
+const highestAvailable = options.length === 1;
+const requiredAal = highestAvailable ? 'highest_available' : 'aal1';
+const profile = highestAvailable
+  ? 'kratos-v26.2.0-password-highest-available-v1'
+  : 'kratos-v26.2.0-password-aal1-v1';
 assert.equal(createHash('sha256').update(await readFile(binary)).digest('hex'),'0ce54284aed73ba6eae49eeedd6af6e7ca5b77f2da8a398245c8dfa6226c1800');
 const minimalEnv = {PATH:process.env.PATH, HOME:process.env.HOME, TMPDIR:process.env.TMPDIR};
 const version = execFileSync(binary,['version'],{encoding:'utf8',env:minimalEnv});
@@ -35,7 +42,7 @@ try {
   const schema=new URL('../../experiments/kratos-workers-poc/identity.schema.json',import.meta.url).pathname;
   const config = {
     version:'v1.3.0',
-    session:{whoami:{required_aal:'aal1'}},
+    session:{whoami:{required_aal:requiredAal}},
     serve:{
       public:{host:'127.0.0.1', port:publicPort, base_url:serviceURL+'/'},
       admin:{host:'127.0.0.1', port:adminPort, base_url:adminURL+'/'},
@@ -78,7 +85,7 @@ try {
   CREATE TABLE mapi_identity_binding (project text PRIMARY KEY, organization text NOT NULL REFERENCES mapi_identity_database(organization), generation bigint NOT NULL, schema_id text NOT NULL, schema_version bigint NOT NULL);
   CREATE TABLE mapi_identity_owner (identity_id uuid PRIMARY KEY REFERENCES identities(id));
   INSERT INTO mapi_identity_database VALUES (true,'org-fixture'); INSERT INTO mapi_identity_binding VALUES ('proj_fixture','org-fixture',1,'default',1); INSERT INTO mapi_identity_owner VALUES ('${identity.id}');`);
-  sql(liveSessionDigestSQL({database:'postgres',ownerRole:'mapi_live_owner',readerRole:'mapi_live_reader',network,project:'proj_fixture',organization:'org-fixture',schemaId:'default',generation:1,schemaVersion:1,requiredAal:'aal1'}));
+  sql(liveSessionDigestSQL({database:'postgres',ownerRole:'mapi_live_owner',readerRole:'mapi_live_reader',network,project:'proj_fixture',organization:'org-fixture',schemaId:'default',generation:1,schemaVersion:1,requiredAal}));
   const observations=[],jars=new Map(); let whoamiCalls=0;
   const nativeBinding=async request=>{
     const original=new URL(request.url); if(original.pathname==='/sessions/whoami') whoamiCalls++; assert.equal(original.origin,serviceURL);
@@ -100,9 +107,9 @@ try {
   execFileSync(resolve('node_modules/.bin/wrangler'),['deploy','--dry-run','--config','src/workers/kratos/live-session-reader.wrangler.jsonc','--outdir',readerOut],{env:{...minimalEnv,XDG_CONFIG_HOME:join(temp,'config')},stdio:'ignore'});
   const readerModule=await readFile(join(readerOut,'live-session-reader.js'),'utf8');
   runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[
-  {name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture',KRATOS_SESSION_READ_PROFILE:'kratos-v26.2.0-password-aal1-v1',KRATOS_SESSION_SCOPE:scope},serviceBindings:{IDENTITY_OWNERS:{name:'private-native-fixture',entrypoint:'NativeFixtureOwnerService'},KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}}),KRATOS_COOKIE_DIGEST:{name:'cookie',entrypoint:'KratosCookieDigest'},KRATOS_LIVE_SESSION_READER:{name:'reader',entrypoint:'KratosLiveSessionReader'}}},
+  {name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture',KRATOS_SESSION_READ_PROFILE:profile,KRATOS_SESSION_SCOPE:scope},serviceBindings:{IDENTITY_OWNERS:{name:'private-native-fixture',entrypoint:'NativeFixtureOwnerService'},KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}}),KRATOS_COOKIE_DIGEST:{name:'cookie',entrypoint:'KratosCookieDigest'},KRATOS_LIVE_SESSION_READER:{name:'reader',entrypoint:'KratosLiveSessionReader'}}},
   {name:'cookie',compatibilityDate:'2026-11-25',modules:cookieModules,bindings:{KRATOS_COOKIE_NAME:'ory_kratos_session',KRATOS_COOKIE_PROFILE:'stage-nonpersistent-v1',KRATOS_COOKIE_KEYS:JSON.stringify([env.SECRETS_COOKIE]),COOKIE_SCOPE:scope}},
-  {name:'reader',compatibilityDate:'2026-11-25',compatibilityFlags:['nodejs_compat'],modules:[{type:'ESModule',path:'worker.js',contents:readerModule}],bindings:{KRATOS_SESSION_SCOPE:scope,KRATOS_SESSION_REQUIRED_AAL:'aal1'},hyperdrives:{KRATOS_SESSION_POSTGRES:`postgres://mapi_live_reader:synthetic-reader@127.0.0.1:${pgPort}/postgres?sslmode=disable`}}
+  {name:'reader',compatibilityDate:'2026-11-25',compatibilityFlags:['nodejs_compat'],modules:[{type:'ESModule',path:'worker.js',contents:readerModule}],bindings:{KRATOS_SESSION_SCOPE:scope,KRATOS_SESSION_REQUIRED_AAL:requiredAal},hyperdrives:{KRATOS_SESSION_POSTGRES:`postgres://mapi_live_reader:synthetic-reader@127.0.0.1:${pgPort}/postgres?sslmode=disable`}}
   ]}));
   await runtime.ready;
   server=createServer({key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))},async(req,res)=>{try{if (!origin || req.headers.host !== new URL(origin).host || !/^\/(?!\/)[^\x00-\x20#\\]*$/.test(req.url)) {res.writeHead(400);res.end();return;} const url=new URL(req.url,origin); if(url.origin!==origin){res.writeHead(400);res.end();return;} const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);const response=await runtime.dispatchFetch(url.href,{method:req.method,headers,redirect:'manual',...(body.length?{body}: {})});const out=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)out['set-cookie']=cookies;res.writeHead(response.status,out);res.end(Buffer.from(await response.arrayBuffer()));}catch{console.error('synthetic private browser fixture failed');res.writeHead(500);res.end();}});
@@ -125,8 +132,29 @@ try {
   assert.equal((await first.context.request.get(origin+'/app/session')).status(),401);
   assert.equal((await neighbor.context.request.get(origin+'/app/session')).status(),200);
   assert.equal(whoamiCalls,before,'revocation and neighbor projection must not call stock WhoAmI');
+  if (highestAvailable) {
+    const authorize = () => neighbor.context.request.get(origin+'/app/session');
+    const stockNeighbor = () => fetch(publicURL+'/sessions/whoami',{
+      headers:{cookie:jars.get(neighbor.sessionId),'cache-control':'no-store'}, cache:'no-store',
+    });
+    const setAal = value => sql(`UPDATE identities SET available_aal=${value} WHERE id='${identity.id}'`);
+    setAal("'aal2'");
+    try {
+      assert.equal((await stockNeighbor()).status,403);
+      assert.equal((await authorize()).status(),401);
+      assert.equal(whoamiCalls,before+1,'higher assurance uses the authoritative fallback');
+    } finally { setAal('NULL'); }
+    sql('ALTER FUNCTION mapi_live_session.read_session_highest_available(uuid,uuid,bytea) RENAME TO read_session');
+    try {
+      assert.equal((await authorize()).status(),503);
+      assert.equal(whoamiCalls,before+1,'wrong named routine does not authorize or fall back');
+    } finally {
+      sql('ALTER FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) RENAME TO read_session_highest_available');
+    }
+    assert.equal((await authorize()).status(),200);
+  }
   await first.context.close();await neighbor.context.close();
-  console.log('PASS stock WhoAmI differential with private cookie Wasm and scoped PostgreSQL reader');
+  console.log(`PASS stock WhoAmI differential with private cookie Wasm and scoped PostgreSQL reader (${requiredAal})`);
 
 } finally {
   await browser?.close();await runtime?.dispose();
