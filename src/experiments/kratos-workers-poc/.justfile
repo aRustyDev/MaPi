@@ -1,0 +1,27 @@
+control:
+    node control.mjs
+
+build source output:
+    bash build.sh '{{source}}' '{{output}}'
+
+check-size build:
+    node check-size.mjs '{{build}}'
+
+test-local build:
+    KRATOS_WORKER_BUILD='{{build}}' node control.mjs
+
+test-sqlite build:
+    KRATOS_STORAGE=sqlite KRATOS_WORKER_BUILD='{{build}}' node control.mjs
+
+hosted-sqlite build:
+    node hosted-setup.mjs '{{build}}'
+
+test-hosted-sqlite fixture:
+    node hosted-test.mjs '{{fixture}}'
+
+test-hosted-postgres fixture tunnel:
+    node hosted-test.mjs '{{fixture}}' postgres '{{tunnel}}'
+
+transaction-probe output:
+    GOOS=js GOARCH=wasm CGO_ENABLED=0 GOTOOLCHAIN=go1.26.9 GOCACHE='{{output}}/go-cache' go build -o '{{output}}/transaction-probe.wasm' transaction_probe.go
+    node transaction-probe.mjs '{{output}}/wasm_exec.js' '{{output}}/transaction-probe.wasm'

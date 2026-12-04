@@ -30,6 +30,22 @@ func main() {
 	}
 	key := created.GetIssuedApiKey()
 	id := key.GetKeyId()
+	detail, response, err := api.AdminGetIssuedApiKey(ctx, id).Execute()
+	check(err, response, 200)
+	if detail.GetKeyId() != id || detail.GetActorId() != "sdk-actor" {
+		panic("unexpected detail")
+	}
+	list, response, err := api.AdminListIssuedApiKeys(ctx).Filter(`actor_id="sdk-actor"`).Execute()
+	check(err, response, 200)
+	found := false
+	for _, listed := range list.GetIssuedApiKeys() {
+		if listed.GetKeyId() == id {
+			found = true
+		}
+	}
+	if !found {
+		panic("issued key missing from SDK list")
+	}
 	verify := func(secret string, expected bool) {
 		req := client.NewVerifyApiKeyRequest()
 		req.SetCredential(secret)
@@ -48,7 +64,7 @@ func main() {
 	_, response, err = api.AdminRevokeIssuedApiKey(ctx, replacement.GetKeyId()).AdminRevokeIssuedApiKeyBody(*client.NewAdminRevokeIssuedApiKeyBody()).Execute()
 	check(err, response, 204)
 	verify(rotated.GetSecret(), false)
-	fmt.Println("Generated Talos Go SDK lifecycle passed")
+	fmt.Println("Generated Talos Go SDK lifecycle and inventory passed")
 }
 func check(err error, response *http.Response, expected int) {
 	if err != nil {

@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
 const work = resolve('.mapi/talos-poc');
@@ -34,6 +34,71 @@ async function lifecycle(base, token) {
   const again = await post(base, `${issued}/${newId}:revoke`, {}, token);
   return { statuses: [first.status, replay.status, valid.status, rotated.status, old.status, warm.status, revoked.status, again.status], shapes: [Object.keys(first.body).sort(), Object.keys(replay.body).sort(), Object.keys(valid.body).sort(), Object.keys(rotated.body).sort(), Object.keys(old.body).sort(), Object.keys(again.body).sort()], revokedSecret: rotated.body.secret };
 }
+// The persisted status stays active while verification computes expiry synchronously.
+async function verifyExpiry(base, token, database) {
+  const issue = await post(base, issued, { name: 'expiry', actor_id: 'test-actor', ttl: '5s', request_id: randomUUID() }, token);
+  assert.equal(issue.status, 201);
+  const keyId = issue.body.issued_api_key.key_id;
+  const expires = Date.parse(issue.body.issued_api_key.expire_time);
+  assert.ok(Number.isFinite(expires));
+  const status = async () => token
+    ? (await (await fetch(`${base}/__test/key-status/${keyId}`, { headers: { authorization: `Bearer ${token}` } })).json()).status
+    : Number(execFileSync('python3', ['-c', 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM issued_api_keys WHERE key_id = ?", (sys.argv[2],)).fetchone()[0])', database, keyId], { encoding: 'utf8' }).trim());
+  const initialStatus = await status();
+  const warm = await post(base, verify, { credential: issue.body.secret }, token);
+  assert.equal(warm.body.is_valid, true, 'fixture must verify before expiry');
+  // Wait only until the server-provided expiry; no maintenance interval is needed.
+  await delay(Math.max(0, expires - Date.now() + 50));
+  const expired = await post(base, verify, { credential: issue.body.secret }, token);
+  assert.equal(expired.body.is_valid, false);
+  assert.equal(expired.body.error_code, 'VERIFICATION_ERROR_EXPIRED');
+  assert.equal(await status(), initialStatus, 'expiry must not require a stored status transition');
+}
+
+// Characterize the pinned implementation before introducing MaPi-specific replay rules.
+// Discarding an observed success models a committed response that the caller loses.
+async function ambiguousReplies(base, token) {
+  const payload = { name: 'ambiguous', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: randomUUID() };
+  const first = await post(base, issued, payload, token);
+  assert.equal(first.status, 201);
+  const keyId = first.body.issued_api_key.key_id;
+  assert.ok(first.body.secret);
+  const recovered = await post(base, issued, payload, token);
+  assert.equal(recovered.status, 201);
+  assert.equal(recovered.body.issued_api_key.key_id, keyId);
+  assert.equal(recovered.location, first.location);
+  assert.ok(!recovered.body.secret);
+  // Upstream currently returns the original receipt even when the request body changes.
+  // This is a measured compatibility gap, not the requested MaPi conflict rule.
+  const changed = await post(base, issued, { ...payload, name: 'different' }, token);
+  assert.equal(changed.status, 201);
+  assert.equal(changed.body.issued_api_key.key_id, keyId);
+  assert.ok(!changed.body.secret);
+  const warm = await post(base, verify, { credential: first.body.secret }, token);
+  assert.equal(warm.body.is_valid, true);
+  const countBefore = token ? await (await fetch(base + '/__test/key-count', { headers: { authorization: `Bearer ${token}` } })).json() : null;
+  const rotations = await Promise.all([post(base, `${issued}/${keyId}:rotate`, {}, token), post(base, `${issued}/${keyId}:rotate`, {}, token)]);
+  const successes = rotations.filter(r => r.status === 201);
+  assert.equal(successes.length, 1, JSON.stringify(rotations.map(r => r.status)));
+  const successor = successes[0];
+  assert.ok(successor.body.secret);
+  assert.equal((await post(base, verify, { credential: first.body.secret }, token)).body.is_valid, false);
+  assert.equal((await post(base, verify, { credential: successor.body.secret }, token)).body.is_valid, true);
+  // A retry after the successful response is discarded must not create a second successor.
+  const rotationRetry = await post(base, `${issued}/${keyId}:rotate`, {}, token);
+  assert.notEqual(rotationRetry.status, 201);
+  assert.ok(!rotationRetry.body.secret);
+  if (countBefore) {
+    const countAfter = await (await fetch(base + '/__test/key-count', { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.equal(countAfter.count, countBefore.count + 1);
+  }
+  const revoke = await post(base, `${issued}/${successor.body.issued_api_key.key_id}:revoke`, {}, token);
+  assert.equal(revoke.status, 204);
+  const revokeRetry = await post(base, `${issued}/${successor.body.issued_api_key.key_id}:revoke`, {}, token);
+  assert.equal(revokeRetry.status, 409);
+  assert.equal((await post(base, verify, { credential: successor.body.secret }, token)).body.is_valid, false);
+  return { rotationStatuses: rotations.map(r => r.status).sort(), rotationRetry: rotationRetry.status, revokeRetry: revokeRetry.status };
+}
 try {
   const configSource = await readFile(resolve(work, 'oracle/deployments/docker/config/config.oss.yaml'), 'utf8');
   const nativePorts = [await port(), await port()];
@@ -53,12 +118,106 @@ try {
   await ready(workerBase, worker);
   assert.equal((await post(workerBase, verify, { credential: 'eyJabc.def.ghi' }, tokenA)).status, 404);
   assert.equal((await post(workerBase, verify, { credential: 'mc_v1_example' }, tokenA)).status, 404);
+  for (const credential of ['eyJabc.def.ghi', 'mc_v1_example']) assert.equal((await post(workerBase, verify + '?probe=1', { credential }, tokenA)).status, 404);
   for (const [url, token] of [[`http://127.0.0.1:${nativePorts[1]}`, ''], [workerBase, tokenA]]) {
     execFileSync(resolve(work, 'sdk-probe'), { env: { ...process.env, TALOS_URL: url, TALOS_TOKEN: token }, stdio: 'inherit' });
   }
+  // Keep redirects disabled so a rejected write cannot become a canonical write.
+  const routeCases = [
+    ['POST', issued + '/'],
+    ['POST', '/v2alpha1//admin/issuedApiKeys'],
+    ['PUT', issued],
+    ['DELETE', issued],
+    ['POST', '/v2alpha1/admin/not-a-route'],
+  ];
+  async function routeMatrix(base, token) {
+    const result = [];
+    for (const [method, path] of routeCases) {
+      const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ name: 'route-probe', actor_id: 'route-probe', ttl: '3600s' }), redirect: 'manual' });
+      await response.arrayBuffer();
+      result.push({ status: response.status, location: response.headers.get('location') });
+    }
+    return result;
+  }
+  const routeCount = async () => (await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenA}` } })).json()).count;
+  const beforeRoutes = await routeCount();
+  const nativeRoutes = await routeMatrix(`http://127.0.0.1:${nativePorts[0]}`);
+  const workerRoutes = await routeMatrix(workerBase, tokenA);
+  assert.equal(await routeCount(), beforeRoutes, 'rejected routes must not create keys');
+  assert.deepEqual(nativeRoutes, [
+    { status: 404, location: null },
+    { status: 307, location: issued },
+    { status: 404, location: null },
+    { status: 404, location: null },
+    { status: 404, location: null },
+  ]);
+  assert.deepEqual(workerRoutes, routeCases.map(() => ({ status: 404, location: null })));
+  console.log('Unsupported route matrix (native, Worker):', JSON.stringify(routeCases.map(([method, path], i) => ({ method, path, native: nativeRoutes[i], worker: workerRoutes[i] }))));
   const native = await lifecycle(`http://127.0.0.1:${nativePorts[0]}`), candidate = await lifecycle(workerBase, tokenA);
   assert.deepEqual(candidate.statuses, native.statuses);
   assert.deepEqual(candidate.shapes, native.shapes);
+  await Promise.all([
+    verifyExpiry(`http://127.0.0.1:${nativePorts[0]}`, '', resolve(temp, 'native-0.db')),
+    verifyExpiry(workerBase, tokenA),
+  ]);
+  const nativeAmbiguous = await ambiguousReplies(`http://127.0.0.1:${nativePorts[0]}`);
+  const workerAmbiguous = await ambiguousReplies(workerBase, tokenA);
+  assert.deepEqual(workerAmbiguous, nativeAmbiguous);
+  async function get(base, path, token) {
+    const response = await fetch(base + path, { headers: token ? { authorization: `Bearer ${token}` } : {}, redirect: 'manual' });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : {} };
+  }
+  async function inventory(base, token) {
+    const created = await post(base, issued, { name: 'inventory-unused', actor_id: 'inventory-actor', scopes: ['read'], ttl: '3600s' }, token);
+    assert.equal(created.status, 201);
+    const id = created.body.issued_api_key.key_id;
+    const detail = await get(base, `${issued}/${id}`, token);
+    const list = await get(base, `${issued}?filter=${encodeURIComponent('actor_id="inventory-actor"')}`, token);
+    assert.equal(detail.status, 200); assert.equal(list.status, 200);
+    assert.equal(detail.body.key_id, id);
+    assert.deepEqual(list.body.issued_api_keys.map(key => key.key_id), [id]);
+    assert.ok(!JSON.stringify(detail.body).includes(created.body.secret));
+    assert.ok(!JSON.stringify(list.body).includes(created.body.secret));
+    assert.ok(!detail.body.last_used_at);
+    assert.ok(!list.body.issued_api_keys[0].last_used_at);
+    assert.equal((await post(base, `${issued}/${id}:revoke`, {}, token)).status, 204);
+    const revoked = await get(base, `${issued}?filter=${encodeURIComponent('actor_id="inventory-actor" AND status=KEY_STATUS_REVOKED')}`, token);
+    assert.equal(revoked.status, 200);
+    assert.deepEqual(revoked.body.issued_api_keys.map(key => key.key_id), [id]);
+    const invalid = await get(base, `${issued}?filter=${encodeURIComponent('status=KEY_STATUS_ACTIVE')}`, token);
+    return { id, invalid: invalid.status, detailFields: Object.keys(detail.body).sort(), listFields: Object.keys(list.body.issued_api_keys[0]).sort() };
+  }
+  const nativeInventory = await inventory(`http://127.0.0.1:${nativePorts[0]}`);
+  const workerInventory = await inventory(workerBase, tokenA);
+  assert.equal(workerInventory.invalid, nativeInventory.invalid);
+  assert.equal(workerInventory.invalid, 400);
+  assert.deepEqual(workerInventory.detailFields, nativeInventory.detailFields);
+  assert.deepEqual(workerInventory.listFields, nativeInventory.listFields);
+  const empty = await get(workerBase, issued, tokenB);
+  assert.equal(empty.status, 200); assert.deepEqual(empty.body.issued_api_keys || [], []); assert.ok(!empty.body.next_page_token);
+  assert.equal((await get(workerBase, `${issued}/${workerInventory.id}`, tokenB)).status, 404);
+  async function pages(base, token) {
+    const actor = `pages-${randomBytes(8).toString('hex')}`;
+    const secrets = [];
+    for (let i = 0; i < 4; i++) { const r = await post(base, issued, { name: 'page', actor_id: actor, scopes: ['read'], ttl: '3600s' }, token); assert.equal(r.status, 201); secrets.push(r.body.secret); }
+    const filter = `actor_id="${actor}"`;
+    const query = `?page_size=2&filter=${encodeURIComponent(filter)}`;
+    const first = await get(base, issued + query, token); assert.equal(first.status, 200); assert.equal(first.body.issued_api_keys.length, 2); assert.ok(first.body.next_page_token);
+    const second = await get(base, issued + query + `&page_token=${encodeURIComponent(first.body.next_page_token)}`, token); assert.equal(second.status, 200); assert.equal(second.body.issued_api_keys.length, 2); assert.ok(!second.body.next_page_token);
+    const ids = [...first.body.issued_api_keys, ...second.body.issued_api_keys].map(k => k.key_id); assert.deepEqual(ids, [...ids].sort().reverse()); assert.equal(new Set(ids).size, 4);
+    for (const secret of secrets) assert.ok(!JSON.stringify([first.body, second.body]).includes(secret));
+    return { token: first.body.next_page_token, query, actor };
+  }
+  await pages(`http://127.0.0.1:${nativePorts[0]}`);
+  const page = await pages(workerBase, tokenA);
+  assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(page.token)}`, tokenB)).status, 400);
+  assert.equal((await get(workerBase, issued + `?filter=${encodeURIComponent('actor_id="other"')}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
+  const activeFilter = encodeURIComponent(`actor_id="${page.actor}" AND status=KEY_STATUS_ACTIVE`);
+  assert.equal((await get(workerBase, issued + `?filter=${activeFilter}`, tokenA)).status, 200);
+  assert.equal((await get(workerBase, issued + `?filter=${activeFilter}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
+  const tampered = page.token.slice(0, -2) + (page.token.endsWith('AA') ? 'BB' : 'AA');
+  assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(tampered)}`, tokenA)).status, 400);
   const other = await post(workerBase, issued, { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId }, tokenB); assert.equal(other.status, 201);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
@@ -72,5 +231,5 @@ try {
   await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
   assert.equal((await post(workerBase, verify, { credential: candidate.revokedSecret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
-  console.log('Native and Worker lifecycle, revocation, isolation, rotation rollback, and restart passed.');
+  console.log('Native and Worker lifecycle, ambiguous replies, concurrent rotation, synchronous expiry, revocation, isolation, rollback, and restart passed.');
 } finally { for (const child of processes.reverse()) await stop(child); await rm(temp, { recursive: true, force: true }); }

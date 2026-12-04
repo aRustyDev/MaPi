@@ -1,0 +1,23 @@
+//go:build js && wasm
+
+package cloudflarewasm
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"syscall/js"
+)
+
+func Register(name string) { sql.Register(name, conn{}) }
+
+func callSQL(request any, response any) error {
+	data, err := json.Marshal(request)
+	if err != nil { return err }
+	host := js.Global().Get("mapiKratosRequests").Call("get", os.Getenv("MAPI_KRATOS_REQUEST"))
+	if host.IsUndefined() || host.Get("sql").Type() != js.TypeFunction { return errors.New("SQLite host unavailable") }
+	result := host.Call("sql", string(data))
+	if result.Type() != js.TypeString { return errors.New("invalid SQLite host response") }
+	return json.Unmarshal([]byte(result.String()), response)
+}

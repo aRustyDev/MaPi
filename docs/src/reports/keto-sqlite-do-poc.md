@@ -77,3 +77,27 @@ qualification gates remain open.
 The WASI build uses private copies of logrus and lib/pq and a candidate-only
 Jaeger stub. The host provides a nonempty `argv` for the transitive pflag
 initialization. Each check gets a fresh reactor and no decision cache.
+
+## Native contract fixture extension
+
+On 2026-12-03, the native-only contract fixture was run on darwin/arm64,
+Node 26.14.0 against the above pinned binary and policy, using a freshly
+migrated temporary SQLite database and loopback listeners. Its candidate is the
+fixture changes based on repository commit `2bef044c19f7228dc9be78784c30372b52aae89a`.
+No Worker configuration or hosted deployment was involved.
+
+The four canonical GET and POST check routes returned `{"allowed":true}`
+with 200 for the synthetic owner. For a non-owner the status-mirroring routes
+returned 403 and `{"allowed":false}`; OpenAPI routes returned 200 and the
+same body. An invalid mixed patch returned 400 and preserved the existing grant;
+a successful delete returned 204 and the immediate check returned false. An
+empty filtered list returned 200 with `relation_tuples: []` and an empty
+`next_page_token`. A page size of two returned a continuation and the three
+seeded entries were returned once across all pages. The shared [permission adapter tests](../reference/permission-adapter.md)
+passed against the real adapter with a mocked decision backend. They are
+separate from the native Keto wire observations.
+
+Reproduce by running `just -f src/experiments/keto-sqlite-do/.justfile
+verify-contract`; the native build verifies the pinned source archive digest.
+These observations do not establish PostgreSQL parity, generated-client wire
+coverage, hosted Admin qualification, or tenant/project enforcement by Keto.

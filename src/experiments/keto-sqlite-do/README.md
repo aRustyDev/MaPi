@@ -34,3 +34,8 @@ exercise the shared permission adapter against the local SQLite Durable Object.
 The separate test Worker uses fixed synthetic identity selectors and a temporary
 storage directory; it is not an authenticated production ingress. See the
 [scoped integration report](../../../docs/src/reports/keto-scoped-local.md).
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-contract` for
+the native SQLite HTTP contract and the shared permission adapter tests. See
+the [MaPi permission adapter contract](../../../docs/src/reference/permission-adapter.md)
+for semantics and limitations.

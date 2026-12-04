@@ -1,0 +1,71 @@
+name: Kratos PoC
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/kratos-poc.yml'
+      - 'src/experiments/kratos-workers-poc/**'
+      - 'experiments/hydra-phase0/main.go'
+      - 'upstream/overlay/apps/api/internal/cloudflarewasm/**'
+      - 'worker/sql.js'
+      - 'package.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  local-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.11.1'
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.26.9'
+          cache: false
+      - name: Install dependencies
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          cargo install just --version 1.46.0 --locked
+          docker version
+          docker compose version
+      - name: Install Binaryen 133
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/binaryen.tar.gz" https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
+          echo '2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  '"$RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/binaryen"
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP/binaryen" --strip-components=1
+          "$RUNNER_TEMP/binaryen/bin/wasm-opt" --version
+      - name: Checkout pinned upstream Kratos
+        run: git clone --branch v26.2.0 --single-branch https://github.com/ory/kratos.git "$RUNNER_TEMP/kratos-v26"
+      # Each recipe uses loopback ports and only migrates disposable synthetic fixtures.
+      - name: Stock control
+        working-directory: src/experiments/kratos-workers-poc
+        run: just -f .justfile control
+      - name: Build and check 55 MiB package gate
+        working-directory: src/experiments/kratos-workers-poc
+        env:
+          MAPI_KRATOS_WASM_OPT: ${{ runner.temp }}/binaryen/bin/wasm-opt
+        run: |
+          just -f .justfile build "$RUNNER_TEMP/kratos-v26" "$RUNNER_TEMP/kratos-worker-build"
+          just -f .justfile check-size "$RUNNER_TEMP/kratos-worker-build"
+      - name: Local Hyperdrive fixture
+        env:
+          KRATOS_RECORD_CONTRACT: '1'
+        working-directory: src/experiments/kratos-workers-poc
+        run: just -f .justfile test-local "$RUNNER_TEMP/kratos-worker-build"
+      - name: Local SQLite fixture
+        env:
+          KRATOS_RECORD_CONTRACT: '1'
+        working-directory: src/experiments/kratos-workers-poc
+        run: just -f .justfile test-sqlite "$RUNNER_TEMP/kratos-worker-build"

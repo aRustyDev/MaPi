@@ -15,6 +15,7 @@ import (
 	"github.com/ory/talos/internal/events"
 	"github.com/ory/talos/internal/health"
 	"github.com/ory/talos/internal/logger"
+	"github.com/ory/talos/internal/pagination"
 	"github.com/ory/talos/internal/persistence/sqlite"
 	"github.com/ory/talos/internal/registry"
 	httpserver "github.com/ory/talos/internal/server/http"
@@ -26,9 +27,10 @@ var input, output []byte
 var handler http.Handler
 
 type request struct {
-	Method string `json:"method"`
-	URL    string `json:"url"`
-	Body   []byte `json:"body"`
+	Project string `json:"project"`
+	Method  string `json:"method"`
+	URL     string `json:"url"`
+	Body    []byte `json:"body"`
 }
 type response struct {
 	Status  int         `json:"status"`
@@ -98,6 +100,7 @@ func handle() uint64 {
 	if err := json.Unmarshal(input, &req); err != nil {
 		return result(response{Error: err.Error()})
 	}
+	pagination.SetProject(req.Project)
 	if req.URL == "/v2alpha1/admin/apiKeys:verify" {
 		var verification struct {
 			Credential string `json:"credential"`
