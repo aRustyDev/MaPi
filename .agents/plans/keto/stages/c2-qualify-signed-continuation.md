@@ -17,11 +17,13 @@ requires a restart. The client-visible restart type is part of #207.
 
 A public API expansion, evaluator policy redesign, and shared-staging changes.
 
-## Scope
+## Fixture scope
 
-Own signed continuation, its client-visible restart result, and validation
-inside the SQLite owner read transaction. Coordinate shared owner and schema
-changes with the receipts lane.
+Use the normal client and the checked-in cursor cases in the local
+`scripts/test-admin-cursor.mjs` fixture. Obtain the continuation from the
+synthetic viewer's ordinary first page. Use fixed viewer, project, filter and
+revision cases from the C1 manifest. Record response types and row counts.
+Coordinate owner and schema changes with the receipts lane.
 
 ## Prerequisites
 
@@ -39,17 +41,18 @@ recovery, and relocation behavior before proposing a deployable slice.
 
 ## Acceptance criteria
 
-- The cursor binds the viewer, tenant and project, filters and page bounds,
-  position, owner generation, graph revision, and policy digest. The owner
-  validates the revision within the transaction that returns rows.
-- A valid continuation returns the next expected page. Malformed input and
-  viewer, scope, or filter mismatches each return zero rows.
-- A graph or policy change returns typed HTTP 409 list_restart_required and zero
-  rows, including when a grant changes and is later restored. An old owner
-  generation cannot resume the view.
-- Verify the wire contract through the normal Admin client. PR #380 reported
-  mapi.admin_list_restart. Confirm the mapping required for the typed restart
-  result and document the private wire contract.
+- The cursor binds viewer, tenant and project, filters and page bounds, position,
+  owner generation, graph revision and policy digest. The owner validates the
+  revision in the transaction that returns rows.
+- A valid continuation returns the next expected page. The malformed and
+  wrong-scope controls return HTTP 400 with zero rows. Viewer and filter mismatches
+  release zero rows. Record the actual status for each.
+- A graph or policy change, including a reverted grant change, requires HTTP 409
+  with zero rows. An old owner generation cannot resume the view.
+- Assert both boundaries in one ordinary-client test. Capture the private wire
+  error (`mapi.admin_list_restart` on #380) and verify the client exposes
+  `list_restart_required`. Record a missing mapping or differing type as an
+  open contract discrepancy and link the failing assertion.
 
 ## Failure criteria
 
@@ -63,6 +66,20 @@ recovery, and relocation behavior before proposing a deployable slice.
 A continuation for fixture revision R1 cannot
 resume at R3, even when the ordered membership matches R1. The expected response
 is HTTP 409 list_restart_required with zero rows.
+
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-c2-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+Checkpoint each cursor case by fixture alias and graph revision, recording HTTP
+status, wire type, client type and row count. On resume, recreate the starting view
+and obtain a new fixture-issued continuation for an interrupted case. Persist only
+the assertions and aliases.
 
 ## Stop point
 

@@ -18,33 +18,44 @@ and delete observations tied to the assembled candidate and integration #148.
 Receipt feature development, broad recovery exercises, and closing other parts
 of the assembled functional gate.
 
-## Scope
+## Fixture scope
 
-Qualify the normal createGrant and deleteGrant paths on the reviewed private
-Woven candidate with synthetic grants and the private owner observer.
+Use the reviewed Woven product Admin createGrant and deleteGrant routes with
+run-scoped synthetic grants and sessions. Read counts from the target MaPi
+project owner. Use the private product smoke for access and the reviewed
+receipt fixture for supported scenarios. Component-fixture counts describe a
+different owner. [Product Admin runbook](../../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
 
 ## Prerequisites
 
 Require reviewed B1 and B2 results, migration and relocation findings, the
 serialized staging slot after A3, and the exact candidate and fixture scope.
-Review docs/src/reports/keto-private-staging.md for prior hosted evidence.
+Use the product Admin runbook for candidate evidence. The historical component
+report can establish only what its dedicated synthetic owner observed.
 
 ## Steps and tasks
 
-1. Match the B1 and B2 results and migration findings to the reviewed candidate.
-2. Use the existing private synthetic Admin fixture and observer to collect
-   results for the normal create and delete routes. Review restart evidence
-   and record the observed effect, receipt, and audit totals per operation.
-3. Record each remaining criterion and link the candidate-specific report.
+1. Match B1/B2 results, migration and relocation findings to this candidate.
+2. Open a row per operation and case. Record product route, owner alias, local
+   evidence, hosted evidence, lifecycle event, original/retry status and body
+   comparison, and before/after grant, receipt and product audit counts.
+3. Use the reviewed product fixture's response-discard and lifecycle controls
+   where available. Label process restart, eviction and redeployment separately.
+   If the hosted observer or control is missing, mark just that row blocked and
+   continue independent cases. Publish the report for the release owner.
 
 ## Acceptance criteria
 
-- Record independent results for create and delete after a lost reply and
-  restart. Verify the original terminal result, one product effect, one
-  terminal receipt, and one success audit for each action.
-- Record changed-body conflict, independent owner scope, current authorization,
-  rollback, and unresolved-identifier HTTP 202 for each action. Identify any
-  assertion for which the candidate lacks hosted evidence.
+| Product operation | Original and authorized retry after lost reply and restart | Product owner evidence |
+| --- | --- | --- |
+| Create by ID or team | HTTP 201 with the same body | One grant, one terminal create receipt and one create-success audit |
+| Create by identifier | Empty HTTP 202 for resolved, duplicate and unresolved identifiers | One terminal receipt per keyed operation. Replay preserves the original counts. An unresolved identifier and its retry create zero grants and zero create-success audits |
+| Delete a known grant | Empty HTTP 204 on initial success and replay | Grant absent, one revoke effect, one terminal delete receipt and one revoke-success audit |
+
+Record changed-body conflict, independent owner scope, current authorization
+and rollback separately for create and delete. Attach local and hosted outcomes
+with their own provenance. Missing hosted restart or rollback evidence leaves
+that criterion open.
 
 ## Failure criteria
 
@@ -59,6 +70,21 @@ Create replay passed and delete replay passed on candidate
 X, with separate one-effect/one-audit rows. A missing hosted rollback result is
 listed as blocked with its local evidence linked.
 
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-b3-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+After each create/delete case, record what committed, the last count observation and
+the lifecycle event actually witnessed. On resume, verify candidate, namespace and
+ordinary bindings. Use observer counts to reconcile any pending mutation before
+deciding whether its documented retry is due. Hand the matrix and any restoration
+still owed to the release owner.
+
 ## Stop point
 
 Return redacted expected and observed responses and owner counts, reviewed SHA,
@@ -72,3 +98,4 @@ any unsupported issue criterion open.
 - [Prerequisite stage B1](b1-qualify-create-receipts.md)
 - [Prerequisite stage B2](b2-qualify-delete-receipts.md)
 - [Prerequisite stage A3](a3-record-hosted-qualification.md)
+- [Release-owner integrated functional gate](../keto-d-capacity-qualification.md#integrated-functional-gate)

@@ -17,10 +17,13 @@ apart before any capacity conclusion is drawn.
 
 Hosted traffic, the bounded failure run, and capacity sign-off.
 
-## Scope
+## Fixture scope
 
-Own the bounded mixed-load scheduler, normal service adapters, synthetic fixture,
-and telemetry. Validate locally while the feature lanes continue.
+Use the bounded scheduler from #378 or its reviewed successor with local
+workerd product routes and a small manifest of synthetic grants, admins and an
+independent cold project. Implement missing pointCheck, adminList, mutation
+and coldControl adapters and their fixture setup. Keep adapter destinations
+local and enforce per-call timeouts.
 
 ## Prerequisites
 
@@ -30,10 +33,15 @@ documented recipe at the PR head is verify-mixed-scheduler.
 
 ## Steps and tasks
 
-1. Read the recipe and its effective local configuration. Pin the fixture revision.
-2. Verify adapter outcomes against the manifest, including the cold project.
-3. Check per-operation counters and the partial report emitted on stop.
-4. Identify which metric sources are available and list gaps for hosted measurement.
+1. Read the recipe and effective local configuration. Pin the scheduler SHA and
+   manifest. Run the scheduler unit recipe, then exercise each adapter against
+   the local product route and a known expected result.
+2. Supply a reproducible local integration recipe. Verify the cold control uses
+   a separate project and record the route and owner for each adapter.
+3. Verify partial reporting on a controlled stop and reconcile offered arrivals
+   with achieved, failed and skipped. Track retries separately.
+4. Document the metric sources, denominators, timings and hosted measurement
+   gaps. Hand D2 the working integration recipe and the redacted sample.
 
 ## Acceptance criteria
 
@@ -54,6 +62,20 @@ documented recipe at the PR head is verify-mixed-scheduler.
 
 The fixture offers 10 point checks. Of those, 8 complete, 1 fails, and 1 is
 skipped. Record a retry as a separate counter for the affected operation.
+
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-d1-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+Record each adapter as implemented, verified or pending, with its route, fixture
+alias, expected response and counters. Record the location of a partial report
+before testing interruption. On resume, verify the adapter revision and local
+target, then rerun any incomplete adapter and the counter reconciliation.
 
 ## Stop point
 

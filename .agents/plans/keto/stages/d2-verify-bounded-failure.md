@@ -17,11 +17,13 @@ steady-state throughput.
 
 Hosted soak, shared-service saturation, and changing runtime work limits.
 
-## Scope
+## Fixture scope
 
-Use the controlled local synthetic fixture to verify the Worker's behavior when a
-declared work budget is exhausted. Keep a cold-project control at its ordinary
-rate. Treat this check as its own result.
+Use the D1 local runner's fixed over-budget synthetic graph and a separate cold
+project with a known allowed check. Identify the checked-in case, configured read
+limit and fixture sizes before running it. The documented indexed fixture expects
+empty HTTP 503 at that limit. Keep the cold project at its declared ordinary
+rate. [Bounded fixture evidence](../../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification)
 
 ## Prerequisites
 
@@ -37,8 +39,9 @@ fixture work limit and record the expected response and stop conditions.
 
 ## Acceptance criteria
 
-- A synthetic request over the fixture's work limit fails closed. The cold
-  project continues to serve the expected result.
+- The single fixed over-budget case returns empty HTTP 503 and zero protected
+  effects. Observe the separate cold project's expected successful check before,
+  during and after the case.
 - End the case if the cold control fails or an unexpected allow, disclosure,
   or mutation occurs. The runner preserves partial measurements on stop.
 
@@ -52,6 +55,21 @@ fixture work limit and record the expected response and stop conditions.
 
 The bounded request reports capacity exceeded and produces
 zero protected effects. The cold-project check returns its declared result.
+
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-d2-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+Save the fixture limit and expected cold result before execution. Record each
+response, protected-effect counts, stop reason and partial-report location. On
+resume, verify both local project aliases and baseline state before rerunning an
+incomplete pair. Give Sol the local verdict and an explicit row for the separate
+same-candidate hosted observation still needed by #208.
 
 ## Stop point
 

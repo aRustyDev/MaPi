@@ -18,11 +18,13 @@ an authorized empty project from a denied or unavailable request.
 
 Cursor invalidation rules, hosted rollout, and graph policy redesign.
 
-## Scope
+## Fixture scope
 
-Own the normal listProjectAdmins route, scoped owner index, and local list
-fixture. Verify the pinned Keto evaluator authorizes every page, including
-continuation requests.
+Use the normal listProjectAdmins client against the local split-owner fixture in
+`scripts/test-admin-cursor.mjs` on #380 or its reviewed successor. Declare all
+viewer, project and member aliases, equal sort keys, overlapping IDs, page size
+and expected order before traversal. Use the fixture's separate local configuration
+for evaluator unavailability for its dependency control.
 
 ## Prerequisites
 
@@ -45,9 +47,10 @@ keys and overlapping IDs in separate projects or tenants.
   member appearing once.
 - An authorized empty project returns HTTP 200, zero rows, and no continuation.
   Record the viewer's authorization independently.
-- A viewer without project access receives scoped denial and zero rows.
+- A viewer without project access receives the product's scoped denial
+  (HTTP 404 for the concealed-denial fixture) and zero rows.
   A separate point check denies the known ungranted fixture principal.
-- Evaluator unavailability releases zero rows.
+- The evaluator-unavailable control returns HTTP 503 and zero rows.
 
 ## Failure criteria
 
@@ -60,6 +63,20 @@ keys and overlapping IDs in separate projects or tenants.
 
 The fixture manifest contains members A, B, C. Pages [A, B] and [C] exhaust it.
 The authorized empty-project control returns HTTP 200, [], and no continuation.
+
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-c1-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+Save the declared manifest before the first page. After each case, record the viewer
+alias, ordered member aliases, expected/observed status, row count and whether a
+continuation was present. On resume, verify the candidate and manifest. Restart an
+interrupted traversal at page one from the same fixture baseline.
 
 ## Stop point
 

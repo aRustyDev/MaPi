@@ -17,11 +17,13 @@ receipt identities even if the key string is identical.
 
 Hosted qualification, create-path redesign, and unrelated schema changes.
 
-## Scope
+## Fixture scope
 
-Own the normal deleteGrant path, its SQLite receipt transaction, and its local
-synthetic fixture. Start with a committed synthetic grant and preserve behavior
-for callers that omit Idempotency-Key.
+Use `scripts/test-admin-grant-receipts.mjs` in B1's local split-owner checkout.
+Seed one known grant for the synthetic target, capture its count and audit baseline,
+then delete it through the normal client. The fixture discards its own committed
+delete response and restarts the local owner over the same disposable SQLite
+state. Use each owner's own fixture session for scope controls.
 
 ## Prerequisites
 
@@ -44,11 +46,11 @@ the candidate's SQLite migration and relocation notes.
   Record the committing owner generation. The same key has distinct create
   and delete receipt identities.
 - After a lost reply following commit and restart, an authorized retry returns
-  the original result. Observe the absent grant, one revoke effect, one terminal
-  delete receipt, and one revoke-success audit across both attempts.
+  empty HTTP 204, matching the initial successful delete. Observe the absent
+  grant, one revoke effect, one terminal delete receipt and one revoke-success
+  audit across both attempts. A separate no-key delete preserves empty HTTP 204.
 - A changed body conflicts. A second synthetic owner sees only its own result.
-  A revoked principal cannot retrieve its previous result. An unresolved
-  identifier returns the empty privacy-safe HTTP 202.
+  A revoked principal cannot retrieve its previous result.
 - An audit or receipt persistence failure leaves the grant, receipt, and audit
   in their prior state.
 
@@ -57,14 +59,28 @@ the candidate's SQLite migration and relocation notes.
 - Delete replay returns a different result or adds a revoke effect, receipt,
   or success audit. Create and delete share a receipt identity.
 - A failed delete changes the prior grant, receipt, or audit. Any changed-body,
-  scope, current-authorization, or empty HTTP 202 mismatch fails the case.
+  scope, current-authorization, or empty HTTP 204 mismatch fails the case.
 
 ## Example
 
-After authorized delete replay
+Initial delete and authorized replay both return empty HTTP 204.
 Grants 0 | delete receipts 1 |
 revoke-success audits 1. The original receipt for a create using the same key
 remains separately identifiable.
+
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-b2-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+Save the seed, delete and authorized retry as separate observations for the same
+grant alias, including whether the original commit was observed. On resume, read the
+owner counts before issuing another operation. If the original fixture state is
+gone, start a fresh paired delete/retry case and retain the incomplete one.
 
 ## Stop point
 

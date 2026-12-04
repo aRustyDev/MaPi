@@ -17,12 +17,13 @@ receipt, and product audit consistent.
 
 Delete receipt qualification, hosted rollout, and migration of unrelated data.
 
-## Scope
+## Fixture scope
 
-Own the normal createGrant path, its SQLite receipt transaction, and its local
-synthetic fixture. Preserve existing behavior for clients without the optional
-Idempotency-Key. Coordinate changes to the shared owner handler, schema, or CI
-with the other workstreams.
+Use `scripts/test-admin-grant-receipts.mjs` on #379 or its reviewed successor
+with disposable local workerd SQLite state. Use two fixture owners, their own
+sessions and known synthetic targets. The fixture discards its own response after
+commit. Retry through the normal createGrant route. Coordinate shared owner,
+schema and CI changes with the other workstreams.
 
 ## Prerequisites
 
@@ -32,11 +33,16 @@ receipt migration. Reuse results at the verified candidate SHA.
 
 ## Steps and tasks
 
-1. Trace the header, canonical request, authority check, and SQLite writes.
-2. Add or verify create coverage in the existing split-owner fixture, including
-   restart, same-key changed body, scope isolation, and rollback.
-3. Record the normal and empty HTTP 202 outcomes for the fixture. Compare the
-   persisted grant, receipt, and audit totals before and after each case.
+1. Trace the optional header, canonical request, current authority and SQLite writes.
+2. Exercise a keyed ID- or team-based create, restarting the local owner over
+   the same state before retrying. Compare the original HTTP 201 body, replay
+   body, grant count, receipt count and create-success audit count.
+3. Check identifier-based create separately. Resolution, duplicate and unresolved
+   cases each return empty HTTP 202. Retry the unresolved case after creating the
+   missing fixture identity and verify that the retry leaves it ungranted.
+4. Run the no-key compatibility control on a fresh target. Verify the ordinary
+   create response and effect. Exercise changed body, independent owner, revoked
+   actor and fixture-supported rollback using per-case count baselines.
 
 ## Acceptance criteria
 
@@ -44,15 +50,16 @@ receipt migration. Reuse results at the verified candidate SHA.
   principal, action, and key. Match the canonical body digest, verify current
   authority before returning a saved result, and record the committing owner
   generation. Commit the receipt, grant, and success audit together.
-- After a lost reply following commit and an owner restart, an authorized retry
-  returns the original terminal result. Observe one grant, one terminal receipt,
-  and one create-success audit.
+- For an ID- or team-based create, the original and authorized post-restart retry
+  return HTTP 201 with the same body. Observe one grant, one terminal receipt
+  and one create-success audit. Omitting the key preserves the ordinary create
+  response, grant and audit behavior.
 - A changed body with the same key conflicts. A second synthetic owner using
   its own session and the same key sees only its own result. A revoked
   principal cannot retrieve its previous result.
 - Audit or receipt persistence failure leaves the grant, receipt, and audit
-  in their prior state. An unresolved identifier still returns the empty
-  privacy-safe HTTP 202.
+  in their prior state. Identifier-based create preserves empty HTTP 202 for
+  resolved, duplicate and unresolved identifiers, including replay.
 
 ## Failure criteria
 
@@ -66,6 +73,20 @@ receipt migration. Reuse results at the verified candidate SHA.
 Fixture owner A retries key create-01 for the same authorized
 request. The stored result is returned and totals remain one grant, one
 receipt, and one create-success audit.
+
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-b1-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+Save the before/after counts and response-equivalence verdict for each create
+variant. On resume, verify the same local state and candidate before continuing a
+restart case. If either changed, repeat the paired attempts on fresh fixture data.
+Record only the comparison result for response bodies.
 
 ## Stop point
 

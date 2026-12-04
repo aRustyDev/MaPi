@@ -8,4 +8,19 @@ Every `listProjectAdmins` page uses current Keto authority and the project owner
 - [C2. Qualify signed continuation and restart behavior](stages/c2-qualify-signed-continuation.md) — Verify cursor binding and the client-visible restart response.
 - [C3. Qualify the list contract on the composed candidate](stages/c3-qualify-hosted-list-contract.md) — Qualify list and continuation behavior on the reviewed private candidate.
 
+## Listing evidence and handoff
+
+C1 records the synthetic viewers, exact ordered membership, tied sort keys
+and overlapping member IDs before traversal. C2 records the raw HTTP status
+and private wire error type alongside the ordinary client's typed result,
+using only fixture aliases in reports. Each stage checkpoints completed cases
+so a later agent can restart a traversal from the declared baseline.
+
+Sol takes C3 in a serialized staging slot after A3, using the reviewed
+deployable candidate and the C1 manifest. Compare product membership and
+response types through real ingress. Record a missing fixture capability
+against its own case. Send the hosted report to the
+[integrated functional gate](keto-d-capacity-qualification.md#integrated-functional-gate).
+[Product Admin runbook](../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
+
 [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375) · [Hosted synthetic Admin evidence](../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)

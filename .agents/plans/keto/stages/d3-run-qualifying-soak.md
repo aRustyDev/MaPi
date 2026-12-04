@@ -18,32 +18,42 @@ measurements from real point-check, Admin list, and grant mutation paths.
 Production load, latency tuning during the measured run, and sign-off based on
 an earlier candidate or incomplete workload.
 
-## Scope
+## Fixture scope
 
-Run the bounded same-region product workload on the exact reviewed private
-Woven candidate. Use two synthetic tenants, two projects per tenant, and
-25,000 active tuples per project.
+Run the reviewed D1 adapters against the private Woven product candidate
+in the same region. Use two synthetic tenants with two projects each and 25,000
+active tuples per project. Designate one hot and one independent cold project.
+Record the private service bindings and project aliases before seeding.
+[Product Admin runbook](../../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
 
 ## Prerequisites
 
-Require D1 and D2 results and passing integrated two-tenant, two-project
-functional acceptance after A3, B3, and C3. Pin the source SHA, deployed
-Worker versions, policy and artifact digests, SQLite migrations, and region.
-Review the previous component soak in docs/src/reports/keto-private-staging.md.
+Require passing D1 and D2 handoffs and Sol's passing integrated functional
+report at `docs/src/reports/keto-integrated-admin-<sha>.md` after A3, B3 and C3.
+Compare its SHA, Worker versions, policy and artifact digests and SQLite
+migrations with the running candidate. Record the region, destination and
+available telemetry. A new candidate needs its own functional verdict.
+[Release-owner gate](../keto-d-capacity-qualification.md#integrated-functional-gate)
 
 ## Steps and tasks
 
-1. Review the functional gate and D1 and D2 outputs. Confirm the exact version,
-   region, fixture scope, telemetry, and cold control.
-2. Run the fixed 30-minute workload and record offered and achieved operations,
-   dependency outcomes, and partial results if a control stops the run.
-3. Compare the measured values with each threshold, and link the bounded case
-   result and any budget disposition to the reported candidate.
+1. Sol owns abort and cleanup. With the runner author, confirm the effective
+   destination, hot/cold aliases, per-call timeouts and configured profile. Use
+   #378's 16 total outstanding requests, serialized mutations and one cold check/s.
+   Record the agreed limits and partial-report location before launch.
+2. Record the separate bounded fixture outcome through the approved private
+   scope on this candidate. Mark the hosted criterion blocked if that observation
+   is unavailable. Then measure one continuous 30-minute product workload and
+   monitor the independent cold control and first post-revoke check.
+3. Reconcile each operation's offered, achieved, failed and skipped counts.
+   Record retries separately, compute achieved rates over the full offer window,
+   and publish the per-operation latency sample definitions. Compare with each
+   budget and record the release owner's disposition for measured misses.
 
 ## Acceptance criteria
 
 - For 30 minutes, offer the hot project 15 point checks/s, two Admin lists/s,
-  and one grant mutation/s, with a concurrent cold-project control. Verify
+  and one grant mutation/s, with one independent cold-project check/s. Verify
   revocation freshness under contention and record the separate bounded
   capacity result for the candidate.
 - Record offered and achieved rates, skipped work, failures, retries,
@@ -58,13 +68,31 @@ Review the previous component soak in docs/src/reports/keto-private-staging.md.
 - Unexpected allow, disclosure, mutation, or cold-control failure invalidates
   the run. Record partial evidence and stop the workload.
 - An incomplete run, missed offered rate, or missing required metric leaves the
-  affected gate unverified. Measured budget misses require owner disposition.
+  affected gate unverified. Any skipped or failed arrival is reported by the
+  scheduler as a throughput miss. Show achieved rates next to offered rates and
+  obtain an explicit owner disposition for the measured throughput shortfall.
 
 ## Example
 
 A point-check p95 of 130 ms misses the 125 ms budget. A write p95 of 380 ms
 meets its budget. If memory headroom is unavailable, report the missing
 measurement alongside the check miss and sign-off status.
+
+## Checkpoint and resume
+
+Start a handoff at `docs/src/reports/keto-d3-<sha>.md` before the first case.
+Record the worktree, branch, starting SHA, relevant pending edits, fixture alias
+and effective configuration. After each case, save the tested revision, verdict,
+redacted evidence path and next step. Mark unavailable evidence as blocked and
+continue independent cases when the fixture is healthy. Keep credentials,
+cookies, CSRF values and raw cursors out of the handoff.
+
+Before launch, assign a run ID and reserve
+`docs/src/reports/keto-d3-<sha>-<run-id>-partial.md` for redacted counters, last
+completed interval, abort reason and cleanup status. Write progress during the run.
+After interruption, Sol confirms the runner stopped, checks outstanding work and
+fixture state, and closes any restoration. Retain the partial run. A new qualifying
+attempt uses a new run ID and a full continuous window.
 
 ## Stop point
 
