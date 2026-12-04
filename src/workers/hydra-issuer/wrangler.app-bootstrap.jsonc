@@ -1,0 +1,31 @@
+{
+  "name": "mapi-hydra-app-isolated-local",
+  "account_id": "4d90c2d31b480584f8f878d2f62848ab",
+  "main": "../../../worker/app.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "../../../worker/assets", "binding": "ASSETS", "run_worker_first": true },
+  "vars": { "MAPI_APP_ORIGIN": "https://issuer.example", "MAPI_SCHEMA_TARGET": "2", "MAPI_HYDRA_ENABLED": "0", "MAPI_OFFICIAL_LOGIN": "1" },
+  "secrets": { "required": ["MAPI_MASTER_KEY", "MAPI_OPERATOR_TOKEN"] },
+  "durable_objects": { "bindings": [
+    { "name": "NEXTGEN_APPLICATION", "class_name": "NextgenApplication" },
+    { "name": "PROJECT_REGISTRY", "class_name": "ProjectRegistry" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NextgenApplication"] }, { "tag": "v2", "new_sqlite_classes": ["ProjectRegistry"] }],
+  "env": {
+    "staging": {
+      "name": "mapi-hydra-app-isolated-staging",
+      "workers_dev": true,
+      "preview_urls": false,
+      "assets": { "directory": "../../../worker/assets", "binding": "ASSETS", "run_worker_first": true },
+      "vars": { "MAPI_APP_ORIGIN": "https://mapi-hydra-app-isolated-staging.woven-4d9.workers.dev", "MAPI_SCHEMA_TARGET": "2", "MAPI_HYDRA_ENABLED": "0", "MAPI_OFFICIAL_LOGIN": "1" },
+      "secrets": { "required": ["MAPI_MASTER_KEY", "MAPI_OPERATOR_TOKEN"] },
+      "durable_objects": { "bindings": [
+        { "name": "NEXTGEN_APPLICATION", "class_name": "NextgenApplication" },
+        { "name": "PROJECT_REGISTRY", "class_name": "ProjectRegistry" }
+      ] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NextgenApplication"] }, { "tag": "v2", "new_sqlite_classes": ["ProjectRegistry"] }]
+    }
+  }
+}

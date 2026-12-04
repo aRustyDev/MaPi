@@ -1,0 +1,55 @@
+name: Hydra qualification evidence
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify signed Hydra qualification evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: hydra-qualification
+    steps:
+      - name: Require the intended repository and main branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REPOSITORY,,}" == 'arustydev/mapi' ]]
+          [[ "$GITHUB_REF" == 'refs/heads/main' ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Require the independently controlled trust pin
+        shell: bash
+        env:
+          MAPI_HYDRA_TRUST_POLICY_SHA256: ${{ secrets.MAPI_HYDRA_TRUST_POLICY_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$MAPI_HYDRA_TRUST_POLICY_SHA256" =~ ^[a-f0-9]{64}$ ]]
+      - name: Download this run's qualification evidence
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: hydra-qualification-evidence
+          path: ${{ runner.temp }}/hydra-qualification-evidence
+      - name: Verify signatures, identity and retained bytes
+        shell: bash
+        env:
+          MAPI_HYDRA_TRUST_POLICY_SHA256: ${{ secrets.MAPI_HYDRA_TRUST_POLICY_SHA256 }}
+          MAPI_HYDRA_EVIDENCE_DIR: ${{ runner.temp }}/hydra-qualification-evidence
+        run: |
+          set -euo pipefail
+          node scripts/verify-signed-hydra-evidence.mjs \
+            "$MAPI_HYDRA_EVIDENCE_DIR/pair" \
+            "$MAPI_HYDRA_EVIDENCE_DIR/candidate.json" \
+            "$MAPI_HYDRA_EVIDENCE_DIR/selection.json" \
+            "$MAPI_HYDRA_EVIDENCE_DIR/selection.sig" \
+            "$MAPI_HYDRA_EVIDENCE_DIR/receipt.json" \
+            "$MAPI_HYDRA_EVIDENCE_DIR/receipt.sig" \
+            "$MAPI_HYDRA_EVIDENCE_DIR/policy.json"

@@ -1,0 +1,60 @@
+{
+  "format": "mapi-hydra-candidate-v1",
+  "inputs": {
+    "hydraSourcePin": "0b84568fffccf151dc5e6c7955fdfb738555bf4b",
+    "nextgenSourcePin": "b0b74cd4a198428ea9b82910c217259ffc62b65c",
+    "issuerTreeSha256": "769ac2a4a47afc184788ba7f8c031b5f421f1bc59e4a0852ef29277b9556c2c6",
+    "ingressTreeSha256": "2ea36e822ba20a8d66a69af197080d16d02429f04fb71c3f4a0fdaf1fb4aded4",
+    "nextgenOverlaySha256": "cab4c57e36e570b3510f471697d394d8da427ec0cb80d51d089dc63ea74c585f",
+    "nextgenPatchSha256": "68a693210940adbd8f31bc908d042dd9dba25e81ca708c59e8faac1f361bd06e",
+    "nextgenBuildScriptSha256": "b623af2fef5c17176b7fac5e0b685b88e2c82a309eace745e50d1db817b06d11"
+  },
+  "toolchain": {
+    "node": "v24.22.3",
+    "wrangler": "4.165.0",
+    "workerd": "1.20261118.1",
+    "declaredGo": "go1.26.9",
+    "declaredGarble": "v0.17.0",
+    "declaredBinaryen": "133",
+    "compatibilityDate": "2026-11-18"
+  },
+  "artifacts": {
+    "Nextgen Wasm": "4813372012a710b32b57222ad70573304be4adfd44ecc5e89053fe1cd8793284",
+    "Nextgen baseline": "7f008362cd548f9d81e9372dd58824df83da3656926562a77ead986c31d7f9d9",
+    "Issuer Wasm": "3a2b86ec78d76fd946141e3d976914c0d7641731178873ca22ff49e0d09bd880",
+    "App source": "f1e5d49c24420cbbdd3a4f8d42893d64a284d5ceb8117826bc1af720776d02e5",
+    "Issuer source": "6aadc63f398a0922827949a0d83a43169dbff340ebcfaec22312fdaf8b523092",
+    "App config": "6adcd245d96348a4dc5535602d916362198ead1f86685da5b7a8f4ce779d4790",
+    "Issuer config": "ad1b28c8f4e35ca71de266e3b08e676afb97dc9b70389af86347321575330cbd",
+    "Bootstrap config": "367624919cad25448c13dce60a1f4a2c8003e2e14cd3a01f57cc746a7f39a6ba"
+  },
+  "packages": {
+    "issuer": {
+      "reportedKiB": 56025.17,
+      "gzipKiB": 11510.71,
+      "minimumHeadroomBytes": 301900,
+      "modules": {
+        "8756ff0b6315b0a8b8465c273ab6c2fe3327684b-issuer.wasm": "3a2b86ec78d76fd946141e3d976914c0d7641731178873ca22ff49e0d09bd880",
+        "worker.js": "b01449a7a51a2dacf635a5293d19f9a870b23017a8a30b9214ce77bd50c6175c"
+      }
+    },
+    "app": {
+      "reportedKiB": 51732.61,
+      "gzipKiB": 10423.57,
+      "minimumHeadroomBytes": 4697482,
+      "modules": {
+        "0c93aff94473c30fdb4ef6ee573ffcb16496d626-nextgen.wasm": "4813372012a710b32b57222ad70573304be4adfd44ecc5e89053fe1cd8793284",
+        "app.js": "45fb405ce6bd5462ec9236e43d2666fac2db0586877c5057f240f781690304d1"
+      }
+    },
+    "app-bootstrap": {
+      "reportedKiB": 51732.61,
+      "gzipKiB": 10423.57,
+      "minimumHeadroomBytes": 4697482,
+      "modules": {
+        "0c93aff94473c30fdb4ef6ee573ffcb16496d626-nextgen.wasm": "4813372012a710b32b57222ad70573304be4adfd44ecc5e89053fe1cd8793284",
+        "app.js": "45fb405ce6bd5462ec9236e43d2666fac2db0586877c5057f240f781690304d1"
+      }
+    }
+  }
+}

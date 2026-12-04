@@ -1,0 +1,64 @@
+{
+  "format": "mapi-hydra-candidate-v1",
+  "inputs": {
+    "hydraSourcePin": "0b84568fffccf151dc5e6c7955fdfb738555bf4b",
+    "nextgenSourcePin": "b0b74cd4a198428ea9b82910c217259ffc62b65c",
+    "issuerTreeSha256": "10c1fbe9636844ac1caaaa9e8dc79bda47c1e78dbf72be4ec945dff155abe817",
+    "ingressTreeSha256": "b9d00317d81bfc8c1ce19a76f607c62d22708c9b87f6bb12c5d8a56919b9395e",
+    "nextgenOverlaySha256": "cab4c57e36e570b3510f471697d394d8da427ec0cb80d51d089dc63ea74c585f",
+    "nextgenPatchSha256": "68a693210940adbd8f31bc908d042dd9dba25e81ca708c59e8faac1f361bd06e",
+    "nextgenBuildScriptSha256": "10b24b616d19dfaa4665a0a5788bfe4b2424fd8e9f39eb2c2c0736a977abc71a",
+    "loginAssetBuildScriptSha256": "3b393e8062ca986af370a369a0073dbf7a6813cd913872b55d90264661277b39",
+    "packageLockSha256": "17e1f26cd6d5596d28370e8014659b90b79fd93a85a6f3c25cc1970198770a17",
+    "servicePairBuildScriptSha256": "f37539a72b480e438a1ac16b28ae0dd80cc195b74a45f9d8305a4c80776fe426"
+  },
+  "toolchain": {
+    "node": "v24.22.3",
+    "wrangler": "4.165.0",
+    "workerd": "1.20261118.1",
+    "declaredGo": "go1.26.9",
+    "declaredGarble": "v0.17.0",
+    "declaredBinaryen": "133",
+    "compatibilityDate": "2026-11-18"
+  },
+  "artifacts": {
+    "Nextgen Wasm": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07",
+    "Nextgen baseline": "e2fa56c576bc7676463eaa1b4e618f7bc3a3ce67986ea6fce6de9b994ab631ec",
+    "Login asset": "4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36",
+    "Issuer Wasm": "eb027e757685928b278bfc786b9f14e126fb5ecc09f7b7807a2f224cbc9ae289",
+    "App source": "f1e5d49c24420cbbdd3a4f8d42893d64a284d5ceb8117826bc1af720776d02e5",
+    "Issuer source": "abd115d718a4bc297dc2b8306aae1918d5dc2dbf39eb969bb4d8a24f0f6950fb",
+    "App config": "a4b03b3a2c389d75f27d4159be3ffd27da6cd3ddf56d407bc0dc79565eee6595",
+    "Issuer config": "ad1b28c8f4e35ca71de266e3b08e676afb97dc9b70389af86347321575330cbd",
+    "Bootstrap config": "4b570b3f21fd22018899abefa8413a79b58df74bf8d13d801d617f24a1424161"
+  },
+  "packages": {
+    "issuer": {
+      "reportedKiB": 56056.92,
+      "gzipKiB": 11515.25,
+      "minimumHeadroomBytes": 269388,
+      "modules": {
+        "713e8945b7d057a62103507986a401ce0e9ea87e-issuer.wasm": "eb027e757685928b278bfc786b9f14e126fb5ecc09f7b7807a2f224cbc9ae289",
+        "worker.js": "1d72ae6276f41eb446458f773a0151f3103715a7379b945928f42a81704c15cb"
+      }
+    },
+    "app": {
+      "reportedKiB": 52681.77,
+      "gzipKiB": 10611.56,
+      "minimumHeadroomBytes": 3725542,
+      "modules": {
+        "app.js": "348e0428f83b66fd7e4019b4e3876e7dddd5d3b7bd78be8b3cf2cb73ca1fe4e6",
+        "c692b996d46842a5353a959d0aaf827d3ab79024-nextgen.wasm": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07"
+      }
+    },
+    "app-bootstrap": {
+      "reportedKiB": 52681.77,
+      "gzipKiB": 10611.56,
+      "minimumHeadroomBytes": 3725542,
+      "modules": {
+        "app.js": "348e0428f83b66fd7e4019b4e3876e7dddd5d3b7bd78be8b3cf2cb73ca1fe4e6",
+        "c692b996d46842a5353a959d0aaf827d3ab79024-nextgen.wasm": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07"
+      }
+    }
+  }
+}
