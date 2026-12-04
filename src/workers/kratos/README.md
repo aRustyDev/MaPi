@@ -114,8 +114,28 @@ numeric 15 and 16 timing fields in memory, aggregate counts and discard raw
 events and logs. Unobserved records must not be counted as calls; sampling,
 missing invocations or duplicates prevent those counts proving full coverage.
 The checked-in `qualification-trace.mjs` reducer intentionally discards logs
-and does not calculate boundary counts, so a separately reviewed redacted
-collector remains necessary. Reproduction and qualification scope are recorded
+and does not calculate boundary counts. The separate opt-in
+`qualification-browser-timing.mjs` reducer accepts one Tail event at a time,
+checks the exact script, version and bounded timestamp, and retains only
+numeric boundary 13–16 aggregates. It rejects truncated, malformed, foreign,
+incomplete and interleaved proof records and fails if no proof was observed.
+`proofOnly` counts successful proof calls without a stock fallback; it does not
+assert a successful final browser response. `fallback`, `denied` and
+`unavailable` count their respective proof paths. Ordinary stock-only and
+no-timing events are counted separately and do not count as proof. The output
+always says `coverageProven:false`; Tail sampling, missing events and duplicates
+still prevent a coverage claim.
+
+`qualification-browser-timing-cli.mjs` reads an owner-only absolute JSON pin
+with `script`, `version`, `startMs` and `endMs`, then accepts one complete Tail
+event per stdin line from a separately authorized private transport. That
+transport must avoid printing or persisting raw events. The reducer emits
+only the reduced JSON and discards raw logs; invalid input fails without
+printing the input. It opens no provider connection and never enables Tail.
+The checked-in `qualification-browser-timing.test.mjs` covers synthetic
+redaction, pin validation, outcome classification and malformed inputs. A
+hosted collection still requires a reviewed version-pinned Tail transport and
+separate authorization. Reproduction and qualification scope are recorded
 with the [local browser evidence](../../../docs/src/reports/kratos-private-staging.md#local-scoped-session-reader).
 
 #### Primary Stage A package
