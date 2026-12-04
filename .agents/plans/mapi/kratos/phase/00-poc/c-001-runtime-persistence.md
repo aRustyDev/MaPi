@@ -14,7 +14,7 @@
 ## Implementation steps
 
 1. Freeze the stock v1.3.1 observation and compare it with OSS v26.2.0 using clean synthetic identities and identical browser clients. Save exact server/client pins, enabled strategies, normalized route results and baseline differences for the feasibility report.
-2. Run the credential and session transaction through the Worker/Wasm host seam. Prove request-scoped PostgreSQL connection state, cancellation, rollback, and credential verifier concurrency before selecting the lean artifact. Compare on a pinned native Container control if the Wasm seam misses its gate.
+2. An isolated host-to-Go cancellation mechanism is recorded in the [probe observation](../../../../../../docs/src/reports/kratos-workers-poc.md#host-to-go-cancellation-probe); it leaves transaction and Worker qualification open. Run the credential and session transaction through the Worker/Wasm host seam. Prove request-scoped PostgreSQL connection state, cancellation, rollback, and credential verifier concurrency before selecting the lean artifact. Compare on a pinned native Container control if the Wasm seam misses its gate.
 
 ## Acceptance evidence
 

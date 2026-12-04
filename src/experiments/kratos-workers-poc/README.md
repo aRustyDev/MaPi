@@ -44,3 +44,15 @@ The copied Wrangler configs are packaging templates with a placeholder Hyperdriv
 `just -f .justfile hosted-sqlite /tmp/kratos-worker-build` deploys a uniquely named gated fixture to the Woven account and prints a private temporary fixture directory. Run `just -f .justfile test-hosted-sqlite <fixture-directory>` once to initialize and test that object. The directory contains secrets and must remain private. For a fresh PostgreSQL run, create and run a dedicated Cloudflare Tunnel, then use `just -f .justfile test-hosted-postgres <fixture-directory> <tunnel-id>`. The PostgreSQL run creates an isolated TLS-enabled local origin, VPC service, cache-disabled Hyperdrive and staged Worker. It records created resource IDs in the private fixture directory. Remove those temporary resources after the run.
 
 See the [checkpoint report](../../../docs/src/reports/kratos-workers-poc.md) for results and remaining work.
+
+## Host-to-Go cancellation probe
+
+The isolated Node/js-wasm probe checks whether an `AbortSignal` can cancel a Go context while a controlled host operation is pending. It also checks already-aborted input, listener cleanup and normal completion. It is not the Kratos request path and does not establish pre-commit rollback or SQLite interruption. With Go 1.26.9 and Node 24 or later, from this directory:
+
+```sh
+mkdir -p /tmp/kratos-cancellation-probe
+cp "$(GOTOOLCHAIN=go1.26.9 go env GOROOT)/lib/wasm/wasm_exec.js" /tmp/kratos-cancellation-probe/wasm_exec.js
+just -f .justfile cancellation-probe /tmp/kratos-cancellation-probe
+```
+
+Expected output ends with `PASS pending cancellation, already-aborted input, listener cleanup and successful operation`. See the [probe observation](../../../docs/src/reports/kratos-workers-poc.md#host-to-go-cancellation-probe) for the tested environment and remaining gaps.
