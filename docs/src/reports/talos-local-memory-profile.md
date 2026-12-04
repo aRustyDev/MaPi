@@ -105,8 +105,8 @@ a second public verifier during reactor initialization and is not a deployable
 change.
 
 On macOS arm64, Go 1.26.9 and Wrangler 4.165.0, two separate local workerd
-processes ran the existing synthetic heap fixture with identical unoptimized
-source trees and heap instrumentation. Each verified two freshly issued keys
+processes ran the existing synthetic heap fixture with the same unoptimized
+base and heap instrumentation. Only the prototype included the direct path. Each verified two freshly issued keys
 200 times per project, then checked rotation, predecessor denial, successor
 verification, revocation and denial. Including snapshots and lifecycle, the
 baseline elapsed 1,923 ms and the direct prototype 1,469 ms in one run each.
