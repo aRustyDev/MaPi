@@ -54,6 +54,7 @@ jobs:
         run: npm run test:relocation-nextgen
       - name: Verify the pinned Keto decision and package the split owner
         run: |
+          node --test src/experiments/keto-sqlite-do/owner-snapshot/transaction-state.test.mjs
           node src/experiments/keto-sqlite-do/build-oracle.mjs
           node src/experiments/keto-sqlite-do/build-reactor.mjs
           node src/experiments/keto-sqlite-do/owner-snapshot/test.mjs
