@@ -41,7 +41,7 @@ export async function handleMachineIngress(request, env, ctx) {
   if (env.MAPI_MAINTENANCE === '1') return finish(reply(503));
   try {
     advance('registry');
-    const route = await env.PROJECT_REGISTRY.getByName('projects').resolve(url.origin);
+    const route = await env.PROJECT_REGISTRY.getByName('projects').resolveMachine(url.origin);
     if (!isValidManagementRoute(route, url.origin)) return finish(reply(404));
     if (isManagementRouteUnavailable(route)) return finish(reply(503));
     if (route.state !== 'active') return finish(reply(404));

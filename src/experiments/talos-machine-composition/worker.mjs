@@ -2,17 +2,23 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import app, { NextgenApplication as Application, ProjectRegistry } from '../../../worker/app.js';
 import { TalosProject } from '../../workers/talos/runtime.mjs';
-import { TalosMachine } from '../../workers/talos/machine.mjs';
+import { TalosMachine as BaseTalosMachine } from '../../workers/talos/machine.mjs';
 import MachinePermission from '../keto-sqlite-do/machine-fixture/worker.js';
 import { KetoGraph } from '../keto-sqlite-do/worker.js';
-export { ProjectRegistry, TalosProject, TalosMachine, MachinePermission, KetoGraph };
+export { ProjectRegistry, TalosProject, MachinePermission, KetoGraph };
+export class TalosMachine extends BaseTalosMachine {
+  async checkMachineGeneration(input) { await this.env.CONTROL.getByName('fixture').beforeGeneration(); return super.checkMachineGeneration(input); }
+}
 
 export class Control extends DurableObject {
-  tenants = new Map(); armed = false; waiting = false; release = null; reads = 0;
+  tenants = new Map(); armed = false; waiting = false; release = null; reads = 0; generationArmed = false; generationWaiting = false; generationRelease = null;
   set(project, tenant) { this.tenants.set(project, tenant); }
   resolve(projectId) { const tenantId = this.tenants.get(projectId); return tenantId ? { projectId, tenantId } : null; }
   arm() { this.armed = true; }
-  state() { return { waiting: this.waiting, reads: this.reads }; }
+  state() { return { waiting: this.waiting, generationWaiting: this.generationWaiting, reads: this.reads }; }
+  armGeneration() { this.generationArmed = true; }
+  async beforeGeneration() { if (!this.generationArmed) return; this.generationArmed = false; this.generationWaiting = true; await new Promise(resolve => { this.generationRelease = resolve; }); this.generationWaiting = false; }
+  unblockGeneration() { this.generationRelease?.(); this.generationRelease = null; }
   async beforeCheck() {
     if (!this.armed) return;
     this.armed = false; this.waiting = true;
@@ -26,6 +32,12 @@ export class TenantFixture extends WorkerEntrypoint {
   resolve(projectId) { return this.env.CONTROL.getByName('fixture').resolve(projectId); }
 }
 export class NextgenApplication extends Application {
+  // Synthetic-only simulation of a previously moved, active owner.
+  markMoved(moveId, state) {
+    if (!['active', 'frozen'].includes(state)) throw Error('invalid fixture owner state');
+    const result = this.ctx.storage.sql.exec("UPDATE mapi_owner_fence SET move_id = ?, state = ? WHERE singleton = 1", moveId, state);
+    if (result.rowsWritten !== 1) throw Error('fixture owner missing');
+  }
   async machineProjectStatus(route, eligibility) {
     const control = this.env.CONTROL.getByName('fixture');
     await control.beforeCheck();
@@ -43,7 +55,10 @@ export default {
     if (path === '/__fixture/route') return Response.json(await env.PROJECT_REGISTRY.getByName('projects').resolve(url.origin));
     if (path.startsWith('/__fixture/')) {
       const body = request.method === 'POST' ? await request.json() : {};
+      if (path === '/__fixture/mark-moved') { await env.NEXTGEN_APPLICATION.getByName('application').markMoved(body.moveId ?? 'fixture-move', body.state ?? 'active'); return new Response(null, { status: 204 }); }
       if (path === '/__fixture/map') { await control.set(body.project, body.tenant); return new Response(null, { status: 204 }); }
+      if (path === '/__fixture/arm-generation') { await control.armGeneration(); return new Response(null, { status: 204 }); }
+      if (path === '/__fixture/release-generation') { await control.unblockGeneration(); return new Response(null, { status: 204 }); }
       if (path === '/__fixture/arm') { await control.arm(); return new Response(null, { status: 204 }); }
       if (path === '/__fixture/release') { await control.unblock(); return new Response(null, { status: 204 }); }
       if (path === '/__fixture/state') return Response.json(await control.state());

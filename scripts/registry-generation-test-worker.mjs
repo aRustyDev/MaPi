@@ -33,8 +33,8 @@ export class RegistryGenerationTest extends DurableObject {
     let conflictRejected = false;
     try { await registry.activate("https://new.example", "wrong-owner", "proj_new"); } catch { conflictRejected = true; }
     if (!conflictRejected || registry.resolve("https://new.example").state !== "pending") throw new Error("conflicting activation changed the route");
-    new ProjectRegistry(this.ctx, this.env);
-    if (registry.resolve("https://legacy.example").generation !== 1) throw new Error("upgrade retry changed generation");
+    const restarted = new ProjectRegistry(this.ctx, this.env);
+    if (restarted.resolve("https://legacy.example").generation !== 1) throw new Error("upgrade retry changed generation");
     let rejected = false;
     try { sql.exec("UPDATE project_routes SET generation = 0 WHERE origin = 'https://legacy.example'"); } catch { rejected = true; }
     if (!rejected) throw new Error("nonpositive generation accepted");

@@ -1228,10 +1228,24 @@ export class NextgenApplication extends DurableObject {
         typeof eligibility.keyId !== "string" || !eligibility.keyId ||
         typeof eligibility.generation !== "string" || !eligibility.generation || eligibility.generation.length > 64) return { decision: "unavailable" };
     try {
+      this.#detectFence();
+      const fence = this.#fenceArmed ? this.ctx.storage.sql.exec("SELECT state, move_id FROM mapi_owner_fence WHERE singleton = 1").toArray()[0] : null;
+      const checkedMove = fence?.state === 'active' && fence.move_id ? fence.move_id : null;
+      if (checkedMove) {
+        const current = await this.env.PROJECT_REGISTRY.getByName('projects').resolveMachine(route.origin);
+        if (!current || current.state !== 'active' || current.project_id !== route.projectId || current.object_name !== route.objectName || current.generation !== route.generation) return { decision: "unavailable" };
+      }
+      // Keep the credential check as the last asynchronous call. Re-read the
+      // local owner fence afterwards so a move during either RPC fails closed.
       const checked = await this.env.TALOS_MACHINE.checkMachineGeneration(eligibility);
-      if (checked?.decision === "deny") return { decision: "deny" };
-      if (checked?.decision !== "allow") return { decision: "unavailable" };
-      return await this.#withRoute(route, () => {
+      if (checked?.decision === 'deny') return { decision: 'deny' };
+      if (checked?.decision !== 'allow') return { decision: 'unavailable' };
+      this.#detectFence();
+      const currentFence = this.#fenceArmed ? this.ctx.storage.sql.exec("SELECT state, move_id FROM mapi_owner_fence WHERE singleton = 1").toArray()[0] : null;
+      if (currentFence?.state === 'active' && currentFence.move_id && currentFence.move_id !== checkedMove) return { decision: "unavailable" };
+      return this.#runWithRoute(route, () => {
+        this.#assertRecoveryObjectEpoch();
+        if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
         if (!this.#admitRoute(route)) return { decision: "unavailable" };
         const state = this.#status(false);
         if (!state.fenceReady || !state.recoveryReady || state.maintenance) return { decision: "unavailable" };

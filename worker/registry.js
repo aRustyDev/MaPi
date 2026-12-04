@@ -109,10 +109,17 @@ export function canonicalOrigin(value) {
 }
 
 export class ProjectRegistry extends DurableObject {
-  moveDestinationCandidate() { return `project:${crypto.randomUUID()}`; }
+  moveDestinationCandidate() { this.#initialize(); return `project:${crypto.randomUUID()}`; }
 
   constructor(ctx, env) {
     super(ctx, env);
+  }
+
+  #initialized = false;
+
+  #initialize() {
+    if (this.#initialized) return;
+    const { ctx, env } = this;
     ctx.storage.transactionSync(() => {
       ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS project_routes (
         origin TEXT PRIMARY KEY,
@@ -168,9 +175,43 @@ export class ProjectRegistry extends DurableObject {
         }
       }
     });
+    this.#initialized = true;
+  }
+
+  // Cold machine lookups must neither migrate schema nor update recovery anchors.
+  // Incomplete schemas and uncommitted epoch changes need ordinary initialization.
+  resolveMachine(origin) {
+    origin = canonicalOrigin(origin);
+    const sql = this.ctx.storage.sql;
+    const epochs = recoveryEpochConfiguration(this.env);
+    const names = new Set(sql.exec("SELECT name FROM sqlite_schema WHERE type = 'table'").toArray().map(row => row.name));
+    if (!names.has('project_routes')) {
+      if (epochs || [...names].some(name => name.startsWith('mapi_'))) throw new Error('Registry initialization required');
+      return null;
+    }
+    const required = ['mapi_route_moves', 'mapi_route_move_ids', 'mapi_route_move_objects', 'mapi_move_reconciliation', 'mapi_move_journals', 'mapi_move_evidence', 'mapi_move_completion', 'mapi_move_history', 'mapi_move_intents', 'mapi_project_recoveries', 'mapi_recovery_intents', 'mapi_schema_migrations', 'mapi_recovery_scope_progress', 'mapi_recovery_scope_anchors', 'mapi_recovery_epoch_deployments'];
+    if (required.some(name => !names.has(name)) ||
+        !sql.exec('PRAGMA table_info(project_routes)').toArray().some(column => column.name === 'generation') ||
+        !sql.exec('PRAGMA table_info(mapi_project_recoveries)').toArray().some(column => column.name === 'clock_kind') ||
+        !sql.exec('PRAGMA table_info(mapi_move_reconciliation)').toArray().some(column => column.name === 'journal_version')) throw new Error('Registry initialization required');
+    const deployed = sql.exec('SELECT object_id, epoch FROM mapi_recovery_epoch_deployments').toArray();
+    if (deployed.some(row => !epochs || !Object.hasOwn(epochs, row.object_id) || epochs[row.object_id] !== row.epoch) ||
+        (epochs && Object.keys(epochs).length !== deployed.length)) throw new Error('Registry recovery epoch entry mismatch');
+    if (epochs) {
+      for (const [objectId, epoch] of Object.entries(epochs)) {
+        const anchored = sql.exec("SELECT clock_highwater, clock_kind FROM mapi_project_recoveries WHERE object_id = ? AND epoch = ? AND phase = 'anchored'", objectId, epoch).toArray();
+        if (anchored.length !== 1 || !validRecoveryStamp(anchored[0].clock_highwater) || !['revision', 'timestamp'].includes(anchored[0].clock_kind)) throw new Error('Registry recovery anchor missing');
+      }
+    }
+    return this.#resolve(origin);
   }
 
   resolve(origin) {
+    this.#initialize();
+    return this.#resolve(origin);
+  }
+
+  #resolve(origin) {
     const sql = this.ctx.storage.sql;
     const route = sql.exec("SELECT r.origin, r.object_name, r.project_id, CASE WHEN p.project_id IS NOT NULL THEN 'recovering' WHEN m.phase = 'moving' THEN 'moving' ELSE r.state END AS state, r.generation FROM project_routes AS r LEFT JOIN mapi_route_moves AS m ON m.project_id = r.project_id LEFT JOIN mapi_project_recoveries AS p ON p.project_id = r.project_id WHERE r.origin = ?", canonicalOrigin(origin)).toArray()[0] ?? null;
     if (route?.state === 'active') {
@@ -183,11 +224,13 @@ export class ProjectRegistry extends DurableObject {
   }
 
   schemaMigrationStatus(secret, projectId) {
+    this.#initialize();
     authorizeSchemaMigration(this.env, secret);
     return this.ctx.storage.sql.exec('SELECT * FROM mapi_schema_migrations WHERE project_id = ?', projectId).toArray()[0] ?? null;
   }
 
   async advanceSchemaMigration(secret, origin, projectId, migrationId) {
+    this.#initialize();
     authorizeSchemaMigration(this.env, secret);
     origin = canonicalOrigin(origin);
     if (typeof projectId !== 'string' || !projectId || typeof migrationId !== 'string' || !migrationId || new TextEncoder().encode(migrationId).length > 128) throw new Error('Invalid schema migration identity');
@@ -239,6 +282,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   relocationStatus(secret, projectId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const sql = this.ctx.storage.sql;
     const route = sql.exec("SELECT origin, project_id, object_name, state, generation FROM project_routes WHERE project_id = ?", projectId).toArray()[0];
@@ -253,16 +297,19 @@ export class ProjectRegistry extends DurableObject {
   }
 
   recoveryStatus(secret, projectId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     return this.ctx.storage.sql.exec("SELECT * FROM mapi_project_recoveries WHERE project_id = ?", projectId).toArray()[0] ?? null;
   }
 
   recoveryIntentStatus(secret, projectId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     return this.ctx.storage.sql.exec("SELECT * FROM mapi_recovery_intents WHERE project_id = ?", projectId).toArray()[0] ?? null;
   }
 
   async beginProjectRecovery(secret, origin, projectId, recoveryId, epoch) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     origin = canonicalOrigin(origin);
     if (typeof projectId !== 'string' || !projectId || new TextEncoder().encode(projectId).length > 128 || typeof recoveryId !== "string" || !recoveryId || new TextEncoder().encode(recoveryId).length > 128 || typeof epoch !== "string" || !epoch || epoch === "0" || new TextEncoder().encode(epoch).length > 128) throw new Error("Invalid recovery identity");
@@ -319,6 +366,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   async captureRecoveryClock(secret, projectId, recoveryId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const pending = this.recoveryStatus(secret, projectId);
     if (!pending || pending.recovery_id !== recoveryId) throw new Error("Unknown recovery");
@@ -344,6 +392,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   async captureRecoveryScopes(secret, projectId, recoveryId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const recovery = this.recoveryStatus(secret, projectId);
     if (!recovery || recovery.recovery_id !== recoveryId || recovery.phase !== 'anchored' || recovery.clock_kind !== 'revision' || !validRecoveryStamp(recovery.clock_highwater)) throw new Error('Revision recovery anchor is not available');
@@ -377,6 +426,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   recoveryScopeStatus(secret, projectId, recoveryId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const recovery = this.recoveryStatus(secret, projectId);
     const progress = this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_scope_progress WHERE project_id = ?', projectId).toArray()[0];
@@ -387,6 +437,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   recoveryScopeSnapshot(secret, projectId, recoveryId, cursor = null) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const recovery = this.recoveryStatus(secret, projectId);
     const progress = this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_scope_progress WHERE project_id = ?', projectId).toArray()[0];
@@ -397,6 +448,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   async beginRelocation(secret, origin, projectId, moveId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     origin = canonicalOrigin(origin);
     const route = this.resolve(origin);
@@ -461,6 +513,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   async relocationProofs(secret, projectId, moveId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const { route, move } = this.relocationStatus(secret, projectId);
     if (!route || move?.phase !== "moving" || move.move_id !== moveId ||
@@ -480,6 +533,7 @@ export class ProjectRegistry extends DurableObject {
 
   // Advance one bounded source payload and destination receipt per call.
   async verifyRelocationHistory(secret, projectId, moveId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const initial = this.relocationStatus(secret, projectId);
     const move = initial.move;
@@ -517,6 +571,7 @@ export class ProjectRegistry extends DurableObject {
   // The registry chooses both owners, the table and cursor, and durably
   // checkpoints each bounded comparison. Callers cannot supply evidence.
   async reconcileRelocation(secret, projectId, moveId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const { route, move } = this.relocationStatus(secret, projectId);
     if (!route || move?.phase !== "moving" || move.move_id !== moveId || route.object_name !== move.source_object || route.generation !== move.generation) throw new Error("Stale relocation");
@@ -564,6 +619,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   relocationEvidence(secret, projectId, moveId, after = 0) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     if (!Number.isSafeInteger(after) || after < 0) throw new Error("Invalid evidence cursor");
     const sql = this.ctx.storage.sql;
@@ -575,6 +631,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   async commitRelocation(secret, projectId, moveId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const existing = this.relocationStatus(secret, projectId);
     if (existing.move?.phase === "committed" && existing.move.move_id === moveId) {
@@ -590,6 +647,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   async finalizeRelocation(secret, projectId, moveId) {
+    this.#initialize();
     authorizeRelocation(this.env, secret);
     const { route, move } = this.relocationStatus(secret, projectId);
     if (!route || move?.phase !== "committed" || move.move_id !== moveId || route.object_name !== move.destination_object || route.generation !== move.generation + 1) throw new Error("Relocation is not committed");
@@ -611,6 +669,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   reserve(origin, objectName) {
+    this.#initialize();
     origin = canonicalOrigin(origin);
     if (typeof objectName !== "string" || !objectName) throw new Error("Invalid object name");
     return this.ctx.storage.transactionSync(() => {
@@ -624,6 +683,7 @@ export class ProjectRegistry extends DurableObject {
   }
 
   async activate(origin, objectName, projectId) {
+    this.#initialize();
     origin = canonicalOrigin(origin);
     if (typeof projectId !== "string" || !/^proj_[a-zA-Z0-9_-]+$/.test(projectId)) throw new Error("Invalid project ID");
     const before = this.resolve(origin);

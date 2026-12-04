@@ -6,7 +6,7 @@ const route = { origin, object_name: 'owner-a', project_id: 'proj_a', state: 'ac
 function fixture() {
   const state = { reads: 0, dispatches: 0, generation: 'gen-4', policy: 'allow', verify: 'allow' };
   const env = {
-    PROJECT_REGISTRY: { getByName: () => ({ resolve: async (o) => o === origin ? route : null }) },
+    PROJECT_REGISTRY: { getByName: () => ({ resolveMachine: async (o) => o === origin ? route : null }) },
     MAPI_MACHINE_TENANTS: { resolve: async (projectId) => ({ projectId, tenantId: 'tenant-a' }) },
     TALOS_MACHINE: { verifyMachine: async ({ project, credential }) => credential === 'good' ? { decision: state.verify, project, actorId: 'actor-a', keyId: 'key-a', scopes: ['project:read'], generation: 'gen-4' } : { decision: 'deny' } },
     MAPI_MACHINE_PERMISSION: { decide: async (input) => { assert.deepEqual(input, { tenantId: 'tenant-a', projectId: 'proj_a', principalId: 'actor-a', action: 'project.read', resourceType: 'project', resourceId: 'proj_a' }); return state.policy; } },
