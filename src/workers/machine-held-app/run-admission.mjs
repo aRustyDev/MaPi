@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { observeAuthorities, afterRevocation } from './authority-observation.mjs';
 
 const projects = [0, 1];
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -24,7 +25,9 @@ function evidence(sample, owner = false) {
 
 // This fixture observes the two MaPi owners and registry. Authorized fixture
 // mutations and the hold coordinator are outside the measured stores.
-export async function runHeldAdmission(client, pause = delay, record = async () => {}) {
+export async function runHeldAdmission(client, pause = delay, record = async () => {}, observeAuthority) {
+  if (observeAuthority !== undefined && typeof observeAuthority !== 'function') throw Error('Invalid authority observer');
+  let authorityReady = false;
   const issued = new Map();
   const unresolved = new Map();
   const grants = new Set();
@@ -33,7 +36,8 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
     const samples = await Promise.all(projects.map(index => client.evidence(index)));
     const registry = evidence(samples[0]?.registry);
     ensure(isDeepStrictEqual(registry, evidence(samples[1]?.registry)), 'Registry changed during observation');
-    return { registry, owners: samples.map(sample => evidence(sample?.owner, true)) };
+    return { registry, owners: samples.map(sample => evidence(sample?.owner, true)),
+      ...(authorityReady ? { authorities: await observeAuthorities(observeAuthority) } : {}) };
   }
   async function sameEffects(expected) {
     ensure(isDeepStrictEqual(expected, await snapshots()), 'Unexpected handler starts or SQLite effects');
@@ -71,6 +75,7 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
       await record({ event: 'grant-set', fixture });
       keys.push({ main: await issue(fixture, 'allowed'), limited: await issue(fixture, 'wrong-scope'), ungranted: await issue(fixture, 'ungranted') });
     }
+    authorityReady = Boolean(observeAuthority);
     for (const fixture of projects) {
       const { main, limited, ungranted } = keys[fixture];
       for (const [label, key, status, headers] of [
@@ -113,6 +118,7 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
         await pause(100);
       }
       ensure(held, 'Owner did not reach the bounded generation hold');
+      if (authorityReady) await sameEffects(before);
       ensure((await client.key('revoke', { fixture, keyId: main.keyId })).status === 204, 'Talos revoke did not acknowledge');
       issued.delete(fixture + ':' + main.keyId);
       // The first fresh request finishes while the older request is still held.
@@ -124,6 +130,11 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
       const done = await client.hold('observe', control);
       ensure(done.status === 200 && done.body?.state === 'done', 'Held request did not complete its rendezvous');
       pending = undefined;
+      if (authorityReady) {
+        const observed = await snapshots();
+        before.authorities = afterRevocation(before.authorities, observed.authorities, fixture);
+        ensure(isDeepStrictEqual(before, observed), 'Unexpected effects around revoke');
+      }
       await sameEffects(before);
       for (let probe = 0; probe < 3; probe++) {
         ensure(await client.machine(fixture, main.secret) === 401, 'Follow-up request did not deny after revoke');
@@ -163,7 +174,8 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
     if (failure) throw failure;
   }
   return { projects: 2, allowed: 2, deniedBeforeRevoke: 12, freshDeniedAfterRevoke: 8, heldDeniedAfterRevoke: 2,
-    ...(client.outage ? { injectedDependencyFailures: 4 } : {}), measuredStores: ['mapi-owners', 'mapi-registry'], rejectedHandlerStarts: 0, rejectedSQLiteChanges: 0, rejectedAuditEvents: 0 };
+    ...(client.outage ? { injectedDependencyFailures: 4 } : {}), measuredStores: ['mapi-owners', 'mapi-registry', ...(observeAuthority ? ['talos-projects', 'keto-graphs'] : [])],
+    ...(observeAuthority ? { authorityEvidence: { projects: 2, rejectedSQLiteChanges: 0, alarmScheduledStable: true, bootAndSchemaStable: true } } : {}), rejectedHandlerStarts: 0, rejectedSQLiteChanges: 0, rejectedAuditEvents: 0 };
 }
 
 async function relayToken(directory, filename, name) {

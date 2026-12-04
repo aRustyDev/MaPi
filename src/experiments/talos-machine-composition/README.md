@@ -94,3 +94,26 @@ The observer stops and settles before final snapshots and idle sampling. It
 adds local control traffic and may affect latency, resource use, and object
 lifetime; use the same setting across all compared arms. Final snapshot
 comparison remains strict, with only owner/registry mismatch flags on failure.
+
+For a local-only authority-store observation of the startup admission matrix,
+add `--authority-evidence`. Separate fixture-only Talos and Keto subclasses
+observe both configured projects' schema digests, SQLite change counters,
+object boot IDs and whether an alarm is scheduled. The authenticated local
+control accepts a fixture index and derives both object names from the trusted
+fixture configuration. The harness checks both stores around allows, denials,
+outages and recovery. While a request is held it observes both stores before
+revoke, then checks the first fresh denial and released denial against a
+synchronous counter checkpoint captured in the Talos object after the revoke
+transaction and before its acknowledgment. It checks follow-up denials against
+that new baseline.
+
+The final result contains aggregate success facts.
+Deliberate provisioning, grant, issue, revoke and cleanup writes are outside
+the no-write windows. The hold and outage coordinators are outside the observed
+store set.
+The counter checkpoint cannot distinguish additional writes inside the
+intentional revoke itself. Alarm evidence compares only scheduled versus not
+scheduled, so it cannot detect a change between two scheduled times. Object
+replacement or incomplete observations fail the comparison. These local
+snapshots cover the sampled boundaries of each store. Hosted effects and
+cross-object atomicity require separate evidence.
