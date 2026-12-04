@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { runHeldAdmission, machineStatus } from '../../workers/machine-held-app/run-admission.mjs';
 const dir = dirname(fileURLToPath(import.meta.url)), root = resolve(dir, '../../..');
 const temp = mkdtempSync(resolve(tmpdir(), 'mapi-machine-'));
 async function port() { const s = createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(done => s.close(done)); return n; }
@@ -26,14 +27,14 @@ try {
  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 4096, privateKeyEncoding:{type:'pkcs1',format:'pem'}, publicKeyEncoding:{type:'spki',format:'pem'} });
  const master = Buffer.from(JSON.stringify({id:'master-key.pem',pem:privateKey})).toString('base64'), operator = randomBytes(32).toString('hex');
  const vars = resolve(temp,'vars'), hmac = randomBytes(32).toString('hex');
- const writeVars = enabled => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\nMAPI_MACHINE_EVIDENCE=1\n' : ''}`, {mode:0o600});
+ const writeVars = (enabled, scope) => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\nMAPI_MACHINE_EVIDENCE=1\n' : ''}${scope ? `TALOS_MACHINE_FIXTURES='${JSON.stringify(scope)}'\n` : ''}`, {mode:0o600});
  const start = () => {
   child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--config',holdConfig,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',x=>logs+=x); child.stderr.on('data',x=>logs+=x);
  };
  writeVars(false); start();
  const call = (origin,path,{method='GET',data,token,headers={}}={}) => new Promise((done,reject) => {
-   const req = http.request({hostname:'127.0.0.1',port:p,path,method,headers:{host:new URL(origin).host,...(token?{authorization:`Bearer ${token}`} : {}),...headers}},res=>{ const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{const text=Buffer.concat(chunks).toString();let body;try{body=JSON.parse(text)}catch{}done({status:res.statusCode,body});}); });
+   const req = http.request({hostname:'127.0.0.1',port:p,path,method,headers:{host:new URL(origin).host,...(token?{authorization:`Bearer ${token}`} : {}),...headers}},res=>{ const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{const text=Buffer.concat(chunks).toString();let body;try{body=JSON.parse(text)}catch{}const result={status:res.statusCode,body};Object.defineProperty(result,'bytes',{value:Buffer.byteLength(text)});done(result);}); });
    req.on('error',reject);req.setTimeout(30000,()=>req.destroy(Error('request timed out')));if(data!==undefined) req.write(JSON.stringify(data));req.end();
  });
  const ready = async () => { for(let i=0;;i++){ if(child.exitCode!==null || i===150) throw Error('workerd failed to start'); try{if((await call(originA,'/__fixture/health')).status===200)break;}catch{} await delay(100); } };
@@ -54,7 +55,12 @@ try {
  const control=(path,data={})=>call(originA,`/__fixture/${path}`,{method:'POST',data});
  const a=await admin(originA,'/_mapi/admin/init',{name:'Machine A'}); assert.equal(a.status,200); const projectA=a.body.projectId;
  const b=await admin(originA,'/_mapi/admin/projects',{name:'Machine B',origin:originB}); assert.equal(b.status,200); const projectB=b.body.projectId; assert.notEqual(projectA,projectB);
+ const scopes = [
+  { projectId: projectA, tenantId: 'tenant-a', principalId: 'synthetic-machine-a' },
+  { projectId: projectB, tenantId: 'tenant-b', principalId: 'synthetic-machine-b' },
+ ];
  const stopForScope = once(child, 'exit'); child.kill('SIGTERM'); await stopForScope;
+ writeVars(true, scopes);
  writeHoldConfig([projectA,projectB]); start(); await ready();
  for(const [project,tenant] of [[projectA,'tenant-a'],[projectB,'tenant-b']]) assert.equal((await control('map',{project,tenant})).status,204);
  const issue=async(project,actor,scopes)=>{const r=await control('talos',{project,path:'/v2alpha1/admin/issuedApiKeys',payload:{name:'synthetic',actor_id:actor,scopes,ttl:'3600s'}});assert.equal(r.status,201);return r.body;};
@@ -116,5 +122,17 @@ try {
  assert.deepEqual(await evidence(originB), deniedB);
  assert.deepEqual(await counts(originA), countsA);
  assert.deepEqual(await counts(originB), countsB);
+ const origins = [originA, originB];
+ const qualification = await runHeldAdmission({
+  evidence: index => evidence(origins[index]),
+  machine: async (index, token, headers) => machineStatus(await machine(origins[index], token, headers)),
+  key: (operation, input) => control('keys', { operation, input }),
+  hold: (operation, { fixture, ...input }) => control(operation + '-generation', { project: scopes[fixture].projectId, ...input }),
+  grant: async (index, grant) => {
+   const { projectId: project, tenantId: tenant, principalId: actor } = scopes[index];
+   return (await control('grant', { project, tenant, actor, grant })).status;
+  },
+ });
+ assert.equal(qualification.heldDeniedAfterRevoke, 2);
  console.log('Actual MaPi owner, Talos verification and Keto OPL passed the local scoped and held-revocation cases.');
 } finally { if(child && child.exitCode===null && child.signalCode===null){const exited=once(child,'exit');child.kill('SIGTERM');await exited;} rmSync(temp,{recursive:true,force:true}); }
