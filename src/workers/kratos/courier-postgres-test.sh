@@ -13,3 +13,6 @@ docker exec "$container" pg_isready -U postgres >/dev/null
 port=$(docker port "$container" 5432/tcp | sed 's/.*://')
 DSN="postgres://postgres:synthetic@127.0.0.1:$port/postgres?sslmode=disable" "$binary" migrate sql -e --yes >/dev/null 2>&1
 MAPI_COURIER_PG_CONTAINER="$container" node "$(dirname "$0")/courier-postgres.test.mjs"
+
+docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres < "$(dirname "$0")/courier-lease.sql"
+MAPI_COURIER_PG_CONTAINER="$container" node "$(dirname "$0")/courier-lease-postgres.test.mjs"
