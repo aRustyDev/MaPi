@@ -18,3 +18,38 @@ The recipe builds an unmodified native oracle and an independent Wasm overlay, s
 | W-004 · Expiry and delayed maintenance | Verification denied at expiry while the stored status remained active. An injected scheduling failure recovered on a later verify. After restart, a held maintenance batch updated the active control. The revoked control kept its metadata, a missing key stayed absent, and the other project was unaffected. |
 
 The private receipt fixtures authenticate distinct synthetic admin credentials and bind each operation to a named project object. MaPi’s live admin session, resource authorization, and dispatch fence remain integration work. The maintenance fixture invokes the alarm handler deterministically. Hosted automatic alarm delivery, sustained load, and the separate adoption disposition remain open. [Talos adoption](https://github.com/aRustyDev/MaPi/issues/141) · [Hosted admission](https://github.com/aRustyDev/MaPi/issues/198) · [Hosted load](https://github.com/aRustyDev/MaPi/issues/199)
+
+## Local scoped-inventory follow-up
+
+On December 4, 2026, the local native and Worker matrix ran at MaPi revision
+`55648405a56296e87821af52cf8fea69a8d20368` with the pinned Talos OSS source
+`7fd7c2131500c3ce09006672e2aef66f9a96d9c3`. The test used cached native and
+SDK executables and an existing Binaryen 133-optimized Wasm; it did not rebuild
+them. The optimized 56,629,608-byte Wasm SHA-256 was
+`04d38996fa3cf0285ae3515bca40a5e05dff3e06976518a693e58acfe919de61`;
+the native executable, SDK executable and schema SHA-256 values were
+`3a608801b58e8cfb7182296cf1d2596922e82e2ee2917ac7b3b75cf2c7d6ad5f`,
+`6b8831613b92d365c12b0948100341bd5755e558b21d2ee0fd7aa93d7848d0dc`, and
+`cf8b67cc908d8347429e40babc193a2ccc0531c51c9e466e83fc58bf2b0b0034`,
+respectively. The Talos overlay, build script and SDK source matched the cached
+build checkout. The local environment was macOS arm64, Node 26.14.0, Wrangler
+4.165.0 and workerd 1.20261118.1. The runner used synthetic projects and removed
+its temporary databases and servers.
+
+Both generated SDK checks passed. The native and Worker inventory tests each
+traversed four records in descending key-ID order with creation times arranged
+in the opposite order. The Worker also created an active foreign key for the
+same actor and filter: its own project returned the foreign marker while the
+two local pages returned exactly the four local IDs and no foreign marker or
+secret. Foreign and unknown detail returned the same response; revoked list
+and detail omitted the secret. Both project-store snapshots remained unchanged
+across the scoped pagination and rejected-cursor reads. These checks establish
+local fixture behavior, not hosted authorization or concurrent snapshot
+pagination guarantees.
+
+The full repeat also passed expiry, immediate denial, restart and delayed
+maintenance checks. The first run had already passed both SDK checks and the
+new inventory assertions but failed the existing local in-memory last-used
+schedule-counter assertion; its cause is not established. The immediately
+repeated full run passed. The intermittent fixture result remains tracked
+separately in [#548](https://github.com/aRustyDev/MaPi/issues/548).
