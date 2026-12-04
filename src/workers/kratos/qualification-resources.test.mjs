@@ -1,0 +1,7 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict';
+import { observeWorkerResources } from './qualification-resources.mjs';
+const pin={account:'a'.repeat(32),script:'kratos-test',start:'2026-12-01T00:00:00.000Z',end:'2026-12-01T00:30:00.000Z'};
+const row={dimensions:{datetime:'2026-12-01T00:10:00Z',scriptName:pin.script,status:'exceededMemory'},sum:{requests:1,errors:1},quantiles:{cpuTimeP50:2,cpuTimeP99:3,memoryUsageBytesP50:100,memoryUsageBytesP90:120,memoryUsageBytesP99:140,memoryUsageBytesP999:150}};
+const response=rows=>async(_url,options)=>{const body=JSON.parse(options.body);assert.equal(body.variables.script,pin.script);return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:rows}]}}});};
+test('retains sampled status and quantiles without claiming an exact peak or version',async()=>{const result=await observeWorkerResources(pin,{token:'synthetic',fetcher:response([row])});assert.equal(result.samples[0].status,'exceededMemory');assert.equal(result.samples[0].quantiles.memoryUsageBytesP999,150);assert.equal(result.exactMemoryPeakAvailable,false);assert.equal(result.versionBound,false);});
+test('rejects missing, truncated, foreign, malformed and out-of-window observations',async()=>{for(const rows of [[],Array(1000).fill(row),[{...row,dimensions:{...row.dimensions,scriptName:'other'}}],[{...row,quantiles:{}}],[{...row,dimensions:{...row.dimensions,datetime:'2026-12-02T00:00:00Z'}}]]) await assert.rejects(observeWorkerResources(pin,{token:'synthetic',fetcher:response(rows)}));});
