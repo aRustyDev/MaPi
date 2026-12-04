@@ -6,7 +6,7 @@ const opts = { keyCount: 10, rate: 10, durationSeconds: 1, concurrency: 2, timeo
 function fixture() {
   const calls = [];
   return { target: 'local', revision: 'abcdef0', calls,
-    async preflight() { calls.push('preflight'); },
+    async preflight() { calls.push('preflight'); return true; },
     async prepare({ projectKeys }) { calls.push('prepare'); return { projectKeys, isolated: true }; },
     async verify(request) { calls.push(request); return { expected: 'allow', decision: 'allow', dispatches: 1, mutations: 0, successAudits: 0 }; },
     async cleanup() { calls.push('cleanup'); },
@@ -15,8 +15,8 @@ function fixture() {
 test('schedules the 70/30 workload and reports sanitized denominators', async () => {
   const f = fixture(), result = await run(f, opts);
   assert.equal(result.scheduled, 10); assert.equal(result.attempted, 10); assert.equal(result.passed, true);
-  assert.equal(f.calls.filter(x => x.project === 0).length, 7);
-  assert.equal(f.calls.filter(x => x.project === 1).length, 3);
+  assert.deepEqual(f.calls.filter(x => x.project === 0).map(x => x.keyIndex), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(f.calls.filter(x => x.project === 1).map(x => x.keyIndex), [0, 1, 2]);
   assert.equal(f.calls.at(-1), 'cleanup'); assert.equal(result.buckets[0].completed, 10);
 });
 test('detects false allows and side effects', async () => {
@@ -65,4 +65,15 @@ test('counts multiple denied effects as false allows and rejects multiple allowe
   const result = await run(f, opts); assert.equal(result.falseAllows, 10); assert.equal(result.passed, false);
   f.verify = async () => ({ expected: 'allow', decision: 'allow', dispatches: 2, mutations: 0, successAudits: 0 });
   const allow = await run(f, opts); assert.equal(allow.errors, 10); assert.equal(allow.passed, false);
+});
+
+
+test('requires an affirmative preflight and gives provisioning a separate deadline', async () => {
+  const unverified = fixture(); unverified.preflight = async () => false;
+  await assert.rejects(run(unverified, opts));
+  assert.deepEqual(unverified.calls, []);
+
+  const f = fixture(), prepare = f.prepare;
+  f.prepare = async (...args) => { await new Promise(resolve => setTimeout(resolve, 150)); return prepare(...args); };
+  assert.equal((await run(f, { ...opts, lifecycleTimeoutMs: 1000 })).passed, true);
 });

@@ -8,18 +8,19 @@ const fail = message => { throw Error(message); };
 const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
 const percentile = (values, p) => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] : null;
 
-export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000 } = {}) {
+export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000 } = {}) {
   if (!integer(keyCount, 10, 10000) || keyCount % 10 || !integer(rate, 1, 100) ||
-      !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000)) fail('Invalid load bounds');
+      !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000)) fail('Invalid load bounds');
   const target = fixture?.target, revision = fixture?.revision;
   if (typeof target !== 'string' || typeof revision !== 'string' || !/^[A-Za-z0-9_.-]{1,80}$/.test(target) || !/^[a-f0-9]{7,64}$/i.test(revision)) fail('Invalid target or revision');
   for (const name of ['preflight', 'prepare', 'verify', 'cleanup']) if (typeof fixture[name] !== 'function') fail(`Missing fixture operation: ${name}`);
   const call = async (name, ...args) => {
     const controller = new AbortController(); let timer;
+    const deadline = name === 'prepare' || name === 'cleanup' ? lifecycleTimeoutMs : timeoutMs;
     try {
       return await Promise.race([
         Promise.resolve().then(() => fixture[name](...args, controller.signal)),
-        new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(Error('timeout')); }, timeoutMs); }),
+        new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(Error('timeout')); }, deadline); }),
       ]);
     } finally { clearTimeout(timer); }
   };
@@ -28,7 +29,7 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   const active = new Set();
   const startWall = new Date().toISOString();
   let start;
-  await call('preflight');
+  if (await call('preflight') !== true) fail('Fixture did not verify the target');
   try {
     const prepared = await call('prepare', { keyCount, projectKeys: [keyCount * 0.7, keyCount * 0.3] });
     if (!prepared || prepared.projectKeys?.[0] !== keyCount * 0.7 || prepared.projectKeys?.[1] !== keyCount * 0.3 || prepared.isolated !== true) fail('Fixture did not confirm isolated issued keys');
@@ -44,8 +45,11 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
       bucket.scheduled++;
       // Do not make up late arrivals with a burst or queue beyond the cap.
       if (performance.now() - scheduled >= 1000 / rate || active.size >= concurrency) { missed++; bucket.missed++; continue; }
-      const project = i % 10 < 7 ? 0 : 1;
-      const keyIndex = Math.floor(i / 10) % projectKeys[project];
+      const slot = i % 10;
+      const project = slot < 7 ? 0 : 1;
+      const group = Math.floor(i / 10);
+      const projectIndex = project === 0 ? 7 * group + slot : 3 * group + slot - 7;
+      const keyIndex = projectIndex % projectKeys[project];
       attempted++; bucket.attempted++;
       const began = performance.now();
       const task = (async () => {
