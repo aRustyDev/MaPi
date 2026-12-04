@@ -18,7 +18,7 @@ export default {
       if (!body || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'args,method' || !Array.isArray(body.args)) return new Response(null, { status: 400 });
       let result;
       if (body.method === 'reset' && body.args.length === 0) result = await env.QUALIFICATION.reset();
-      else if (body.method === 'seed' && body.args.length === 1 && ['opl', 'policy'].includes(body.args[0])) result = await env.QUALIFICATION.seed(body.args[0]);
+      else if (body.method === 'seed' && body.args.length === 1 && ['opl', 'policy', 'cycle', 'budget100', 'budget101'].includes(body.args[0])) result = await env.QUALIFICATION.seed(body.args[0]);
       else if (body.method === 'grant' && body.args.length === 1 && typeof body.args[0] === 'boolean') result = await env.QUALIFICATION.grant(body.args[0]);
       else if (body.method === 'check' && body.args.length === 3 && body.args.slice(0, 2).every(x => ['alpha', 'bob', 'beta', 'gamma'].includes(x)) && ['normal', 'unknown', 'fault'].includes(body.args[2])) result = await env.QUALIFICATION.check(...body.args);
       else return new Response(null, { status: 400 });

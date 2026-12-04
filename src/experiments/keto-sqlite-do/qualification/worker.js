@@ -10,6 +10,15 @@ const targets = Object.freeze({
   beta: { tenantId: 'tenant-a', projectId: 'project-b' },
   gamma: { tenantId: 'tenant-b', projectId: 'project-a' },
 });
+const cycleEdges = [
+  { namespace: 'File', object: 'design', relation: 'parents', subject_set: { namespace: 'Folder', object: 'loop' } },
+  { namespace: 'Folder', object: 'loop', relation: 'parents', subject_set: { namespace: 'Folder', object: 'loop' } },
+];
+const budgetEdges = Array.from({ length: 101 }, (_, i) => ({ namespace: 'File', object: 'design', relation: 'parents', subject_set: { namespace: 'Folder', object: `budget-${i}` } }));
+async function patchFixed(env, tuples, action) {
+  const result = await env.GRAPH.getByName(JSON.stringify(['tenant-a', 'project-a'])).patch(tuples.map(relation_tuple => ({ action, relation_tuple })), null);
+  return result.status === 204 ? 'ok' : 'unavailable';
+}
 async function invoke(env, identity, path, body) {
   const request = new Request(`https://qualification.invalid${path}`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-test-identity': identity }, body: JSON.stringify(body),
@@ -31,13 +40,15 @@ export class Qualification extends WorkerEntrypoint {
       { namespace: 'Group', object: 'staff', relation: 'members', subject_set: user('alice') },
     ];
     try {
-      const result = await this.env.GRAPH.getByName(JSON.stringify(['tenant-a', 'project-a'])).patch(tuples.map(relation_tuple => ({ action: 'delete', relation_tuple })), null);
-      return result.status === 204 ? 'ok' : 'unavailable';
+      return await patchFixed(this.env, [...tuples, ...cycleEdges, ...budgetEdges], 'delete');
     } catch { return 'unavailable'; }
   }
   async seed(kind) {
-    if (kind !== 'opl' && kind !== 'policy') return 'unavailable';
-    try { return (await invoke(this.env, 'alpha', `/fixture/seed-${kind}`, {})).status === 204 ? 'ok' : 'unavailable'; }
+    if (!['opl', 'policy', 'cycle', 'budget100', 'budget101'].includes(kind)) return 'unavailable';
+    try {
+      if (kind === 'cycle' || kind === 'budget100' || kind === 'budget101') return await patchFixed(this.env, kind === 'cycle' ? cycleEdges : budgetEdges.slice(0, kind === 'budget100' ? 100 : 101), 'insert');
+      return (await invoke(this.env, 'alpha', `/fixture/seed-${kind}`, {})).status === 204 ? 'ok' : 'unavailable';
+    }
     catch { return 'unavailable'; }
   }
   async grant(grant) {
