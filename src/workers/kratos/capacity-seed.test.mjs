@@ -13,6 +13,11 @@ try {
   const m=validateManifest(JSON.parse(await readFile(path,'utf8')));assert.equal(m.count,6);assert.equal(m.passwords.length,2);assert.equal(item(m,0).cohort,'password');assert.equal(item(m,5).cohort,'background');assert.ok(!JSON.stringify(m).includes('SECRET_SENTINEL'));
   assert.equal(run('new').status,1);assert.equal(run('new',{CAPACITY_DB_ROLE:'runtime'}).status,1);assert.equal(run('new',{CAPACITY_DB_DSN:env.CAPACITY_DB_DSN.replace('verify-full','disable')}).status,1);
   assert.throws(()=>validateManifest({...m,admin:'http://example.invalid:8790'}));assert.throws(()=>item(m,6));
+  const secondaryAdmin='http://127.0.0.1:18796';
+  assert.equal(validateManifest({...m,lane:'secondary',admin:secondaryAdmin}).admin,secondaryAdmin);
+  assert.throws(()=>validateManifest({...m,admin:secondaryAdmin}));
+  assert.throws(()=>validateManifest({...m,lane:'secondary',admin:secondaryAdmin+'/identities'}));
+  assert.equal(validateManifest({...m,lane:'secondary',admin:'http://127.0.0.1:18791'}).admin,'http://127.0.0.1:18791');
   m.pending=true;await writeFile(path,JSON.stringify(m),{mode:0o600});const refused=run('seed');assert.equal(refused.status,1);assert.equal(refused.stdout,'');assert.ok(!refused.stderr.includes('SECRET_SENTINEL'));assert.ok(!refused.stderr.includes(m.passwords[0]));
   await chmod(path,0o644);assert.equal(run('cleanup').status,1);
   console.log('PASS private capacity manifest, target guards and uncertain-dispatch refusal');
