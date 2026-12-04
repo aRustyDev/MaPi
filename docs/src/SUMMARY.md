@@ -13,6 +13,7 @@
 - [Kratos synthetic browser composition](reports/kratos-synthetic-composition-local.md)
 - [Kratos private staging](reports/kratos-private-staging.md)
 - [Kratos capacity seed preparation](reports/kratos-capacity-seed-local.md)
+- [Kratos capacity traffic client](reports/kratos-capacity-traffic-local.md)
 - [Kratos private operator reads](reports/kratos-operator-reads.md)
 - [Kratos courier scan prerequisite](reports/kratos-courier-scan.md)
 - [ZITADEL frontend baseline](reports/zitadel-frontend-baseline.md)
