@@ -45,6 +45,10 @@ jobs:
         run: just -f src/experiments/keto-sqlite-do/.justfile verify
       - name: Verify native and scoped permission contracts
         run: just -f src/experiments/keto-sqlite-do/.justfile verify-contract
+      - name: Compare the pinned OPL oracle and scoped binding
+        run: |
+          node src/experiments/keto-sqlite-do/compare-opl.mjs
+          node src/experiments/keto-sqlite-do/compare-scoped-opl.mjs
       - name: Verify private soak closure and packaging
         run: |
           node src/experiments/keto-sqlite-do/test-soak-proxy.mjs
