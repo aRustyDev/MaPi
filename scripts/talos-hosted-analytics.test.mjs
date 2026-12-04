@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAnalyticsQueries, summarizeStartupMinutes } from './talos-hosted-analytics.mjs';
+import { buildAnalyticsQueries, summarizeStartupMinutes, collectAnalyticsGroups } from './talos-hosted-analytics.mjs';
 
 const roles = ['app','hold','talos','talosControl','keto','tenant','outage'];
 const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging','mapi-machine-outage-private-staging'];
@@ -42,4 +42,34 @@ test('version mismatch, duplicate or invalid minute and bad metrics are explicit
   ]) assert.deepEqual(summarizeStartupMinutes({ app: rows }, { app: version }, start, end).roles.app, { status: 'invalid' });
   assert.deepEqual(summarizeStartupMinutes(null, { app: version }, start, end).roles.app, { status: 'unavailable' });
   assert.throws(() => summarizeStartupMinutes({}, { app: version }, end, start), /Invalid analytics window/);
+});
+
+
+test('both analytics paths reject impossible calendar dates in either bound', () => {
+  const bad = '2026-02-30T17:00:00.000Z';
+  for (const [from, to] of [
+    [bad, '2026-03-02T17:30:00.000Z'],
+    ['2026-03-02T16:30:00.000Z', bad],
+  ]) {
+    assert.throws(() => buildAnalyticsQueries(deployment, from, to), /Invalid analytics window/);
+    assert.throws(() => summarizeStartupMinutes({}, { app: version }, from, to), /Invalid analytics window/);
+  }
+});
+
+test('optional query starts only after all primary queries settle', async () => {
+  const started = [], resolvers = {};
+  const collect = key => {
+    started.push(key);
+    return new Promise(resolve => { resolvers[key] = resolve; });
+  };
+  const promise = collectAnalyticsGroups({ workers:'workers', objects:'objects', storage:'storage', startupMinutes:'optional' }, collect);
+  assert.deepEqual(started, ['workers', 'objects', 'storage']);
+  resolvers.workers('w'); resolvers.objects('o');
+  await Promise.resolve();
+  assert.deepEqual(started, ['workers', 'objects', 'storage']);
+  resolvers.storage('s');
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual(started, ['workers', 'objects', 'storage', 'optional']);
+  resolvers.optional(null);
+  assert.deepEqual(await promise, { workers:'w', objects:'o', storage:'s', startupMinutes:null });
 });

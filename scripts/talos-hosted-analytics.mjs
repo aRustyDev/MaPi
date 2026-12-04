@@ -7,6 +7,17 @@ import { namespaceOwnerRoles, normalizeDeployment } from './talos-deployment-pin
 const exactTime = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const endpoint = 'api.cloudflare.com';
 
+function analyticsWindow(start, end) {
+  const parse = value => {
+    if (typeof value !== 'string' || !exactTime.test(value)) return NaN;
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value ? timestamp : NaN;
+  };
+  const from = parse(start), to = parse(end), duration = to - from;
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 3_600_000) throw Error('Invalid analytics window');
+  return { from, to };
+}
+
 function queryCloudflare(query, token) {
   const payload = JSON.stringify({ query });
   return new Promise((accept, reject) => {
@@ -29,10 +40,7 @@ function queryCloudflare(query, token) {
 }
 
 export function buildAnalyticsQueries(inventory, start, end) {
-  const duration = Date.parse(end) - Date.parse(start);
-  if (!exactTime.test(start) || !exactTime.test(end) || !Number.isFinite(duration) || duration <= 0 || duration > 3_600_000) {
-    throw Error('Invalid analytics window');
-  }
+  analyticsWindow(start, end);
   const { accountId, workers, namespaces } = normalizeDeployment(inventory);
   const versions = Object.fromEntries(workers.map(({ role, versionId }) => [role, versionId]));
   const quoted = JSON.stringify;
@@ -92,10 +100,9 @@ export function partitionInvocationMetrics(metrics, versions) {
 // Minute labels identify overlapping buckets; a partial first/last minute is
 // allowed. Missing rows are unknown, not proof of no startup CPU.
 export function summarizeStartupMinutes(metrics, versions, start, end) {
-  const duration = Date.parse(end) - Date.parse(start);
-  const first = Math.floor(Date.parse(start) / 60000) * 60000;
-  const last = Math.floor((Date.parse(end) - 1) / 60000) * 60000;
-  if (!exactTime.test(start) || !exactTime.test(end) || !Number.isFinite(duration) || duration <= 0 || duration > 3_600_000) throw Error('Invalid analytics window');
+  const { from, to } = analyticsWindow(start, end);
+  const first = Math.floor(from / 60000) * 60000;
+  const last = Math.floor((to - 1) / 60000) * 60000;
   const roles = {};
   for (const [role, version] of Object.entries(versions)) {
     const rows = metrics?.[role];
@@ -121,6 +128,14 @@ export function summarizeStartupMinutes(metrics, versions, start, end) {
   return { scope: 'script-version-minute', sampling: 'aggregate-sampled', roles };
 }
 
+// Optional evidence starts only after the three primary queries have settled.
+export async function collectAnalyticsGroups(groups, collect) {
+  const [workers, objects, storage] = await Promise.all([
+    collect(groups.workers), collect(groups.objects), collect(groups.storage),
+  ]);
+  return { workers, objects, storage, startupMinutes: await collect(groups.startupMinutes) };
+}
+
 async function main() {
   const [filename, start, end, output] = process.argv.slice(2);
   const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -134,9 +149,7 @@ async function main() {
     try { return (await queryCloudflare(query, token)).viewer.accounts[0]; }
     catch { return null; }
   };
-  const [workerMetrics, objectMetrics, storage, startupMinutes] = await Promise.all([
-    collect(groups.workers), collect(groups.objects), collect(groups.storage), collect(groups.startupMinutes),
-  ]);
+  const { workers: workerMetrics, objects: objectMetrics, storage, startupMinutes } = await collectAnalyticsGroups(groups, collect);
   const workerRows = partitionInvocationMetrics(workerMetrics, workerVersions);
   const objectRows = partitionInvocationMetrics(objectMetrics, objectVersions);
   const stats = {
