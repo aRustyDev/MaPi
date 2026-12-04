@@ -26,3 +26,7 @@ verify-scoped-opl: reactor
 verify-policy-variants: reactor
     node compare-policy-variant.mjs intersection
     node compare-policy-variant.mjs union
+
+profile-local: reactor
+    node profile-local.mjs
+    node profile-http-local.mjs
