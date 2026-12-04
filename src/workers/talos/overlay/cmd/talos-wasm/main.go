@@ -3,9 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"time"
 	"unsafe"
 
 	"github.com/hashicorp/go-retryablehttp"
@@ -19,6 +24,8 @@ import (
 	"github.com/ory/talos/internal/persistence/sqlite"
 	"github.com/ory/talos/internal/registry"
 	httpserver "github.com/ory/talos/internal/server/http"
+	"github.com/ory/talos/internal/service/validation"
+	talosv2alpha1 "github.com/ory/talos/pkg/api/talos/v2alpha1"
 	"github.com/ory/x/configx"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -92,6 +99,38 @@ func initHandler() uint64 {
 		return result(response{Error: err.Error()})
 	}
 	return result(true)
+}
+
+//go:wasmexport talos_issue_digest
+func issueDigest() uint64 {
+	var req request
+	if err := json.Unmarshal(input, &req); err != nil {
+		return result(response{Error: err.Error()})
+	}
+	var issue talosv2alpha1.IssueApiKeyRequest
+	if err := httpserver.NewDurationAwareJSONPb().NewDecoder(bytes.NewReader(req.Body)).Decode(&issue); err != nil && !errors.Is(err, io.EOF) {
+		return result(map[string]any{"decode_error": true})
+	}
+	normalized, err := validation.ValidateAndNormalizeIssueRequest(&issue, 720*time.Hour, 8760*time.Hour)
+	if err != nil {
+		return result(map[string]any{"request_id": issue.RequestId, "invalid": true})
+	}
+	visibility := int32(talosv2alpha1.KeyVisibility_KEY_VISIBILITY_SECRET)
+	if issue.GetVisibility() == talosv2alpha1.KeyVisibility_KEY_VISIBILITY_PUBLIC {
+		visibility = int32(issue.GetVisibility())
+	}
+	canonical, err := json.Marshal(struct {
+		Name       string
+		Actor      string
+		Fields     validation.NormalizedFields
+		TTL        int64
+		Visibility int32
+	}{normalized.Name, normalized.ActorID, normalized.Fields, int64(normalized.TTL), visibility})
+	if err != nil {
+		return result(response{Error: err.Error()})
+	}
+	digest := sha256.Sum256(canonical)
+	return result(map[string]string{"request_id": issue.RequestId, "digest": fmt.Sprintf("%x", digest)})
 }
 
 //go:wasmexport talos_request

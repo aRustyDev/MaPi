@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 const work = resolve('.mapi/talos-poc');
 const temp = await mkdtemp(resolve(tmpdir(), 'talos-poc-'));
 const tokenA = randomBytes(24).toString('hex'), tokenB = randomBytes(24).toString('hex');
+const adminA1 = randomBytes(24).toString('hex'), adminA2 = randomBytes(24).toString('hex'), adminB2 = randomBytes(24).toString('hex');
 const hmac = randomBytes(32).toString('hex');
 const processes = [];
 async function port() { const s = createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
@@ -111,7 +112,7 @@ try {
     await ready(`http://127.0.0.1:${nativePorts[i]}/health/alive`, server);
   }
   const workerPort = await port(), inspector = await port(), vars = resolve(temp, 'vars');
-  await writeFile(vars, `TALOS_HMAC=${hmac}\nPROJECT_A_TOKEN=${tokenA}\nPROJECT_B_TOKEN=${tokenB}\nTALOS_TEST=1\n`);
+  await writeFile(vars, `TALOS_HMAC=${hmac}\nPROJECT_A_TOKEN=${tokenA}\nPROJECT_B_TOKEN=${tokenB}\nTALOS_TEST=1\nADMIN_A1_TOKEN=${adminA1}\nADMIN_A2_TOKEN=${adminA2}\nADMIN_B2_TOKEN=${adminB2}\n`);
   const workerArgs = ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', 'src/experiments/talos-poc/wrangler.jsonc', '--env-file', vars, '--ip', '127.0.0.1', '--port', String(workerPort), '--inspector-port', String(inspector), '--persist-to', resolve(temp, 'state')];
   const env = { WRANGLER_LOG_PATH: resolve(temp, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
   let worker = run(process.execPath, workerArgs, env), workerBase = `http://127.0.0.1:${workerPort}`;
@@ -218,6 +219,56 @@ try {
   assert.equal((await get(workerBase, issued + `?filter=${activeFilter}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
   const tampered = page.token.slice(0, -2) + (page.token.endsWith('AA') ? 'BB' : 'AA');
   assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(tampered)}`, tokenA)).status, 400);
+  // Private RPC is reached only through the local synthetic identity adapter.
+  async function owned(payload, token, principal) {
+    const r = await fetch(workerBase + issued, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token === tokenB ? adminB2 : principal === 'synthetic-admin-two' ? adminA2 : adminA1}` }, body: JSON.stringify(payload) });
+    return { status: r.status, body: await r.json(), location: r.headers.get('location') };
+  }
+  const ownedPayload = { name: 'owned', actor_id: 'key-metadata', ttl: '3600s', request_id: randomUUID() };
+  const ownFirst = await owned(ownedPayload, tokenA, 'synthetic-admin-one');
+  assert.equal(ownFirst.status, 201); assert.ok(ownFirst.body.secret);
+  const ownReplay = await owned({ ...ownedPayload, ttl: '3600.000s', scopes: [] }, tokenA, 'synthetic-admin-one');
+  assert.equal(ownReplay.status, 201); assert.equal(ownReplay.location, ownFirst.location); assert.equal(ownReplay.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!ownReplay.body.secret);
+  assert.equal((await owned(ownedPayload, tokenA, 'synthetic-admin-two')).status, 409);
+  assert.equal((await owned({ ...ownedPayload, name: 'changed' }, tokenA, 'synthetic-admin-one')).status, 409);
+  assert.equal((await post(workerBase, issued, ownedPayload, tokenA)).status, 409);
+  assert.equal((await post(workerBase, issued + '?probe=1', ownedPayload, tokenA)).status, 409);
+  // The gateway ignores unknown fields and accepts human-friendly duration strings.
+  const gatewayEquivalent = { ...ownedPayload, ttl: '1h', ignored_by_gateway: 'ignored' };
+  const gatewayReplay = await owned(gatewayEquivalent, tokenA, 'synthetic-admin-one');
+  assert.equal(gatewayReplay.status, 201); assert.equal(gatewayReplay.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!gatewayReplay.body.secret);
+  assert.equal((await owned(gatewayEquivalent, tokenA, 'synthetic-admin-two')).status, 409);
+  assert.equal((await post(workerBase, issued, gatewayEquivalent, tokenA)).status, 409);
+  const invalidOwned = { ...ownedPayload, ttl: '1h', name: '' };
+  assert.equal((await post(workerBase, issued, invalidOwned, tokenA)).status, 409);
+  assert.equal((await owned(invalidOwned, tokenA, 'synthetic-admin-one')).status, 409);
+  const invalidUnowned = { ...invalidOwned, request_id: randomUUID() };
+  const nativeInvalid = await post(`http://127.0.0.1:${nativePorts[0]}`, issued, invalidUnowned);
+  const legacyInvalid = await post(workerBase, issued, invalidUnowned, tokenA);
+  const rpcInvalid = await owned(invalidUnowned, tokenA, 'synthetic-admin-one');
+  assert.equal(legacyInvalid.status, nativeInvalid.status); assert.equal(rpcInvalid.status, nativeInvalid.status);
+  assert.equal(legacyInvalid.status, 400);
+
+  const ownOtherProject = await owned(ownedPayload, tokenB, 'synthetic-admin-two');
+  assert.equal(ownOtherProject.status, 201); assert.notEqual(ownOtherProject.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id);
+  const racePayload = { ...ownedPayload, request_id: randomUUID() };
+  const race = await Promise.all([owned(racePayload, tokenA, 'synthetic-admin-one'), owned(racePayload, tokenA, 'synthetic-admin-one')]);
+  assert.deepEqual(race.map(r => r.status), [201, 201]); assert.equal(race.filter(r => r.body.secret).length, 1); assert.equal(race[0].body.issued_api_key.key_id, race[1].body.issued_api_key.key_id);
+  const expiryPayload = { ...ownedPayload, ttl: '1s', request_id: randomUUID() };
+  const expiryFirst = await owned(expiryPayload, tokenA, 'synthetic-admin-one'); assert.equal(expiryFirst.status, 201);
+  await delay(Math.max(0, Date.parse(expiryFirst.body.issued_api_key.expire_time) - Date.now() + 50));
+  const expiryReplay = await owned(expiryPayload, tokenA, 'synthetic-admin-one');
+  assert.equal(expiryReplay.status, 201); assert.equal(expiryReplay.body.issued_api_key.key_id, expiryFirst.body.issued_api_key.key_id); assert.ok(!expiryReplay.body.secret);
+  const failurePayload = { ...ownedPayload, request_id: randomUUID() };
+  const beforeFailure = await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenA}` } })).json();
+  assert.equal((await post(workerBase, '/__test/fail-receipt', {}, tokenA)).status, 204);
+  const failed = await fetch(workerBase + issued, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminA1}` }, body: JSON.stringify(failurePayload) });
+  assert.equal(failed.status, 500);
+  assert.deepEqual(await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenA}` } })).json(), beforeFailure);
+  assert.equal((await owned(failurePayload, tokenA, 'synthetic-admin-one')).status, 201);
+  const oldPayload = { ...ownedPayload, request_id: randomUUID() };
+  assert.equal((await post(workerBase, issued, oldPayload, tokenA)).status, 201);
+  assert.equal((await owned(oldPayload, tokenA, 'synthetic-admin-one')).status, 409);
   const other = await post(workerBase, issued, { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId }, tokenB); assert.equal(other.status, 201);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
@@ -229,6 +280,9 @@ try {
   assert.deepEqual(countAfter, countBefore);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
   await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
+  const afterRestart = await owned(ownedPayload, tokenA, 'synthetic-admin-one');
+  assert.equal(afterRestart.status, 201); assert.equal(afterRestart.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!afterRestart.body.secret);
+  assert.equal((await owned(ownedPayload, tokenA, 'synthetic-admin-two')).status, 409);
   assert.equal((await post(workerBase, verify, { credential: candidate.revokedSecret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
   console.log('Native and Worker lifecycle, ambiguous replies, concurrent rotation, synchronous expiry, revocation, isolation, rollback, and restart passed.');
