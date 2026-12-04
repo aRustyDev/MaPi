@@ -7,6 +7,8 @@
 3. For Admin mutations, the target project's owner rechecks authorization at the actual commit. Use the authoritative grant generation and preserve exactly one terminal outcome and product audit. A retry carrying the same scoped mutation key consults the stored outcome. Never blindly resubmit after a transport timeout.
 4. Return a public success only when the scoped grant effect and promised audit can be read back and the later fresh-decision requirement holds. Recovery reconciles Postgres tuples and MaPi owner records before the graph is available again. [Recovery contract](docs/recovery.md)
 
+Local native Nextgen session and grant integration is recorded in the [native Admin owner local report](../../../docs/src/reports/native-admin-owner-local.md). Keto co-compilation, hosted verification, concurrent commit-fence testing, and release gates remain open.
+
 ## Critical path and handoff
 
 The existing #146 model and candidate reconciliation can proceed independently of the source oracle. Reuse the pinned native MaPi permission path, local owner fixtures and Hydra bridge harness as comparison evidence. The Keto implementation revision is the outstanding input for candidate-dependent tests. [Evidence and remaining work](docs/assessment.md#implementation-evidence-and-remaining-work) Runtime sealing and OPL parity converge before hosted integration. Existing #140 owns the private Worker and migrations, #149 owns the timeboxed feasibility report, and #148 owns Admin integration. New work supplies distinct observable exit gates. Review the adoption/production disposition in #150 against actual progress without restarting the work. [Existing work](docs/existing-work.md)

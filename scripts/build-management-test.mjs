@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 const production = process.env.MAPI_MANAGEMENT_PRODUCTION === '1';
+const adminOwner = process.env.MAPI_ADMIN_OWNER_ENABLED === '1';
 const combined = process.env.MAPI_MANAGEMENT_COMBINED === '1';
 const phase1 = process.env.MAPI_PHASE1_OWNER === '1';
 if (phase1 && (!production || !combined)) throw Error('Phase 1 owner requires the production combined build');
 const events = process.env.MAPI_EVENTS_TEST === '1';
+if (adminOwner && (!phase1 || !production || !combined || events)) throw Error('Admin owner requires the production Phase 1 build');
 const graphDiagnostic = process.env.MAPI_EVENTS_GRAPH_DIAGNOSTIC || '';
 const graphDump = process.env.MAPI_EVENTS_GRAPH_DUMP === '1';
 if (graphDump && (!events || !combined || production)) throw Error('Graph dumps are diagnostic only');
@@ -114,14 +116,31 @@ try {
     if (!original.includes('func (h *Handler) DiagnosticListEvents(') || !original.includes('func (h *Handler) DiagnosticGetEvent(')) throw Error('Diagnostic method anchor missing');
     await writeFile(originalPath, original);
   }
+  if (adminOwner) {
+    const grantPath = resolve(source, 'apps/api/internal/service/grant.go');
+    let grant = await readFile(grantPath, 'utf8');
+    for (const [start, end, target] of [
+      ['func (s *GrantService) createByResolvedLocator(', 'func (s *GrantService) commitGrant(', 'input.ProjectID'],
+      ['func (s *GrantService) commitGrant(', 'func (s *GrantService) writeGrant(', 'input.ProjectID'],
+      ['func (s *GrantService) Revoke(', 'func validateCreateGrant(', 'projectID'],
+    ]) {
+      const i = grant.indexOf(start), j = grant.indexOf(end, i);
+      if (i < 0 || j < 0) throw Error('Grant guard function anchor missing');
+      const body = grant.slice(i, j);
+      const tx = 'func(ctx context.Context, tx Statementer[AllStatements]) error {';
+      if (body.split(tx).length !== 2) throw Error('Grant transaction anchor mismatch');
+      grant = grant.slice(0, i) + body.replace(tx, tx + `\n        if err := checkMaPiGrantGuard(ctx, tx.Statements(), ${target}); err != nil { return err }`) + grant.slice(j);
+    }
+    await writeFile(grantPath, grant);
+  }
   const adapter = resolve(source, 'apps/api/internal/api/cloudflare_wasip1.go');
   let code = await readFile(adapter, 'utf8');
   const anchor = '\tmux := http.NewServeMux()';
   if (!code.includes(anchor)) throw Error('Adapter hook anchor missing');
-  code = code.replace(anchor, anchor + '\n\tconfigureMaPiManagement(h, server, mux)' + (events && graphDiagnostic !== 'no-mount' ? '\n\tconfigureMaPiEvents(h, server, mux)' : ''));
+  code = code.replace(anchor, anchor + '\n\tconfigureMaPiManagement(h, server, mux)' + (adminOwner ? '\n\tconfigureMaPiAdminOwner(h, server, mux)' : '') + (events && graphDiagnostic !== 'no-mount' ? '\n\tconfigureMaPiEvents(h, server, mux)' : ''));
   await writeFile(adapter, code);
   const out = resolve('worker/generated', wasmName);
-  const tags = ['mapi_management', ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
+  const tags = ['mapi_management', ...(adminOwner ? ['mapi_admin_owner'] : []), ...(combined ? ['mapi_flow'] : []), ...(phase1 ? ['mapi_oauth'] : []), ...(events ? ['mapi_events'] : [])].join(',');
   execFileSync('go', ['build', `-tags=${tags}`, ...(noinline ? [noinlineTarget === 'generated' ? '-gcflags=github.com/zitadel/nextgen/internal/api/generated=-l' : '-gcflags=all=-l'] : []), '-trimpath', graphDump ? '-ldflags=-s -w -dumpdep' : '-ldflags=-s -w', '-buildmode=c-shared', '-o', out, './cmd/mapi-wasm'], { cwd: resolve(source, 'apps/api'), stdio: 'inherit', env: { ...process.env, GOWORK: 'off', GOOS: 'wasip1', GOARCH: 'wasm', CGO_ENABLED: '0', GOTOOLCHAIN: 'go1.26.9' } });
   if (!production && !combined) {
   let object = await readFile('worker/index.js', 'utf8');
@@ -130,6 +149,23 @@ try {
   }
   let app = await readFile('worker/app.js', 'utf8');
   app = app.replace('"./generated/baseline.json"', '"./baseline.json"').replace('"./wasm-module.js"', `"./${wasmName}"`).replace(/from "\.\/([^"/]+\.js)"/g, 'from "../$1"');
+  if (phase1 && adminOwner) {
+    app = 'import { isAdminManagementRoute } from "../management-proxy.js";\n' + app;
+    const requestAnchor = '    const route = arguments[1];\n    return this.#withRoute(route, () => this.#handleRequest(request));';
+    if (!app.includes(requestAnchor)) throw Error('Admin request anchor missing');
+    app = app.replace(requestAnchor, `    const route = arguments[1];
+    const admin = isAdminManagementRoute(request.method, new URL(request.url).pathname);
+    if (admin && this.env.MAPI_ADMIN_OWNER_ENABLED !== "1") return { status: 404, headers: {}, body: null };
+    return this.#withRoute(route, () => {
+      if (admin && (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true)) return { status: 503, headers: {}, body: null };
+      return this.#handleRequest(request);
+    });`);
+    const statusAnchor = '      fenceReady,\n      wasmMemoryBytes:';
+    if (!app.includes(statusAnchor)) throw Error('Admin status anchor missing');
+    app = app.replace(statusAnchor, `      fenceReady,
+      adminAuthorityReady: this.env.MAPI_ADMIN_OWNER_ENABLED === "1" && this.#fenceArmed && fenceReady && configurationReady && this.#admitRoute(this.#authority),
+      wasmMemoryBytes:`);
+  }
   if (phase1) {
     const fenceImports = [...app.matchAll(/^import \{([^}]+)\} from "\.\.\/owner-fence\.js";$/gm)];
     const fenceNames = fenceImports.length === 1 ? fenceImports[0][1].split(',').map(name => name.trim()) : [];

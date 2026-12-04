@@ -18,6 +18,7 @@
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto private staging](reports/keto-private-staging.md)
   - [Delegated grant owner-boundary proof](reports/grant-owner-boundary-proof.md)
+  - [Native Admin owner local integration](reports/native-admin-owner-local.md)
   - [Keto private synthetic Admin fixture](reports/keto-private-admin-fixture.md)
   - [Keto PostgreSQL Check oracle](reports/keto-postgres-check-oracle.md)
   - [Keto service seams](diagrams/keto-cloudflare/production/index.md)
