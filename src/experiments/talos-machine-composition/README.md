@@ -32,3 +32,15 @@ after releasing a stale request.
 For later hosted qualification, use a distinct private application and owner namespace bound to the named wrapper, with a separately trusted control relay and the scoped real Talos control. Supply the two known synthetic IDs through the wrapper's protected scope secret. The local fixture's HTTP controls are not hosted glue. A private, scoped owner-evidence reader must be reviewed separately; its ability to observe must not expose an app test endpoint. Hosted execution remains gated by #195 and #205 and must record deployed versions and binding targets.
 
 To exercise the optional admission timing logs, run `node src/experiments/talos-machine-composition/test-local.mjs --timing-sample`. The scoped local fixture checks the redacted ingress and final-generation events during the usual matrix and a 60-request sample at 3/s. The output reports local stage p95s and the generation p95 separately. The synthetic Keto, tenant, and owner fixture costs differ from the hosted profile.
+
+## Local two-project capacity
+
+With the same build inputs, run the local capacity fixture from the repository root. Use a new evidence path and choose a duration from 1 to 1,800 seconds.
+
+```sh
+node src/experiments/talos-machine-composition/capacity-local.mjs 120 /tmp/talos-local-capacity.json --reactors
+```
+
+The test binds to loopback, authenticates its fixture controls with a disposable token and deletes its local SQLite state on exit. It uses the actual MaPi application and owner classes, Talos authority and prepared Keto policy in separate local Workers, plus the real tenant, hold and outage services. It exercises the held-revoke and outage matrix before issuing 7,000 and 3,000 keys in two projects. The load schedules 100 status reads per second in a repeating seven-to-three split. It skips expired slots and caps outstanding requests at 128. The response must be exactly `200` with `{"ready":true}`. It checks the MaPi owners' handler-start counts against exact successful responses while comparing registry and owner boot IDs, schema digests, SQLite change counts and owner audit counts. The fixture exits unsuccessfully on an interrupted schedule, missed slot, error or missing or inconsistent final evidence, while preserving available aggregates.
+
+The evidence file records source revision, dirty state, artifact hashes and sizes, local runtime versions, request timing and outcomes. The opt-in reactor events count local startup and replacement emissions and capture the largest observed ready buffer. They do not measure memory throughout the run. The app uses its default local schema and a loopback fixture control, which differ from the hosted OIDC build, schema target and control topology. Provisioning and the matrix can leave reactors warm before the schedule. The measured state excludes Talos, Keto and fixture coordination stores. Results do not qualify a hosted deployment. The [capacity report](../../../docs/src/reports/talos-admission-runner.md#local-two-project-capacity) records observations and the hosted run separately.
