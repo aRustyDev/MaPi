@@ -59,6 +59,9 @@ jobs:
         run: |
           just -f .justfile build "$RUNNER_TEMP/kratos-v26" "$RUNNER_TEMP/kratos-worker-build"
           just -f .justfile check-size "$RUNNER_TEMP/kratos-worker-build"
+      - name: Host-to-Go cancellation probe
+        working-directory: src/experiments/kratos-workers-poc
+        run: just -f .justfile cancellation-probe "$RUNNER_TEMP/kratos-worker-build"
       - name: Local Hyperdrive fixture
         env:
           KRATOS_RECORD_CONTRACT: '1'

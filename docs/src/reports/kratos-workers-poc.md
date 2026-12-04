@@ -48,4 +48,4 @@ The image consumes additional isolate memory and adds first-request decompressio
 
 At base revision `92a5b6830fa1dc3719bbd8f3e0ec2957946379ee` with the accompanying probe changes, the local Node/js-wasm harness passed with Go 1.26.9 on macOS arm64. A synthetic asynchronous host operation remained pending until the host aborted its signal; Go observed `context.Canceled`. A signal aborted before entry never started the operation. Both the canceled and successful paths removed their abort listener and discarded the host callback, and the successful operation returned normally. The executable command and prerequisites are in the experiment README.
 
-This isolated mechanism does not exercise Kratos, workerd, PostgreSQL, a transaction commit, or SQLite. In particular, it does not establish pre-commit cancellation, rollback, or SQLite interruption; those remain open for #213.
+Qualification in Kratos and workerd still needs pre-commit cancellation and rollback on PostgreSQL and an interruption test for SQLite. Those checks remain open in #213.

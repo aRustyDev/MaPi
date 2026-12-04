@@ -10,7 +10,11 @@ const go = new globalThis.Go();
 const { instance } = await WebAssembly.instantiate(await readFile(wasm), go.importObject);
 const running = go.run(instance);
 let finish;
-globalThis.probePending = callback => { finish = callback; };
+let pendingStarts = 0;
+globalThis.probePending = callback => {
+  pendingStarts += 1;
+  finish = callback;
+};
 globalThis.probeRelease = () => { finish = undefined; };
 function trackedSignal() {
   const controller = new AbortController();
@@ -29,7 +33,7 @@ try {
   finish = undefined;
   assert.equal(await start(already.signal), 'canceled');
   assert.equal(already.count(), 0);
-  assert.equal(finish, undefined, 'already-aborted input must not start the operation');
+  assert.equal(pendingStarts, 0, 'already-aborted input must not start the operation');
   const pending = trackedSignal();
   const aborted = start(pending.signal);
   assert.equal(pending.count(), 1);
