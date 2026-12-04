@@ -35,6 +35,13 @@ and the serialized slot after A3. Draft #380 supplies local comparison evidence.
 Use its reviewed deployable successor or the reviewed change once released for
 private staging. Confirm the actual deployed versions before collecting results.
 
+Sol owns the handoff into this hosted stage. For each new deployable slice,
+obtain independent review and passing Admin acceptance on the exact PR head,
+squash-merge that head, then deploy the merged artifact in the serialized slot
+and run the affected smoke. For an already-deployed slice, verify the existing
+review, merge, version and smoke evidence against the running candidate.
+[Review and deployment handoff](../keto-a-commit-authority.md#review-and-deploy-each-slice)
+
 ## Steps and tasks
 
 1. Match the C1 and C2 fixture manifest, lifecycle findings, and client contract

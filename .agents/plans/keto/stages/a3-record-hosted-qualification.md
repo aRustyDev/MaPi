@@ -35,6 +35,13 @@ for restoration and the ordinary owner, evaluator and control versions before
 starting. Compare prior product evidence by route, owner and version.
 [Product baseline](../../../../docs/src/reports/keto-owner-snapshot-local.md#hosted-private-admin-split)
 
+Sol owns the handoff into this hosted stage. For each new deployable slice,
+obtain independent review and passing Admin acceptance on the exact PR head,
+squash-merge that head, then deploy the merged artifact in the serialized slot
+and run the affected smoke. For an already-deployed slice, verify the existing
+review, merge, version and smoke evidence against the running candidate.
+[Review and deployment handoff](../keto-a-commit-authority.md#review-and-deploy-each-slice)
+
 ## Steps and tasks
 
 1. Match each A2 row to a product route and observer. Record candidate, Worker

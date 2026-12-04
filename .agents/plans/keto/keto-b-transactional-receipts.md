@@ -8,6 +8,10 @@ An authorized retry of `createGrant` or `deleteGrant` after a lost reply returns
 - [B2. Qualify delete receipts](stages/b2-qualify-delete-receipts.md) — Verify local delete retries and distinct create and delete receipt identities.
 - [B3. Qualify receipts on the composed candidate](stages/b3-qualify-hosted-receipts.md) — Qualify both mutation paths on the reviewed private candidate.
 
+Sol assigns an independent reviewer, verifies acceptance on the reviewed PR
+head, squash-merges the slice and serializes its private deployment.
+[Review and deployment handoff](keto-a-commit-authority.md#review-and-deploy-each-slice)
+
 ## Receipt contract and handoff
 
 | Operation | Original and authorized replay | Expected product effect |

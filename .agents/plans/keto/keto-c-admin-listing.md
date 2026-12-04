@@ -8,6 +8,10 @@ Every `listProjectAdmins` page uses current Keto authority and the project owner
 - [C2. Qualify signed continuation and restart behavior](stages/c2-qualify-signed-continuation.md) — Verify cursor binding and the client-visible restart response.
 - [C3. Qualify the list contract on the composed candidate](stages/c3-qualify-hosted-list-contract.md) — Qualify list and continuation behavior on the reviewed private candidate.
 
+Sol assigns an independent reviewer, verifies acceptance on the reviewed PR
+head, squash-merges the slice and serializes its private deployment.
+[Review and deployment handoff](keto-a-commit-authority.md#review-and-deploy-each-slice)
+
 ## Listing evidence and handoff
 
 C1 records the synthetic viewers, exact ordered membership, tied sort keys

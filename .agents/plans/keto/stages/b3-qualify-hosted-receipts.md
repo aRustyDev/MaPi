@@ -33,6 +33,13 @@ serialized staging slot after A3, and the exact candidate and fixture scope.
 Use the product Admin runbook for candidate evidence. The historical component
 report can establish only what its dedicated synthetic owner observed.
 
+Sol owns the handoff into this hosted stage. For each new deployable slice,
+obtain independent review and passing Admin acceptance on the exact PR head,
+squash-merge that head, then deploy the merged artifact in the serialized slot
+and run the affected smoke. For an already-deployed slice, verify the existing
+review, merge, version and smoke evidence against the running candidate.
+[Review and deployment handoff](../keto-a-commit-authority.md#review-and-deploy-each-slice)
+
 ## Steps and tasks
 
 1. Match B1/B2 results, migration and relocation findings to this candidate.

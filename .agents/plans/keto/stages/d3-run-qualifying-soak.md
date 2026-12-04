@@ -1,6 +1,6 @@
 # Keto MVP D3 · Run the qualifying soak
 
-Act as the MaPi Keto release owner for capacity sign-off in #208 and #291.
+Sol 6.2 is the MaPi Keto release owner for capacity sign-off and MVP closeout in #208 and #291.
 
 ## Context
 
@@ -49,6 +49,9 @@ available telemetry. A new candidate needs its own functional verdict.
    Record retries separately, compute achieved rates over the full offer window,
    and publish the per-operation latency sample definitions. Compare with each
    budget and record the release owner's disposition for measured misses.
+4. Sol publishes the candidate-specific functional and capacity verdicts and
+   completes the evidence and tracker updates in the stop point, including when
+   either verdict is failed or blocked.
 
 ## Acceptance criteria
 
@@ -62,6 +65,9 @@ available telemetry. A new candidate needs its own functional verdict.
 - Compare results against point-check p95 ≤125 ms, acknowledged-write p95
   ≤400 ms, and isolate memory headroom ≥25%. Record the owner's disposition for
   each missed budget before capacity sign-off. Link latency findings to #291.
+- The closeout report identifies the exact tested build and contains redacted
+  reproduction commands. The compatibility matrix, milestone and issue criteria
+  link to the evidence and agree with both gate verdicts.
 
 ## Failure criteria
 
@@ -96,11 +102,29 @@ attempt uses a new run ID and a full continuous window.
 
 ## Stop point
 
-Publish redacted results under docs/src/reports/ with candidate provenance,
-fixture, workload, and owner disposition. Link #208, #291, and milestone 16.
-Return the capacity sign-off result or the exact missing evidence. Stop at the
-MVP gate decision, which requires integrated functional acceptance and
-capacity sign-off.
+Sol owns these closeout actions for the tested candidate.
+
+1. Publish the redacted D3 report under `docs/src/reports/` and link the
+   integrated functional report for the same revision. Include source commit,
+   deployed Worker versions, policy and artifact digests, SQLite migration
+   revision, region, fixture scope, measurements and the owner's disposition
+   for each miss. Record the exact reproduction commands as run, with working
+   directory, config, environment, runner arguments and fixture setup. Use
+   placeholders for secret values. Include the command and result for the
+   separate bounded case.
+2. Update the affected rows of the compatibility matrix, the MVP milestone
+   plan and GitHub milestone 16. Add the corresponding evidence and verdict
+   to each linked issue criterion in #67, #148, #206, #207, #208 and #291.
+   For #67, report the target-owner criterion separately from broader parity.
+   Give each failed or blocked criterion an owner, remaining evidence and next
+   step. [Compatibility matrix](../../mapi/keto/docs/source-spec.md#compatibility-and-acceptance-matrix)
+   · [MVP milestone plan](../../mapi/keto/milestone/02-mvp.md#exit-gate)
+   · [GitHub milestone 16](https://github.com/aRustyDev/MaPi/milestone/16)
+3. Record the links to the updated rows, milestone and issue criteria in the
+   D3 handoff. On interruption, resume at the first outstanding tracker update.
+   Mark the private-staging MVP qualified only when integrated functional
+   acceptance and capacity sign-off both pass on this candidate. Otherwise
+   publish the failed or blocked decision and keep the affected criteria open.
 
 ## Related plans
 

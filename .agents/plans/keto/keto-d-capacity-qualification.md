@@ -8,6 +8,10 @@ The first available implementer takes D1 and D2 while feature qualification proc
 - [D2. Verify bounded failure behavior](stages/d2-verify-bounded-failure.md) — Verify fail-closed behavior and the cold-project control in the local fixture.
 - [D3. Run the qualifying soak](stages/d3-run-qualifying-soak.md) — Measure the assembled private candidate after integrated functional acceptance.
 
+Sol assigns an independent reviewer, verifies acceptance on the reviewed PR
+head, squash-merges the slice and serializes its private deployment.
+[Review and deployment handoff](keto-a-commit-authority.md#review-and-deploy-each-slice)
+
 ## Integrated functional gate
 
 **Sol 6.2, the release owner, runs this gate after A3 and the later of B3 and C3,
@@ -51,5 +55,9 @@ one independent cold check per second, with at most 16 outstanding requests.
 Publish achieved rates and skipped/failed arrivals beside offered rates. Keep
 an interrupted interval as partial evidence and start a new qualifying run
 with a fresh run ID.
+
+Sol owns D3 closeout. Publish the reproduction commands and both gate verdicts
+for the candidate, then update the compatibility matrix, MVP milestone and
+linked issue criteria with the supporting evidence. [D3 closeout](stages/d3-run-qualifying-soak.md#stop-point)
 
 [Scheduler #378](https://github.com/aRustyDev/MaPi/pull/378) · [Earlier component soak](../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification) · [Keto MVP milestone](https://github.com/aRustyDev/MaPi/milestone/16)

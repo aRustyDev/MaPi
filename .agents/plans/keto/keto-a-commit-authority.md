@@ -8,6 +8,40 @@ The SQLite-backed MaPi project owner verifies current authorization in the trans
 - [A2. Verify local commit behavior](stages/a2-verify-local-commit-behavior.md) — Verify revocation, audit counts, session validity, and CSRF in the local fixture.
 - [A3. Record hosted qualification](stages/a3-record-hosted-qualification.md) — Record candidate-specific evidence in the first private staging slot.
 
+## Review and deploy each slice
+
+Sol 6.2 owns the queue, implementation PR merges, private deployments and hosted
+evidence. Start from the deployed SQLite Durable Object prototype. Sol coordinates three implementers in separate checkouts,
+using four slots in total. Assign A, B and C one focused PR per slice.
+Prefer Terra 6.1 for implementation. Use Sol for changes spanning the Go handler,
+Wasm bridge and owner transaction, or when a mapped boundary stalls implementation.
+Start D1 in the first available implementation slot.
+
+1. As soon as a slice is ready, rotate a slot to a Sol 6.2 reviewer independent
+   of the slice author while the other lanes continue. Record the implementation PR, head SHA,
+   acceptance criterion, reviewer and check URL in the stage handoff. Use Astra
+   6.2 to resolve remaining questions about stale authority, cross-tenant
+   visibility or ambiguous commits.
+2. The reviewer verifies the changed behavior and the passing acceptance run for
+   that exact head. For Admin slices, run the relevant real Admin path in CI and
+   extend its coverage if the scenario is missing. Hold the slice on a stale
+   allow, disclosure, incorrect mutation or audit, or failure of its promised
+   behavior. For a non-blocker, reuse or file an issue with the observation,
+   reproduction, impact and acceptance criterion, then link it from the PR.
+   [Keto Admin CI](../../../.github/workflows/keto-admin.yml)
+3. After the independent review and checks pass, Sol squash-merges the slice
+   with `gh pr merge <pr> --squash --match-head-commit <reviewed-sha>`.
+   If the head changes, repeat review and acceptance on the new SHA. Record the
+   resulting commit on main alongside the reviewed head.
+4. Immediately after merge, Sol queues the deployable slice in the next exclusive
+   private-staging slot. A3 takes the first hosted slot. Deploy the merged
+   artifact and run the affected product Admin smoke against the shared private
+   owner. Record versions, configuration, fixture scope and smoke verdict.
+   A passing smoke releases that slice for private use. On failure, hold the
+   slice, follow the runbook's restoration steps and record the remaining work.
+   The assembled candidate still goes through the integrated functional and
+   capacity gates. [Product Admin runbook](../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
+
 ## Product evidence and handoff
 
 Start A1, B1 and C1 in parallel in their own checkouts. A1 maps the authority
