@@ -7,10 +7,18 @@ export function liveSessionDigestSQL({database,ownerRole,readerRole,network,proj
      (!uuid.test(network||'') || network.toLowerCase()==='00000000-0000-0000-0000-000000000000') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||
      !Number.isSafeInteger(generation) || generation<1 || !Number.isSafeInteger(schemaVersion) || schemaVersion<1)throw Error('Invalid live-session installation scope');
   if (managed !== undefined) {
-    if (!managed || typeof managed !== 'object' || Array.isArray(managed) || Object.keys(managed).sort().join(',') !== 'databaseOwner,grantorRole,migrationRole,provisionerRole' ||
+    if (!managed || typeof managed !== 'object' || Array.isArray(managed) || !['databaseOwner,grantorRole,migrationRole,provisionerRole','databaseOwner,grantorRole,migrationRole,provisionerRole,trustedControl'].includes(Object.keys(managed).sort().join(',')) ||
         ![managed.databaseOwner,managed.grantorRole,managed.migrationRole,managed.provisionerRole].every(x => ident.test(x||'')) || managed.databaseOwner !== managed.migrationRole ||
         new Set([ownerRole,readerRole,managed.migrationRole,managed.provisionerRole,managed.grantorRole]).size !== 5) throw Error('Invalid managed role scope');
   }
+  const control=managed?.trustedControl;
+  if (control !== undefined) {
+    if (!control || typeof control !== 'object' || Array.isArray(control) || Object.keys(control).sort().join(',') !== 'acknowledgeUnrelatedMemberships,adminGrantor,migrationInherit,provisionerFlags' || control.acknowledgeUnrelatedMemberships !== true ||
+        !ident.test(control.adminGrantor||'') || [ownerRole,readerRole,managed.migrationRole,managed.provisionerRole].includes(control.adminGrantor) || typeof control.migrationInherit !== 'boolean' ||
+        !control.provisionerFlags || typeof control.provisionerFlags !== 'object' || Array.isArray(control.provisionerFlags) || Object.keys(control.provisionerFlags).sort().join(',') !== 'bypassrls,createdb,inherit,replication' || !Object.values(control.provisionerFlags).every(v=>typeof v==='boolean')) throw Error('Invalid trusted control scope');
+  }
+  const migrationFlags=control ? ` AND rolinherit=${control.migrationInherit}` : '';
+  const provisionerFlags=control ? ` AND rolinherit=${control.provisionerFlags.inherit} AND rolcreatedb=${control.provisionerFlags.createdb} AND rolreplication=${control.provisionerFlags.replication} AND rolbypassrls=${control.provisionerFlags.bypassrls} AND NOT rolsuper` : ' AND NOT (rolsuper OR rolcreatedb OR rolreplication OR rolbypassrls)';
   // The migration role may SET ROLE to the function owner only during install.
   // A privileged provisioner must revoke that edge before the routine admits.
   const membershipInvalid = phase => {
@@ -18,21 +26,24 @@ export function liveSessionDigestSQL({database,ownerRole,readerRole,network,proj
     const adminEdge=`r.rolname IN ('${ownerRole}','${readerRole}') AND u.rolname='${m.provisionerRole}' AND g.rolname='${m.grantorRole}' AND x.admin_option AND NOT x.inherit_option AND NOT x.set_option`;
     const temporary=`r.rolname='${ownerRole}' AND u.rolname='${m.migrationRole}' AND g.rolname='${m.provisionerRole}' AND NOT x.admin_option AND NOT x.inherit_option AND x.set_option`;
     const rows=`pg_catalog.pg_auth_members x JOIN pg_catalog.pg_roles r ON r.oid=x.roleid JOIN pg_catalog.pg_roles u ON u.oid=x.member JOIN pg_catalog.pg_roles g ON g.oid=x.grantor`;
-    return `(SELECT count(*) FROM ${rows} WHERE ${adminEdge})<>2 OR
+    const watched=control ? `'${ownerRole}','${readerRole}'` : `'${ownerRole}','${readerRole}','${m.migrationRole}','${m.provisionerRole}'`;
+    const controlEdge=control ? `r.rolname='${m.migrationRole}' AND u.rolname='${m.provisionerRole}' AND g.rolname='${control.adminGrantor}' AND x.admin_option AND NOT x.inherit_option AND NOT x.set_option` : '';
+    const controlGuard=control ? `(SELECT count(*) FROM ${rows} WHERE ${controlEdge})<>1 OR EXISTS (SELECT 1 FROM ${rows} WHERE r.rolname='${m.migrationRole}' AND u.rolname='${m.provisionerRole}' AND NOT (${controlEdge})) OR` : '';
+    return `${controlGuard} (SELECT count(*) FROM ${rows} WHERE ${adminEdge})<>2 OR
       (SELECT count(*) FROM ${rows} WHERE ${temporary})<>${phase==='install' ? 1 : 0} OR
-      EXISTS (SELECT 1 FROM ${rows} WHERE (r.rolname IN ('${ownerRole}','${readerRole}','${m.migrationRole}','${m.provisionerRole}') OR u.rolname IN ('${ownerRole}','${readerRole}','${m.migrationRole}','${m.provisionerRole}')) AND NOT (${adminEdge})${phase==='install' ? ` AND NOT (${temporary})` : ''})`;
+      EXISTS (SELECT 1 FROM ${rows} WHERE (r.rolname IN (${watched}) OR u.rolname IN (${watched})) AND NOT (${adminEdge})${phase==='install' ? ` AND NOT (${temporary})` : ''})`;
   };
   const managedRoleGuard = managed ? `IF pg_catalog.current_setting('server_version_num')::integer < 180000 OR session_user <> '${managed.migrationRole}' OR current_user <> session_user OR
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.oid=d.datdba WHERE d.datname=current_database() AND r.rolname='${managed.databaseOwner}') OR
-    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.migrationRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
-    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.provisionerRole}' AND rolcanlogin AND rolcreaterole AND NOT (rolsuper OR rolcreatedb OR rolreplication OR rolbypassrls)) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.migrationRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)${migrationFlags}) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.provisionerRole}' AND rolcanlogin AND rolcreaterole${provisionerFlags}) OR
     ${membershipInvalid('install')} THEN RAISE EXCEPTION 'managed roles are not isolated'; END IF;` : '';
   const managedRuntimeGuard = managed ? `IF
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.oid=d.datdba WHERE d.datname=current_database() AND r.rolname='${managed.databaseOwner}') OR
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}' AND NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${readerRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
-    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.migrationRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
-    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.provisionerRole}' AND rolcanlogin AND rolcreaterole AND NOT (rolsuper OR rolcreatedb OR rolreplication OR rolbypassrls)) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.migrationRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)${migrationFlags}) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.provisionerRole}' AND rolcanlogin AND rolcreaterole${provisionerFlags}) OR
     ${membershipInvalid('runtime')} THEN RETURN QUERY SELECT 'fallback'::text,NULL::timestamptz; RETURN; END IF;` : '';
   const routine=requiredAal==='highest_available' ? 'read_session_highest_available' : 'read_session';
   const credentialTables=requiredAal==='highest_available' ? ", 'public.identity_credential_identifiers'" : '';
