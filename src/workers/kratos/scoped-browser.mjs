@@ -19,7 +19,7 @@ export class ScopedBrowser {
       if (!this.admitted || !sameScope(scope, this.admitted.scope) || session.identity?.id !== this.admitted.identityId) return new Response(null, {status:403});
       try {
         const current = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
-        const owner = await owners.lookup(scope.orgId, scope.database, this.admitted.identifier);
+        const owner = await owners.lookup(scope, this.admitted.identifier);
         const afterOwner = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
         if (!sameScope(scope, current) || !sameScope(scope, afterOwner) || !owner || owner.orgId !== scope.orgId || owner.database !== scope.database || owner.identityId !== this.admitted.identityId) return new Response(null, {status:403});
       } catch { return new Response(null, {status:503}); }
@@ -35,7 +35,7 @@ export class ScopedBrowser {
         try {
           const before = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
           if (!sameScope(scope, before)) return false;
-          const owner = await owners.lookup(scope.orgId, scope.database, identifier);
+          const owner = await owners.lookup(scope, identifier);
           if (!owner || owner.orgId !== scope.orgId || owner.database !== scope.database || typeof owner.identityId !== 'string' || !owner.identityId) return false;
           const admission = await authority.admitIdentity(scope, owner.identityId);
           const after = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);

@@ -31,3 +31,5 @@ Open question. Exact ZITADEL flow nodes and verifier capacity.
 ## Other milestones for this item
 
 [Kratos PoC](../../phase/00-poc/f-002-password-browser.md) · [Kratos MVP](../../phase/02-mvp/f-002-password-browser.md)
+
+The [local owner binding proof](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-owner-binding-local.md) covers scoped stock PostgreSQL lookup; Unicode normalization and hosted binding remain open.

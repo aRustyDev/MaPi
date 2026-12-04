@@ -53,10 +53,10 @@ pinned component and provides a fresh WhoAmI-backed `/app/session` check and aut
 
 `wrangler.private-browser.example.jsonc` is a route-free template, not a
 ready deployment: its external registry, scope binding, and owner scripts and
-database identifier are placeholders. The private owner must implement
-`lookup(orgId, database, identifier)` and return the authoritative
-`{orgId, database, identityId}` for a current active owner, or null. The native
-PostgreSQL experiment is not yet a deployable implementation of this contract.
+database identifier are placeholders. The `IdentityOwner` private service binding accepts the verified scope and
+identifier and returns only the authoritative identity ID or null. The
+[local owner proof](../../../docs/src/reports/kratos-owner-binding-local.md)
+describes its database role, ASCII-only restriction and remaining hosted gates.
 Build the component asset with `npm run build:login-assets` before a dry run.
 Do not bind a public route or deploy this template until the dependencies and
 caller are provisioned and authorized. This slice does not implement logout,

@@ -57,7 +57,8 @@ export class FixtureKratos extends DurableObject {
 export class FixtureBrowser extends PrivateBrowser {
   constructor(ctx,env) {
     const service = env.KRATOS.getByName('backend');
-    super(ctx, {...env, KRATOS:service, KRATOS_DATABASE:'db-a'});
+    const owners = env.IDENTITY_OWNERS.getByName('private');
+    super(ctx, {...env, KRATOS:service, KRATOS_DATABASE:'db-a', IDENTITY_OWNERS:{async lookup(scope, identifier) { return (await owners.lookup(scope.orgId, scope.database, identifier))?.identityId ?? null; }}});
   }
   async dispatch(request, scope) {
     if (!scope) { try { scope = await resolvePrototypeScope(request, this.dependencies.registry, this.dependencies.bindings); } catch { return new Response(null, {status:403}); } }

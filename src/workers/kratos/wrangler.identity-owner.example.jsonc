@@ -1,0 +1,10 @@
+{
+  "name": "mapi-kratos-identity-owner-candidate",
+  "main": "identity-owner-service.mjs",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "hyperdrive": [{ "binding": "KRATOS_POSTGRES", "id": "00000000000000000000000000000000" }],
+  "vars": { "OWNER_ORGANIZATION": "replace-with-organization", "OWNER_DATABASE": "replace-with-database-id", "OWNER_NETWORK": "replace-with-network-uuid" }
+}

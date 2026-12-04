@@ -15,7 +15,10 @@ const handle = request => {
 export function browserDependencies(env) {
   const registry = env.REGISTRY.getByName('projects');
   const bindings = env.BINDINGS.getByName('private');
-  const owners = env.IDENTITY_OWNERS.getByName('private');
+  const owners = { async lookup(scope, identifier) {
+    const identityId = await env.IDENTITY_OWNERS.lookup(scope, identifier);
+    return identityId ? {orgId:scope.orgId, database:scope.database, identityId} : null;
+  } };
   const service = env.KRATOS;
   const baseURL = 'http://127.0.0.1:8788';
   const whoami = (_scope, cookie) => service.fetch(new Request(baseURL + '/sessions/whoami', {headers: {cookie, 'cache-control':'no-store'}}));
