@@ -1,0 +1,1 @@
+{"name":"talos-issued-query-local-test","main":"issued-query-test-worker.mjs","compatibility_date":"2026-11-18","workers_dev":false,"vars":{"LOCAL_TEST":"1"},"durable_objects":{"bindings":[{"name":"TEST","class_name":"IssuedQueryTest"}]},"migrations":[{"tag":"v1","new_sqlite_classes":["IssuedQueryTest"]}]}

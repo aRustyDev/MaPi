@@ -4,6 +4,7 @@ import schema from '../../../.mapi/talos-poc/schema.json';
 import { instantiateReactor } from './wasi.mjs';
 import { bootDiagnostics, callReactor, initializeReactor } from './reactor-memory.mjs';
 import { execute, sqliteError } from '../../../worker/sql.js';
+import { executeIssuedQuery } from './issued-query.mjs';
 import { prepareLastUsed, queueLastUsed, flushLastUsed } from './last-used.mjs';
 
 const encoder = new TextEncoder();
@@ -68,7 +69,7 @@ export class TalosProject extends DurableObject {
           try {
             this.beforeQuery(query);
             query.statement = query.statement.replace(/^(?:\s*--[^\n]*\n)+/, '');
-            value = execute(this.ctx.storage, query);
+            value = executeIssuedQuery(this.ctx.storage, query) ?? execute(this.ctx.storage, query);
           } catch (error) { value = { error: sqliteError(error) }; }
           output = encoder.encode(JSON.stringify(value));
           return output.length;
