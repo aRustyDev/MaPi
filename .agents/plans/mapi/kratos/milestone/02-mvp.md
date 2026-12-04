@@ -39,4 +39,9 @@ The exact build and schema pass adopted browser and real-origin revocation evide
 - [C-005 Operational evidence and upgrade qualification](../phase/02-mvp/c-005-observability.md)
 - [C-006 Credential continuity, recovery and authority transfer](../phase/02-mvp/c-006-recovery-cutover.md)
 
-The private staging engine and ingress passed password sign-in, persistence after redeployment and rollback, and immediate revocation through cache-disabled Hyperdrive on Woven Neon. Hosted ZITADEL, Hydra grant integration, and capacity remain pilot gates. [Private staging deployment and #138 verification](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-private-staging.md)
+## Qualification progress
+
+- The private staging engine and ingress passed password sign-in, persistence after redeployment and rollback, and immediate revocation through cache-disabled Hyperdrive on Woven Neon. [Private staging deployment and #138 verification](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-private-staging.md)
+- Both private lanes passed retained ZITADEL password sign-in, session validation, expiry, sign-out and immediate Admin revocation with distinct surviving sessions. [Hosted browser evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-synthetic-composition-local.md#hosted-session-expiry)
+- W-008 passed hosted private identity detail, tied-timestamp pagination, cross-tenant and schema denial, and response projection checks in both databases. [Hosted operator evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-operator-reads.md#hosted-evidence) · [Completed #223](https://github.com/aRustyDev/MaPi/issues/223)
+- The hosted Hydra composition and post-commit race, common exact build and schema, and sustained workload remain pilot gates. [Session integration #142](https://github.com/aRustyDev/MaPi/issues/142) · [Browser acceptance #143](https://github.com/aRustyDev/MaPi/issues/143) · [Capacity qualification #227](https://github.com/aRustyDev/MaPi/issues/227)
