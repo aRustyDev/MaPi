@@ -26,6 +26,7 @@ export class TalosProject extends DurableObject {
   memory;
   storagePrepared = false;
   enclosingMutation = false;
+  fencedDispatch = false;
 
   initialize() {
     if (!this.storagePrepared) {
@@ -37,6 +38,7 @@ export class TalosProject extends DurableObject {
 
   #initializeStorage() {
     this.ctx.storage.transactionSync(() => {
+      if (this.env.TALOS_ADMIN_FENCE === '1') this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_lifecycle_fence (operation_id TEXT PRIMARY KEY, intent TEXT NOT NULL, state TEXT NOT NULL, status INTEGER)');
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_talos_schema (version INTEGER PRIMARY KEY)');
       if (this.env.TALOS_LAST_USED === '1') prepareLastUsed(this.ctx.storage.sql);
       this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_lifecycle_audit (id INTEGER PRIMARY KEY, operation TEXT NOT NULL, principal TEXT NOT NULL, key_id TEXT NOT NULL, successor TEXT, occurred_at TEXT NOT NULL)");
@@ -76,7 +78,7 @@ export class TalosProject extends DurableObject {
       };
     }, (bytes) => { diagnostic += decoder.decode(bytes); }); } catch (error) { console.error(diagnostic.slice(0, 6000)); throw error; }
     try {
-      this.call('talos_init', { hmac: this.env.TALOS_HMAC });
+      this.#call('talos_init', { hmac: this.env.TALOS_HMAC });
     } catch (error) {
       this.reactor = undefined;
       this.memory = undefined;
@@ -84,7 +86,7 @@ export class TalosProject extends DurableObject {
     }
   }
 
-  call(name, input) {
+  #call(name, input) {
     const bytes = encoder.encode(JSON.stringify(input));
     const pointer = this.reactor.mapi_alloc(bytes.length);
     new Uint8Array(this.memory(), pointer, bytes.length).set(bytes);
@@ -96,9 +98,13 @@ export class TalosProject extends DurableObject {
     return result;
   }
 
+  // Narrow, non-mutating digest seam for the local decoder disagreement fixture.
+  issueDigest(request) { return this.#call('talos_issue_digest', request); }
+
   beforeQuery(_query) {}
   beforeReceipt() {}
   beforeAudit() {}
+  beforeFenceJournal() {}
 
   #recordLifecycle(operation, principal, keyId, successor = null) {
     this.beforeAudit();
@@ -116,7 +122,7 @@ export class TalosProject extends DurableObject {
     try {
       this.#initializeReactor();
       const body = encoder.encode(JSON.stringify({ credential })).toBase64();
-      const result = this.call('talos_request', { project, method: 'POST', url: verifyPath, body, issued_only: true });
+      const result = this.#call('talos_request', { project, method: 'POST', url: verifyPath, body, issued_only: true });
       if (result.status === 404) return { decision: 'deny' };
       if (result.status !== 200) return { decision: 'unavailable' };
       const verification = JSON.parse(decoder.decode(Uint8Array.fromBase64(result.body)));
@@ -159,16 +165,21 @@ export class TalosProject extends DurableObject {
     return row?.updated_at;
   }
 
+  #fencedProfile() {
+    return this.env.TALOS_ADMIN_FENCE === '1' || this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mapi_lifecycle_fence'").toArray().length > 0;
+  }
+
   handle(request) {
+    if (this.#fencedProfile() && !(request?.url === verifyPath && request.method === 'POST' && request.project === this.ctx.id.name)) return { status: 403, body: btoa('{"error":"unavailable"}') };
     this.initialize();
     if (request.method === 'POST' && new URL(request.url, 'https://private.invalid').pathname === '/v2alpha1/admin/issuedApiKeys') {
       let canonical;
-      try { canonical = this.call('talos_issue_digest', request); } catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
+      try { canonical = this.issueDigest(request); } catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
       if (canonical?.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) {
         return { status: 409, body: btoa('{"error":"request conflict"}') };
       }
     }
-    const response = this.call('talos_request', request);
+    const response = this.#call('talos_request', request);
     if (this.env.TALOS_LAST_USED === '1' && request.method === 'POST' &&
         request.url === verifyPath && response.status === 200 &&
         request.project && this.ctx.id.name === request.project) {
@@ -197,6 +208,7 @@ export class TalosProject extends DurableObject {
   // Both methods are binding RPCs for a caller that has authenticated and
   // authorized the principal for the selected project object.
   handleAuthorizedRotation(request, principal) {
+    if (this.#fencedProfile() && !this.fencedDispatch) return { status: 403, body: btoa('{"error":"unavailable"}') };
     const match = typeof request.url === 'string' && /^\/v2alpha1\/admin\/issuedApiKeys\/([a-f0-9-]+):rotate$/.exec(request.url);
     if (typeof principal !== 'string' || !principal || principal.length > 512 ||
         typeof request.project !== 'string' || !request.project || request.project !== this.ctx.id.name || request.method !== 'POST' || !match) {
@@ -206,11 +218,11 @@ export class TalosProject extends DurableObject {
     const sql = this.ctx.storage.sql;
     let response;
     try {
-      this.ctx.storage.transactionSync(() => {
+      this.#lifecycleTransaction(() => {
         const prior = sql.exec('SELECT 1 FROM mapi_rotation_receipts WHERE project = ? AND predecessor = ?', request.project, match[1]).toArray();
         if (prior.length) { response = { status: 409, body: btoa('{"error":"rotation already completed"}') }; return; }
         this.enclosingMutation = true;
-        try { response = this.call('talos_request', request); }
+        try { response = this.#call('talos_request', request); }
         finally { this.enclosingMutation = false; }
         if (response.status !== 201) throw rejected;
         const body = JSON.parse(atob(response.body));
@@ -221,13 +233,15 @@ export class TalosProject extends DurableObject {
         this.#recordLifecycle('rotate', principal, match[1], successor);
       });
     } catch (error) {
-      if (error !== rejected) throw error;
+      if (this.fencedDispatch && error === rejected && response?.status >= 400 && response.status < 500) throw {fencedFailure:response};
+      if (this.fencedDispatch || error !== rejected) throw error;
       if (!response || response.status === 201) return { status: 500, body: btoa('{"error":"rotation failed"}') };
     }
     return response;
   }
 
   getAuthorizedRotationReceipt(project, principal, predecessor) {
+    if (this.#fencedProfile() && !this.fencedDispatch) return null;
     if (typeof project !== 'string' || !project || project !== this.ctx.id.name || typeof principal !== 'string' || !principal || principal.length > 512 ||
         typeof predecessor !== 'string' || !/^[a-f0-9-]+$/.test(predecessor)) return null;
     this.initialize();
@@ -238,6 +252,7 @@ export class TalosProject extends DurableObject {
   // Private RPC contract: the caller MUST authenticate and authorize this principal
   // for this project before invoking this method. Never derive it from HTTP input.
   handleAuthorizedIssue(request, principal) {
+    if (this.#fencedProfile() && !this.fencedDispatch) return { status: 403, body: btoa('{"error":"unavailable"}') };
     if (typeof principal !== 'string' || !principal || principal.length > 512 ||
         typeof request.project !== 'string' || !request.project || request.project !== this.ctx.id.name ||
         request.method !== 'POST' || request.url !== '/v2alpha1/admin/issuedApiKeys') {
@@ -245,7 +260,7 @@ export class TalosProject extends DurableObject {
     }
     this.initialize();
     let canonical;
-    try { canonical = this.call('talos_issue_digest', request); }
+    try { canonical = this.issueDigest(request); }
     catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
     if (canonical?.invalid && canonical.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) return { status: 409, body: btoa('{"error":"request conflict"}') };
     // Never invoke the mutating handler outside the receipt/audit transaction,
@@ -259,14 +274,14 @@ export class TalosProject extends DurableObject {
     const sql = this.ctx.storage.sql;
     let response;
     try {
-      this.ctx.storage.transactionSync(() => {
+      this.#lifecycleTransaction(() => {
         const receipt = canonical.request_id ? sql.exec('SELECT owner, digest_version, digest, key_id FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray()[0] : undefined;
         const prior = canonical.request_id ? sql.exec('SELECT key_id FROM issued_api_keys WHERE nid = ? AND request_id = ?', networkId, canonical.request_id).toArray()[0] : undefined;
         if ((receipt && (receipt.owner !== principal || receipt.digest_version !== 1 || receipt.digest !== canonical.digest || !prior || prior.key_id !== receipt.key_id)) || (!receipt && prior)) {
           response = conflict; return;
         }
         this.enclosingMutation = true;
-        try { response = this.call('talos_request', request); }
+        try { response = this.#call('talos_request', request); }
         finally { this.enclosingMutation = false; }
         if (response.status !== 201) throw rejected;
         const body = JSON.parse(atob(response.body));
@@ -278,7 +293,8 @@ export class TalosProject extends DurableObject {
         }
       });
     } catch (error) {
-      if (error !== rejected) throw error;
+      if (this.fencedDispatch && error === rejected && response?.status >= 400 && response.status < 500) throw {fencedFailure:response};
+      if (this.fencedDispatch || error !== rejected) throw error;
       if (!response || response.status === 201) return { status: 500, body: btoa('{"error":"issuance failed"}') };
     }
     return response;
@@ -286,6 +302,7 @@ export class TalosProject extends DurableObject {
 
   // Only an authenticated, project-authorized binding caller may invoke this RPC.
   handleAuthorizedRevoke(request, principal) {
+    if (this.#fencedProfile() && !this.fencedDispatch) return { status: 403, body: btoa('{"error":"unavailable"}') };
     const match = typeof request.url === 'string' && /^\/v2alpha1\/admin\/issuedApiKeys\/([a-f0-9-]+):revoke$/.exec(request.url);
     if (typeof principal !== 'string' || !principal || principal.length > 512 ||
         typeof request.project !== 'string' || !request.project || request.project !== this.ctx.id.name || request.method !== 'POST' || !match) {
@@ -294,18 +311,138 @@ export class TalosProject extends DurableObject {
     this.initialize();
     let response;
     try {
-      this.ctx.storage.transactionSync(() => {
+      this.#lifecycleTransaction(() => {
         this.enclosingMutation = true;
-        try { response = this.call('talos_request', request); }
+        try { response = this.#call('talos_request', request); }
         finally { this.enclosingMutation = false; }
         if (response.status !== 204) throw rejected;
         this.#recordLifecycle('revoke', principal, match[1]);
       });
     } catch (error) {
-      if (error !== rejected) throw error;
+      if (this.fencedDispatch && error === rejected && response?.status >= 400 && response.status < 500) throw {fencedFailure:response};
+      if (this.fencedDispatch || error !== rejected) throw error;
       if (!response || response.status === 204) return { status: 500, body: btoa('{"error":"revoke failed"}') };
     }
     return response;
+  }
+
+  #fixtureAuthorized(project, token) {
+    let projects;
+    try { projects = JSON.parse(this.env.TALOS_ADMIN_FENCE_PROJECTS); } catch {}
+    const expected = this.env.TALOS_ADMIN_EVIDENCE_TOKEN;
+    if (this.env.TALOS_ADMIN_FENCE !== '1' || !Array.isArray(projects) || projects.length !== 2 || projects.some(p => typeof p !== 'string' || !/^proj_[A-Za-z0-9_-]{1,120}$/.test(p)) || projects[0] === projects[1] || !projects.includes(project) || project !== this.ctx.id.name || typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected) || typeof token !== 'string') throw Error('Evidence unavailable');
+    const left = encoder.encode(token), right = encoder.encode(expected);
+    if (left.length !== right.length || !crypto.subtle.timingSafeEqual(left,right)) throw Error('Evidence unavailable');
+  }
+
+  fixtureVerify(project, token, credential) {
+    this.#fixtureAuthorized(project, token);
+    return {decision:this.verifyMachine({project,credential}).decision};
+  }
+
+  fixtureDetail(project, token, keyId) {
+    this.#fixtureAuthorized(project, token);
+    if (typeof keyId !== 'string' || !keyIdPattern.test(keyId)) throw Error('Evidence unavailable');
+    if (!this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'issued_api_keys'").toArray().length) return null;
+    const row = this.ctx.storage.sql.exec('SELECT status FROM issued_api_keys WHERE nid = ? AND key_id = ?',networkId,keyId).toArray()[0];
+    return row ? {status:row.status} : null;
+  }
+
+  fixtureAudit(project, token, keyId) {
+    this.#fixtureAuthorized(project, token);
+    if (typeof keyId !== 'string' || !keyIdPattern.test(keyId)) throw Error('Evidence unavailable');
+    if (!this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mapi_lifecycle_audit'").toArray().length) throw Error('Evidence unavailable');
+    const rows = this.ctx.storage.sql.exec('SELECT operation, count(*) AS count FROM mapi_lifecycle_audit WHERE key_id = ? OR successor = ? GROUP BY operation',keyId,keyId).toArray();
+    const result = {issue:0,rotate:0,revoke:0};
+    for (const row of rows) { if (!Object.hasOwn(result,row.operation) || !Number.isSafeInteger(row.count)) throw Error('Evidence unavailable'); result[row.operation]=row.count; }
+    return result;
+  }
+
+  #lifecycleTransaction(fn) {
+    return this.fencedDispatch ? fn() : this.ctx.storage.transactionSync(fn);
+  }
+
+  #intent(intent) {
+    let projects;
+    try { projects = JSON.parse(this.env.TALOS_ADMIN_FENCE_PROJECTS); } catch {}
+    if (!Array.isArray(projects) || projects.length !== 2 || projects.some(p => typeof p !== 'string' || !/^proj_[A-Za-z0-9_-]{1,120}$/.test(p)) || projects[0] === projects[1] || !projects.includes(intent?.projectId)) throw Error('Lifecycle intent unavailable');
+    if (this.env.TALOS_ADMIN_FENCE !== '1' || !intent || typeof intent !== 'object' || Array.isArray(intent) ||
+        Object.keys(intent).sort().join(',') !== 'action,expiresAt,operationId,principalId,projectId,requestHash,routeGeneration' ||
+        typeof intent.projectId !== 'string' || !intent.projectId || intent.projectId !== this.ctx.id.name ||
+        typeof intent.principalId !== 'string' || !intent.principalId || intent.principalId.length > 512 ||
+        typeof intent.operationId !== 'string' || !keyIdPattern.test(intent.operationId) ||
+        !Number.isSafeInteger(intent.routeGeneration) || intent.routeGeneration < 1 ||
+        !Number.isSafeInteger(intent.expiresAt) || intent.expiresAt < 1 ||
+        !['issue','rotate','revoke','rotationReceipt'].includes(intent.action) ||
+        typeof intent.requestHash !== 'string' || !/^[a-f0-9]{64}$/.test(intent.requestHash)) throw Error('Lifecycle intent unavailable');
+    return JSON.stringify([intent.projectId,intent.principalId,intent.operationId,intent.routeGeneration,intent.action,intent.requestHash,intent.expiresAt]);
+  }
+
+  #terminal(row, serialized) {
+    if (row.intent !== serialized) throw Error('Lifecycle intent conflict');
+    if (row.state === 'cancelled' && row.status === null) return {state:'cancelled'};
+    if (row.state === 'committed' && Number.isInteger(row.status) && row.status >= 100 && row.status <= 599) return {state:'committed',status:row.status};
+    throw Error('Lifecycle journal unavailable');
+  }
+
+  resolvePreparedLifecycle(intent) {
+    const serialized = this.#intent(intent);
+    this.initialize();
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      const row = sql.exec('SELECT intent, state, status FROM mapi_lifecycle_fence WHERE operation_id = ?', intent.operationId).toArray()[0];
+      if (row) return this.#terminal(row, serialized);
+      sql.exec("INSERT INTO mapi_lifecycle_fence (operation_id, intent, state) VALUES (?, ?, 'cancelled')", intent.operationId, serialized);
+      return {state:'cancelled'};
+    });
+  }
+
+  async commitPreparedLifecycle(intent, request) {
+    const serialized = this.#intent(intent);
+    if (!request || typeof request !== 'object' || Array.isArray(request) || Object.keys(request).sort().join(',') !== 'body,method,project,url' ||
+        request.project !== intent.projectId || typeof request.body !== 'string' || request.body.length > 65536 || typeof request.url !== 'string') throw Error('Lifecycle request unavailable');
+    const routes = {
+      issue: request.method === 'POST' && request.url === '/v2alpha1/admin/issuedApiKeys',
+      rotate: request.method === 'POST' && /^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+:rotate$/.test(request.url),
+      revoke: request.method === 'POST' && /^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+:revoke$/.test(request.url),
+      rotationReceipt: request.method === 'GET' && request.body === '' && /^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+:rotationReceipt$/.test(request.url),
+    };
+    if (!routes[intent.action]) throw Error('Lifecycle request unavailable');
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([request.project,request.method,request.url,request.body])));
+    if (Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('') !== intent.requestHash) throw Error('Lifecycle request unavailable');
+    this.initialize();
+    try { return this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      const row = sql.exec('SELECT intent, state, status FROM mapi_lifecycle_fence WHERE operation_id = ?', intent.operationId).toArray()[0];
+      if (row) return this.#terminal(row, serialized);
+      if (Date.now() >= intent.expiresAt) throw Error('Lifecycle intent expired');
+      this.fencedDispatch = true;
+      let response;
+      try {
+        if (intent.action === 'issue') response = this.handleAuthorizedIssue(request, intent.principalId);
+        else if (intent.action === 'rotate') response = this.handleAuthorizedRotation(request, intent.principalId);
+        else if (intent.action === 'revoke') response = this.handleAuthorizedRevoke(request, intent.principalId);
+        else {
+          const id = request.url.slice('/v2alpha1/admin/issuedApiKeys/'.length, -':rotationReceipt'.length);
+          const receipt = this.getAuthorizedRotationReceipt(intent.projectId, intent.principalId, id);
+          response = {status:receipt ? 200 : 404, body:btoa(JSON.stringify(receipt))};
+        }
+      } finally { this.fencedDispatch = false; }
+      if (!response || !Number.isInteger(response.status) || response.status < 100 || response.status > 599) throw Error('Lifecycle operation unavailable');
+      this.beforeFenceJournal();
+      sql.exec("INSERT INTO mapi_lifecycle_fence (operation_id, intent, state, status) VALUES (?, ?, 'committed', ?)", intent.operationId, serialized, response.status);
+      return {state:'committed',response};
+    }); } catch (error) {
+      const response = error?.fencedFailure;
+      if (!response) throw error;
+      return this.ctx.storage.transactionSync(() => {
+        const sql = this.ctx.storage.sql;
+        const row = sql.exec('SELECT intent, state, status FROM mapi_lifecycle_fence WHERE operation_id = ?', intent.operationId).toArray()[0];
+        if (row) return this.#terminal(row, serialized);
+        sql.exec("INSERT INTO mapi_lifecycle_fence (operation_id, intent, state, status) VALUES (?, ?, 'committed', ?)", intent.operationId, serialized, response.status);
+        return {state:'committed',response};
+      });
+    }
   }
 
 }
