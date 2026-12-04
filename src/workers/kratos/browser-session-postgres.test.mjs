@@ -13,7 +13,7 @@ import {dirname, join, resolve} from 'node:path';
 import {build} from 'esbuild';
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
 import {chromium} from 'playwright';
-import {liveSessionDigestSQL} from './live-session-digest-sql.mjs';
+import {liveSessionDigestSQL, liveSessionPrebindingSQL} from './live-session-digest-sql.mjs';
 
 const require = createRequire(import.meta.url);
 const pkg = require.resolve('@zitadel/components/package.json');
@@ -22,10 +22,13 @@ const asset = await readFile(join(dirname(pkg),'dist/standalone.mjs'));
 assert.equal(createHash('sha256').update(asset).digest('hex'),'4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36');
 const binary = process.env.MAPI_KRATOS_BINARY || '/private/tmp/mapi-kratos-release/kratos';
 const options = process.argv.slice(2);
-assert.ok(options.length === 0 || (options.length === 1 && ['--highest-available','--managed-postgres-18','--rollback'].includes(options[0])));
-const managed = options.includes('--managed-postgres-18');
+const isolated = options.includes('--isolated-postgres-18');
 const rollback = options.includes('--rollback');
-const highestAvailable = options.length === 1;
+const validSingleOption = ['--highest-available','--managed-postgres-18','--isolated-postgres-18','--rollback'].includes(options[0]);
+assert.ok(options.length === 0 || (options.length === 1 && validSingleOption) ||
+  (options.length === 2 && isolated && rollback));
+const managed = isolated || options.includes('--managed-postgres-18');
+const highestAvailable = options.length > 0;
 const requiredAal = highestAvailable ? 'highest_available' : 'aal1';
 const profile = highestAvailable
   ? 'kratos-v26.2.0-password-highest-available-v1'
@@ -80,7 +83,7 @@ try {
   if(managed){adminSql("CREATE ROLE provisioner LOGIN CREATEROLE; CREATE ROLE migration LOGIN PASSWORD 'synthetic-migration';");adminSql('CREATE DATABASE fixture OWNER migration');}
   const env={...minimalEnv,DSN:`postgres://${managed?'migration:synthetic-migration':'postgres:synthetic'}@127.0.0.1:${pgPort}/${db}?sslmode=disable`,SECRETS_COOKIE:randomBytes(32).toString('hex'),SECRETS_CIPHER:randomBytes(16).toString('hex')};
   const sql=(query)=>execFileSync('docker',['exec','-i',container,'psql','-qAt','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8'}).trim();
-  const asRole=(role,query)=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U',role,'-d',db,'-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
+  const asRole=(role,query,database=db)=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U',role,'-d',database,'-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
   if(managed){assert.equal(sql("SELECT current_setting('server_version_num')::int / 10000"),'18');assert.equal(asRole('migration',"SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname=current_user"),'f');}
   execFileSync(binary,['migrate','sql','-c',configFile,'-e','--yes'],{env,stdio:'ignore',timeout:30000});
   let ledger, initialLedger;
@@ -103,8 +106,8 @@ try {
   CREATE TABLE mapi_identity_binding (project text PRIMARY KEY, organization text NOT NULL REFERENCES mapi_identity_database(organization), generation bigint NOT NULL, schema_id text NOT NULL, schema_version bigint NOT NULL);
   CREATE TABLE mapi_identity_owner (identity_id uuid PRIMARY KEY REFERENCES identities(id));
   INSERT INTO mapi_identity_database VALUES (true,'org-fixture'); INSERT INTO mapi_identity_binding VALUES ('proj_fixture','org-fixture',1,'default',1); INSERT INTO mapi_identity_owner VALUES ('${identity.id}');`);
-  const install=liveSessionDigestSQL({database:db,ownerRole:'mapi_live_owner',readerRole:'mapi_live_reader',network,project:'proj_fixture',organization:'org-fixture',schemaId:'default',generation:1,schemaVersion:1,requiredAal,...(managed?{managed:{databaseOwner:'migration',migrationRole:'migration',provisionerRole:'provisioner',grantorRole:'postgres'}}:{})});
-  asRole(managed?'migration':'postgres',install);
+  const installInput={database:db,ownerRole:'mapi_live_owner',readerRole:'mapi_live_reader',network,project:'proj_fixture',organization:'org-fixture',schemaId:'default',generation:1,schemaVersion:1,requiredAal,...(managed?{managed:{databaseOwner:'migration',migrationRole:'migration',provisionerRole:'provisioner',grantorRole:'postgres'}}:{})};
+  asRole(managed?'migration':'postgres',liveSessionDigestSQL(installInput));
   if(managed){
     assert.equal(sql("SELECT count(*) FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.roleid JOIN pg_roles m ON m.oid=a.member WHERE r.rolname IN ('mapi_live_owner','mapi_live_reader') AND m.rolname='provisioner' AND a.admin_option AND NOT a.set_option AND NOT a.inherit_option"),'2');
     const request="SELECT status FROM mapi_live_session.read_session_highest_available('22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',pg_catalog.sha256(pg_catalog.convert_to('synthetic','UTF8')))";
@@ -112,6 +115,27 @@ try {
     for(const table of ['sessions','identities','identity_credentials','identity_credential_identifiers','mapi_identity_owner']) assert.throws(()=>asRole('mapi_live_reader',`SELECT * FROM ${table} LIMIT 1`));
     asRole('provisioner','REVOKE mapi_live_owner FROM migration');
     assert.equal(sql("SELECT pg_has_role('migration','mapi_live_owner','SET') OR pg_has_role('migration','mapi_live_owner','USAGE')"),'f');
+  }
+  if (isolated) {
+    adminSql('CREATE DATABASE fixture_neighbor OWNER migration');
+    assert.throws(() => asRole('migration', liveSessionPrebindingSQL(installInput)),
+      error => String(error.stderr).includes('reader can connect to another database'));
+
+    // The container owns its maintenance and template databases.
+    const otherDatabases = ['postgres', 'template1', 'fixture_neighbor'];
+    const names = otherDatabases.join(', ');
+    adminSql(`BEGIN;
+      GRANT CONNECT ON DATABASE ${names} TO migration, provisioner;
+      REVOKE CONNECT ON DATABASE ${names} FROM PUBLIC;
+      COMMIT;`);
+    assert.equal(asRole('migration',"SELECT has_schema_privilege(current_user,'mapi_live_session','USAGE')"), 'f');
+    asRole('migration', liveSessionPrebindingSQL(installInput));
+    for (const database of otherDatabases) {
+      for (const role of ['migration', 'provisioner']) assert.equal(asRole(role, 'SELECT 1', database), '1');
+      assert.throws(() => asRole('mapi_live_reader', 'SELECT 1', database),
+        error => String(error.stderr).includes(`permission denied for database "${database}"`));
+    }
+    console.log('PASS isolated PostgreSQL 18 prebinding: reader denied on every foreign database and existing fixture logins retained');
   }
   const observations=[],jars=new Map(); let whoamiCalls=0;
   const nativeBinding=async request=>{

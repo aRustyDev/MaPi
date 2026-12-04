@@ -15,6 +15,7 @@
 - [Hydra grant-scoped barrier prerequisite](reports/hydra-grant-scoped-barrier-local.md)
 - [Kratos capacity seed preparation](reports/kratos-capacity-seed-local.md)
 - [Kratos capacity traffic client](reports/kratos-capacity-traffic-local.md)
+- [Kratos isolated PostgreSQL origin evaluation](reports/kratos-isolated-origin-evaluation.md)
 - [Kratos private operator reads](reports/kratos-operator-reads.md)
 - [Kratos courier scan prerequisite](reports/kratos-courier-scan.md)
 - [ZITADEL frontend baseline](reports/zitadel-frontend-baseline.md)
