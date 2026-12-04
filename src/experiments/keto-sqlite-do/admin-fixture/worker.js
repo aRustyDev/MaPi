@@ -96,7 +96,7 @@ export class PrivateAdminFixture extends KetoGraph {
       must(JSON.stringify(receipt) === JSON.stringify(this.write(run, 'grant-1')), 'receipt changed');
       this.write(run, 'grant-2', 'create', 'grant-2', 'synthetic-carol');
       this.write(run, 'grant-3', 'create', 'grant-3', 'synthetic-dave');
-      const first = await list(target), second = await list(target, beforeDelete.items.at(-1), beforeDelete.revision);
+      const first = await list(target), second = await list(target, first.items.at(-1), first.revision);
       must(first.items.join(',') === 'grant-1,grant-2' && second.items.join(',') === 'grant-3' && first.revision === second.revision, 'pagination failed');
       tx(() => this.change(member, false));
       must(!timed('first fresh deny after revoke', () => tx(() => this.decide())), 'revocation failed');
