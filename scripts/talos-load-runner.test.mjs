@@ -2,11 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from './talos-load-runner.mjs';
 
+
+const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging'];
+const roles = ['app','hold','talos','talosControl','keto','tenant'];
+const id = '00000000-0000-4000-8000-000000000000';
+const deployment = {accountId:'a'.repeat(32),projects:['proj_a','proj_b'],workers:roles.map((role,i)=>({role,name:names[i],deploymentId:id,versionId:id,etag:'b'.repeat(64),traffic:100})),namespaces:{appOwner:'1'.repeat(32),appRegistry:'2'.repeat(32),hold:'3'.repeat(32),keto:'4'.repeat(32),talos:'5'.repeat(32)},bindingsSha256:'c'.repeat(64),scopeSha256:'d'.repeat(64)};
+const preflight = () => ({verified:true,qualified:{issue:198,passed:true,evidenceSha256:'e'.repeat(64),deployment},live:structuredClone(deployment)});
+
 const opts = { keyCount: 10, rate: 10, durationSeconds: 1, concurrency: 2, timeoutMs: 100 };
 function fixture() {
   const calls = [];
   return { target: 'local', revision: 'abcdef0', calls,
-    async preflight() { calls.push('preflight'); return true; },
+    async preflight() { calls.push('preflight'); return preflight(); },
     async prepare({ projectKeys }) { calls.push('prepare'); return { projectKeys, isolated: true }; },
     async verify(request) { calls.push(request); return { expected: 'allow', decision: 'allow', dispatches: 1, mutations: 0, successAudits: 0 }; },
     async cleanup() { calls.push('cleanup'); },
@@ -50,7 +57,7 @@ test('snapshots primitive metadata and project counts without fixture data', asy
   f.prepare = async () => ({ projectKeys: [7, 3, 'private'], isolated: true });
   f.verify = async () => { f.target = 'changed'; f.revision = '1234567'; return { expected: 'allow', decision: 'allow', dispatches: 1, mutations: 0, successAudits: 0 }; };
   const result = await run(f, opts);
-  assert.equal(result.target, 'local'); assert.equal(result.revision, 'abcdef0');
+  assert.equal(result.target, 'local'); assert.equal(result.fixtureRevision, 'abcdef0'); assert.equal(result.revision, undefined);
   assert.deepEqual(result.projectKeys, [7, 3]); assert.ok(!JSON.stringify(result).includes('private'));
 });
 test('includes the full planned interval and measures load start after preparation', async () => {
@@ -76,4 +83,9 @@ test('requires an affirmative preflight and gives provisioning a separate deadli
   const f = fixture(), prepare = f.prepare;
   f.prepare = async (...args) => { await new Promise(resolve => setTimeout(resolve, 150)); return prepare(...args); };
   assert.equal((await run(f, { ...opts, lifecycleTimeoutMs: 1000 })).passed, true);
+});
+
+test('mismatched qualified and active version prevents preparation', async () => {
+  const f=fixture(); f.preflight=async()=>{const p=preflight();p.live.workers[0].traffic=50;return p;};
+  await assert.rejects(run(f,opts)); assert.deepEqual(f.calls,[]);
 });
