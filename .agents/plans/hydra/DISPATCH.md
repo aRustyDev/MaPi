@@ -22,10 +22,10 @@ Sol fetched `origin/main` and pinned `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`.
 | --- | --- | --- | --- |
 | H10 | `codex/hydra-h10-release-c49ebe3` | `0390cc2093b29e4af3d765a8dd1aff784fdf597a` | Blocked. Accepted the [inventory and owner decision draft](../../../docs/src/reports/hydra-h10-prior-release.md). Requires an authenticated earlier release or a dated first-release disposition. Sol corrected stray Markdown prefixes during integration. |
 | H11 | `codex/hydra-h11-namespace-c49ebe3` | `3e623cb2a98bb580b4968ac0fb60ad36713e02cf` | Blocked. Accepted the [read-only provenance review](../../../docs/src/reports/hydra-h11-namespace-preflight.md). Requires protected provider lineage or old-event drain evidence and a named independent reviewer decision. |
-| H15 | `codex/hydra-h15-bearer-c49ebe3` | Pending | In progress. |
-| H14 preparation | `codex/hydra-h14-ci-review-c49ebe3` | Pending | In progress. |
+| H15 | `codex/hydra-h15-bearer-c49ebe3` | `cd1edc9a563c139a322af8259230c032ea765940` | Draft complete. Accepted [v0.1.0 for owner review](../../../docs/src/reports/hydra-h15-bearer-profile.md). The #133 winning rotation and #134 profile and OIDF decisions remain open. |
+| H14 preparation | `codex/hydra-h14-ci-review-c49ebe3` | `bd05ebf56eb4101bb39cdcb3a60944932d43c8ab` | [Offline review complete](../../../docs/src/reports/hydra-h14-artifact-ci-review.md). W-001 needs tracked verifier dependencies, signer and trust custody, a required release caller and CI promotion controls. Local controls used explicit verified fixture substitutions. |
 | H17 preparation | `codex/hydra-h17-offline-rps-c49ebe3` | Pending | In progress. |
-| H18 preparation | `codex/hydra-h18-offline-workload-c49ebe3` | Pending | Available when a slot frees. |
+| H18 preparation | `codex/hydra-h18-offline-workload-c49ebe3` | Pending | In progress. |
 
 ## Successor decisions
 
