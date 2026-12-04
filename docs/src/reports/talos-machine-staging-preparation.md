@@ -80,3 +80,35 @@ Separately, the private Admin Worker passed a two-project hosted run using
 real Nextgen sessions and Keto-backed grant writes, including immediate denial
 for a revoked delegate with a still-valid session. Hosted trusted key lifecycle
 and the integrated held, OAuth and webhook checks remain open. [Hosted Admin split](keto-owner-snapshot-local.md#hosted-private-admin-split)
+
+## Hosted integrated admission
+
+On December 4, 2026, the private integrated profile passed [#198](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7403435928)
+with Oathkeeper disabled. The application deployment used
+`4b6c6733aae7f95a557c787a3e8e4654130f99bb`, with the pinned Nextgen OIDC Wasm
+SHA-256 `85c43b73410a5b54239eb961c0ffa0c6428927d044b5c20558088be9babd376e`
+and 54,819.30 KiB uncompressed app upload. The driver revision was
+`1e25c379a326eaef075007810d94cdf4c227bd09`. Wrangler 4.165.0 live checks
+recorded matching allocations before and after the cases across all seven
+Workers. An authoritative Cloudflare inventory checked the private service
+bindings, seven SQLite namespaces, and protection flags. The operator retains
+exact deployment IDs and fixture scope in protected records. The issue contains
+the digest commitment that the load runner verifies before making requests.
+
+| Lane | Hosted result |
+| --- | --- |
+| Machine scope and permission | Two valid scoped requests allowed. Twelve missing, invalid, ambiguous, foreign, wrong-scope or ungranted requests denied. |
+| Acknowledged revoke | Eight fresh requests and both stale held requests denied. The first fresh probe in each project completed before its held request was released. |
+| Dependency failure | Four receipt-correlated injected RPC failures, covering Talos and Keto in each project, returned 503. Each recovered after its timed control was cleared. |
+| MaPi effects | Rejected machine requests added zero owner handler starts, SQLite row changes or audit entries. The registry and both owner schema digests were unchanged during those cases. |
+| Admin | The separate operator and browser paths allowed in both projects. Eight wrong, missing or mixed credential attempts stopped with unchanged owner and registry evidence. |
+| OAuth | Both real authorization-code exchanges passed, including client, secret, project and code replay failures and cross-project userinfo. Both mixed client/session attempts stopped before durable effects. Native invalid OAuth client attempts use the existing rate budget and leave the valid code usable. |
+| Signed webhook | The selected synthetic GitHub Ping wrote one receipt in project A. Six bad or foreign requests, two duplicates and a conflicting delivery added no row changes or owner effects. The fixture signed GitHub-format requests locally. |
+
+The run used the integrated [held profile](https://github.com/aRustyDev/MaPi/blob/main/src/workers/machine-held-app/INTEGRATED.md),
+five authenticated loopback-only relays, and the real hosted dependencies.
+The machine and OAuth drivers retired all their disposable Talos keys and
+permission grants. The scoped user, client and signed-delivery records remain
+synthetic. GitHub registration and reliable Queue delivery remain tracked in
+[#151](https://github.com/aRustyDev/MaPi/issues/151). Run #199 using the same
+pinned versions and bindings.

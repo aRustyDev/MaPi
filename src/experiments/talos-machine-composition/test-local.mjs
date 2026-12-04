@@ -16,20 +16,21 @@ async function port() { const s = createServer().listen(0, '127.0.0.1'); await o
 let child, logs = '';
 try {
  const p = await port(), inspector = await port(), originA = `http://localhost:${p}`, originB = `http://localhost:${p + 1}`;
- const policy = resolve(temp, 'policy.js'), config = resolve(temp, 'wrangler.json'), holdConfig = resolve(temp, 'hold.json');
+ const policy = resolve(temp, 'policy.js'), config = resolve(temp, 'wrangler.json'), holdConfig = resolve(temp, 'hold.json'), outageConfig = resolve(temp, 'outage.json');
  writeFileSync(policy, `export default ${JSON.stringify(readFileSync(resolve(dir, '../keto-sqlite-do/machine-fixture/policy.keto.ts'), 'utf8'))};\n`);
  const bindings = [['NEXTGEN_APPLICATION','NextgenApplication'],['PROJECT_REGISTRY','ProjectRegistry'],['TALOS_PROJECTS','TalosProject'],['PROJECTS','TalosProject'],['GRAPH','KetoGraph'],['CONTROL','Control']].map(([name, class_name]) => ({name,class_name}));
- const services = [['MAPI_MACHINE_PERMISSION','MachinePermission'],['MAPI_MACHINE_TENANTS','TenantFixture']].map(([binding,entrypoint]) => ({binding,entrypoint,service:'mapi-machine-local'}));
- services.push({binding:'TALOS_MACHINE',entrypoint:'HeldTalosMachine',service:'mapi-held-local'}, {binding:'HOLD_CONTROL',entrypoint:'HoldControl',service:'mapi-held-local'});
+ const services = [['MAPI_MACHINE_TENANTS','TenantFixture']].map(([binding,entrypoint]) => ({binding,entrypoint,service:'mapi-machine-local'}));
+ services.push({binding:'TALOS_MACHINE',entrypoint:'OutageTalos',service:'mapi-outage-local'}, {binding:'MAPI_MACHINE_PERMISSION',entrypoint:'OutagePermission',service:'mapi-outage-local'}, {binding:'OUTAGE_CONTROL',entrypoint:'OutageControl',service:'mapi-outage-local'}, {binding:'HOLD_CONTROL',entrypoint:'HoldControl',service:'mapi-held-local'});
  const writeHoldConfig = projects => writeFileSync(holdConfig, JSON.stringify({name:'mapi-held-local', main:resolve(root,'src/workers/machine-held-gate/worker.mjs'), compatibility_date:'2026-11-18', workers_dev:false, vars:{SYNTHETIC_PROJECTS:JSON.stringify(projects)}, services:[{binding:'TALOS_MACHINE',service:'mapi-machine-local',entrypoint:'TalosMachine'}], durable_objects:{bindings:[{name:'HOLD',class_name:'HoldCoordinator'}]}, migrations:[{tag:'v1',new_sqlite_classes:['HoldCoordinator']}]}));
- writeHoldConfig([]);
+ const writeOutageConfig = projects => writeFileSync(outageConfig,JSON.stringify({name:'mapi-outage-local',main:resolve(root,'src/workers/machine-held-outage/worker.mjs'),compatibility_date:'2026-11-18',workers_dev:false,vars:{SYNTHETIC_PROJECTS:JSON.stringify(projects)},services:[{binding:'TALOS_MACHINE',service:'mapi-held-local',entrypoint:'HeldTalosMachine'},{binding:'KETO_PERMISSION',service:'mapi-machine-local',entrypoint:'MachinePermission'}],durable_objects:{bindings:[{name:'OUTAGES',class_name:'OutageState'}]},migrations:[{tag:'v1',new_sqlite_classes:['OutageState']}]}));
+ writeHoldConfig([]); writeOutageConfig([]);
  writeFileSync(config, JSON.stringify({name:'mapi-machine-local', main:resolve(dir,'worker.mjs'), compatibility_date:'2026-11-18', workers_dev:false, alias:{'../../../.mapi/keto-sqlite-do/policy.js':policy}, services, durable_objects:{bindings}, migrations:[{tag:'v1',new_sqlite_classes:['NextgenApplication','ProjectRegistry','TalosProject','KetoGraph','Control']}]}));
  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 4096, privateKeyEncoding:{type:'pkcs1',format:'pem'}, publicKeyEncoding:{type:'spki',format:'pem'} });
  const master = Buffer.from(JSON.stringify({id:'master-key.pem',pem:privateKey})).toString('base64'), operator = randomBytes(32).toString('hex');
  const vars = resolve(temp,'vars'), hmac = randomBytes(32).toString('hex');
  const writeVars = (enabled, scope) => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\nMAPI_MACHINE_EVIDENCE=1\n' : ''}${scope ? `TALOS_MACHINE_FIXTURES='${JSON.stringify(scope)}'\n` : ''}`, {mode:0o600});
  const start = () => {
-  child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--config',holdConfig,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
+  child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--config',holdConfig,'--config',outageConfig,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',x=>logs+=x); child.stderr.on('data',x=>logs+=x);
  };
  writeVars(false); start();
@@ -61,7 +62,7 @@ try {
  ];
  const stopForScope = once(child, 'exit'); child.kill('SIGTERM'); await stopForScope;
  writeVars(true, scopes);
- writeHoldConfig([projectA,projectB]); start(); await ready();
+ writeHoldConfig([projectA,projectB]); writeOutageConfig([projectA,projectB]); start(); await ready();
  for(const [project,tenant] of [[projectA,'tenant-a'],[projectB,'tenant-b']]) assert.equal((await control('map',{project,tenant})).status,204);
  const issue=async(project,actor,scopes)=>{const r=await control('talos',{project,path:'/v2alpha1/admin/issuedApiKeys',payload:{name:'synthetic',actor_id:actor,scopes,ttl:'3600s'}});assert.equal(r.status,201);return r.body;};
  const ka=await issue(projectA,'alice',['project:read']), kb=await issue(projectB,'bob',['project:read']), limited=await issue(projectA,'alice',['other:read']), ungranted=await issue(projectA,'mallory',['project:read']);
@@ -127,6 +128,7 @@ try {
   evidence: index => evidence(origins[index]),
   machine: async (index, token, headers) => machineStatus(await machine(origins[index], token, headers)),
   key: (operation, input) => control('keys', { operation, input }),
+  outage: (operation, { fixture, ...input }) => control(operation + '-outage', { project: scopes[fixture].projectId, ...input }),
   hold: (operation, { fixture, ...input }) => control(operation + '-generation', { project: scopes[fixture].projectId, ...input }),
   grant: async (index, grant) => {
    const { projectId: project, tenantId: tenant, principalId: actor } = scopes[index];
@@ -134,5 +136,6 @@ try {
   },
  });
  assert.equal(qualification.heldDeniedAfterRevoke, 2);
+ assert.equal(qualification.injectedDependencyFailures, 4);
  console.log('Actual MaPi owner, Talos verification and Keto OPL passed the local scoped and held-revocation cases.');
 } finally { if(child && child.exitCode===null && child.signalCode===null){const exited=once(child,'exit');child.kill('SIGTERM');await exited;} rmSync(temp,{recursive:true,force:true}); }

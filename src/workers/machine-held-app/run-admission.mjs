@@ -28,7 +28,7 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
   const issued = new Map();
   const unresolved = new Map();
   const grants = new Set();
-  let pending;
+  let pending, outagePending;
   async function snapshots() {
     const samples = await Promise.all(projects.map(index => client.evidence(index)));
     const registry = evidence(samples[0]?.registry);
@@ -84,6 +84,22 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
         await sameEffects(expected);
       }
 
+      if (client.outage) for (const kind of ['talos','keto']) {
+        const expected = await snapshots();
+        const armed = await client.outage('arm', {fixture, kind});
+        ensure(armed.status === 200 && typeof armed.body?.receipt === 'string' && uuid.test(armed.body.receipt), 'Outage could not be armed');
+        outagePending = {fixture, receipt:armed.body.receipt};
+        ensure(await client.machine(fixture, main.secret) === 503, 'Dependency outage did not return unavailable');
+        const observed = await client.outage('observe', outagePending);
+        ensure(observed.status === 200 && observed.body?.hits === 1, 'Outage receipt was not hit exactly once');
+        const cleared = await client.outage('clear', outagePending);
+        ensure(cleared.status === 200 && cleared.body?.state === 'cleared', 'Outage could not be cleared');
+        outagePending = undefined;
+        await sameEffects(expected);
+        ensure(await client.machine(fixture, main.secret) === 200, 'Cleared dependency did not recover');
+        expected.owners[fixture].handlerStarts++;
+        await sameEffects(expected);
+      }
       const before = await snapshots();
       const arm = await client.hold('arm', { fixture, keyId: main.keyId });
       ensure(arm.status === 200 && arm.body?.state === 'armed' && typeof arm.body.receipt === 'string' && uuid.test(arm.body.receipt), 'Hold did not arm');
@@ -117,6 +133,7 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
   } catch (error) { failure = error; }
   finally {
     let cleanupFailed = false;
+    if (outagePending) { try { const result=await client.outage('clear',outagePending); if(result.status!==200) cleanupFailed=true; } catch { cleanupFailed=true; } }
     for (const input of unresolved.values()) {
       try { const keyId = storeKey(await client.key('issue', input), input.fixture); await record({ event: 'issued', fixture: input.fixture, requestId: input.requestId, keyId }); } catch { cleanupFailed = true; }
     }
@@ -146,7 +163,7 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
     if (failure) throw failure;
   }
   return { projects: 2, allowed: 2, deniedBeforeRevoke: 12, freshDeniedAfterRevoke: 8, heldDeniedAfterRevoke: 2,
-    measuredStores: ['mapi-owners', 'mapi-registry'], rejectedHandlerStarts: 0, rejectedSQLiteChanges: 0, rejectedAuditEvents: 0 };
+    ...(client.outage ? { injectedDependencyFailures: 4 } : {}), measuredStores: ['mapi-owners', 'mapi-registry'], rejectedHandlerStarts: 0, rejectedSQLiteChanges: 0, rejectedAuditEvents: 0 };
 }
 
 async function relayToken(directory, filename, name) {
@@ -192,13 +209,14 @@ export function machineStatus(result) {
   return result.status;
 }
 
-async function hostedClient(directory) {
+export async function hostedClient(directory, includeOutage = false) {
   const [app, hold, talos, keto] = await Promise.all([
     relayToken(directory, 'relay.env', 'HELD_APP_LOOPBACK_TOKEN'),
     relayToken(directory, 'hold-loopback.env', 'HOLD_LOOPBACK_TOKEN'),
     relayToken(directory, 'talos-loopback.env', 'TALOS_FIXTURE_LOOPBACK_TOKEN'),
     relayToken(directory, 'keto-loopback.env', 'KETO_FIXTURE_GATE'),
   ]);
+  const outage = includeOutage ? await relayToken(directory, 'outage-loopback.env', 'OUTAGE_LOOPBACK_TOKEN') : null;
   const appHeaders = { 'x-fixture-gate': app };
   const projectPath = (index, path) => '/' + 'ab'[index] + path;
   return {
@@ -213,6 +231,7 @@ async function hostedClient(directory) {
       });
       return machineStatus(result);
     },
+    ...(outage ? { outage: (operation,input) => loopback(8797, '/' + operation, {authorization:'Bearer ' + outage}, input) } : {}),
     key: (operation, input) => loopback(8795, '/' + operation, { authorization: 'Bearer ' + talos }, input),
     hold: (operation, input) => loopback(8794, '/' + operation, { authorization: 'Bearer ' + hold }, input),
     async grant(index, grant) { return (await loopback(8796, '/fixture/grant', { 'x-fixture-gate': keto }, { index, grant })).status; },
@@ -221,9 +240,9 @@ async function hostedClient(directory) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    ensure(process.argv.length === 3 && process.argv[2] === '--private-held-staging', 'Explicit held staging target required');
+    ensure(process.argv.length === 3 && ['--private-held-staging','--private-held-outage'].includes(process.argv[2]), 'Explicit held staging target required');
     const directory = resolve('.mapi/machine-held-private');
-    const client = await hostedClient(directory);
+    const client = await hostedClient(directory, process.argv[2] === '--private-held-outage');
     const journal = await open(resolve(directory, 'admission-recovery-' + randomUUID() + '.jsonl'), 'wx', 0o600);
     try {
       const record = async entry => { await journal.write(JSON.stringify(entry) + '\n'); await journal.sync(); };

@@ -54,6 +54,9 @@ export default {
       const body = request.method === 'POST' ? await request.json() : {};
       if (path === '/__fixture/mark-moved') { await env.NEXTGEN_APPLICATION.getByName('application').markMoved(body.moveId ?? 'fixture-move', body.state ?? 'active'); return new Response(null, { status: 204 }); }
       if (path === '/__fixture/map') { await control.set(body.project, body.tenant); return new Response(null, { status: 204 }); }
+      if (path === '/__fixture/arm-outage') return Response.json(await env.OUTAGE_CONTROL.arm(body.project, body.kind));
+      if (path === '/__fixture/observe-outage') return Response.json(await env.OUTAGE_CONTROL.observe(body.project, body.receipt));
+      if (path === '/__fixture/clear-outage') return Response.json(await env.OUTAGE_CONTROL.clear(body.project, body.receipt));
       if (path === '/__fixture/arm-generation') return Response.json(await env.HOLD_CONTROL.arm(body.project, body.keyId));
       if (path === '/__fixture/observe-generation') return Response.json(await env.HOLD_CONTROL.observe(body.project, body.receipt));
       if (path === '/__fixture/release-generation') return Response.json(await env.HOLD_CONTROL.release(body.project, body.receipt));

@@ -27,7 +27,15 @@ test('integrated profile retains held identity and private bindings',async()=>{
  const {readFile}=await import('node:fs/promises');
  const base=JSON.parse(await readFile(new URL('./wrangler.jsonc',import.meta.url)));
  const oidc=JSON.parse(await readFile(new URL('./wrangler.oidc.jsonc',import.meta.url)));
- for(const field of ['name','main','compatibility_date','workers_dev','preview_urls','services','durable_objects','migrations']) assert.deepEqual(oidc[field],base[field],field);
+ for(const field of ['name','compatibility_date','workers_dev','preview_urls']) assert.deepEqual(oidc[field],base[field],field);
+ assert.equal(oidc.main,'integrated.js');
+ assert.deepEqual(oidc.services,[
+  {binding:'TALOS_MACHINE',service:'mapi-machine-outage-private-staging',entrypoint:'OutageTalos'},
+  {binding:'MAPI_MACHINE_PERMISSION',service:'mapi-machine-outage-private-staging',entrypoint:'OutagePermission'},
+  base.services[2],
+ ]);
+ assert.deepEqual(oidc.durable_objects.bindings,[...base.durable_objects.bindings,{name:'GITHUB_PING',class_name:'GithubPing'}]);
+ assert.deepEqual(oidc.migrations,[...base.migrations,{tag:'v3',new_sqlite_classes:['GithubPing']}]);
  assert.equal(oidc.routes,undefined);assert.equal(oidc.route,undefined);
  for(const [key,value] of Object.entries(base.vars))assert.equal(oidc.vars[key],value);
  assert.equal(oidc.vars.MAPI_OFFICIAL_LOGIN,'1');assert.equal(oidc.vars.MAPI_OIDC_EXPERIMENTAL,'1');
