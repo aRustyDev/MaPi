@@ -150,7 +150,19 @@ try {
   let app = await readFile('worker/app.js', 'utf8');
   app = app.replace('"./generated/baseline.json"', '"./baseline.json"').replace('"./wasm-module.js"', `"./${wasmName}"`).replace(/from "\.\/([^"/]+\.js)"/g, 'from "../$1"');
   if (phase1 && adminOwner) {
-    app = 'import { isAdminManagementRoute } from "../management-proxy.js";\n' + app;
+    app = 'import { isAdminManagementRoute } from "../management-proxy.js";\nimport { adminSessionIdentity } from "../admin-session-identity.js";\n' + app;
+    const identityAnchor = '  handleRequest(request) {';
+    if (!app.includes(identityAnchor)) throw Error('Admin identity anchor missing');
+    app = app.replace(identityAnchor, `  // Private local proof only; it does not authorize Talos lifecycle actions.
+  adminSessionIdentity(cookie, route) {
+    if (this.env.MAPI_LOCAL_TEST !== "1" || this.env.MAPI_ADMIN_OWNER_ENABLED !== "1" || this.env.MAPI_ADMIN_SESSION_IDENTITY_TEST !== "1") throw new Error("Identity bridge disabled");
+    return this.#withRoute(route, () => {
+      if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) throw new Error("Owner unavailable");
+      return adminSessionIdentity(route, cookie, request => this.#handleRequest(request));
+    });
+  }
+
+${identityAnchor}`);
     const requestAnchor = '    const route = arguments[1];\n    return this.#withRoute(route, () => this.#handleRequest(request));';
     if (!app.includes(requestAnchor)) throw Error('Admin request anchor missing');
     app = app.replace(requestAnchor, `    const route = arguments[1];
