@@ -1,0 +1,18 @@
+# Local Talos machine composition
+
+This synthetic-only experiment asks whether the exact private machine project-status adapter can run through the real MaPi project registry and owner, private Talos named verification entrypoint, and Keto SQLite/OPL permission binding. Its Worker wraps the actual MaPi app and mounts the machine route only in a disposable local fixture. Fixture control endpoints are unauthenticated synthetic test controls: **never deploy this Worker or expose it outside loopback**.
+
+Prerequisites are Node 24+, Go 1.26.9, Wrangler, `just`, cached source/module dependencies or network access for the pinned builds. From the repository root:
+
+```sh
+npm ci
+npm run build
+npm run baseline
+just -f src/experiments/talos-poc/.justfile build
+just -f src/experiments/keto-sqlite-do/.justfile reactor
+node src/experiments/talos-machine-composition/test-local.mjs
+```
+
+The harness creates a temporary Wrangler configuration, isolated storage, fresh synthetic keys and an ephemeral operator token. It binds only on loopback and removes its temporary state. It provisions two project owners, maps their returned registry IDs to two synthetic tenants, issues Talos keys, grants the synthetic `Project.read` Keto policy, and sends the actual route. It checks two allows; wrong-project, wrong-scope, ungranted, mixed-credential and Admin cases; then pauses a request at a fixture hook immediately before the real owner's generation check, acknowledges a real Talos revoke, and checks both a new and held request deny. A fixture counter increments only after the owner returns an allowed status read. The harness compares the real application owners' project, user and event counts before and after the request matrix; these counts are a limited observation, not an exhaustive database mutation audit.
+
+Expected output is `Actual MaPi owner, Talos verification and Keto OPL passed the local scoped and held-revocation cases.` See the [candidate report](../../../docs/src/reports/talos-machine-route.md) for the authorization matrix and limitations. This is not hosted evidence, a deployed product policy, or proof that cross-owner revocation and read are atomic.
