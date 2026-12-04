@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import evaluator from "../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs";
-export class TestEvaluator extends WorkerEntrypoint { fetch(request) { return evaluator.fetch(request); } }
+export class TestEvaluator extends WorkerEntrypoint { fetch(request) { return this.env.MAPI_TEST_EVALUATOR_FAILURE === "1" ? new Response(null, {status:503}) : evaluator.fetch(request); } }
 import { NextgenApplication, ProjectRegistry } from '../worker/generated/phase1-owner-app.js';
 import { initializeOwnerFence, freezeOwnerFence } from '../worker/owner-fence.js';
 export { ProjectRegistry };
@@ -53,7 +53,9 @@ export default { async fetch(_request, env) {
   await owner.grant(projectId, second.userId, 'asgn_fixture_b');
   const list = async (cookie, query='', id=projectId) => owner.handleRequest({method:'GET',url:`${origin}/api/v1/projects/${id}/admins?limit=1${query}`,headers:{cookie:[cookie]},body:'',peer:'127.0.0.1'},route);
   const parse = r => JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(r.body)));
-  const firstPage=await list(a); check(firstPage.status===200, `first list ${firstPage.status}`); const firstData=parse(firstPage); check(firstData.admins.length===1 && firstData.next_page_token, 'first page');
+  const firstPage=await list(a);
+  if (env.MAPI_TEST_EVALUATOR_FAILURE === '1') { check(firstPage.status === 503, 'evaluator failure did not fail closed'); return Response.json({ok:true}); }
+  check(firstPage.status===200, `first list ${firstPage.status}`); const firstData=parse(firstPage); check(firstData.admins.length===1 && firstData.next_page_token, 'first page');
   const token=firstData.next_page_token;
   const next=await list(a,`&page_token=${encodeURIComponent(token)}`); check(next.status===200 && parse(next).admins.length===1 && !parse(next).next_page_token, 'second page');
   check((await list(a,`&page_token=${encodeURIComponent(token+'x')}`)).status===400, 'tampered cursor');
