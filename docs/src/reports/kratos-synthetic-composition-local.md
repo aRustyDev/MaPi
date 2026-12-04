@@ -102,3 +102,17 @@ stock PostgreSQL `identity-owner-native.test.mjs` also executes Stage A's
 setup, least-privilege check and cleanup against the migrated stock schema.
 The hosted driver has not been run; the existing local native Chromium and
 PostgreSQL owner tests exercise those parts separately.
+
+## Private Stage A deployment
+
+The Stage A composition was deployed in the Woven account using the existing dedicated primary Kratos database. The owner lookup connects through its own cache-disabled Hyperdrive binding with hostname-verified TLS. The new role passed a direct privilege check for database connection, with administrative privileges, schema creation and credential-configuration reads denied. The existing primary ingress and revoke-only Admin binding provide the Kratos paths for this fixture.
+
+| Private Worker | Version at 100 percent | Deployment |
+| --- | --- | --- |
+| Owner lookup | `c1efb715-a2fd-40cc-9d81-f5cf80d53da1` | `cfbbac59-0a99-4b52-876b-132babfe9e0a` |
+| Scope registry | `f61413f3-2039-4a73-8e53-8a82c271bfbb` | `afdef4bf-a179-47a4-911a-61ebe8393e41` |
+| Browser | `22d0ba99-ffb1-4ae3-af9b-1d1faee23f39` | `b7449c86-33b6-43b9-8df7-a522416407f0` |
+
+Cloudflare readback showed workers.dev and previews disabled and an empty custom-domain list for all three Workers. The browser asset was the retained ZITADEL standalone component 0.7.0, SHA-256 `4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36`. The Stage A fixture source was `8b3bd6777cb9cdea063463660bdcdd9eafa1107c`.
+
+Before bootstrap, the hosted browser login returned 403. The private bootstrap proxy rejected an invalid synthetic credential with 403, and the next login attempt returned 403 again. The positive test must still check the fixed origin end to end and verify synthetic fixture cleanup. [Stage A acceptance #143](https://github.com/aRustyDev/MaPi/issues/143)
