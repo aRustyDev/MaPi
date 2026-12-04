@@ -1,0 +1,1 @@
+{"name":"mapi-keto-private-admin-fixture-client","main":"client.js","compatibility_date":"2026-11-18","workers_dev":false,"preview_urls":false,"services":[{"binding":"ADMIN_FIXTURE","service":"mapi-keto-private-admin-fixture","remote":true}]}
