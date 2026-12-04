@@ -2,7 +2,7 @@
 
 This lane uses the production-tagged Nextgen owner in a dedicated SQLite namespace with a separate project registry. The private Phase 1 control Worker binds only to this owner. Both deployed configs disable workers.dev and previews and declare no routes. The local caller reaches them through authenticated remote service bindings.
 
-Use a reviewed candidate that mounts `createGrant`, `deleteGrant`, and `listProjectAdmins` and reports a ready owner fence. The private config explicitly enables the Admin intake and owner. Provision synthetic projects and users here. This lane uses the native Nextgen resolver. Integration of the pinned Keto evaluator with the real owner remains part of [#148](https://github.com/aRustyDev/MaPi/issues/148).
+Use a reviewed candidate that mounts `createGrant`, `deleteGrant`, and `listProjectAdmins` and reports a ready owner fence. The private config explicitly enables the Admin intake and owner. Provision synthetic projects and users here. The baseline commands below deploy native Nextgen for synthetic project and session bootstrap. The [split procedure](#private-staging-split-evaluator) then enables Keto-backed grant writes on the same private owner.
 
 Select the authorized staging account through Wrangler. Build the pinned source and a verified empty baseline with the repository scripts. Generate secrets once for a fresh namespace and retain them securely across redeployments. The control uses a distinct operator secret and a scoped shared owner control secret.
 
@@ -29,10 +29,9 @@ Run the caller unit check with `node --test src/workers/keto-admin/test-smoke-pr
 This procedure was verified on the private synthetic staging lane. The owner
 and evaluator configs disable routes, workers.dev and previews. See the
 [hosted Admin record](../../../docs/src/reports/keto-owner-snapshot-local.md#hosted-private-admin-split)
-for exact versions and remaining qualification. Retain
-and reuse the same owner and control secret files across both phases; do not
-print keys, session cookies or CSRF tokens. Use a dedicated synthetic namespace
-and synthetic users.
+for exact versions and remaining qualification. Retain and reuse the same owner
+and control secret files across both phases. Keep keys, session cookies and CSRF
+tokens out of logs. Use a dedicated SQLite namespace and synthetic users.
 
 Prepare the pinned reactor and baseline, and create the private secrets only
 once for a fresh namespace, as above. `just -f src/experiments/keto-sqlite-do/.justfile reactor`

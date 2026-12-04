@@ -58,3 +58,5 @@ Hosted run `0b9ee7c024ca4ed0bc4e8c9fa8808c98` provisioned two fresh synthetic pr
 | Logout | 303 for all three sessions |
 
 The split applies the pinned Keto decision to grant writes and keeps the native Admin authorization and SQLite owner fence. The exact projection is checked inside the grant transaction. Administrator lists use the native owner path. The controlled held-write case above ran locally. A hosted held-write race, product receipts, cursor qualification, and recovery remain open in [#148](https://github.com/aRustyDev/MaPi/issues/148).
+
+Expiry and catalog-derived grant behavior outside the bounded profile remain in [#358](https://github.com/aRustyDev/MaPi/issues/358).
