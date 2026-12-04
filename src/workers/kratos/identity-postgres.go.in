@@ -1,0 +1,140 @@
+package identityprototype
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/ory/jsonschema/v3"
+	"github.com/ory/kratos/driver"
+	"github.com/ory/kratos/identity"
+	"github.com/ory/pop/v6"
+)
+
+var ErrConflict = errors.New("conflict")
+var ErrSchema = errors.New("schema_invalid")
+var ErrRoute = errors.New("route_unavailable")
+
+// Scope is constructed only by a trusted route resolver. Its database must be
+// selected by organization, and the persisted binding is checked again in the
+// transaction. Never populate it from request headers.
+type Scope struct {
+	Project, Organization string
+	Generation            int64
+}
+type Request struct {
+	Actor, Key, ExternalID, SchemaID string
+	SchemaVersion                    int64
+	Traits                           json.RawMessage
+}
+type Outcome struct {
+	IdentityID string
+	Replayed   bool
+}
+
+// Install is for the disposable prototype database, not a production migration.
+func Install(reg driver.Registry, ctx context.Context) error {
+	return reg.Persister().Transaction(ctx, func(ctx context.Context, tx *pop.Connection) error {
+		_, err := tx.Store.Exec(`CREATE TABLE IF NOT EXISTS mapi_identity_database (singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton), organization TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS mapi_identity_binding (project TEXT PRIMARY KEY, organization TEXT NOT NULL REFERENCES mapi_identity_database(organization), generation BIGINT NOT NULL, schema_id TEXT NOT NULL, schema_version BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS mapi_identity_owner (external_id TEXT PRIMARY KEY, identity_id UUID NOT NULL UNIQUE REFERENCES identities(id));
+CREATE TABLE IF NOT EXISTS mapi_identity_receipt (project TEXT NOT NULL, generation BIGINT NOT NULL, actor TEXT NOT NULL, operation TEXT NOT NULL, request_key TEXT NOT NULL, digest TEXT NOT NULL, identity_id UUID NOT NULL REFERENCES identities(id), PRIMARY KEY(project,generation,actor,operation,request_key));`)
+		return err
+	})
+}
+
+func Create(ctx context.Context, reg driver.Registry, scope Scope, req Request) (out Outcome, err error) {
+	if scope.Project == "" || scope.Organization == "" || scope.Generation < 1 || req.Actor == "" || req.Key == "" || req.ExternalID == "" || req.SchemaID == "" || req.SchemaVersion < 1 || !json.Valid(req.Traits) {
+		return out, errors.New("invalid_request")
+	}
+	// Canonicalize the JSON document before hashing; no credentials are accepted.
+	var traits any
+	decoder := json.NewDecoder(bytes.NewReader(req.Traits))
+	decoder.UseNumber()
+	if err := decoder.Decode(&traits); err != nil {
+		return out, errors.New("invalid_request")
+	}
+	body, err := json.Marshal(struct {
+		ExternalID, SchemaID string
+		SchemaVersion        int64
+		Traits               any
+	}{req.ExternalID, req.SchemaID, req.SchemaVersion, traits})
+	if err != nil {
+		return out, err
+	}
+	sum := sha256.Sum256(body)
+	digest := hex.EncodeToString(sum[:])
+	err = reg.Persister().Transaction(ctx, func(ctx context.Context, tx *pop.Connection) error {
+		// Serializes first attempts as well as retries within this dedicated DB.
+		if _, err := tx.Store.Exec("SELECT pg_advisory_xact_lock(701214)"); err != nil {
+			return err
+		}
+		var binding struct {
+			Organization  string `db:"organization"`
+			Generation    int64  `db:"generation"`
+			SchemaID      string `db:"schema_id"`
+			SchemaVersion int64  `db:"schema_version"`
+		}
+		if err := tx.Store.Get(&binding, "SELECT organization,generation,schema_id,schema_version FROM mapi_identity_binding WHERE project=$1", scope.Project); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrRoute
+			}
+			return err
+		}
+		if binding.Organization != scope.Organization || binding.Generation != scope.Generation {
+			return ErrRoute
+		}
+		var receipt struct {
+			Digest     string `db:"digest"`
+			IdentityID string `db:"identity_id"`
+		}
+		err := tx.Store.Get(&receipt, "SELECT digest,identity_id::text AS identity_id FROM mapi_identity_receipt WHERE project=$1 AND generation=$2 AND actor=$3 AND operation='identity.create.v1' AND request_key=$4", scope.Project, scope.Generation, req.Actor, req.Key)
+		if err == nil {
+			if receipt.Digest != digest {
+				return ErrConflict
+			}
+			out = Outcome{receipt.IdentityID, true}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if binding.SchemaID != req.SchemaID || binding.SchemaVersion != req.SchemaVersion {
+			return ErrSchema
+		}
+		var id string
+		err = tx.Store.Get(&id, "SELECT identity_id::text FROM mapi_identity_owner WHERE external_id=$1", req.ExternalID)
+		if err == nil {
+			return ErrConflict
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		i := identity.NewIdentity(req.SchemaID)
+		i.Traits = identity.Traits(req.Traits)
+		if err := reg.IdentityManager().Create(ctx, i, identity.ManagerExposeValidationErrorsForInternalTypeAssertion); err != nil {
+			var validation *jsonschema.ValidationError
+			if errors.As(err, &validation) {
+				return ErrSchema
+			}
+			return fmt.Errorf("kratos identity create: %w", err)
+		}
+		if _, err := tx.Store.Exec("INSERT INTO mapi_identity_owner(external_id,identity_id) VALUES ($1,$2)", req.ExternalID, i.ID.String()); err != nil {
+			return err
+		}
+		if _, err := tx.Store.Exec("INSERT INTO mapi_identity_receipt(project,generation,actor,operation,request_key,digest,identity_id) VALUES ($1,$2,$3,'identity.create.v1',$4,$5,$6)", scope.Project, scope.Generation, req.Actor, req.Key, digest, i.ID.String()); err != nil {
+			return err
+		}
+		out = Outcome{i.ID.String(), false}
+		return nil
+	})
+	if err != nil {
+		return Outcome{}, err
+	}
+	return out, nil
+}

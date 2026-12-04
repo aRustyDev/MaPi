@@ -10,6 +10,10 @@ Prove the identity-owner schema, browser seam and live session behavior using is
 
 Two projects pass duplicate-ownership, interrupted-browser, missing-session and no-cache regressions. The retained ZITADEL frontend reaches the scoped Kratos adapter. The route and custody rules identify any pilot gaps.
 
+## Evidence to date
+
+The native v26.2.0 PostgreSQL test uses two organization databases to verify duplicate external IDs under separate owners, receipt replay and conflict, schema rejection, and rollback after a receipt write fails. Sibling projects share the organization owner mapping. Verified route selection and integration with the browser remain open. [Native PostgreSQL harness](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/identity-postgres.md)
+
 ## Issue sequence
 
 1. [W-003](../docs/github-issues.md#w-003) Define and verify the Kratos identity ownership and schema contract · after [W-001](../docs/github-issues.md#w-001), [W-002](../docs/github-issues.md#w-002) · [#214](https://github.com/aRustyDev/MaPi/issues/214)
