@@ -17,7 +17,7 @@ The harness creates a temporary Wrangler configuration, isolated storage, fresh 
 
 Expected output is `Actual MaPi owner, Talos verification and Keto OPL passed the local scoped and held-revocation cases.` See the [candidate report](../../../docs/src/reports/talos-machine-route.md) for the authorization matrix and limitations. This is not hosted evidence, a deployed product policy, or proof that cross-owner revocation and read are atomic.
 
-The harness starts a separate local wrapper Worker and binds it to the real Talos named entrypoint. After project bootstrap it restarts workerd with an exactly two-project synthetic scope in the temporary config; the fixture control routes and default-404 shim are loopback-only and must never be deployed. The wrapper is the unchanged production qualification fixture, not a test double.
+The harness starts a separate local wrapper Worker and binds it to the real Talos named entrypoint. After project bootstrap it restarts workerd with an exactly two-project synthetic scope in the temporary config; the fixture control routes are loopback-only and must never be deployed. The wrapper is the unchanged production qualification fixture, not a test double.
 
 The fixture also marks an active owner with a synthetic move ID. It checks that a machine read succeeds through the read-only registry recheck, then changes that ID while the final Talos generation check is held. The resumed request must return unavailable without completing a status read. This simulates local fence changes; it is not a hosted relocation or cross-object atomicity proof.
 
@@ -29,4 +29,4 @@ IDs are required for a comparison. The test distinguishes the deliberate
 fixture fence writes from machine requests and compares state again before and
 after releasing a stale request.
 
-For later hosted qualification, use a distinct private application and owner namespace bound to the named wrapper, with a separately trusted control relay and the scoped real Talos control. Supply the two known synthetic IDs through the wrapper's protected scope secret. The local fixture's HTTP controls and shim are not hosted glue. A private, scoped owner-evidence reader must be reviewed separately; its ability to observe must not expose an app test endpoint. Hosted execution remains gated by #195 and #205 and must record deployed versions and binding targets.
+For later hosted qualification, use a distinct private application and owner namespace bound to the named wrapper, with a separately trusted control relay and the scoped real Talos control. Supply the two known synthetic IDs through the wrapper's protected scope secret. The local fixture's HTTP controls are not hosted glue. A private, scoped owner-evidence reader must be reviewed separately; its ability to observe must not expose an app test endpoint. Hosted execution remains gated by #195 and #205 and must record deployed versions and binding targets.

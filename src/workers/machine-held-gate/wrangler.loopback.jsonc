@@ -1,0 +1,8 @@
+{
+  "name": "mapi-machine-hold-loopback",
+  "main": "loopback.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [{ "binding": "HOLD_CONTROL", "service": "mapi-machine-hold-private-staging", "entrypoint": "HoldControl", "remote": true }]
+}

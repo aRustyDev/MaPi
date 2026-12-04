@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const proxy = await readFile('src/workers/machine-held-gate/worker.mjs', 'utf8');
+const relay = await readFile('src/workers/machine-held-gate/loopback.mjs', 'utf8');
+const body = await readFile('worker/request-body.js', 'utf8');
 const caller = `export default { async fetch(req, env) { const { op, input } = await req.json(); try {
   const value = op === 'arm' ? await env.CONTROL.arm(input.project, input.keyId) : op === 'observe' ? await env.CONTROL.observe(input.project, input.receipt) : op === 'release' ? await env.CONTROL.release(input.project, input.receipt) : op === 'revoke' ? await env.BACKEND.revoke() : op === 'badverify' ? await env.BAD.verifyMachine(input) : op === 'badcheck' ? await env.BAD.checkMachineGeneration(input) : op === 'verify' ? await env.PROXY.verifyMachine(input) : await env.PROXY.checkMachineGeneration(input);
   return Response.json(value);
@@ -16,14 +18,19 @@ try {
     {name:'caller', compatibilityDate:'2026-11-18', modules:[{type:'ESModule',path:'caller.js',contents:caller}], serviceBindings:{PROXY:{name:'proxy',entrypoint:'HeldTalosMachine'}, CONTROL:{name:'proxy',entrypoint:'HoldControl'}, BACKEND:{name:'backend',entrypoint:'Backend'}, BAD:{name:'bad-proxy',entrypoint:'HeldTalosMachine'}}},
     {name:'proxy', compatibilityDate:'2026-11-18', modules:[{type:'ESModule',path:'proxy.mjs',contents:proxy}], bindings:{SYNTHETIC_PROJECTS:JSON.stringify(['fixture-project','fixture-project-b'])}, durableObjects:{HOLD:{className:'HoldCoordinator',useSQLite:true}}, serviceBindings:{TALOS_MACHINE:{name:'backend',entrypoint:'Backend'}}},
     {name:'bad-proxy', compatibilityDate:'2026-11-18', modules:[{type:'ESModule',path:'bad.mjs',contents:proxy}], durableObjects:{HOLD:{className:'HoldCoordinator',useSQLite:true}}, serviceBindings:{TALOS_MACHINE:{name:'backend',entrypoint:'Backend'}}},
+    {name:'relay', compatibilityDate:'2026-11-18', modules:[{type:'ESModule',path:'src/workers/machine-held-gate/loopback.mjs',contents:relay},{type:'ESModule',path:'worker/request-body.js',contents:body}], bindings:{HOLD_LOOPBACK_TOKEN:'a'.repeat(64),HOLD_LOOPBACK_PROJECTS:JSON.stringify(['fixture-project','fixture-project-b'])}, serviceBindings:{HOLD_CONTROL:{name:'proxy',entrypoint:'HoldControl'}}},
     {name:'backend', compatibilityDate:'2026-11-18', modules:[{type:'ESModule',path:'backend.mjs',contents:backend}], durableObjects:{STATE:{className:'State',useSQLite:true}}},
   ]}));
   const call = async (op, input = {}) => mf.dispatchFetch('http://localhost/', {method:'POST',body:JSON.stringify({op,input})});
   const json = async (op,input) => (await call(op,input)).json();
+  const wrapper = await mf.getWorker('proxy');
+  assert.equal((await wrapper.fetch('http://localhost/anything')).status,404);
+  const relayWorker = await mf.getWorker('relay');
+  const relayCall = async (op,input) => relayWorker.fetch('http://127.0.0.1/'+op, {method:'POST', headers:{authorization:'Bearer '+'a'.repeat(64)}, body:JSON.stringify(input)});
   const key = {project:'fixture-project',keyId:'disposable',generation:'old'};
   assert.equal((await call('arm',{...key,project:'other'})).status,400);
   assert.equal((await json('verify',key)).generation,'old');
-  const first = await json('arm',key);
+  const first = await (await relayCall('arm',{fixture:0,keyId:key.keyId})).json();
   const control = {project:key.project, receipt:first.receipt};
   assert.equal((await json('check',{...key,keyId:'other'})).decision,'allow');
   const held = json('check',key);
@@ -31,7 +38,7 @@ try {
   assert.equal((await json('observe',control)).state,'held');
   await call('revoke');
   assert.equal((await json('check',key)).decision,'deny');
-  await json('release',control);
+  assert.deepEqual(await (await relayCall('release',{fixture:0,receipt:first.receipt})).json(),{state:'released'});
   assert.equal((await held).decision,'deny');
   assert.equal((await json('observe',control)).state,'done');
   const old = await json('arm',key);
