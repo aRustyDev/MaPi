@@ -24,7 +24,7 @@ async function deadline(work, timeout, close) {
 }
 
 export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schema, secret, dial, verifier, storage = 'postgres', sqlite, signal, abortBeforeDevice = false, telemetry = false }) {
-  const observations = timing(telemetry, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  const observations = timing(telemetry, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], undefined, storage === 'postgres' ? [9, 11] : [9, 10, 11]);
   const fixtureAbort = abortBeforeDevice ? new AbortController() : undefined;
   if (fixtureAbort) signal = signal ? AbortSignal.any([signal, fixtureAbort.signal]) : fixtureAbort.signal;
   signal?.throwIfAborted();
@@ -39,6 +39,7 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     abortBeforeDevice: fixtureAbort ? () => fixtureAbort.abort() : undefined,
     sql: sqlite?.sql,
     transaction: sqlite?.transaction,
+    observeSQL: telemetry && storage === 'postgres' ? (ms, failed) => observations.record(10, ms, failed) : undefined,
     async verify(password, hash) {
       const timeout = AbortSignal.timeout(60000);
       return observations.measure(4, async () => {

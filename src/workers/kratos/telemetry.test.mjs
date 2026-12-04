@@ -25,6 +25,7 @@ try {
     constructor(){this.importObject={};this._scheduledTimeouts=new Map();}
     async run(){
       const host=globalThis.mapiKratosRequests.get(this.env.MAPI_KRATOS_REQUEST);
+      if (host.observeSQL) { host.observeSQL(12, false); host.observeSQL(3, true); host.observeSQL('synthetic-private', true); }
       assert.equal(await host.verify('synthetic-private','synthetic-private'),false);
       try { await host.generatePassword('synthetic-private'); } catch {}
       const sock=await host.dial('postgres.invalid','5432',1000);
@@ -35,9 +36,13 @@ try {
   const dial=()=>({opened:Promise.resolve(),readable:new ReadableStream({start(c){c.enqueue(new Uint8Array([1]));c.close();}}),writable:new WritableStream(),close(){}});
   const verifier={async fetch(url){return new Response(null,{status:url.endsWith('/compare')?401:503});}};
   await invokeKratos({module:{},input:{},dsn:'postgres://synthetic-private@postgres.invalid/db',publicURL:'synthetic-private',uiURL:'synthetic-private',schema:'synthetic-private',secret:'synthetic-private',dial,verifier,telemetry:true});
+  const countBeforeDisabled = seen.length;
+  await invokeKratos({module:{},input:{},dsn:'postgres://synthetic-private@postgres.invalid/db',publicURL:'synthetic-private',uiURL:'synthetic-private',schema:'synthetic-private',secret:'synthetic-private',dial,verifier,telemetry:false});
+  assert.equal(seen.length,countBeforeDisabled);
   const records=seen.map(JSON.parse); const byId=Object.fromEntries(records.map(x=>[x.boundary,x]));
-  for (const id of [3,4,5,6,7,8,12]) assert.equal(byId[id].observed,1,`boundary ${id}`);
-  for (const id of [9,10,11]) { assert.equal(byId[id].observed,0,`unavailable ${id}`); assert.equal(byId[id].supported,0); }
+  for (const id of [3,4,5,6,7,8,10,12]) assert.equal(byId[id].observed,1,`boundary ${id}`);
+  for (const id of [9,11]) { assert.equal(byId[id].observed,0,`unavailable ${id}`); assert.equal(byId[id].supported,0); }
+  assert.equal(byId[10].count,2); assert.equal(byId[10].failed,1); assert.equal(byId[10].duration_ms,15);
   assert.equal(byId[4].rejected,1); assert.equal(byId[5].failed,1);
   for (const record of records) {
     assert.deepEqual(Object.keys(record).sort(),['boundary','count','duration_ms','event','failed','observed','rejected','supported']);
