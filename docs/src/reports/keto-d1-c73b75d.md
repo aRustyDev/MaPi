@@ -52,3 +52,42 @@ request. The adapters make zero retries.
 
 The workstream requires a reviewed D1 merge before D2. D1 does not measure
 hosted capacity or execute the bounded failure case.
+
+
+## Verified results
+
+Both workerd recipes passed at clean implementation SHA
+`4f0647dcc5f198af35ba3a466b1d45aea6b8b2a7` on Darwin arm64 with Node 26.14.0,
+Go 1.26.9, and Wrangler 4.165.0. The ordinary and partial evidence files have
+the same build and configuration identifiers.
+
+| Operation | Ordinary offered / achieved | Controlled stop offered / achieved | Ordinary successful p95 |
+| --- | ---: | ---: | ---: |
+| Hot point check | 16 / 16 | 6 / 6 | 74.92 ms |
+| Admin list | 8 / 8 | 3 / 3 | 113.01 ms |
+| Grant create or revoke | 4 / 4 | 2 / 2 | 285.98 ms |
+| Cold point check | 4 / 4 | 2 / 2 | 148.69 ms |
+
+Both cases reported zero skipped, failed, or retried requests. The ordinary
+case offered work for 4,000 ms. The partial report preserved
+1,250.54 ms of offers and marked the schedule
+interrupted. Its 13 attempts all resolved after 1,315.69
+ms total, including drain. Both cases seeded 96 tuples, verified independent
+cold membership and sampled product audits, and logged out every session.
+The first delegated list after the acknowledged revoke denied in both cases,
+with zero unexpected allows. The ordinary case acknowledged two creates and
+two revokes. Its combined acknowledged-write p95 was
+285.48 ms.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native owner Wasm | `6795bde34c60d796c0d72c51c7674b4fa7c228538179b041935c616a9bbe138d` |
+| Split owner Wasm | `e5270fb37ff865b44e65395682535789e63ab95d96d6f43c727afb790bf5de3d` |
+| Keto reactor Wasm | `dcd6b424ed739b256dbf63c588d11f2ba132ab5b8613bb780d657246e0526daf` |
+| Generated graph policy module | `638c36bb7a8f8e107bbf8eaf7cdd61f2fd443a3e896b41f82e037d32b09255a0` |
+| Empty SQLite baseline | `a3fffb11f319c545b24bf937d1cdffe3ad1208bc62177aaa4ef7010bd68c7cc9` |
+
+The local samples exercise the fixture and reporting. Hosted CPU, isolate
+memory, per-operation SQL work, and sustained throughput remain open. The
+nine-case scheduler recipe and mdBook link check passed. D1 is ready for
+independent review.
