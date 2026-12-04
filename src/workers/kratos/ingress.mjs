@@ -1,9 +1,10 @@
+import { timing } from './telemetry.mjs';
+
 // Private browser-facing service binding. The local smoke proxy supplies the
 // loopback HTTP endpoint; this Worker itself has no public route.
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-export default {
-  async fetch(request, env) {
+async function ingress(request, env) {
     const url = new URL(request.url);
     if (url.origin !== 'http://127.0.0.1:8788') return new Response(null, { status: 404 });
     if (url.pathname === '/login' && request.method === 'GET' && url.searchParams.has('flow')) {
@@ -24,5 +25,16 @@ export default {
     const allowed = new Set(['GET /self-service/login/browser', 'GET /self-service/login/flows', 'POST /self-service/login', 'GET /sessions/whoami', 'GET /self-service/logout/browser', 'GET /self-service/logout']);
     if (!allowed.has(`${request.method} ${url.pathname}`)) return new Response(null, { status: 404 });
     return env.KRATOS.fetch(request, { signal: AbortSignal.any([request.signal]) });
+}
+
+export default {
+  async fetch(request, env) {
+    const observations = timing(env.KRATOS_TIMINGS === 'true', [1]);
+    try {
+      const response = await observations.measure(1, () => ingress(request, env));
+      if (response.status >= 500) observations.fail(1); else if (response.status >= 400) observations.reject(1);
+      return response;
+    }
+    finally { observations.flush(); }
   },
 };
