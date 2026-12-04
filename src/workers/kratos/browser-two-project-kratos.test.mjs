@@ -1,4 +1,4 @@
-// Native pinned Kratos and workerd SQLite SessionStore; scope admission is a fixture.
+// Native pinned Kratos and workerd SQLite SessionStore; route scope uses ProjectRegistry and SQLite bindings; identity admission is a fixture.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { chromium } from 'playwright';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { build } from 'esbuild';
 import { BrowserAdapter } from './browser-adapter.mjs';
 import { renderLogin } from '../../../worker/login-ui.js';
 globalThis.crypto ??= webcrypto;
@@ -20,7 +21,7 @@ assert.equal(metadata.version, '0.7.0');
 const asset = await readFile(join(dirname(packageFile), 'dist/standalone.mjs'));
 assert.equal(createHash('sha256').update(asset).digest('hex'), '4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36');
 const temporary = await mkdtemp(join(tmpdir(), 'mapi-component-'));
-let server, browser, kratos, container, runtime;
+let server, browser, runtime;
 const processes = [];
 try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(temporary, 'key.pem'), '-out', join(temporary, 'cert.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
@@ -52,23 +53,7 @@ try {
   };
   const configFile = join(temporary, `kratos-${name}.json`); await writeFile(configFile, JSON.stringify(config));
 
-  if (!['postgres', 'sqlite'].includes(storageMode)) throw Error('MAPI_KRATOS_STORAGE must be postgres or sqlite');
-  let dsn;
-  if (storageMode === 'sqlite') {
-    dsn = `sqlite://${join(temporary, `kratos-${name}.sqlite`)}?_fk=true`;
-  } else {
-    const dbPassword = randomBytes(24).toString('hex');
-    container = 'mapi-browser-' + randomBytes(8).toString('hex');
-    try { execFileSync('docker', ['run', '-d', '--rm', '--name', container, '-e', 'POSTGRES_PASSWORD', '-e', 'POSTGRES_USER=kratos', '-e', 'POSTGRES_DB=kratos', '-p', '127.0.0.1::5432', 'postgres:17-alpine'], { env: { ...process.env, POSTGRES_PASSWORD: dbPassword }, stdio: ['ignore', 'ignore', 'pipe'], timeout: 60000 }); } catch (cause) { throw new Error('Could not start disposable PostgreSQL: ' + String(cause.stderr || '').replaceAll(dbPassword, '[redacted]')); }
-    let dbReady = false;
-    for (let i = 0; i < 100; i++) {
-      try { execFileSync('docker', ['exec', container, 'pg_isready', '-U', 'kratos', '-d', 'kratos'], { stdio: 'ignore' }); dbReady = true; break; } catch {}
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    if (!dbReady) { try { console.error(execFileSync('docker', ['logs', container], { encoding: 'utf8' })); } catch {} throw Error('Disposable PostgreSQL did not become ready'); }
-    const dbPort = execFileSync('docker', ['port', container, '5432'], { encoding: 'utf8' }).trim().split(':').at(-1);
-    dsn = `postgres://kratos:${dbPassword}@127.0.0.1:${dbPort}/kratos?sslmode=disable`;
-  }
+  const dsn = `sqlite://${join(temporary, `kratos-${name}.sqlite`)}?_fk=true`;
   const env = { ...process.env, DSN: dsn, SECRETS_COOKIE: randomBytes(32).toString('hex'), SECRETS_CIPHER: randomBytes(16).toString('hex') };
   execFileSync(binary, ['migrate', 'sql', '-c', configFile, '-e', '--yes'], { env, stdio: 'ignore', timeout: 30000 });
   const kratos = spawn(binary, ['serve', '-c', configFile, '--dev'], { env, stdio: 'ignore' });
@@ -88,12 +73,12 @@ try {
   }
   const A = await startKratos('a'), B = await startKratos('b');
   // The harness invokes the loopback fixture through Miniflare dispatchFetch.
-  const modules = await Promise.all(['browser-session-test-worker.mjs', 'session-authority.mjs'].map(async path => ({ type: 'ESModule', path, contents: await readFile(new URL('./' + path, import.meta.url), 'utf8') })));
+  const bundle = await build({ entryPoints: [new URL('./browser-two-project-test-worker.mjs', import.meta.url).pathname], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['cloudflare:workers'] });
   runtime = new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port: 0, durableObjectsPersist: join(temporary, 'workerd-state'), telemetry: { enabled: false },
-    workers: [{ name: 'browser-session-fixture', compatibilityDate: '2026-11-25', modules,
-      durableObjects: { SESSIONS: { className: 'SessionStore', useSQLite: true } },
-      bindings: { KRATOS_ORIGINS: { proj_test: A.publicURL, proj_other: B.publicURL } } }],
+    workers: [{ name: 'browser-session-fixture', compatibilityDate: '2026-11-25', modules: [{type:'ESModule', path:'fixture.mjs', contents:bundle.outputFiles[0].text}],
+      durableObjects: { SESSIONS: { className: 'SessionStore', useSQLite: true }, REGISTRY: {className:'FixtureRegistry', useSQLite:true}, BINDINGS: {className:'FixtureBindings', useSQLite:true}, NEXTGEN_APPLICATION: {className:'FixtureOwner', useSQLite:true} },
+      bindings: { KRATOS_ORIGINS: { 'db-a': A.publicURL, 'db-b': B.publicURL } } }],
   }));
   await runtime.ready;
   async function rpc(operation, scope, value) {
@@ -107,21 +92,22 @@ try {
     authenticate: (scope, handle) => rpc('authenticate', scope, handle),
     listIdentity: (scope, id) => rpc('listIdentity', scope, id),
   };
-  const adapters = Object.fromEntries([[A, 'proj_test'], [B, 'proj_other']].map(([instance, projectId]) => [projectId, new BrowserAdapter({ storage, service: instance.service, baseURL: instance.publicURL, authority, admit: async ({ scope, identifier }) => scope.projectId === projectId && identifier === 'member@example.invalid' })]));
+  const adapters = Object.fromEntries([[A, 'db-a'], [B, 'db-b']].map(([instance, database]) => [database, new BrowserAdapter({ storage, service: instance.service, baseURL: instance.publicURL, authority, admit: async ({ scope, identifier }) => scope.database === database && identifier === 'member@example.invalid' })]));
+  async function privateCall(path, data) { return runtime.dispatchFetch('http://browser-session.test/' + path, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data)}); }
   let origin;
   server = createServer({ key: await readFile(join(temporary, 'key.pem')), cert: await readFile(join(temporary, 'cert.pem')) }, async (req, res) => {
     try {
       const url = new URL(req.url, `https://${req.headers.host}`);
       if (url.pathname === '/zitadel-login.mjs') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(asset); return; }
-      if (url.pathname === '/login') { const response = renderLogin(url.hostname === 'localhost' ? 'proj_test' : 'proj_other'); res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(await response.text()); return; }
+      const resolved = await privateCall('resolve', {url: url.href});
+      if (!resolved.ok) { res.writeHead(403); res.end(); return; }
+      const scope = await resolved.json();
+      if (url.pathname === '/login') { const response = renderLogin(scope.projectId); res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(await response.text()); return; }
       if (url.pathname === '/app') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>fixture signed in</title>'); return; }
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
       const payload = Buffer.concat(chunks), headers = new Headers();
       for (const [name, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(', ') : value);
       const request = new Request(url, { method: req.method, headers, ...(payload.length ? { body: payload } : {}) });
-      const scope = url.hostname === 'localhost'
-        ? { projectId: 'proj_test', orgId: 'org_test', generation: 1, origin: url.origin }
-        : { projectId: 'proj_other', orgId: 'org_other', generation: 1, origin: url.origin };
       const cookies = (req.headers.cookie || '').split(';').map(value => value.trim());
       if (scope.projectId === 'proj_other' && url.pathname.startsWith('/__nextgen/flows/') && copiedFlowCookie && cookies.includes(copiedFlowCookie)) copiedFlowReached++;
       if (url.pathname === '/app/session') {
@@ -132,7 +118,7 @@ try {
         res.writeHead(session.status === 'active' ? 200 : session.status === 'unauthenticated' ? 401 : 503, { 'cache-control': 'no-store' });
         res.end(); return;
       }
-      const response = await adapters[scope.projectId].fetch(request, scope);
+      const response = await adapters[scope.database].fetch(request, scope);
       operations.push([req.method, url.pathname, response.status]);
       const outgoing = Object.fromEntries(response.headers); const setCookies = response.headers.getSetCookie(); if (setCookies.length) outgoing['set-cookie'] = setCookies;
       res.writeHead(response.status, outgoing); res.end(Buffer.from(await response.arrayBuffer()));
@@ -144,6 +130,13 @@ try {
     await new Promise(resolve => server.close(resolve));
   } while (true);
   origin = `https://localhost:${server.address().port}`;
+  const secondOrigin = `https://127.0.0.1:${server.address().port}`;
+  const seeded = await privateCall('seed', {projects:[
+    {origin, projectId:'proj_test', orgId:'org_test', objectName:'owner-a'},
+    {origin:secondOrigin, projectId:'proj_other', orgId:'org_other', objectName:'owner-b'},
+  ], organizations:[['org_test','db-a','default',1],['org_other','db-b','default',1]]});
+  assert.equal(seeded.status, 200);
+
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage(); page.setDefaultTimeout(10000);
@@ -175,7 +168,6 @@ try {
   const createdId = (await (await created).json()).id;
   // Copy the actual flow cookie deliberately to a second trusted origin: it
   // still must not authorize a foreign project's read or credential submit.
-  const secondOrigin = `https://127.0.0.1:${server.address().port}`;
   const firstCookie = (await context.cookies()).find(c => c.name === '__Host-mapi_flow');
   assert.ok(firstCookie);
   copiedFlowCookie = `${firstCookie.name}=${firstCookie.value}`;
@@ -210,7 +202,7 @@ try {
   assert.ok(browserHandle);
   const appCheck = () => page.evaluate(() => fetch('/app/session', { credentials: 'include' }).then(r => r.status));
   assert.equal(await appCheck(), 200);
-  const scope = { projectId: 'proj_test', orgId: 'org_test', generation: 1, origin };
+  const scope = await (await privateCall('resolve', {url: origin})).json();
   const live = await authority.authenticate(scope, browserHandle.value);
   assert.equal(live.status, 'active'); assert.equal(live.session.identity.id, A.identity.id);
   const missing = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -234,7 +226,7 @@ try {
   await pageB.waitForURL('**/app');
   const handleB = (await contextB.cookies()).find(c => c.name === '__Host-mapi_session');
   assert.ok(handleB);
-  const scopeB = { projectId: 'proj_other', orgId: 'org_other', generation: 1, origin: secondOrigin };
+  const scopeB = await (await privateCall('resolve', {url: secondOrigin})).json();
   const liveB = await authority.authenticate(scopeB, handleB.value);
   assert.equal(liveB.status, 'active'); assert.equal(liveB.session.identity.id, B.identity.id);
   const inventoryA = await authority.listIdentity(scope, A.identity.id);
@@ -248,6 +240,13 @@ try {
   assert.equal(revoked.status, 204);
   assert.equal(await appCheck(), 401, 'first application authentication after direct Kratos revocation');
   assert.equal(await checkB(), 200, 'other project remains active');
+  // A known-live route is invalidated in the registry while its private binding remains stale.
+  const beforeStale = calls.length;
+  const whoamiBeforeStale = await rpc('whoamiCalls', scopeB, null);
+  assert.equal((await privateCall('bump', {origin: secondOrigin})).status, 200);
+  assert.equal(await checkB(), 403);
+  assert.equal(calls.length, beforeStale, 'stale route is rejected before browser backend dispatch');
+  assert.equal(await rpc('whoamiCalls', scopeB, null), whoamiBeforeStale, 'stale route is rejected before WhoAmI dispatch');
   await contextB.close();
   assert.equal(calls.filter(x => x[1] === '/self-service/login').length, 3);
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/flows') && s === 201));
@@ -255,12 +254,11 @@ try {
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/submit') && s === 400));
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/submit') && s === 200));
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/sessions/exchange') && s === 200));
-  console.log(`Two independent Kratos projects; interrupted submits fenced and fresh flows succeed. Pinned @zitadel/components ${metadata.version} standalone sha256=${createHash('sha256').update(asset).digest('hex')}: real Chromium create/read/submit/retry/exchange, admission denial and two-origin isolation passed against native Kratos v26.2.0 (${storageMode}) workerd SQLite session authority, live cookie WhoAmI and immediate revocation; scope admission is a fixture.`);
+  console.log(`Two independent Kratos projects; interrupted submits fenced and fresh flows succeed. Pinned @zitadel/components ${metadata.version} standalone sha256=${createHash('sha256').update(asset).digest('hex')}: real Chromium create/read/submit/retry/exchange, admission denial and two-origin isolation passed against native Kratos v26.2.0 (${storageMode}) workerd SQLite session authority, live cookie WhoAmI and immediate revocation; route scope uses ProjectRegistry and SQLite bindings; identity admission is a fixture.`);
 } finally {
   await browser?.close();
   await runtime?.dispose();
   for (const process of processes) if (process.exitCode === null) { process.kill('SIGTERM'); await new Promise(resolve => process.once('exit', resolve)); }
   if (server) await new Promise(resolve => server.close(resolve));
-  if (container) { try { execFileSync('docker', ['rm', '-f', container], { stdio: 'ignore' }); } catch {} }
   await rm(temporary, { recursive: true, force: true });
 }
