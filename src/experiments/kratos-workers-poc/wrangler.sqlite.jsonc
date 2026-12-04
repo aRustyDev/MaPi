@@ -1,0 +1,11 @@
+{
+  "name": "mapi-kratos-poc-sqlite",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": false,
+  "rules": [{ "type": "Text", "globs": ["**/*.txt"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "KRATOS_SQLITE", "class_name": "KratosSQLite" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KratosSQLite"] }],
+  "services": [{ "binding": "KRATOS_VERIFIER", "service": "mapi-kratos-poc-verifier" }],
+  "vars": { "KRATOS_PUBLIC_URL": "https://kratos-poc.invalid", "KRATOS_UI_URL": "https://kratos-poc-ui.invalid", "KRATOS_FIXTURE": "false" }
+}

@@ -17,7 +17,7 @@ await mkdir(patched, { recursive: true });
 const tar = resolve(work, 'source.tar');
 execFileSync('git', ['-C', source, 'archive', '--format=tar', `--output=${tar}`, pin]);
 execFileSync('tar', ['-xf', tar, '-C', patched]);
-await cp('src/experiments/talos-poc/overlay', patched, { recursive: true });
+await cp('src/workers/talos/overlay', patched, { recursive: true });
 const oracle = resolve(work, 'oracle');
 execFileSync('rm', ['-rf', oracle]);
 await mkdir(oracle, { recursive: true });
@@ -37,13 +37,12 @@ s = s.replace('\n\t"modernc.org/sqlite"', '').replace('if e, ok := stderrs.AsTyp
 await writeFile(sqlcon, s);
 const sqliteErrorSource = resolve(patched, 'oryx/sqlcon/error_sqlite.go');
 await writeFile(sqliteErrorSource, '//go:build !wasip1\n\n' + await readFile(sqliteErrorSource, 'utf8'));
-await writeFile(resolve(patched, 'internal/pagination/cursor.go'), `package pagination
-import "errors"
-type Cursor struct { ID string; NID string }
-func EncodeCursor(_ [32]byte, _, _ string) (string, error) { return "", errors.New("pagination unavailable in local PoC") }
-func DecodeCursor(_ [][32]byte, _ string) (*Cursor, error) { return nil, errors.New("pagination unavailable in local PoC") }
-func ValidatePageSize(n int32) int32 { if n <= 0 { return 50 }; if n > 1000 { return 1000 }; return n }
-`);
+const paginationHelper = resolve(patched, 'internal/service/pagination_helper.go');
+s = await readFile(paginationHelper, 'utf8');
+const scopeMarker = '\tpageSize := pagination.ValidatePageSize(reqPageSize)';
+if (!s.includes(scopeMarker)) throw Error('pinned pagination helper changed');
+s = s.replace(scopeMarker, '\tpagination.SetFilter(f.ActorID, int32(f.Status))\n\n' + scopeMarker);
+await writeFile(paginationHelper, s);
 const jaeger = resolve(patched, 'oryx/otelx/jaeger.go');
 await writeFile(jaeger, '//go:build !wasip1\n\n' + await readFile(jaeger, 'utf8'));
 await writeFile(resolve(patched, 'oryx/otelx/jaeger_wasip1.go'), `package otelx

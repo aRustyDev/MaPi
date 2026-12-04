@@ -1,0 +1,10 @@
+{
+  "name": "mapi-kratos-poc-hyperdrive",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": false,
+  "rules": [{ "type": "Text", "globs": ["**/*.txt"], "fallthrough": true }],
+  "hyperdrive": [{ "binding": "KRATOS_POSTGRES", "id": "00000000000000000000000000000000" }],
+  "services": [{ "binding": "KRATOS_VERIFIER", "service": "mapi-kratos-poc-verifier" }],
+  "vars": { "KRATOS_PUBLIC_URL": "https://kratos-poc.invalid", "KRATOS_UI_URL": "https://kratos-poc-ui.invalid", "KRATOS_FIXTURE": "false" }
+}

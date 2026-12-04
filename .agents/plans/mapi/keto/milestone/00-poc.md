@@ -23,7 +23,7 @@ Record the implementation ref or an explicit evidence gap, edition, source, tool
 ## Issue sequence
 
 1. [W-001](../docs/github-issues.md#w-001) Record the active MaPi Keto implementation baseline · can start independently · [#202](https://github.com/aRustyDev/MaPi/issues/202)
-2. [W-002](../docs/github-issues.md#w-002) Capture the pinned Keto REST contract oracle · can start independently · [#203](https://github.com/aRustyDev/MaPi/issues/203)
+2. [W-002](../docs/github-issues.md#w-002) Capture the pinned Keto REST contract oracle · partial native SQLite and shared adapter fixture evidence in the [PoC report](../../../../../docs/src/reports/keto-sqlite-do-poc.md#native-contract-fixture-extension); PostgreSQL and generated-client coverage remain open · [#203](https://github.com/aRustyDev/MaPi/issues/203)
 
 ## Existing work
 

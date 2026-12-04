@@ -48,3 +48,6 @@ jobs:
         run: |
           node src/experiments/talos-poc/build.mjs
           node src/experiments/talos-poc/verify.mjs
+      - name: Dry-run staging Worker
+        if: steps.changes.outputs.run == 'true'
+        run: npx wrangler deploy --config src/workers/talos/wrangler.jsonc --env staging --dry-run

@@ -1,0 +1,8 @@
+{
+  "name": "mapi-grant-owner-proof-local",
+  "main": "grant-owner-proof-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "OWNER", "class_name": "GrantOwnerProof" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GrantOwnerProof"] }]
+}
