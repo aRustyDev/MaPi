@@ -49,13 +49,6 @@ func (r cloudflareRoutes) ownerContext(ctx context.Context, project string, allo
 		return nil
 	}), nil
 }
-func (r cloudflareRoutes) DeleteGrant(ctx context.Context, p generated.DeleteGrantParams) (generated.DeleteGrantRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false, "delete")
-	if err != nil {
-		return nil, err
-	}
-	return r.handler.DeleteGrant(ctx, p)
-}
 func (r cloudflareRoutes) ListProjectAdmins(ctx context.Context, p generated.ListProjectAdminsParams) (generated.ListProjectAdminsRes, error) {
 	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false, "")
 	if err != nil {

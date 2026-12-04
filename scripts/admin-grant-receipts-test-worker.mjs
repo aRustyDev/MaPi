@@ -25,10 +25,28 @@ export class TestOwner extends NextgenApplication {
     return { grants, audits, receipts: this.receiptCounts() };
   }
 
-  receiptCounts() {
+  receiptCounts(action = null) {
     const sql = this.ctx.storage.sql;
     if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'mapi_grant_receipts'").toArray().length) return 0;
-    return sql.exec('SELECT count(*) AS count FROM mapi_grant_receipts').one().count;
+    return sql.exec('SELECT count(*) AS count FROM mapi_grant_receipts WHERE ? IS NULL OR action = ?', action, action).one().count;
+  }
+
+  deleteCounts(project, target) {
+    const sql = this.ctx.storage.sql;
+    const grants = sql.exec(`SELECT count(CASE WHEN revoked_at IS NULL THEN 1 END) AS active,
+      count(revoked_at) AS revoked FROM authz_assignments WHERE project_id = ?
+      AND principal_type = 'user' AND principal_id = ?`, project, target).one();
+    const { audits } = sql.exec(`SELECT count(*) AS audits FROM events WHERE project_id = ? AND event_type = 'authz.revoked'
+      AND json_extract(payload, '$.principal_type') = 'user' AND json_extract(payload, '$.principal_id') = ?`, project, target).one();
+    return { ...grants, receipts: this.receiptCounts('delete'), audits };
+  }
+
+  scopedReceiptActions(project, actor, keyHash) {
+    return this.ctx.storage.sql.exec(`SELECT r.action, r.status, r.body = '' AS empty,
+      r.owner_generation = f.generation AS current_generation FROM mapi_grant_receipts AS r
+      JOIN projects AS p ON p.id = r.project_id JOIN mapi_owner_fence AS f ON f.singleton = 1 AND f.project_id = p.id
+      WHERE r.project_id = ? AND r.tenant_origin = f.origin AND r.dataset_epoch = p.created_at
+      AND r.actor_type = 'user' AND r.actor_id = ? AND r.key_hash = ? ORDER BY r.action`, project, actor, keyHash).toArray();
   }
 
   receiptScope(project) {
@@ -186,10 +204,11 @@ async function run(env) {
   teamReplay.evidence.responseEquivalent = true;
   await check('distinct team locator', left, team, 409, () => leftGrant({ teamName: 'Fixture á' }, teamKey), {}, 'team');
 
-  // The ordinary revoke is fixture setup for current-authority checks. Its
-  // caller-supplied key has no receipt effect in this create-only candidate.
-  await check('ordinary delete ignores key', left, actor.user, 204, () => leftGrant({ grantId: actor.fixtureGrant }, key, otherActor));
-  await check('ordinary delete of revoked grant', left, actor.user, 404, () => leftGrant({ grantId: actor.fixtureGrant }, key, otherActor));
+  // The ordinary revoke is fixture setup for create's current-authority check.
+  await check('ordinary delete without key', left, actor.user, 204,
+    () => leftGrant({ grantId: actor.fixtureGrant, legacy: true }, key, otherActor));
+  await check('ordinary delete of revoked grant', left, actor.user, 404,
+    () => leftGrant({ grantId: actor.fixtureGrant, legacy: true }, key, otherActor));
   await check('revoked principal replay', left, target, 404, () => leftGrant({ user: target }));
   await check('revoked principal create', left, otherTarget, 404, () => leftGrant({ user: otherTarget }, 'new-key'));
 
@@ -205,6 +224,114 @@ async function run(env) {
   };
 }
 
+const deleteKey = 'shared-create-delete-key';
+const deletion = { active: -1, revoked: 1, receipts: 1, audits: 1 };
+
+async function checkDelete(cases, project, target, label, status, dispatch, delta = {}) {
+  const before = await project.owner.deleteCounts(project.projectId, target);
+  const response = await dispatch();
+  must(response.status === status, `${label} received HTTP ${response.status}`);
+  if (status === 204) must(await response.text() === '', `${label} unexpectedly returned a body`);
+  const after = await project.owner.deleteCounts(project.projectId, target);
+  for (const name of ['active', 'revoked', 'receipts', 'audits']) {
+    must(after[name] - before[name] === (delta[name] ?? 0), `${label} changed ${name} unexpectedly`);
+  }
+  const evidence = { label, status, before, after };
+  cases.push(evidence);
+  return { response, evidence };
+}
+
+async function runDelete(env) {
+  const left = await makeProject(env, 'delete-left');
+  const right = await makeProject(env, 'delete-right');
+  const actor = await left.addAdmin('delete-first');
+  const otherActor = await left.addAdmin('delete-other');
+  const foreignActor = await right.addAdmin('delete-foreign');
+  const target = await left.addUser('delete-target@example.test');
+  const changedTarget = await left.addUser('changed-delete-target@example.test');
+  const unkeyedTarget = await left.addUser('no-key-delete-target@example.test');
+  const foreignTarget = await right.addUser('delete-target@example.test');
+  const cases = [];
+
+  const seed = async (project, session, user, label, legacy = false) => {
+    const { response } = await checkDelete(cases, project, user, label, 201,
+      () => requestGrant(env, project, session, deleteKey, { user, legacy }), { active: 1 });
+    const digest = await responseDigest(response.clone());
+    const { id } = await response.json();
+    must(/^asgn_[A-Za-z0-9_-]+$/.test(id), 'seed response contains a grant ID');
+    return { id, digest };
+  };
+  const { id: grantId, digest: createDigest } = await seed(left, actor, target, 'seed primary grant with shared key');
+  const { id: changedId } = await seed(left, actor, changedTarget, 'seed changed-target grant', true);
+  const { id: unkeyedId } = await seed(left, actor, unkeyedTarget, 'seed unkeyed-delete grant', true);
+  const { id: foreignId } = await seed(right, foreignActor, foreignTarget, 'seed independent owner grant with shared key');
+
+  const revoke = (project, session, id, options = {}) => requestGrant(env, project, session, deleteKey, { grantId: id, ...options });
+  await checkDelete(cases, left, target, 'missing CSRF on keyed delete', 403, () => revoke(left, actor, grantId, { csrf: false }));
+  await left.owner.failNextAudit();
+  await checkDelete(cases, left, target, 'delete audit failure', 500, () => revoke(left, actor, grantId));
+  await left.owner.failReceipt(true);
+  try {
+    await checkDelete(cases, left, target, 'delete receipt failure', 500, () => revoke(left, actor, grantId));
+  } finally {
+    await left.owner.failReceipt(false);
+  }
+  await checkDelete(cases, left, unkeyedTarget, 'ordinary no-key delete', 204,
+    () => revoke(left, actor, unkeyedId, { legacy: true }), { active: -1, revoked: 1, audits: 1 });
+  const { evidence } = await checkDelete(cases, left, target, 'primary delete before restart', 204,
+    () => revoke(left, actor, grantId), deletion);
+  // The fixture discards the response after confirming commit and emptiness.
+  // Its first same-key retry for this target takes place after workerd restarts.
+  return {
+    left: { projectId: left.projectId, origin: left.origin }, right: { projectId: right.projectId, origin: right.origin },
+    actor, otherActor, foreignActor, target, grantId, createDigest, changedTarget, changedId, foreignTarget, foreignId,
+    beforeReplay: evidence.after, cases,
+  };
+}
+
+async function replayDelete(env, fixture) {
+  const left = { ...fixture.left, owner: env.NEXTGEN_APPLICATION.getByName('delete-left') };
+  const right = { ...fixture.right, owner: env.NEXTGEN_APPLICATION.getByName('delete-right') };
+  const { actor, otherActor, foreignActor, target, grantId, createDigest, changedTarget, changedId, foreignTarget, foreignId, beforeReplay } = fixture;
+  const cases = [];
+  const revoke = (project, session, id) => requestGrant(env, project, session, deleteKey, { grantId: id });
+  const { evidence } = await checkDelete(cases, left, target, 'first primary delete replay after restart', 204,
+    () => revoke(left, actor, grantId));
+  for (const name of ['active', 'revoked', 'receipts', 'audits']) {
+    must(evidence.before[name] === beforeReplay[name], `restart changed ${name} before replay`);
+  }
+  must(evidence.after.active === 0 && evidence.after.revoked === 1 && evidence.after.receipts === 1 && evidence.after.audits === 1,
+    'replayed delete must leave exactly one effect, receipt and audit');
+  evidence.responseEquivalent = true;
+
+  const { response: created, evidence: createEvidence } = await checkDelete(cases, left, target, 'same-key create still replays original', 201,
+    () => requestGrant(env, left, actor, deleteKey, { user: target }));
+  must(await responseDigest(created) === createDigest, 'delete changed the same-key create response');
+  createEvidence.responseEquivalent = true;
+  const keyHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(deleteKey))).toHex();
+  const actions = await left.owner.scopedReceiptActions(left.projectId, actor.user, keyHash);
+  must(actions.length === 2 && actions[0].action === 'create' && actions[0].status === 201 && actions[0].empty === 0 &&
+    actions[1].action === 'delete' && actions[1].status === 204 && actions[1].empty === 1 && actions.every(row => row.current_generation === 1),
+    'create and delete have distinct current-scope receipts and record the committing generation');
+
+  await checkDelete(cases, left, changedTarget, 'changed delete target conflicts', 409, () => revoke(left, actor, changedId));
+  await checkDelete(cases, left, target, 'different principal cannot retrieve delete receipt', 404, () => revoke(left, otherActor, grantId));
+  await checkDelete(cases, right, foreignTarget, 'independent owner cannot retrieve primary receipt', 404, () => revoke(right, foreignActor, grantId));
+  await checkDelete(cases, right, foreignTarget, 'independent owner may use the same delete key', 204, () => revoke(right, foreignActor, foreignId), deletion);
+  await left.owner.shiftFixtureDatasetEpoch(left.projectId, 1);
+  try {
+    await checkDelete(cases, left, target, 'different dataset cannot retrieve delete receipt', 404, () => revoke(left, actor, grantId));
+  } finally {
+    await left.owner.shiftFixtureDatasetEpoch(left.projectId, -1);
+  }
+  await checkDelete(cases, left, target, 'original dataset replays delete receipt', 204, () => revoke(left, actor, grantId));
+
+  await checkDelete(cases, left, actor.user, 'ordinary revoke of receipt principal', 204,
+    () => requestGrant(env, left, otherActor, deleteKey, { grantId: actor.fixtureGrant, legacy: true }), { active: -1, revoked: 1, audits: 1 });
+  await checkDelete(cases, left, target, 'revoked principal cannot retrieve delete receipt', 404, () => revoke(left, actor, grantId));
+  return { cases, distinctActions: actions.map(row => row.action), committingGenerationVerified: true };
+}
+
 export default {
   async fetch(req, env) {
     const { hostname, pathname } = new URL(req.url);
@@ -212,6 +339,8 @@ export default {
     try {
       if (pathname === '/ready') return new Response(null, { status: 204 });
       if (pathname === '/run' && req.method === 'POST') return Response.json(await run(env), { headers: { 'cache-control': 'no-store' } });
+      if (pathname === '/run-delete' && req.method === 'POST') return Response.json(await runDelete(env), { headers: { 'cache-control': 'no-store' } });
+      if (pathname === '/replay-delete' && req.method === 'POST') return Response.json(await replayDelete(env, await req.json()));
       if (pathname === '/replay' && req.method === 'POST') {
         const { project, session, restartTarget, beforeReplay, createDigest } = await req.json();
         const replay = await requestGrant(env, project, session, 'restart-key', { user: restartTarget });
