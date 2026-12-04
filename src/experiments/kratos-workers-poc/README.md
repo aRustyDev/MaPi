@@ -22,6 +22,16 @@ The Worker checks cover invalid passwords, missing CSRF, flow expiry, successful
 
 Run `just -f .justfile test-email-flows /tmp/kratos-worker-build` to exercise the opt-in PostgreSQL browser code profile. A disposable stock-migrated database acts as the synthetic mailbox. The test reads its queued codes without sending email and disables the password breach lookup only in the fixture. The profile uses the private native service for stock Argon2 generation and compares the stored parameters with a stock-generated password. Recovery sessions can change the password through the settings flow, and application WhoAmI accepts a session with a completed password authentication. The packaging command leaves the code profile disabled pending scoped browser and courier integration.
 
+## Local PostgreSQL outage check
+
+From the repository root, with Docker, Node dependencies and a local stock v26.2.0 binary, use the optimized build produced above:
+
+```sh
+KRATOS_WORKER_BUILD=/absolute/path/to/kratos-worker-build MAPI_KRATOS_BINARY=/absolute/path/to/kratos node src/workers/kratos/origin-outage.test.mjs
+```
+
+This creates two uniquely named disposable PostgreSQL containers with fixed loopback ports and separate synthetic databases. The focused local caller uses the real browser adapter and session authority with the optimized Worker and local Hyperdrive; its identity admission is a fixture stub. It stops only its first container, verifies typed closed session and password outcomes, no new session, and an active neighbor, then restores the same port, verifies a direct PostgreSQL query and both sessions, and deletes its containers. The emitted result includes the Wasm digest. This local fixture is not evidence about hosted Hyperdrive, production routing, or an actual hosted origin outage.
+
 ## Compare the stock versions
 
 The [contract ledger](fixtures/browser-contract.json) records both digest-pinned stock images, source commits and normalized outcomes from the same password-only browser client. Browser initialization redirected to `/login`, HTML submit redirected to `/welcome`, and JSON submit created an active session on both versions. Native initialization ran in a fresh cookie jar. The ledger retains cookie names and attributes, with a stable name for the CSRF cookie.
