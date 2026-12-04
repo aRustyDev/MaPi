@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+const paths = ['race-case-register-fixture.mjs', 'race-case-register.mjs', 'race-case.mjs', 'session-authority.mjs', 'telemetry.mjs'];
+const modules = await Promise.all(paths.map(async path => ({ path, type:'ESModule', contents:await readFile(new URL(path, import.meta.url), 'utf8') })));
+const dir = await mkdtemp(join(tmpdir(), 'mapi-case-register-'));
+let runtime;
+const start = () => new Miniflare(convertV4MiniflareOptions({ host:'127.0.0.1', port:0, resourcePersistencePath:dir, telemetry:{enabled:false}, workers:[{ name:'case-register-fixture', compatibilityDate:'2026-11-25', modules, bindings:{CASE_MODE:'synthetic'}, durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}, CASE_STORE:{className:'SyntheticRaceCaseStore',useSQLite:true}}, serviceBindings:{CASE_REGISTER_AUTH:{name:'case-register-fixture',entrypoint:'RegisterAuth'}, CASE_RECEIPT:{name:'case-register-fixture',entrypoint:'ReceiptService'}, CASE_BINDING:{name:'case-register-fixture',entrypoint:'KratosRaceCase'}, CASE_RECORD:{name:'case-register-fixture',entrypoint:'CaseRecord'}, CASE_AUTH:{name:'case-register-fixture',entrypoint:'MatchAuth'}, DISABLED:{name:'case-disabled',entrypoint:'DisabledCase'}} }, { name:'case-disabled', compatibilityDate:'2026-11-25', modules, bindings:{CASE_MODE:'off'}, durableObjects:{CASE_STORE:{className:'SyntheticRaceCaseStore',useSQLite:true}}, serviceBindings:{CASE_REGISTER_AUTH:{name:'case-register-fixture',entrypoint:'RegisterAuth'}, CASE_RECEIPT:{name:'case-register-fixture',entrypoint:'ReceiptService'}} }] }));
+const call = async body => (await runtime.dispatchFetch('http://localhost/', {method:'POST', body:JSON.stringify(body)})).json();
+try {
+  runtime = start();
+  assert.deepEqual(await call({action:'setup'}), {ok:true});
+  assert.equal((await call({action:'disabled'})).registered, false);
+  assert.equal((await call({action:'active',proof:'wrong'})).registered, false);
+  assert.deepEqual(await call({action:'stats'}), {receiptReads:0});
+  for (const [action, proof] of [['active','wrong'], ['auth-outage','synthetic-proof'], ['foreign','synthetic-proof'], ['scope-changed','synthetic-proof'], ['nonsynthetic','synthetic-proof'], ['revoked','synthetic-proof'], ['outage','synthetic-proof']]) assert.equal((await call({action,proof})).registered, false, action);
+  assert.equal((await call({action:'read'})).record, null);
+  const results = await Promise.all([call({action:'active', scope:{database:'attacker'}, sessionId:'attacker'}), call({action:'active'})]);
+  assert.deepEqual(results, [{registered:true},{registered:true}]);
+  const record = (await call({action:'read'})).record;
+  assert.deepEqual(Object.keys(record).sort(), ['handleDigest','identityId','scope','sessionId','synthetic']);
+  assert.match(record.handleDigest, /^[0-9a-f]{64}$/);
+  assert.equal('handle' in record, false);
+  const matching = (await call({action:'match'})).value;
+  assert.deepEqual(Object.keys(matching).sort(), ['identityId','scope','sessionId']);
+  assert.equal(matching.sessionId, 'session_a');
+  assert.equal((await call({action:'changed-handle'})).registered, false);
+  await runtime.dispose(); runtime = start();
+  assert.deepEqual((await call({action:'read'})).record, record);
+  console.log('PASS authenticated one-case registration, identical retry and restart');
+} finally { await runtime?.dispose(); await rm(dir,{recursive:true,force:true}); }
