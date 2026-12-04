@@ -29,7 +29,7 @@ The admission runner report describes the fixture interface and outstanding live
 
 [Fixture details](../../docs/source-spec.md#compatibility-and-acceptance-matrix)
 
-The [private project-status candidate](../../../../../../docs/src/reports/talos-machine-route.md) records the first route matrix and local synthetic-double checks; real service integration and hosted acceptance remain open.
+The [private project-status candidate](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-machine-route.md) records the first route matrix and local synthetic-double checks; real service integration and hosted acceptance remain open.
 
 ## Issues and blockers
 

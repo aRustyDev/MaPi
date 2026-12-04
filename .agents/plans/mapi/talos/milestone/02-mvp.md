@@ -18,6 +18,12 @@ Existing delivery authority and evidence come from [#146](https://github.com/aRu
 
 - [W-006](../docs/github-issues.md#w-006) Measure Talos revocation freshness, runtime, and redaction under load · after [W-005](../docs/github-issues.md#w-005) · [#199](https://github.com/aRustyDev/MaPi/issues/199)
 
+## Current evidence
+
+- W-001 through W-004 have pinned local and prototype evidence. Edition and adoption decisions remain in their existing issues. [Prototype results](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-prototype.md) · [Edition #139](https://github.com/aRustyDev/MaPi/issues/139) · [Adoption #141](https://github.com/aRustyDev/MaPi/issues/141)
+- W-005 has a private hosted Talos verifier and a local composition with the real MaPi owner and a synthetic scoped Keto policy. The full hosted credential matrix still depends on the approved permission path, deployed Admin and the selected webhook integration. [Private component smoke](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-private-staging.md#private-machine-verifier) · [Local composition](https://github.com/aRustyDev/MaPi/pull/309) · [Admin #148](https://github.com/aRustyDev/MaPi/issues/148) · [Keto qualification #205](https://github.com/aRustyDev/MaPi/issues/205) · [Webhook #151](https://github.com/aRustyDev/MaPi/issues/151)
+- W-006 has a tested sustained load scheduler and a local SQLite audit for authorized Talos lifecycle changes with tracing disabled. Run the hosted load, failure and redaction profile after the selected deployment passes W-005. [Runner and fixtures](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md) · [Lifecycle audit](https://github.com/aRustyDev/MaPi/pull/305)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
