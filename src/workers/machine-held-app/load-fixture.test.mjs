@@ -1,7 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {captureLifecycleClient, verifyQualification} from './load-fixture.mjs';
+import {chmod, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {captureLifecycleClient, createLoadFixture, readHoldClient, verifyQualification} from './load-fixture.mjs';
 import {authenticateQualification, matchRecoveryProfile, qualificationDirectory, qualificationDigest, successorProfile, verifySuccessorQualification} from './load-qualification.mjs';
 const raw=JSON.stringify({issue:198,passed:true,deployment:{},evidenceSha256:'a'.repeat(64)});
 const hash=createHash('sha256').update(raw).digest('hex');
@@ -182,4 +185,33 @@ test('recovery uses the captured relay clients even after another profile is loa
     { port: 8796, path: '/fixture/grant', headers: { 'x-fixture-gate': 'synthetic-original-keto' }, body: { index: 0, grant: false } },
     { port: 8796, path: '/fixture/grant', headers: { 'x-fixture-gate': 'synthetic-new-keto' }, body: { index: 1, grant: false } },
   ]);
+});
+
+
+test('only the full successor fixture exposes hosted hold probes', () => {
+  assert.equal(createLoadFixture().heldProbes, undefined);
+  assert.equal(createLoadFixture({qualificationProfile: successorProfile}).heldProbes, undefined);
+  assert.equal(typeof createLoadFixture({qualificationProfile: successorProfile, hostedHeldProbes: true}).heldProbes, 'function');
+  assert.throws(() => createLoadFixture({hostedHeldProbes: true}));
+  assert.throws(() => createLoadFixture({qualificationProfile: successorProfile, configuredKeyCount: 1000, hostedHeldProbes: true}));
+});
+
+test('hold client binds fixed loopback operations to the approved project order', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mapi-held-control-'));
+  try {
+    const config = join(directory, 'hold-loopback.env');
+    const fixtures = ['synthetic-a', 'synthetic-b'];
+    const token = 'd'.repeat(64);
+    await writeFile(config, `HOLD_LOOPBACK_TOKEN=${token}\nHOLD_LOOPBACK_PROJECTS='${JSON.stringify(fixtures)}'\n`, {mode: 0o600});
+    const calls = [];
+    const client = await readHoldClient(directory, fixtures, async (...args) => {calls.push(args); return {status: 200};});
+    const signal = new AbortController().signal;
+    const request = {fixture: 0, keyId: 'disposable'};
+    assert.equal((await client('arm', request, signal)).status, 200);
+    assert.deepEqual(calls, [[8794, '/arm', {authorization: `Bearer ${token}`}, request, signal]]);
+    assert.throws(() => client('other', request, signal));
+    await assert.rejects(readHoldClient(directory, [...fixtures].reverse()));
+    await chmod(config, 0o644);
+    await assert.rejects(readHoldClient(directory, fixtures));
+  } finally { await rm(directory, {recursive: true, force: true}); }
 });
