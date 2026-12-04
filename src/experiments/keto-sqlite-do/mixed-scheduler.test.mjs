@@ -74,6 +74,19 @@ test('separates a failed request from later scheduled arrivals that were stopped
   assert.equal(counts.achieved, 0);
 });
 
+test('preserves arrival sequence numbers after a skipped slot', async () => {
+  const sequences = [];
+  let check = 0;
+  await runMixedLoad({ durationMs: 3_000, clock: fakeClock(), operations: {
+    read: {
+      rate: 1,
+      available: () => check++ !== 1,
+      run: async ({ sequence }) => { sequences.push(sequence); },
+    },
+  } });
+  assert.deepEqual(sequences, [0, 2]);
+});
+
 test('controlled stop preserves in-flight evidence and retries without offering later arrivals', async () => {
   const stop = new AbortController();
   let time = 0, wake, finish;

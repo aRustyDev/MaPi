@@ -1,0 +1,51 @@
+// Loopback-only synthetic fixture. Never deploy this Worker.
+import app from '../../../worker/app.js';
+import { changeFixtureKey } from '../../workers/talos/staging-keys/control.mjs';
+export { NextgenApplication, ProjectRegistry } from '../../../worker/app.js';
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/__fixture/')) return app.fetch(request, env, ctx);
+    if (env.MAPI_LOCAL_TEST !== '1' || !env.MAPI_OPERATOR_TOKEN ||
+        request.headers.get('x-fixture-token') !== env.MAPI_OPERATOR_TOKEN) {
+      return new Response(null, { status: 404 });
+    }
+    if (request.method === 'GET' && url.pathname === '/__fixture/health') return new Response('ok');
+    try {
+      if (request.method === 'GET' && url.pathname === '/__fixture/evidence') {
+        const registry = env.PROJECT_REGISTRY.getByName('projects');
+        const route = await registry.resolveMachine(url.origin);
+        const owner = env.NEXTGEN_APPLICATION.getByName(route.object_name);
+        return Response.json({ registry: await registry.machineEvidence(), owner: await owner.machineEvidence(route.project_id, url.origin) });
+      }
+      if (request.method !== 'POST') return new Response(null, { status: 404 });
+      const { operation, input } = await request.json();
+      switch (url.pathname) {
+        case '/__fixture/key': {
+          const result = await changeFixtureKey(env, operation, input);
+          return result.status === 204 ? new Response(null, { status: 204 }) : Response.json(result, { status: result.status });
+        }
+        case '/__fixture/grant': {
+          const result = await env.GRANTS.setGrant(input.fixture, input.grant);
+          return new Response(null, { status: result === 'ok' ? 204 : 503 });
+        }
+        case '/__fixture/outage': {
+          if (operation === 'arm') return Response.json(await env.OUTAGE_CONTROL.arm(input.projectId, input.kind));
+          if (operation === 'observe') return Response.json(await env.OUTAGE_CONTROL.observe(input.projectId, input.receipt));
+          if (operation === 'clear') return Response.json(await env.OUTAGE_CONTROL.clear(input.projectId, input.receipt));
+          break;
+        }
+        case '/__fixture/hold': {
+          if (operation === 'arm') return Response.json(await env.HOLD_CONTROL.arm(input.projectId, input.keyId));
+          if (operation === 'observe') return Response.json(await env.HOLD_CONTROL.observe(input.projectId, input.receipt));
+          if (operation === 'release') return Response.json(await env.HOLD_CONTROL.release(input.projectId, input.receipt));
+          break;
+        }
+      }
+      return new Response(null, { status: 404 });
+    } catch {
+      return new Response(null, { status: 503 });
+    }
+  },
+};

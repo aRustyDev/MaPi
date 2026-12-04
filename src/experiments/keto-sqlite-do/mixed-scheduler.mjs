@@ -69,7 +69,8 @@ export async function runMixedLoad({ operations, durationMs, maxOutstanding = 16
         const op = operations[name];
         const interval = 1000 / op.rate;
         while (next[name] * interval < durationMs && start + next[name] * interval <= now) {
-          const scheduled = start + next[name]++ * interval;
+          const sequence = next[name]++;
+          const scheduled = start + sequence * interval;
           const m = metrics[name];
           m.offered++;
           const skipped = skipReason({
@@ -86,7 +87,7 @@ export async function runMixedLoad({ operations, durationMs, maxOutstanding = 16
           m.attempted++;
           if (op.serial) running.add(name);
           const promise = Promise.resolve()
-            .then(() => op.run({ recordRetry: () => { m.retries++; } }))
+            .then(() => op.run({ sequence, recordRetry: () => { m.retries++; } }))
             .then(() => {
               m.achieved++;
               m.successful.push(clock.now() - started);
