@@ -1,0 +1,8 @@
+{
+  "name": "mapi-keto-private-soak-local",
+  "main": "soak-proxy.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [{ "binding": "KETO", "service": "mapi-keto-sqlite-do-private-staging", "remote": true }]
+}
