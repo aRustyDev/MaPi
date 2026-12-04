@@ -18,7 +18,9 @@ export default {
     const name = fixtureGraph(request.headers.get("x-keto-fixture-project"));
     if (name === null) return new Response(null, { status: 400 });
     const graph = env.GRAPH.getByName(name);
-    const result = request.method === "PATCH" ? await graph.patch(body) : await graph.check(body);
+    const result = request.method === "PATCH"
+      ? await graph.patch(body, undefined, request.headers.get("idempotency-key"))
+      : await graph.check(body);
     return result.status === 200 ? Response.json({ allowed: result.allowed }) : new Response(null, { status: result.status });
   },
 };
