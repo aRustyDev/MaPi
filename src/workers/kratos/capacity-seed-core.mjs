@@ -1,8 +1,12 @@
 // Private capacity fixture. All input comes from a validated, private manifest.
+import { loopbackOrigin, stageALane } from './stage-a-lanes.mjs';
+
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const name=/^[A-Za-z0-9_-]{1,128}$/;
 export function validateManifest(m) {
-  if(!m || m.version!==1 || !/^[a-f0-9]{24}$/.test(m.run||'') || !['primary','secondary'].includes(m.lane) || !name.test(m.project||'') || !name.test(m.organization||'') || !uuid.test(m.network||'') || !uuid.test(m.sentinelId||'') || !/^[a-f0-9]{32}$/.test(m.sentinelMarker||'') || !Number.isSafeInteger(m.generation) || m.generation<1 || !Number.isSafeInteger(m.schemaVersion) || m.schemaVersion<1 || m.schemaId!=='default' || !Number.isSafeInteger(m.count) || m.count<1 || m.count>10000 || !Array.isArray(m.passwords) || m.passwords.length<1 || m.passwords.length>Math.min(m.count,200) || m.passwords.some(p=>typeof p!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(p)) || !/^[a-z_][a-z0-9_]{0,62}$/.test(m.dbName||'') || typeof m.dbOrigin!=='string' || !['http://127.0.0.1:8790','http://127.0.0.1:18791'].includes(m.admin)) throw Error('invalid private capacity manifest');
+  if(!m || m.version!==1 || !/^[a-f0-9]{24}$/.test(m.run||'') || !['primary','secondary'].includes(m.lane) || !name.test(m.project||'') || !name.test(m.organization||'') || !uuid.test(m.network||'') || !uuid.test(m.sentinelId||'') || !/^[a-f0-9]{32}$/.test(m.sentinelMarker||'') || !Number.isSafeInteger(m.generation) || m.generation<1 || !Number.isSafeInteger(m.schemaVersion) || m.schemaVersion<1 || m.schemaId!=='default' || !Number.isSafeInteger(m.count) || m.count<1 || m.count>10000 || !Array.isArray(m.passwords) || m.passwords.length<1 || m.passwords.length>Math.min(m.count,200) || m.passwords.some(p=>typeof p!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(p)) || !/^[a-z_][a-z0-9_]{0,62}$/.test(m.dbName||'') || typeof m.dbOrigin!=='string') throw Error('invalid private capacity manifest');
+  const adminPorts = [8790, stageALane('primary').ports.stockAdmin, stageALane(m.lane).ports.stockAdmin];
+  if (!adminPorts.some(port => m.admin === loopbackOrigin(port))) throw Error('invalid private capacity manifest');
   return m;
 }
 export function item(m,index) {
