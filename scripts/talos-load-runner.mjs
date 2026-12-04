@@ -142,9 +142,14 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     const schedule = { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed, maxScheduleLagMs, maxSchedulerGapMs, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets };
     if (scheduleEvidencePath !== undefined) await writeFile(scheduleEvidencePath, JSON.stringify({ qualified: false, ...schedule }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     if (aggregate) {
-      compareAggregate(before, await observe(), successes);
+      let observationFailure;
+      try { compareAggregate(before, await observe(), successes); }
+      catch (error) { observationFailure = error; }
+      // The authenticated, read-only deployment check remains useful even
+      // when the final owner/registry observation is unavailable or mismatched.
       try { verifyDeploymentPin(preflight.qualified, await call('postflight')); }
-      catch { throw loadFailure('deployment-postflight-unverified'); }
+      catch { throw loadFailure('deployment-postflight-unverified', observationFailure); }
+      if (observationFailure) throw observationFailure;
     }
     return { ...schedule, endedAt: new Date().toISOString(), passed: errors === 0 && falseAllows === 0 && missed === 0 };
   } catch (error) {
