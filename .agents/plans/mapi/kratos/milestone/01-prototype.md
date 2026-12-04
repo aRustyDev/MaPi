@@ -30,6 +30,8 @@ The native v26.2.0 PostgreSQL test uses two organization databases to verify dup
 
 The retained ZITADEL component passed against stock Kratos v26.2.0 and the workerd SQLite session store. The first live application read after direct revocation denied access. Separate local fixtures cover interrupted-submit fencing and scoped inventory. The combined browser harness exercises a foreign origin against one backend with fixture admission. [Local browser and session report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md)
 
+The local workerd route fixture verifies the origin, project, generation, organization and schema binding via MaPi's registry. Its separate synthetic browser backend proves that denied routes and owners dispatch no password submit. The real browser run and verified route fixture use different backend setups. [Verified route and owner admission](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-prototype-browser-sessions.md#verified-route-and-owner-admission)
+
 ## Phase plans
 
 - [F-001 Identity, schema and owner mapping](../phase/01-prototype/f-001-identities.md)

@@ -1,0 +1,13 @@
+{
+  "name": "mapi-kratos-prototype-scope-test",
+  "main": "prototype-scope-fixture.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [
+    { "name": "REGISTRY", "class_name": "FixtureRegistry" },
+    { "name": "NEXTGEN_APPLICATION", "class_name": "FixtureOwner" },
+    { "name": "BINDINGS", "class_name": "FixtureBindings" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FixtureRegistry", "FixtureOwner", "FixtureBindings"] }]
+}
