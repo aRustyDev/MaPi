@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { claimCourierMessage } from './courier-lease.mjs';
 import { scanQueuedCourierIds } from './courier-scan.mjs';
+import { createCourierReconciler } from './courier-reconcile.mjs';
 
 const container = process.env.MAPI_COURIER_PG_CONTAINER;
 if (!/^[a-f0-9]{12,64}$/.test(container || '')) throw new Error('missing disposable fixture container');
@@ -29,6 +30,19 @@ const messageId = '10000000-0000-0000-0000-000000000001';
 const claim = (scope, seconds = 2) => claimCourierMessage(db, { networkId: scope, messageId, leaseSeconds: seconds });
 // Fixture rows were inserted by courier-postgres.test.mjs in the stock schema.
 assert.equal(await claim(other), null);
+const wakeups = [];
+const reconciler = createCourierReconciler({ db, networkId, queue: { send: async body => wakeups.push(body) }, leaseSeconds: 2 });
+assert.deepEqual(await reconciler.scanPage({ limit: 1 }), { next: messageId, count: 1 });
+assert.deepEqual(wakeups, [{ messageId }]);
+let queueFailures = 0;
+const failing = createCourierReconciler({ db, networkId, queue: { send: async () => { queueFailures++; throw new Error('synthetic queue unavailable'); } }, leaseSeconds: 2 });
+await assert.rejects(failing.scanPage({ limit: 1 }), /synthetic queue unavailable/);
+assert.equal(queueFailures, 1);
+await reconciler.scanPage({ limit: 1 });
+assert.deepEqual(wakeups, [{ messageId }, { messageId }]);
+await assert.rejects(reconciler.claimWakeup({ messageId, networkId: other }), TypeError);
+const otherReconciler = createCourierReconciler({ db, networkId: other, queue: { send: async () => {} }, leaseSeconds: 2 });
+assert.equal(await otherReconciler.claimWakeup({ messageId }), null);
 // Hold the stock row in another transaction until the claim times out.
 const holder = spawn('docker', args);
 const holderClosed = new Promise((resolve) => holder.on('close', resolve));
@@ -45,7 +59,7 @@ await assert.rejects(claim(networkId), /lock timeout/);
 assert.ok(Date.now() - start < 2500);
 assert.equal(await holderClosed, 0, 'holder process failed');
 assert.equal(run('SELECT count(*) FROM mapi_courier_leases'), '0');
-const contenders = await Promise.all([claim(networkId), claim(networkId)]);
+const contenders = await Promise.all([reconciler.claimWakeup(wakeups[0]), reconciler.claimWakeup(wakeups[0])]);
 assert.equal(contenders.filter(Boolean).length, 1);
 const initial = contenders.find(Boolean);
 assert.equal(await claim(networkId), null);

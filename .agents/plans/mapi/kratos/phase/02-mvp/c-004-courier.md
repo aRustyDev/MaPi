@@ -35,4 +35,4 @@ Open question. Provider deduplication and chosen retry bounds.
 
 ## Local prerequisite
 
-The [stock-table scan and synthetic checks](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-courier-scan.md) and local PostgreSQL atomic lease prerequisite are recorded in the courier scan report. This does not close W-006 or W-007. Worker integration, fenced mutations, and opaque Queue wakeups with bounded fallback remain open.
+The [stock-table scan and synthetic checks](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-courier-scan.md) and local PostgreSQL atomic lease prerequisite are recorded in the courier scan report. This does not close W-006 or W-007. The report also records local scan-to-lease integration with a synthetic opaque queue. Worker and scheduling integration, fenced mutations, and qualified Queue wakeups with bounded fallback remain open.
