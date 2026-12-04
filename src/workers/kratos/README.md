@@ -68,15 +68,19 @@ on the first authorization after simulated revocation. The existing
 `browser-component-kratos.test.mjs` independently exercises the same adapter
 and session authority with real Chromium and disposable native Kratos; it does
 not exercise this candidate's private entry point or prove hosted behavior.
-## Courier scan prerequisite
-
-Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
 
 The disposable native exact-entry proof is `private-browser-native.test.mjs`.
 It requires the checksum-verified SQLite-enabled binary documented in the
 [browser report](../../../docs/src/reports/kratos-prototype-browser-sessions.md)
-and Playwright Chromium. It seeds local scope and owner fixtures and does not
-connect to hosted staging.
+and Playwright Chromium. It seeds local scope and owner fixtures for the run.
+
+## Courier scan prerequisite
+
+Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
+
+## Courier lease prerequisite
+
+The local PostgreSQL fixture installs `courier-lease.sql` after stock migrations and tests the isolated lease primitive. Run `bash src/workers/kratos/courier-postgres-test.sh <stock-kratos-binary>` with Docker and a checksum-verified v26.2.0 binary. This creates and removes a synthetic local database. Installation into another database requires an explicit migration and integration review; neither the lease nor scan is wired to a sender. See the [report](../../../docs/src/reports/kratos-courier-scan.md#atomic-lease-prerequisite) for its limits.
 
 ## Private Hydra session check foundation
 
