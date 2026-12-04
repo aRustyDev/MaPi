@@ -1,0 +1,21 @@
+# MaPi Keto private-staging release dispatch
+
+Fetched `origin/main` on December 4, 2026 at `098eece97903f502ea1733ade56fb7c0ac4bebd2`. It contains #449 at `a96b87ca140c94911a764d72041d80c1b0745ff6`. The resumed coordination session fetched `origin/main` at `c49ebe31891b5550dd2c16eaaea7436367e1c6b1` and verified #377, #449 and the merged stage PRs. GitHub main later advanced to `2c4b0bc040878ebfacafe78ecba458cc4adc80ed`. The candidate and observed versions below identify the deployed artifact. Implementation branches use separate worktrees in an isolated temporary clone. Paths start at `/private/tmp/mapi-keto-release-098eece.rAxvnV`. The original checkout and prior handoffs under `/private/tmp/mapi-keto-release-cdb0bf5.FOYweD` remain available.
+
+| Stage | Assignee | Worktree and branch | Starting or tested revision | Status | Evidence | Next action |
+| --- | --- | --- | --- | --- | --- | --- |
+| A1 | Terra 6.1 | `a1`, `codex/keto-a1-098eece` | `098eece` inspected | Pass | `a1/docs/src/reports/keto-a1-098eece.md`, #474 | A2 verifies four local product cases |
+| B1 | Sol 6.2 | `b1`, `codex/keto-b1-098eece` | `098eece` / fixture `33239b5` | Pass, 26 cases per profile | `b1/docs/src/reports/keto-b1-098eece.md` | B2 accepted |
+| C1 | Terra 6.1 | `c1`, `codex/keto-c1-098eece` | `cdb0bf5` runtime, `098eece` source equivalence | Pass | `c1/docs/src/reports/keto-c1-098eece.md`, commit `458c938`, #479 successor to #380 | Give C2 manifest and result matrix |
+| D1 | Terra 6.1 from A1 | `d1`, `codex/keto-d1-098eece` | `098eece` | Pass, 12 unit, 32 ordinary, 12 controlled stop | `d1/docs/src/reports/keto-d1-098eece.md` | D2 accepted |
+| A2 | Terra 6.1 from C1 | `a2`, `codex/keto-a2-497b933-recheck` | `497b933` / fixture `19b654e` | Pass, four local product cases | `a2/docs/src/reports/keto-a2-497b933.md`, checkpoint `01d73b2` | Supply prior local counts to A3 |
+| B2 | Sol 6.2 | `b2`, `codex/keto-b2-098eece` | `098eece` / fixture `33239b5` | Pass, 19 delete per profile and relocation | `b2/docs/src/reports/keto-b2-098eece.md`, checkpoint `7ee47fc` | Give B3 replay, lifecycle and receipt observer gaps |
+| C2 | Terra 6.1 from C1 | `c2`, `codex/keto-c2-098eece` | `098eece` / fixture `aa1572d` | Local contract passes; direct relocation and restore gaps | `c2/docs/src/reports/keto-c2-098eece.md` | Give C3 manifest and typed-restart controls |
+| D2 | Terra 6.1 from D1 | `d2`, `codex/keto-d2-098eece` | `098eece` | Pass locally, bounded 503 and cold 200 | `d2/docs/src/reports/keto-d2-098eece.md` | Preserve hosted bounded and telemetry prerequisites |
+| A3 | Sol coordinator | `a3`, `codex/keto-a3-497b933` | `497b933f4698d5d3861af881ba645e2a8594ddb6` | Scoped pass, first slot restored | [A3 report](../../../docs/src/reports/keto-a3-497b933.md) | Carry direct denied-create CSRF effect count into the integrated work |
+| B3 | Sol coordinator, independent reviewer from C lane | `a3`, `codex/keto-a3-497b933` | `497b933` | Blocked. Replay, roster and audit passed through the refreshed split relay. | [B3 report](../../../docs/src/reports/keto-b3-497b933.md#refreshed-split-relay) | Verify lost replies, restart, counts and rollback |
+| C3 | Sol coordinator, independent reviewer from B lane | `a3`, `codex/keto-a3-497b933` | `497b933` | Graph and reverted-grant checks passed on refreshed relay. Authorized-empty passed. | [C3 report](../../../docs/src/reports/keto-c3-497b933.md#refreshed-relay-and-restoration) | Supply overlapping-ID, evaluator-unavailable and policy controls |
+| Integrated | Sol coordinator | `evidence`, `codex/keto-release-evidence-c49ebe3` | `497b933` candidate | Blocked by B3 and C3 | [Integrated report](../../../docs/src/reports/keto-integrated-admin-497b933.md) | Verify the matrix after both slice prerequisites pass |
+| D3 | Sol coordinator with runner author | Awaiting stage dispatch | `497b933` candidate | Held at integrated gate | [Blocked closeout](../../../docs/src/reports/keto-d3-497b933.md) | Dispatch soak only after same-deployment integrated pass |
+
+Before resuming, verify worktree revisions, pending changes, PR heads, case checkpoints, and active private Worker versions. Hosted slots are exclusive. After temporary changes, complete restoration and the ordinary smoke before releasing a slot.
