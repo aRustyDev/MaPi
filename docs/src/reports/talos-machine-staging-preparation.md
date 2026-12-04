@@ -112,3 +112,44 @@ permission grants. The scoped user, client and signed-delivery records remain
 synthetic. GitHub registration and reliable Queue delivery remain tracked in
 [#151](https://github.com/aRustyDev/MaPi/issues/151). Run #199 using the same
 pinned versions and bindings.
+
+## Hosted successor admission and audit
+
+On December 4, 2026, the same two private synthetic projects passed the full
+integrated matrix again with Oathkeeper disabled. The successor used four new
+Worker versions for Talos, its control, Keto and the MaPi app. The hold, tenant
+and outage roles reused their qualified versions. The protected Cloudflare
+inventories before and after the cases matched across all seven Workers and
+seven SQLite namespaces. Each Worker had a single version at 100% with
+workers.dev and version preview subdomains disabled. The separate original
+and successor commitments remain on #198. [Successor commitment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7418291814)
+
+The private runtime uploads used MaPi `766b21d8dd546dfe1ce9ca5ad2a720c492744c36`.
+The driver used `ee4da7641f7e884343ba7c3abfc149d711c16c8a` with Wrangler
+4.165.0. The Talos OSS v26.2.0 module used Go 1.26.9 plus the independently
+verified Binaryen 133 optimizer. Wrangler uploaded 55,359.26 KiB (54.06 MiB)
+uncompressed for Talos. Cloudflare returned the following Wasm digests from
+the exact version modules. [Compact build](https://github.com/aRustyDev/MaPi/pull/413)
+
+| Runtime | Wasm SHA-256 |
+| --- | --- |
+| Talos | `04d38996fa3cf0285ae3515bca40a5e05dff3e06976518a693e58acfe919de61` |
+| Keto | `a64eb18a69653360949a24ea729c5cbd32d85a37d769c89876e4ec27497a40c7` |
+| MaPi Nextgen OIDC | `85c43b73410a5b54239eb961c0ffa0c6428927d044b5c20558088be9babd376e` |
+
+| Check | Hosted result |
+| --- | --- |
+| Machine | Two authorized requests passed and twelve ordinary denials stopped before the handler. |
+| Revocation | Eight fresh and two stale-held requests denied after confirmed revoke acknowledgments. |
+| Binding failures | Four receipt-confirmed Talos or Keto failures returned unavailable and recovered after the controls cleared. |
+| MaPi effects | Rejected machine checks recorded zero handler starts, SQLite changes and audit events across the two owners, with unchanged registry evidence. |
+| Admin and OAuth | Both projects passed a real authorization-code exchange and both Admin paths. Eight Admin and two mixed OAuth checks denied with zero owner effects. |
+| Signed Ping | One receipt in project A. Six denials, two duplicate deliveries and one conflict added zero receipts. |
+| Durable audit | The project A control read one committed issue, rotation and revoke from the SQLite audit. Issue replay returned the existing key ID without a secret and added no audit row. Two invalid or out-of-scope audit reads denied. All disposable keys were retired. |
+
+The scoped audit ran with tracing disabled in the authority and its control.
+Both uploaded Wrangler configurations set tracing off. Cloudflare version
+metadata exposed no observability settings or tracing opt-in flag. The Talos
+Go adapter also skips its upstream OTel middleware. [Cloudflare tracing configuration](https://developers.cloudflare.com/workers/observability/traces/) · [Audit control](https://github.com/aRustyDev/MaPi/pull/407)
+
+Reproduce with the [integrated runbook](https://github.com/aRustyDev/MaPi/blob/main/src/workers/machine-held-app/INTEGRATED.md), then verify the new hosted allocation and its [successor commitment](https://github.com/aRustyDev/MaPi/blob/main/src/workers/machine-held-app/LOAD.md) before the sustained run. The functional and audit results do not establish the sustained latency, memory, or under-load revocation criteria.
