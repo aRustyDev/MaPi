@@ -36,7 +36,7 @@ export class NextgenApplication extends Application {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url), path = url.pathname;
     const control = env.CONTROL.getByName('fixture');
     if (path === '/__fixture/health') return new Response('ok');
@@ -59,6 +59,6 @@ export default {
       }
       return new Response(null, { status: 404 });
     }
-    return app.fetch(request, env);
+    return app.fetch(request, env, ctx);
   },
 };

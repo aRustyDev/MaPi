@@ -1275,13 +1275,13 @@ export class NextgenApplication extends DurableObject {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // Handle this exact path before the generic origin reservation below.
     // The opt-in is intended only for a private staging composition.
     if (url.pathname === "/_mapi/machine/project/status") {
       if (env.MAPI_MACHINE_ENABLED !== "1") return new Response(null, { status: 404, headers: noStore });
-      return handleMachineIngress(request, env);
+      return handleMachineIngress(request, env, ctx);
     }
     // The login SDK is a public build-time asset and contains no project data.
     // It can be served without waiting for a busy project's owner object.
