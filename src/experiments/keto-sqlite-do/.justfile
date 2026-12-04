@@ -36,3 +36,5 @@ verify-policy-variants: reactor
 profile-local: reactor
     node profile-local.mjs
     node profile-http-local.mjs
+verify-mixed-scheduler:
+    node --test mixed-scheduler.test.mjs
