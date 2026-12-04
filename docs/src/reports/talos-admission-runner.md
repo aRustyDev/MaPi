@@ -284,3 +284,20 @@ node src/experiments/talos-machine-composition/capacity-local.mjs 45 /tmp/talos-
 ```
 
 Append `--noop`, `--talos-only`, or `--keto-only` for the matching control. Run the command as shown for the integrated path. Record the process samples separately and compare the reported load and idle timestamps. Hosted #199 remains open.
+
+### Registry catalog cost and capacity
+
+On December 4, 2026, the local registry test compared the full catalog scan with an exact lookup of the 16 required tables. On the ordinary schema, the exhausted cursor's `rowsRead` fell from 43 to 16. With 50 extra tables, it fell from 93 to 16. Those counts cover the metadata query alone. The local checks covered fresh and partial schemas, legacy initialization, route moves, recovery epochs, cold reopen, and unchanged registry state. [Registry change #523](https://github.com/aRustyDev/MaPi/pull/523) · [SQLite cursor accounting](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+
+The integrated comparison used clean baseline `99fd61fd10744999db20c268c865b6c8e7d304d2` and candidate `115958e7ca74c9b3f5ba9551d70e5b81463ca46d`, in two pairs with reversed order. Each 45-second run used fresh loopback state and scheduled 4,500 status reads at 100/s after seeding 7,000 keys and 3,000 keys. The MaPi, Talos, and prepared Keto Wasm artifacts were identical between runs. The runtime and RSS sampling method matched the preceding component comparison. Each run used the same read-only observer, with 24 reads and zero observer failures.
+
+| Order | Registry query | Completed of 4,500 | Capacity / late misses | Successful p95 / p99 | Median sampled CPU | RSS growth | Peak load / final idle RSS |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Full catalog | 4,500 | 0 / 0 | 59.36 / 104.03 ms | 99.1% | 22.56 MiB/s | 2.74 / 2.80 GiB |
+| 2 | Exact tables | 4,500 | 0 / 0 | 58.62 / 102.86 ms | 99.5% | 20.99 MiB/s | 2.61 / 2.64 GiB |
+| 3 | Exact tables | 4,500 | 0 / 0 | 71.52 / 136.19 ms | 99.3% | 22.97 MiB/s | 2.75 / 2.79 GiB |
+| 4 | Full catalog | 4,500 | 0 / 0 | 71.63 / 118.21 ms | 101.5% | 22.12 MiB/s | 2.73 / 2.79 GiB |
+
+The startup matrix included held and fresh denial after an acknowledged revoke and injected dependency failures, with zero rejected handler starts, SQLite changes, or audit events in the owners and registry. The final snapshots matched in all four runs. Each scheduled load recorded one owner start per completed read and zero SQLite row or audit deltas. The change reduced the storage rows read by the metadata query. Paired p95s differed by less than 1 ms, while p99 and process RSS growth moved in opposite directions across the two pairs. Process allocation remains tracked in #518, and hosted load qualification remains in #199. [RSS follow-up #518](https://github.com/aRustyDev/MaPi/issues/518) · [Hosted load #199](https://github.com/aRustyDev/MaPi/issues/199)
+
+Run `node scripts/test-registry-machine-read.mjs` from the candidate checkout to reproduce the catalog counts. Use the previous integrated-path command on each revision with fresh output files for the capacity comparison.
