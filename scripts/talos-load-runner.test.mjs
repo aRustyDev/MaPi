@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { run } from './talos-load-runner.mjs';
 
 
-const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging'];
-const roles = ['app','hold','talos','talosControl','keto','tenant'];
+const names = ['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging','mapi-machine-outage-private-staging'];
+const roles = ['app','hold','talos','talosControl','keto','tenant','outage'];
 const id = '00000000-0000-4000-8000-000000000000';
-const deployment = {accountId:'a'.repeat(32),projects:['proj_a','proj_b'],workers:roles.map((role,i)=>({role,name:names[i],deploymentId:id,versionId:id,etag:'b'.repeat(64),traffic:100})),namespaces:{appOwner:'1'.repeat(32),appRegistry:'2'.repeat(32),hold:'3'.repeat(32),keto:'4'.repeat(32),talos:'5'.repeat(32)},bindingsSha256:'c'.repeat(64),scopeSha256:'d'.repeat(64)};
+const deployment = {accountId:'a'.repeat(32),projects:['proj_a','proj_b'],workers:roles.map((role,i)=>({role,name:names[i],deploymentId:id,versionId:id,etag:'b'.repeat(64),traffic:100})),namespaces:{appOwner:'1'.repeat(32),appRegistry:'2'.repeat(32),githubPing:'6'.repeat(32),hold:'3'.repeat(32),keto:'4'.repeat(32),talos:'5'.repeat(32),outage:'7'.repeat(32)},bindingsSha256:'c'.repeat(64),scopeSha256:'d'.repeat(64)};
 const preflight = () => ({verified:true,qualified:{issue:198,passed:true,evidenceSha256:'e'.repeat(64),deployment},live:structuredClone(deployment)});
 
 const opts = { keyCount: 10, rate: 10, durationSeconds: 1, concurrency: 2, timeoutMs: 100 };
@@ -88,4 +88,20 @@ test('requires an affirmative preflight and gives provisioning a separate deadli
 test('mismatched qualified and active version prevents preparation', async () => {
   const f=fixture(); f.preflight=async()=>{const p=preflight();p.live.workers[0].traffic=50;return p;};
   await assert.rejects(run(f,opts)); assert.deepEqual(f.calls,[]);
+});
+test('aggregate read-only mode compares actual owner and registry observations', async () => {
+  const base={registry:{bootId:id,changes:0,schemaDigest:'a'.repeat(64)},owners:[0,1].map(()=>({bootId:id,changes:0,schemaDigest:'b'.repeat(64),handlerStarts:2,auditEvents:0}))};
+  const f=fixture();f.observationMode='aggregate-read-only';f.postflight=async()=>structuredClone(deployment);let calls=0;
+  f.observe=async()=>{const result=structuredClone(base);if(calls++) {result.owners[0].handlerStarts+=7;result.owners[1].handlerStarts+=3;}return result;};
+  f.verify=async()=>({expected:'allow',decision:'allow',status:200,body:{ready:true}});
+  assert.equal((await run(f,opts)).passed,true);
+  for(const modify of [x=>x.owners[0].changes++,x=>x.owners[1].handlerStarts++,x=>x.owners[0].bootId='11111111-1111-4111-8111-111111111111',x=>x.owners[0].auditEvents++]) {
+    calls=0;f.observe=async()=>{const result=structuredClone(base);if(calls++){result.owners[0].handlerStarts+=7;result.owners[1].handlerStarts+=3;modify(result);}return result;};
+    await assert.rejects(run(f,opts));assert.equal(f.calls.at(-1),'cleanup');
+  }
+});
+test('aggregate mode rejects anything except validated successful read-only completion',async()=>{
+ const f=fixture();f.observationMode='aggregate-read-only';f.postflight=async()=>structuredClone(deployment);const sample={registry:{bootId:id,changes:0,schemaDigest:'a'.repeat(64)},owners:[0,1].map(()=>({bootId:id,changes:0,schemaDigest:'b'.repeat(64),handlerStarts:0,auditEvents:0}))};f.observe=async()=>sample;
+ f.verify=async()=>({expected:'allow',decision:'allow',status:200,body:{ready:false}});
+ const result=await run(f,opts);assert.equal(result.errors,10);assert.equal(result.passed,false);
 });
