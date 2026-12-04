@@ -12,6 +12,7 @@
 - [Kratos private owner binding](reports/kratos-owner-binding-local.md)
 - [Kratos synthetic browser composition](reports/kratos-synthetic-composition-local.md)
 - [Kratos private staging](reports/kratos-private-staging.md)
+- [Kratos private operator reads](reports/kratos-operator-reads.md)
 - [Kratos courier scan prerequisite](reports/kratos-courier-scan.md)
 - [ZITADEL frontend baseline](reports/zitadel-frontend-baseline.md)
 

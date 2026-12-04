@@ -1,1 +1,44 @@
-{"name":"kratos-operator-fixture","main":"fixture.mjs","compatibility_date":"2026-11-25","compatibility_flags":["nodejs_compat"],"workers_dev":false,"services":[{"binding":"OPERATOR","service":"kratos-operator-engine","entrypoint":"KratosOperator"},{"binding":"ROUTES","service":"kratos-operator-fixture","entrypoint":"Route"},{"binding":"AUTH","service":"kratos-operator-fixture","entrypoint":"Auth"}]}
+{
+  "name": "kratos-operator-fixture",
+  "main": "fixture.mjs",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "services": [
+    {
+      "binding": "OPERATOR",
+      "service": "kratos-operator-engine",
+      "entrypoint": "KratosOperator"
+    },
+    {
+      "binding": "ROUTES",
+      "service": "kratos-operator-fixture",
+      "entrypoint": "Route"
+    },
+    {
+      "binding": "AUTH",
+      "service": "kratos-operator-fixture",
+      "entrypoint": "Auth"
+    },
+    {
+      "binding": "STAGE_AUTH",
+      "service": "kratos-operator-fixture",
+      "entrypoint": "StageOperatorAuth"
+    }
+  ],
+  "vars": {
+    "OPERATOR_SCOPE": {
+      "projectId": "project-a",
+      "orgId": "org-a",
+      "database": "db-a",
+      "origin": "https://a.example.invalid",
+      "objectName": "a",
+      "generation": 1,
+      "schemaId": "default",
+      "schemaVersion": 1
+    },
+    "OPERATOR_KEY_SHA256": "66d34fba71f8f450f7e45598853e53bfc23bbd129027cbb131a2f4ffd7878cd0"
+  }
+}
