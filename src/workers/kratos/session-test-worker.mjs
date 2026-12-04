@@ -13,6 +13,7 @@ async function verifyIdentityFence(namespace) {
   const identity = 'subject';
   const reads = new Map();
   const gates = new Map();
+  const fenceTimings = [];
   const authority = new SessionAuthority(namespace, async (_scope, credential) => {
     reads.set(credential, (reads.get(credential) || 0) + 1);
     const gate = gates.get(credential);
@@ -23,7 +24,7 @@ async function verifyIdentityFence(namespace) {
     return Response.json({ active: true, id: credential,
       identity: { id: credential === 'neighbor' ? 'neighbor-identity' : identity, state: 'active' },
       expires_at: '2099-01-01T00:00:00Z' });
-  });
+  }, {timings:true,timingSink: record => fenceTimings.push(record)});
   const bind = async (scope, credential, admission) => authority.consume(scope, await authority.issue(scope, credential, admission));
   const old = await bind(a, 'old');
   const neighbor = await bind(a, 'neighbor');
@@ -59,6 +60,8 @@ async function verifyIdentityFence(namespace) {
     submitting.resume.resolve();
   }
   check((await validating.result).status === 'unauthenticated', 'stale live read denied after re-enable');
+  check(fenceTimings.some(row => row.boundary === 14 && row.rejected === 1), 'held release denial counted');
+  check(!JSON.stringify(fenceTimings).includes('subject'), 'session identifier leaked into timing');
   check(await submitting.result === 'session admission changed', 'held admission denied after re-enable');
   check((await authority.authenticate(a, old)).status === 'unauthenticated', 'old handle remains denied');
   check(await authority.consume(a, unconsumed) === null, 'old continuation remains denied');
@@ -89,6 +92,15 @@ export default { async fetch(request, env) {
     return Response.json({active: body.active !== false, id: cookie, identity: {id: 'identity-1', state: body.identityState ?? 'active'}, expires_at: body.expiresAt ?? '2099-01-01T00:00:00Z'});
   });
   try {
+    if (body.action === 'timingCheck') {
+      const records = [];
+      const timed = new SessionAuthority(env.SESSIONS, async (_scope, cookie) => Response.json({active:true, id:cookie, identity:{id:'identity-1',state:'active'}, expires_at:'2099-01-01T00:00:00Z'}), {timings:true,timingSink: record => records.push(record)});
+      const active = (await timed.authenticate(body.scope, body.token)).status;
+      const missing = (await timed.authenticate(body.scope, '0'.repeat(64))).status;
+      const unavailable = new SessionAuthority({idFromName: () => 'ignored', get: () => ({lookup: async () => {throw Error('synthetic-sensitive-error');}})}, () => {}, {timings:true,timingSink: record => records.push(record)});
+      const failed = (await unavailable.authenticate(body.scope, body.token)).status;
+      return Response.json({active,missing,failed,records});
+    }
     if (body.action === 'verifyIdentityFence') return Response.json(await verifyIdentityFence(env.SESSIONS));
     if (body.action === 'issue') return Response.json(await authority.issue(body.scope, body.credential || 'synthetic-session-1'));
     if (body.action === 'consume') return Response.json(await authority.consume(body.scope, body.token));

@@ -22,14 +22,14 @@ export function browserDependencies(env) {
   const service = env.KRATOS;
   const baseURL = 'http://127.0.0.1:8788';
   const whoami = (_scope, cookie) => service.fetch(new Request(baseURL + '/sessions/whoami', {headers: {cookie, 'cache-control':'no-store'}}));
-  return {registry, bindings, owners, service, baseURL, sessions:env.SESSIONS, whoami};
+  return {registry, bindings, owners, service, baseURL, sessions:env.SESSIONS, whoami, timings:env.KRATOS_TIMINGS === 'true'};
 }
 export class PrivateBrowser extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.dependencies = browserDependencies(env);
     this.browser = new ScopedBrowser({storage:ctx.storage, ...this.dependencies});
-    this.authority = new SessionAuthority(env.SESSIONS, this.dependencies.whoami);
+    this.authority = new SessionAuthority(env.SESSIONS, this.dependencies.whoami, {timings:this.dependencies.timings});
   }
   async dispatch(request, expectedScope) {
     const url = new URL(request.url);
