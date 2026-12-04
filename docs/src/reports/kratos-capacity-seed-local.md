@@ -66,10 +66,12 @@ Set these independently reviewed environment values for the selected lane:
 - `CAPACITY_PROJECT`, `CAPACITY_ORGANIZATION`, `CAPACITY_GENERATION`,
   `CAPACITY_SCHEMA_VERSION`, `CAPACITY_NETWORK_ID`,
   `CAPACITY_SENTINEL_ID`, `CAPACITY_SENTINEL_MARKER`, and the selected
-  `CAPACITY_ADMIN_URL`. The latter must be one of the existing private stock
-  Admin loopback endpoints `http://127.0.0.1:8790` or
-  `http://127.0.0.1:18791`. Connect it to the selected database's stock server;
-  never expose it to the network. The schema ID is fixed to `default`.
+  `CAPACITY_ADMIN_URL`. For two simultaneous lanes, use the private stock
+  Admin loopback endpoints `http://127.0.0.1:18791` for primary and
+  `http://127.0.0.1:18796` for secondary. The common 8790 and existing
+  sequential 18791 setups are also accepted. The sentinel must match the
+  selected database through the chosen stock server. Bind the listener to
+  loopback. The schema ID is fixed to `default`.
 - Optionally set `CAPACITY_COUNT` (1–10,000) and
   `CAPACITY_PASSWORD_COUNT` (1–200 and no greater than count). Use defaults
   for the proposed pilot; smaller values are for qualification of the tool.
