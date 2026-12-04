@@ -125,3 +125,18 @@ The repeated 45-second workload started at `18:51:30.945Z`. Sustained calls drai
 All 80 browser attempts again failed the preflight assertion and produced no warm sign-in p95. Private operator list reads completed 132 times on primary and 154 times on secondary during the mixed batches. The streamed version's filtered Tail contained 44 `exceededMemory`, 31 `ok` and one `canceled` event. Tail coverage and deduplication remain unverified. Sampled Hyperdrive analytics for the two test windows reported zero query errors, cache hits and waiting clients in both lanes. [Cloudflare memory outcomes](https://developers.cloudflare.com/workers/platform/limits/#memory) · [Hyperdrive analytics](https://developers.cloudflare.com/hyperdrive/observability/metrics/)
 
 The browser contexts closed. Independent PostgreSQL checks verified clean teardown and the unchanged migration ledger, and the exact pins stayed constant throughout the run. The preflight failed the capacity gate. The streamed implementation remains a draft, and primary returned to version `e4ba7a70-58b0-4608-a187-b22c40438345` at 100% under deployment `2c95bf32-1371-4add-adb8-61cf8002bd78`. Hosted session-read optimization must carry forward stock credential and assurance checks. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+## Local scoped session reader
+
+Two real Chromium contexts signed in through the retained ZITADEL component against disposable PostgreSQL 17 and checksum-pinned native Kratos v26.2.0 with WhoAmI explicitly set to `aal1`. Stock WhoAmI and the private browser lookup both accepted the sessions. The browser checks used the named stock cookie Wasm verifier and the restricted PostgreSQL reader in workerd without an additional WhoAmI call. A direct stock Admin revoke returned `204`. The first app read for the target returned `401` and its neighbor stayed at `200`, matching stock WhoAmI. Separate tests covered malformed proofs, a missing dependency, token replacement, unsafe reader privileges and revocation of a local handle during an in-flight check.
+
+Install the repository's pinned Node dependencies and Playwright Chromium. Supply the stock release binary and the pinned upstream Kratos checkout used by the cookie build. Run the checks from the repository root with local Docker.
+
+```sh
+node --test src/workers/kratos/browser-session-projection.test.mjs
+node src/workers/kratos/live-session-reader.test.mjs
+MAPI_KRATOS_BINARY=/path/to/stock-kratos MAPI_KRATOS_SOURCE=/path/to/stock-source \
+  node src/workers/kratos/browser-session-postgres.test.mjs
+```
+
+This run uses a local Hyperdrive connection and an explicit `aal1` fixture. Both hosted lanes currently use the stock `highest_available` assurance policy and continue to use stock WhoAmI. The hosted profile requires a parity test for that policy and a repeat of the capacity preflight before the sustained qualification. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)

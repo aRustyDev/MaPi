@@ -11,7 +11,13 @@ const digest = async value => Array.from(new Uint8Array(await crypto.subtle.dige
 const validToken = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
 export class SessionAuthority {
-  constructor(namespace, whoami, options = {}) { this.namespace = namespace; this.whoami = whoami; this.timings = options.timings === true; this.timingSink = options.timingSink; }
+  constructor(namespace, whoami, options = {}) {
+    this.namespace = namespace;
+    this.whoami = whoami;
+    this.timings = options.timings === true;
+    this.timingSink = options.timingSink;
+    this.browserProof = options.browserProof;
+  }
   object(scope) { return this.namespace.get(this.namespace.idFromName(scope.projectId)); }
   async read(scope, cookie) {
     try {
@@ -53,7 +59,14 @@ export class SessionAuthority {
     return ok ? handle : null;
   }
   async authenticate(scope, handle) {
-    const observations = timing(this.timings, [13, 14], this.timingSink);
+    return this.#authenticate(scope, handle);
+  }
+  async authenticateBrowser(scope, handle) {
+    const {status} = await this.#authenticate(scope, handle, this.browserProof);
+    return {status};
+  }
+  async #authenticate(scope, handle, browserProof) {
+    const observations = timing(this.timings, browserProof ? [13, 14, 15] : [13, 14], this.timingSink);
     try {
       if (!validScope(scope) || !validToken(handle)) return { status: 'unauthenticated' };
       const key = scopeKey(scope);
@@ -62,14 +75,26 @@ export class SessionAuthority {
       try { binding = await observations.measure(13, () => this.object(scope).lookup(key, handleDigest)); }
       catch { return { status: 'unavailable' }; }
       if (!binding) { observations.reject(13); return { status: 'unauthenticated' }; }
-      const result = await this.read(scope, binding.cookie);
+      let proof;
+      if (browserProof) {
+        try { proof = await observations.measure(15, () => browserProof(scope, binding)); }
+        catch { return { status: 'unavailable' }; }
+        if (!proof || !['active', 'fallback', 'unauthenticated', 'unavailable'].includes(proof.status)) {
+          observations.fail(15);
+          return { status: 'unavailable' };
+        }
+        if (proof.status === 'unavailable') observations.fail(15);
+        if (proof.status === 'unauthenticated') observations.reject(15);
+      }
+      const stock = !browserProof || proof.status === 'fallback';
+      const result = stock ? await this.read(scope, binding.cookie) : proof;
       if (result.status !== 'active') return result;
-      if (result.session.id !== binding.sessionId || result.session.identity.id !== binding.identityId) return { status: 'unauthenticated' };
-      // The final lookup is a separate fence after the live WhoAmI call.
+      if (stock && (result.session.id !== binding.sessionId || result.session.identity.id !== binding.identityId)) return { status: 'unauthenticated' };
+      // Recheck the local fence after the fresh authoritative session read.
       try {
         const retained = await observations.measure(14, () => this.object(scope).hasBinding(key, handleDigest));
         if (!retained) observations.reject(14);
-        return retained ? result : { status: 'unauthenticated' };
+        return retained && (stock || result.expiresAtMs > Date.now()) ? result : { status: 'unauthenticated' };
       } catch { return { status: 'unavailable' }; }
     } finally { observations.flush(); }
   }

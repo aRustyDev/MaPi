@@ -3,6 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ScopedBrowser, sameScope } from './scoped-browser.mjs';
 import { SessionAuthority, SessionStore } from './session-authority.mjs';
+import { browserSessionProof } from './browser-session-projection.mjs';
 import { LogoutAuthority } from './logout-authority.mjs';
 import { kratosBrowserReceiptCleanup } from './logout-kratos.mjs';
 import { resolvePrototypeScope } from './prototype-scope.mjs';
@@ -31,7 +32,9 @@ export class PrivateBrowser extends DurableObject {
     super(ctx, env);
     this.dependencies = browserDependencies(env);
     this.browser = new ScopedBrowser({storage:ctx.storage, ...this.dependencies});
-    this.authority = new SessionAuthority(env.SESSIONS, this.dependencies.whoami, {timings:this.dependencies.timings});
+    this.authority = new SessionAuthority(env.SESSIONS, this.dependencies.whoami, {
+      timings:this.dependencies.timings, browserProof:browserSessionProof(env),
+    });
     this.logout = new LogoutAuthority(env.SESSIONS, kratosBrowserReceiptCleanup(this.dependencies.service, this.dependencies.baseURL));
   }
   async dispatch(request, expectedScope) {
@@ -47,7 +50,7 @@ export class PrivateBrowser extends DurableObject {
       return new Response(null, {status:result.status === 'unauthenticated' ? 401 : 503, headers:{'cache-control':'no-store'}});
     }
     if ((url.pathname === '/app/session' || url.pathname === '/app') && request.method === 'GET' && !url.search) {
-      const result = await this.authority.authenticate(scope, handle(request));
+      const result = await this.authority.authenticateBrowser(scope, handle(request));
       if (result.status === 'active') {
         try {
           const current = await resolvePrototypeScope(request, this.dependencies.registry, this.dependencies.bindings);

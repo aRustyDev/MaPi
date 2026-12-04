@@ -74,6 +74,29 @@ It requires the checksum-verified SQLite-enabled binary documented in the
 [browser report](../../../docs/src/reports/kratos-prototype-browser-sessions.md)
 and Playwright Chromium. It seeds local scope and owner fixtures for the run.
 
+### Scoped PostgreSQL session read
+
+The private browser can use the reviewed profile
+`kratos-v26.2.0-password-aal1-v1` for `GET /app` and `GET /app/session`.
+Omitting `KRATOS_SESSION_READ_PROFILE` or setting it to `off` uses stock
+WhoAmI. The profile requires the exact eight-field `KRATOS_SESSION_SCOPE`,
+the named `KRATOS_COOKIE_DIGEST` service, and the named
+`KRATOS_LIVE_SESSION_READER` service. The reader template has no HTTP routes.
+Use a distinct cache-disabled Hyperdrive configuration with hostname-verified
+TLS and the dedicated PostgreSQL role that can execute only the read routine.
+Keep the profile off when the engine's effective WhoAmI policy differs from
+`aal1`. The current common staging build uses the stock `highest_available`
+default, so this profile stays off there.
+
+The private browser compares current PostgreSQL state with the digest of the
+stored stock cookie, then rechecks the local session handle and current project
+binding before releasing a status. The database call receives only the digest
+and stored session and identity IDs. An incompatible proof uses stock WhoAmI.
+An explicit database denial or a failed binding releases no active status.
+Timing boundary 15 records the proof call using numeric-only observations when
+the existing `KRATOS_TIMINGS` flag is enabled. Reproduction and qualification
+scope are recorded with the [local browser evidence](../../../docs/src/reports/kratos-private-staging.md#local-scoped-session-reader).
+
 ## Courier scan prerequisite
 
 Run `node src/workers/kratos/courier-scan.test.mjs` for the synthetic disk-backed scan check. The [report](../../../docs/src/reports/kratos-courier-scan.md) describes the stock-table contract, PostgreSQL test and outstanding delivery gates. This scan is not wired to the staging Worker or a sender.
