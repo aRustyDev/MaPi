@@ -62,7 +62,7 @@ Use a reviewed JSON record containing `deployment` and `stockArgon2`. The deploy
 | --- | --- |
 | `observe` | Read back the same complete deployment and schema record before and after the run. |
 | `prepare` | Independently count exactly 10,000 synthetic identities per project, verify isolation, and read the deployed Argon2 parameters for comparison with the stock control. |
-| `warm`, `session`, `password`, `browser`, `management` | Verify both project warm-ups, return typed live outcomes, and verify warm password sign-in and concurrent private operator calls. |
+| `warm`, `session`, `password`, `browser`, `management` | Verify both project warm-ups, return typed live outcomes, and verify warm password sign-in and concurrent private operator calls. Password and browser results include `signInStartedAtMs` on the runner's Node monotonic clock, finite nonnegative `signInMs` through the active session check, and `cleanupComplete: true` only after temporary cleanup finishes. The runner validates the interval within callback wall time and uses it for sign-in p95 and management overlap. |
 | `originUnavailable` | Observe a typed closed session read and password attempt, no issued session, an active neighboring project, and restored origin health. |
 | `metrics`, `characterize` | Report observations for the exact version IDs and healthy test window, with sample counts, CPU, memory, overloads, verification queue, DB and component timings. Include the pinned Hyperdrive analytics for both project lanes. Separately measure cold behavior, controlled saturation and pool disposal. |
 | `cleanup` | Verify synthetic rows and temporary fault state were removed. |

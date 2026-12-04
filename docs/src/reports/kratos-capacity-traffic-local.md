@@ -47,9 +47,13 @@ independent reconciliation. A successful logout is not a substitute for the
 seed's exact database cleanup.
 
 The returned `warm:true` means that the client's warmup completed; it does not
-measure whether the current isolate is warm. Runner latency for password and
-browser calls includes the live session check and logout, so it is a
-conservative end-to-end measurement, not a pure sign-in timing. This client
+measure whether the current isolate is warm. Password and browser callbacks
+return `signInStartedAtMs` on Node's monotonic performance clock and `signInMs`
+from navigation through the successful live session check. They await logout
+and context cleanup before returning `cleanupComplete:true`. The runner checks
+that the interval lies inside the callback wall time, computes sign-in p95 from
+that interval, and measures management overlap against that same interval.
+Context queueing and cleanup are outside the sign-in timing. This client
 provides no `observe`, `prepare`, `metrics`, `originUnavailable`,
 `characterize`, or database `cleanup` implementation. It cannot by itself
 produce a passing #227 qualification or a complete fixture for

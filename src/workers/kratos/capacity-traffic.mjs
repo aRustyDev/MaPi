@@ -1,6 +1,7 @@
 // Local-only traffic operations for qualification-load.mjs. The enclosing
 // fixture owns seeding, deployment pinning, telemetry, outage and DB cleanup.
 import { request as httpsRequest } from 'node:https';
+import { performance } from 'node:perf_hooks';
 import { request as httpRequest } from 'node:http';
 import { readFile,lstat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -70,10 +71,11 @@ export async function createCapacityTraffic({projects,operatorCredentialPaths,wa
   async function signin(project,index,signal,keep=false) {
     const lane=lanes[project];if(!lane || !Number.isSafeInteger(index) || index<0 || signal.aborted)fail();
     const selected=index%lane.m.passwords.length,account=item(lane.m,selected);await gate.acquire(signal);
-    let entry,page,submitted=false,abort,abortClose,retained=false;
+    let entry,page,submitted=false,abort,abortClose,retained=false,result;
     try {
       const context=await browser.newContext({ignoreHTTPSErrors:true});entry={context,origin:lane.origin,disposed:false};
       page=await context.newPage();page.setDefaultTimeout(timeout);abort=()=>{if(submitted)dirty=true;abortClose=page.close().catch(()=>{});};signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
+      const signInStartedAtMs=performance.now();
       const login=await page.goto(lane.origin+'/login',{timeout});if(login?.status()!==200 || page.url()!==lane.origin+'/login')fail();
       await page.getByLabel('Email').fill(account.email);await page.getByTestId('zitadel-input-password').fill(lane.m.passwords[selected]);
       submitted=true;await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL(lane.origin+'/app',{timeout});
@@ -82,9 +84,11 @@ export async function createCapacityTraffic({projects,operatorCredentialPaths,wa
       if(handles.length!==1 || !/^[0-9a-f]{64}$/.test(handles[0].value))fail();
       entry.cookie='__Host-mapi_session='+handles[0].value;
       if(await live(lane.origin,entry.cookie,signal)!==200 || signal.aborted)fail();
-      if(keep){lane.pool.push(entry);retained=true;}return {status:'authenticated',warm:true};
+      const signInMs=performance.now()-signInStartedAtMs;
+      if(keep){lane.pool.push(entry);retained=true;}result={status:'authenticated',warm:true,signInStartedAtMs,signInMs,cleanupComplete:true};
     } catch {if(submitted && !entry?.cookie)dirty=true;throw Error('Private capacity traffic failed');}
     finally {if(abort)signal.removeEventListener('abort',abort);if(abortClose)await abortClose;if(!retained){if(entry){if(!await dispose(entry))fail();}else gate.release();}}
+    return result;
   }
   return {
     warm(_input,signal) {return run(async()=>{if(warmed || warming || lanes.some(l=>l.pool.length))fail();warming=true;try{for(let p=0;p<2;p++)for(let i=0;i<warmSessionsPerProject;i++)await signin(p,i,signalFor(signal),true);warmed=true;return {bothReady:true};}catch{for(const lane of lanes)for(const entry of lane.pool.splice(0))await dispose(entry);throw Error('Private capacity traffic failed');}finally{warming=false;}});},

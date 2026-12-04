@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { qualify } from './qualification-load.mjs';
 
@@ -24,12 +25,12 @@ function fixture() {
     async prepare({ identitiesPerProject }) { state.prepares++; return { counts: [identitiesPerProject, identitiesPerProject], isolationVerified: true, stockArgon2: argon, observedArgon2: argon }; },
     async warm() { return { bothReady: true }; },
     async session() { return { status: 'active', internal: 'private-material' }; },
-    async password() { return { status: 'authenticated', warm: true }; },
+    async password() { const signInStartedAtMs=performance.now();await delay(2);return { status:'authenticated',warm:true,cleanupComplete:true,signInStartedAtMs,signInMs:performance.now()-signInStartedAtMs }; },
     async browser({ project }) {
       state.browserPeaks[project] = Math.max(state.browserPeaks[project], ++open[project]);
-      await delay(12);
+      const signInStartedAtMs=performance.now();await delay(12);const signInMs=performance.now()-signInStartedAtMs;
       open[project]--;
-      return { status: 'authenticated', warm: true };
+      return { status:'authenticated',warm:true,cleanupComplete:true,signInStartedAtMs,signInMs };
     },
     async management() { await delay(1); return { status: 'ok' }; },
     async metrics({ window, deployment }) {
@@ -155,4 +156,28 @@ test('waits for an interrupted provisioning operation to finish before cleanup',
   assert.equal(result.failedPhase, 'provisioning');
   assert.equal(result.cleanup, true);
   assert.equal(result.quiesced, true);
+});
+
+test('uses the login interval instead of delayed context setup and cleanup', async () => {
+  const target=fixture();
+  const journey=async()=>{await delay(40);const signInStartedAtMs=performance.now();await delay(10);const signInMs=performance.now()-signInStartedAtMs;await delay(100);return {status:'authenticated',warm:true,cleanupComplete:true,signInStartedAtMs,signInMs};};
+  target.password=journey;target.browser=journey;
+  const result=await runShort(target);
+  assert.ok(result.sustained[1].p95Ms<100);
+  assert.ok(result.browser.every(batch=>batch.p95Ms<100));
+  // Management occurs before navigation, during context setup; it must not be
+  // counted as overlapping the measured sign-in merely because cleanup is slow.
+  assert.ok(result.browser.filter(batch=>batch.management).every(batch=>batch.overlap===0));
+  assert.equal(result.gates.browser,false);
+  assert.deepEqual(result.measurement,{signIn:'navigation-to-active-session',temporarySessionCleanup:'awaited-before-callback-return'});
+});
+
+test('fails closed for missing, negative, future, or unclean sign-in measurements', async () => {
+  for (const malformed of [()=>({signInMs:undefined}),()=>({signInMs:-1}),()=>({signInMs:NaN}),()=>({signInStartedAtMs:performance.now()+60000,signInMs:0}),()=>({signInMs:100000}),()=>({cleanupComplete:false})]) {
+    const target=fixture();
+    target.password=async()=>({status:'authenticated',warm:true,cleanupComplete:true,signInStartedAtMs:performance.now(),signInMs:0,...malformed()});
+    const result=await runShort(target);
+    assert.ok(result.sustained[1].errors>0);
+    assert.equal(result.gates.sustained,false);
+  }
 });

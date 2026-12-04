@@ -82,6 +82,16 @@ function dispatcher(fixture, parent) {
   return { call, signal, quiesced };
 }
 
+// The fixture and runner share Node's monotonic performance clock. A login
+// interval excludes context queueing and awaited cleanup; it must fit entirely
+// within the callback's measured wall time.
+function signInInterval(result, callbackStart, callbackEnd) {
+  if (result?.status !== 'authenticated' || result.warm !== true || result.cleanupComplete !== true ||
+      !ms(result.signInStartedAtMs) || !ms(result.signInMs) || result.signInStartedAtMs < callbackStart ||
+      result.signInStartedAtMs + result.signInMs > callbackEnd) return null;
+  return {start:result.signInStartedAtMs, end:result.signInStartedAtMs + result.signInMs, duration:result.signInMs};
+}
+
 async function arrivals(runtime, deadline, { rate, seconds, parallel, action, project, identities }) {
   const samples = [];
   const active = new Set();
@@ -98,9 +108,9 @@ async function arrivals(runtime, deadline, { rate, seconds, parallel, action, pr
     if (performance.now() - due >= interval || active.size >= parallel) { missed++; continue; }
     const started = performance.now();
     const task = runtime.call(action, { project, sequence, identity: sequence % identities }).then(result => {
-      const valid = action === 'session' ? result?.status === 'active' : result?.status === 'authenticated' && result?.warm === true;
-      if (valid) samples.push(performance.now() - started);
-      else errors++;
+      const end = performance.now();
+      if (action === 'session') { if (result?.status === 'active') samples.push(end - started); else errors++; }
+      else { const interval=signInInterval(result,started,end); if(interval) samples.push(interval.duration); else errors++; }
     }, () => { errors++; });
     active.add(task);
     peak = Math.max(peak, active.size);
@@ -136,12 +146,9 @@ async function browserRuns(runtime, profile, management) {
           const start = performance.now();
           try {
             const result = await runtime.call('browser', { project, identity, management });
-            if (result?.status !== 'authenticated' || result.warm !== true) errors++;
-            else {
-              const end = performance.now();
-              journeys.push({ start, end });
-              samples.push(end - start);
-            }
+            const interval=signInInterval(result,start,performance.now());
+            if (!interval) errors++;
+            else { journeys.push(interval); samples.push(interval.duration); }
           } catch { errors++; }
         }
       }));
@@ -203,7 +210,7 @@ export async function qualify(fixture, reviewed, { profile = pilot, signal } = {
   const stock = argon(reviewed?.stockArgon2);
   const start = deployment(await runtime.call('observe', undefined, 60_000));
   if (!isDeepStrictEqual(start, intended)) fail('Deployment pin mismatch before provisioning');
-  const result = { deployment: start, workload: { identities: profile.identities, seconds: profile.seconds, browsers: profile.browsers }, qualified: false };
+  const result = { deployment: start, workload: { identities: profile.identities, seconds: profile.seconds, browsers: profile.browsers }, measurement: { signIn:'navigation-to-active-session', temporarySessionCleanup:'awaited-before-callback-return' }, qualified: false };
   let phase = 'provisioning';
   try {
     const prepared = await runtime.call('prepare', { identitiesPerProject: profile.identities }, 1_800_000);

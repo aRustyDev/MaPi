@@ -1,5 +1,6 @@
 // Disposable native Kratos, local workerd and real pinned ZITADEL component.
 import assert from 'node:assert/strict';
+import {performance} from 'node:perf_hooks';
 import {createHash,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {createServer} from 'node:https';
@@ -78,7 +79,7 @@ try {
   assert.deepEqual(await traffic.management({project:0}),{status:'ok'});assert.deepEqual(await traffic.management({project:1}),{status:'ok'});
   operatorEnvs[0].PROJECT_ID='proj_wrong';await assert.rejects(traffic.management({project:0}));operatorEnvs[0].PROJECT_ID=manifests[0].project;
   assert.deepEqual(await traffic.session({project:0,sequence:0}),{status:'active'});assert.deepEqual(await traffic.session({project:1,sequence:0}),{status:'active'});
-  const operations=await Promise.all([traffic.password({project:0,identity:123}),traffic.browser({project:1,identity:456})]);for(const result of operations)assert.deepEqual(result,{status:'authenticated',warm:true});
+  const callbackStart=performance.now();const operations=await Promise.all([traffic.password({project:0,identity:123}),traffic.browser({project:1,identity:456})]);const callbackEnd=performance.now();for(const result of operations){assert.equal(result.status,'authenticated');assert.equal(result.warm,true);assert.equal(result.cleanupComplete,true);assert.ok(Number.isFinite(result.signInMs) && result.signInMs>=0);assert.ok(result.signInStartedAtMs>=callbackStart);assert.ok(result.signInStartedAtMs+result.signInMs<=callbackEnd);}
   // Abort a held live read without affecting the neighboring lane.
   const held={i:0,path:'/sessions/whoami',entered:Promise.withResolvers(),resume:Promise.withResolvers()};hold=held;const controller=new AbortController();const pending=traffic.session({project:0,sequence:1},controller.signal);await held.entered.promise;controller.abort();held.resume.resolve();await assert.rejects(pending);
   assert.deepEqual(await traffic.session({project:1,sequence:1}),{status:'active'});
