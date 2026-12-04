@@ -33,9 +33,10 @@ jobs:
             fi
           fi
       - uses: actions/setup-node@v4
-        if: steps.changes.outputs.run == 'true'
         with:
           node-version: '24'
+      - name: Verify Talos admission and load runners
+        run: node --test scripts/talos-admission-runner.test.mjs scripts/talos-load-runner.test.mjs
       - uses: actions/setup-go@v5
         if: steps.changes.outputs.run == 'true'
         with:

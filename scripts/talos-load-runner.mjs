@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// The trusted private fixture provides target-specific provisioning and observations.
+import { performance } from 'node:perf_hooks';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const fail = message => { throw Error(message); };
+const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
+const percentile = (values, p) => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] : null;
+
+export async function run(fixture, { keyCount = 10000, rate = 100, durationSeconds = 1800, concurrency = 128, timeoutMs = 10000, lifecycleTimeoutMs = 900000 } = {}) {
+  if (!integer(keyCount, 10, 10000) || keyCount % 10 || !integer(rate, 1, 100) ||
+      !integer(durationSeconds, 1, 1800) || !integer(concurrency, 1, 256) || !integer(timeoutMs, 100, 120000) || !integer(lifecycleTimeoutMs, 100, 1800000)) fail('Invalid load bounds');
+  const target = fixture?.target, revision = fixture?.revision;
+  if (typeof target !== 'string' || typeof revision !== 'string' || !/^[A-Za-z0-9_.-]{1,80}$/.test(target) || !/^[a-f0-9]{7,64}$/i.test(revision)) fail('Invalid target or revision');
+  for (const name of ['preflight', 'prepare', 'verify', 'cleanup']) if (typeof fixture[name] !== 'function') fail(`Missing fixture operation: ${name}`);
+  const call = async (name, ...args) => {
+    const controller = new AbortController(); let timer;
+    const deadline = name === 'prepare' || name === 'cleanup' ? lifecycleTimeoutMs : timeoutMs;
+    try {
+      return await Promise.race([
+        Promise.resolve().then(() => fixture[name](...args, controller.signal)),
+        new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(Error('timeout')); }, deadline); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  };
+  const total = rate * durationSeconds, latencies = [], buckets = [];
+  let attempted = 0, completed = 0, errors = 0, falseAllows = 0, missed = 0, peakConcurrency = 0;
+  const active = new Set();
+  const startWall = new Date().toISOString();
+  let start;
+  if (await call('preflight') !== true) fail('Fixture did not verify the target');
+  try {
+    const prepared = await call('prepare', { keyCount, projectKeys: [keyCount * 0.7, keyCount * 0.3] });
+    if (!prepared || prepared.projectKeys?.[0] !== keyCount * 0.7 || prepared.projectKeys?.[1] !== keyCount * 0.3 || prepared.isolated !== true) fail('Fixture did not confirm isolated issued keys');
+    const projectKeys = [keyCount * 0.7, keyCount * 0.3];
+    const loadStartedAt = new Date().toISOString();
+    start = performance.now();
+    for (let i = 0; i < total; i++) {
+      const scheduled = start + i * 1000 / rate;
+      const delay = scheduled - performance.now();
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+      const second = Math.floor(i / rate);
+      const bucket = buckets[second] ??= { second, scheduled: 0, attempted: 0, completed: 0, errors: 0, falseAllows: 0, missed: 0 };
+      bucket.scheduled++;
+      // Do not make up late arrivals with a burst or queue beyond the cap.
+      if (performance.now() - scheduled >= 1000 / rate || active.size >= concurrency) { missed++; bucket.missed++; continue; }
+      const slot = i % 10;
+      const project = slot < 7 ? 0 : 1;
+      const group = Math.floor(i / 10);
+      const projectIndex = project === 0 ? 7 * group + slot : 3 * group + slot - 7;
+      const keyIndex = projectIndex % projectKeys[project];
+      attempted++; bucket.attempted++;
+      const began = performance.now();
+      const task = (async () => {
+        try {
+          const result = await call('verify', { project, keyIndex, sequence: i });
+          if (!result || !['allow', 'deny', 'unavailable'].includes(result.decision) || !['allow', 'deny'].includes(result.expected) ||
+              !integer(result.dispatches, 0, Number.MAX_SAFE_INTEGER) || !integer(result.mutations, 0, Number.MAX_SAFE_INTEGER) || !integer(result.successAudits, 0, Number.MAX_SAFE_INTEGER)) throw Error('invalid observation');
+          if ((result.expected === 'deny' && result.decision === 'allow') || (result.decision !== 'allow' && (result.dispatches || result.mutations || result.successAudits)) || (result.expected === 'deny' && (result.dispatches || result.mutations || result.successAudits))) { falseAllows++; bucket.falseAllows++; }
+          if (result.decision !== result.expected || (result.expected === 'allow' && result.dispatches !== 1)) { errors++; bucket.errors++; }
+          completed++; bucket.completed++;
+        } catch { errors++; bucket.errors++; }
+        finally { latencies.push(performance.now() - began); }
+      })();
+      active.add(task); peakConcurrency = Math.max(peakConcurrency, active.size);
+      task.finally(() => active.delete(task));
+    }
+    while (performance.now() < start + durationSeconds * 1000) {
+      await new Promise(resolve => setTimeout(resolve, start + durationSeconds * 1000 - performance.now()));
+    }
+    await Promise.all(active);
+    const elapsedMs = performance.now() - start;
+    return { target, revision, startedAt: startWall, loadStartedAt, endedAt: new Date().toISOString(), keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets, passed: errors === 0 && falseAllows === 0 && missed === 0 };
+  } finally {
+    await Promise.all(active);
+    await call('cleanup');
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const [fixturePath] = process.argv.slice(2);
+    if (!fixturePath || process.argv.length !== 3) fail('Supply a private fixture module');
+    const fixture = (await import(pathToFileURL(resolve(fixturePath)).href)).default;
+    const result = await run(fixture);
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.passed) process.exitCode = 1;
+  } catch {
+    console.error('Load run failed. Check the private fixture and diagnostics.');
+    process.exitCode = 1;
+  }
+}
