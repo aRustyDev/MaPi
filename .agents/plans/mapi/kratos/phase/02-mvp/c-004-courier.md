@@ -35,4 +35,4 @@ Open question. Provider deduplication and chosen retry bounds.
 
 ## Local prerequisite
 
-Worker atomic claim and opaque Queue wakeups with bounded fallback remain open under W-006 and W-007. [Stock-table scan and synthetic checks](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-courier-scan.md)
+The [stock-table scan and synthetic checks](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-courier-scan.md) and local PostgreSQL atomic lease prerequisite are recorded in the courier scan report. This does not close W-006 or W-007. Worker integration, fenced mutations, and opaque Queue wakeups with bounded fallback remain open.
