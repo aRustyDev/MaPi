@@ -77,8 +77,8 @@ try {
   runtime = new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port: 0, durableObjectsPersist: join(temporary, 'workerd-state'), telemetry: { enabled: false },
     workers: [{ name: 'browser-session-fixture', compatibilityDate: '2026-11-25', modules: [{type:'ESModule', path:'fixture.mjs', contents:bundle.outputFiles[0].text}],
-      durableObjects: { SESSIONS: { className: 'SessionStore', useSQLite: true }, REGISTRY: {className:'FixtureRegistry', useSQLite:true}, BINDINGS: {className:'FixtureBindings', useSQLite:true}, NEXTGEN_APPLICATION: {className:'FixtureOwner', useSQLite:true} },
-      bindings: { KRATOS_ORIGINS: { 'db-a': A.publicURL, 'db-b': B.publicURL } } }],
+      durableObjects: { SESSIONS: { className: 'LogoutStore', useSQLite: true }, REGISTRY: {className:'FixtureRegistry', useSQLite:true}, BINDINGS: {className:'FixtureBindings', useSQLite:true}, NEXTGEN_APPLICATION: {className:'FixtureOwner', useSQLite:true} },
+      bindings: { KRATOS_ORIGINS: { 'db-a': A.publicURL, 'db-b': B.publicURL }, KRATOS_ADMIN_ORIGINS: { 'db-a': A.adminURL, 'db-b': B.adminURL } } }],
   }));
   await runtime.ready;
   async function rpc(operation, scope, value) {
@@ -236,8 +236,26 @@ try {
   assert.deepEqual((await authority.listIdentity(scopeB, A.identity.id)).sessions, []);
   const checkB = () => pageB.evaluate(() => fetch('/app/session', { credentials: 'include' }).then(r => r.status));
   assert.equal(await checkB(), 200);
-  const revoked = await fetch(A.adminURL + '/sessions/' + encodeURIComponent(live.session.id), { method: 'DELETE' });
+  const neighborContext = await browser.newContext({ignoreHTTPSErrors:true});
+  const neighborPage = await neighborContext.newPage();
+  await neighborPage.goto(origin + '/login');
+  await neighborPage.getByLabel('Email').fill('member@example.invalid');
+  await neighborPage.getByTestId('zitadel-input-password').fill(A.password);
+  await neighborPage.getByRole('button', {name:'Sign in', exact:true}).click();
+  await neighborPage.waitForURL('**/app');
+  const neighborHandle = (await neighborContext.cookies()).find(c => c.name === '__Host-mapi_session');
+  const neighborLive = await authority.authenticate(scope, neighborHandle.value);
+  assert.equal(neighborLive.status, 'active');
+  const before = await (await privateCall('intent-count', {scope})).json();
+  // The application loses this successful response and retries the same handle.
+  assert.equal((await (await privateCall('logout', {scope, handle:browserHandle.value})).json()).status, 'complete');
+  assert.equal((await (await privateCall('logout', {scope, handle:browserHandle.value})).json()).status, 'complete');
+  assert.equal(await (await privateCall('intent-count', {scope})).json(), before + 1);
+  assert.equal((await authority.authenticate(scope, neighborHandle.value)).status, 'active');
+  const revoked = await fetch(A.adminURL + '/sessions/' + encodeURIComponent(neighborLive.session.id), { method: 'DELETE' });
   assert.equal(revoked.status, 204);
+  assert.equal((await authority.authenticate(scope, neighborHandle.value)).status, 'unauthenticated');
+  await neighborContext.close();
   assert.equal(await appCheck(), 401, 'first application authentication after direct Kratos revocation');
   assert.equal(await checkB(), 200, 'other project remains active');
   // A known-live route is invalidated in the registry while its private binding remains stale.
@@ -248,7 +266,7 @@ try {
   assert.equal(calls.length, beforeStale, 'stale route is rejected before browser backend dispatch');
   assert.equal(await rpc('whoamiCalls', scopeB, null), whoamiBeforeStale, 'stale route is rejected before WhoAmI dispatch');
   await contextB.close();
-  assert.equal(calls.filter(x => x[1] === '/self-service/login').length, 3);
+  assert.equal(calls.filter(x => x[1] === '/self-service/login').length, 4);
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/flows') && s === 201));
   assert.ok(operations.some(([m, p, s]) => m === 'GET' && p.endsWith('/' + createdId) && s === 200));
   assert.ok(operations.some(([m, p, s]) => m === 'POST' && p.endsWith('/submit') && s === 400));

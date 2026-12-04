@@ -45,6 +45,7 @@ export class LogoutStore extends SessionStore {
       return { cookie: row.cookie, sessionId: row.session_id, complete: !!row.complete };
     });
   }
+  intentCount() { return this.sql.exec("SELECT count(*) AS n FROM logout_intents").one().n; }
   logoutComplete(scope, handle) { return this.sql.exec('SELECT complete FROM logout_intents WHERE scope = ? AND handle = ?', scope, handle).toArray()[0]?.complete === 1; }
   completeLogout(scope, handle) { this.sql.exec('UPDATE logout_intents SET complete = 1, cookie = NULL WHERE scope = ? AND handle = ?', scope, handle); }
 }
