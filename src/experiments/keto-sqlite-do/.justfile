@@ -13,6 +13,9 @@ verify-oracle: oracle
 verify: reactor
     node compare.mjs
 
+verify-cancellation: reactor
+    node test-cancellation-local.mjs
+
 verify-scoped: reactor
     node test-scoped-local.mjs
 
