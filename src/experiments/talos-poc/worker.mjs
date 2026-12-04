@@ -14,6 +14,37 @@ export class TalosProject extends Runtime {
   injectFailure() { this.failRotation = true; }
   countKeys() { this.initialize(); return this.ctx.storage.sql.exec('SELECT count(*) AS count FROM issued_api_keys').one().count; }
   keyStatus(keyId) { this.initialize(); return this.ctx.storage.sql.exec('SELECT status FROM issued_api_keys WHERE key_id = ?', keyId).one().status; }
+
+  // Hold automatic batches in the loopback harness so pending work crosses a restart.
+  lastUsedSchedules = 0;
+  failSchedule = false;
+
+  async scheduleLastUsed() {
+    this.lastUsedSchedules++;
+    if (this.failSchedule) {
+      this.failSchedule = false;
+      throw new Error('Injected alarm scheduling failure');
+    }
+  }
+
+  failTestLastUsedSchedule() {
+    this.failSchedule = true;
+    return this.lastUsedSchedules;
+  }
+
+  countTestLastUsedSchedules() { return this.lastUsedSchedules; }
+
+  pendingLastUsed() {
+    this.initialize();
+    return this.ctx.storage.sql.exec('SELECT key_id FROM mapi_pending_last_used ORDER BY key_id').toArray().map(row => row.key_id);
+  }
+
+  removeTestKey(keyId) {
+    this.initialize();
+    this.ctx.storage.sql.exec('DELETE FROM issued_api_keys WHERE key_id = ?', keyId);
+  }
+
+  flushTestLastUsed() { this.alarm(); }
 }
 const routes = new Set(['/v2alpha1/admin/issuedApiKeys', '/v2alpha1/admin/apiKeys:verify']);
 
@@ -35,6 +66,19 @@ export default {
     if (!project) return new Response('Unauthorized', { status: 401 });
     const url = new URL(request.url);
     const object = env.PROJECTS.getByName(project);
+    if (env.TALOS_TEST === '1' && env.TALOS_LAST_USED === '1') {
+      if (request.method === 'GET' && url.pathname === '/__test/pending-last-used') return Response.json(await object.pendingLastUsed());
+      if (request.method === 'POST' && url.pathname === '/__test/fail-last-used-schedule') return Response.json(await object.failTestLastUsedSchedule());
+      if (request.method === 'GET' && url.pathname === '/__test/last-used-schedules') return Response.json(await object.countTestLastUsedSchedules());
+      if (request.method === 'POST' && url.pathname === '/__test/flush-last-used') {
+        await object.flushTestLastUsed();
+        return new Response(null, { status: 204 });
+      }
+      if (request.method === 'DELETE' && /^\/__test\/missing-last-used\/[a-f0-9-]+$/.test(url.pathname)) {
+        await object.removeTestKey(url.pathname.split('/').pop());
+        return new Response(null, { status: 204 });
+      }
+    }
     if (env.TALOS_TEST === '1' && request.method === 'GET' && /^\/__test\/key-status\/[a-f0-9-]+$/.test(url.pathname)) return Response.json({ status: await object.keyStatus(url.pathname.split('/').pop()) });
     if (env.TALOS_TEST === '1' && request.method === 'POST' && url.pathname === '/__test/fail-receipt') { await object.injectReceiptFailure(); return new Response(null, { status: 204 }); }
     if (env.TALOS_TEST === '1' && request.method === 'GET' && url.pathname === '/__test/key-count') return Response.json({ count: await object.countKeys() });

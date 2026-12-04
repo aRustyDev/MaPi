@@ -112,7 +112,7 @@ try {
     await ready(`http://127.0.0.1:${nativePorts[i]}/health/alive`, server);
   }
   const workerPort = await port(), inspector = await port(), vars = resolve(temp, 'vars');
-  await writeFile(vars, `TALOS_HMAC=${hmac}\nPROJECT_A_TOKEN=${tokenA}\nPROJECT_B_TOKEN=${tokenB}\nTALOS_TEST=1\nADMIN_A1_TOKEN=${adminA1}\nADMIN_A2_TOKEN=${adminA2}\nADMIN_B2_TOKEN=${adminB2}\n`);
+  await writeFile(vars, `TALOS_HMAC=${hmac}\nPROJECT_A_TOKEN=${tokenA}\nPROJECT_B_TOKEN=${tokenB}\nTALOS_TEST=1\nTALOS_LAST_USED=1\nADMIN_A1_TOKEN=${adminA1}\nADMIN_A2_TOKEN=${adminA2}\nADMIN_B2_TOKEN=${adminB2}\n`);
   const workerArgs = ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', 'src/experiments/talos-poc/wrangler.jsonc', '--env-file', vars, '--ip', '127.0.0.1', '--port', String(workerPort), '--inspector-port', String(inspector), '--persist-to', resolve(temp, 'state')];
   const env = { WRANGLER_LOG_PATH: resolve(temp, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' };
   let worker = run(process.execPath, workerArgs, env), workerBase = `http://127.0.0.1:${workerPort}`;
@@ -180,8 +180,8 @@ try {
     assert.deepEqual(list.body.issued_api_keys.map(key => key.key_id), [id]);
     assert.ok(!JSON.stringify(detail.body).includes(created.body.secret));
     assert.ok(!JSON.stringify(list.body).includes(created.body.secret));
-    assert.ok(!detail.body.last_used_at);
-    assert.ok(!list.body.issued_api_keys[0].last_used_at);
+    assert.ok(!detail.body.last_used_time);
+    assert.ok(!list.body.issued_api_keys[0].last_used_time);
     assert.equal((await post(base, `${issued}/${id}:revoke`, {}, token)).status, 204);
     const revoked = await get(base, `${issued}?filter=${encodeURIComponent('actor_id="inventory-actor" AND status=KEY_STATUS_REVOKED')}`, token);
     assert.equal(revoked.status, 200);
@@ -279,11 +279,46 @@ try {
   const countAfter = await (await fetch(workerBase + '/__test/key-count', { headers: { authorization: `Bearer ${tokenB}` } })).json();
   assert.deepEqual(countAfter, countBefore);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
+
+  const maintenanceKeys = [];
+  for (const name of ['active', 'revoked', 'missing']) {
+    const created = await post(workerBase, issued, { name, actor_id: 'maintenance', scopes: ['read'], ttl: '3600s' }, tokenA);
+    assert.equal(created.status, 201);
+    maintenanceKeys.push(created.body);
+    assert.equal((await post(workerBase, verify, { credential: created.body.secret }, tokenA)).body.is_valid, true);
+  }
+  const [active, revoked, missing] = maintenanceKeys.map(entry => entry.issued_api_key.key_id);
+  const pending = (await get(workerBase, '/__test/pending-last-used', tokenA)).body;
+  for (const keyId of [active, revoked, missing]) assert.ok(pending.includes(keyId));
+  const scheduleCount = (await post(workerBase, '/__test/fail-last-used-schedule', {}, tokenA)).body;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await post(workerBase, verify, { credential: maintenanceKeys[0].secret }, tokenA)).body.is_valid, true);
+  }
+  assert.equal((await get(workerBase, '/__test/last-used-schedules', tokenA)).body, scheduleCount + 2);
+  assert.equal((await post(workerBase, `${issued}/${revoked}:revoke`, {}, tokenA)).status, 204);
+  assert.equal((await fetch(`${workerBase}/__test/missing-last-used/${missing}`, {
+    method: 'DELETE', headers: { authorization: `Bearer ${tokenA}` },
+  })).status, 204);
+
   await stop(worker); worker = run(process.execPath, workerArgs, env); await ready(workerBase, worker);
   const afterRestart = await owned(ownedPayload, tokenA, 'synthetic-admin-one');
   assert.equal(afterRestart.status, 201); assert.equal(afterRestart.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!afterRestart.body.secret);
   assert.equal((await owned(ownedPayload, tokenA, 'synthetic-admin-two')).status, 409);
   assert.equal((await post(workerBase, verify, { credential: candidate.revokedSecret }, tokenA)).body.is_valid, false);
   assert.equal((await post(workerBase, verify, { credential: other.body.secret }, tokenB)).body.is_valid, true);
-  console.log('Native and Worker lifecycle, ambiguous replies, concurrent rotation, synchronous expiry, revocation, isolation, rollback, and restart passed.');
+  assert.deepEqual((await get(workerBase, '/__test/pending-last-used', tokenA)).body, pending);
+  const detail = keyId => get(workerBase, `${issued}/${keyId}`, tokenA);
+  const revokedBefore = (await detail(revoked)).body;
+  const otherBefore = (await get(workerBase, `${issued}/${other.body.issued_api_key.key_id}`, tokenB)).body;
+  assert.ok(!(await detail(active)).body.last_used_time);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await post(workerBase, '/__test/flush-last-used', {}, tokenA)).status, 204);
+  }
+  assert.ok((await detail(active)).body.last_used_time);
+  assert.equal(revokedBefore.status, 'KEY_STATUS_REVOKED');
+  assert.deepEqual((await detail(revoked)).body, revokedBefore);
+  assert.equal((await detail(missing)).status, 404);
+  assert.deepEqual((await get(workerBase, `${issued}/${other.body.issued_api_key.key_id}`, tokenB)).body, otherBefore);
+  assert.equal((await post(workerBase, verify, { credential: maintenanceKeys[1].secret }, tokenA)).body.error_code, 'VERIFICATION_ERROR_REVOKED');
+  console.log('Native and Worker lifecycle, expiry, revocation, isolation, restart, and delayed maintenance fence passed.');
 } finally { for (const child of processes.reverse()) await stop(child); await rm(temp, { recursive: true, force: true }); }

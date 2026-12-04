@@ -3,6 +3,7 @@ import wasm from '../../../.mapi/talos-poc/talos.wasm';
 import schema from '../../../.mapi/talos-poc/schema.json';
 import { instantiateReactor } from './wasi.mjs';
 import { execute, sqliteError } from '../../../worker/sql.js';
+import { prepareLastUsed, queueLastUsed, flushLastUsed } from './last-used.mjs';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -17,6 +18,7 @@ export class TalosProject extends DurableObject {
     if (this.reactor) return;
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_talos_schema (version INTEGER PRIMARY KEY)');
+      if (this.env.TALOS_LAST_USED === '1') prepareLastUsed(this.ctx.storage.sql);
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mapi_issue_receipts (project TEXT NOT NULL, request_id TEXT NOT NULL, owner TEXT NOT NULL, digest_version INTEGER NOT NULL, digest TEXT NOT NULL, key_id TEXT NOT NULL, PRIMARY KEY (project, request_id))');
       if (this.ctx.storage.sql.exec('SELECT version FROM mapi_talos_schema WHERE version = 1').toArray().length) return;
       for (const statement of schema) this.ctx.storage.sql.exec(statement);
@@ -80,9 +82,32 @@ export class TalosProject extends DurableObject {
         return { status: 409, body: btoa('{"error":"request conflict"}') };
       }
     }
-    return this.call('talos_request', request);
+    const response = this.call('talos_request', request);
+    if (this.env.TALOS_LAST_USED === '1' && request.method === 'POST' &&
+        request.url === '/v2alpha1/admin/apiKeys:verify' && response.status === 200 &&
+        request.project && this.ctx.id.name === request.project) {
+      try {
+        const verification = JSON.parse(atob(response.body));
+        if (verification.is_valid === true && typeof verification.key_id === 'string' &&
+            queueLastUsed(this.ctx.storage.sql, request.project, verification.key_id, new Date().toISOString())) {
+          this.ctx.waitUntil(this.scheduleLastUsed().catch(() => console.warn('Talos last-used scheduling unavailable')));
+        }
+      } catch {
+        console.warn('Talos last-used queue unavailable');
+      }
+    }
+    return response;
   }
 
+  async scheduleLastUsed() {
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + 30_000);
+  }
+
+  alarm() {
+    if (this.env.TALOS_LAST_USED !== '1' || !this.ctx.id.name) return;
+    this.initialize();
+    flushLastUsed(this.ctx.storage, this.ctx.id.name);
+  }
   // Private RPC contract: the caller MUST authenticate and authorize this principal
   // for this project before invoking this method. Never derive it from HTTP input.
   handleAuthorizedIssue(request, principal) {
