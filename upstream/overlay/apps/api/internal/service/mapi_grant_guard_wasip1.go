@@ -22,3 +22,8 @@ func checkMaPiGrantGuard(ctx context.Context, statements AuthzResolverStatements
 	}
 	return guard(ctx, statements, target)
 }
+
+// CheckMaPiGrantGuard checks write authority inside the owner transaction.
+func CheckMaPiGrantGuard(ctx context.Context, statements AuthzResolverStatements, target string) error {
+	return checkMaPiGrantGuard(ctx, statements, target)
+}
