@@ -29,6 +29,7 @@ these local-only checks:
 node src/workers/kratos/synthetic-scope-staging.test.mjs
 node src/workers/kratos/synthetic-relay.test.mjs
 node src/workers/kratos/synthetic-proxy.test.mjs
+node src/workers/kratos/synthetic-bootstrap-client.test.mjs
 XDG_CONFIG_HOME=/tmp/mapi-wrangler npx wrangler deploy --config src/workers/kratos/wrangler.synthetic-scope-staging.jsonc --dry-run
 XDG_CONFIG_HOME=/tmp/mapi-wrangler npx wrangler deploy --config src/workers/kratos/wrangler.private-browser-staging.jsonc --dry-run
 node src/workers/kratos/prepare-synthetic-owner.mjs /absolute/path/to/new-private-directory HYPERDRIVE_ID NETWORK_UUID
@@ -45,7 +46,7 @@ checks HTTPS loopback forwarding and rejects non-origin-form request targets.
 Neither test contacts the hosted engine or proves hosted behavior.
 
 After a separately approved provisioning plan, the operator can bind the
-a cryptographically random, ASCII bootstrap token as the scope Worker's `SYNTHETIC_BOOTSTRAP_TOKEN` secret, run
+a cryptographically random bootstrap token using 32–512 base64url characters (letters, digits, `_`, or `-`) as the scope Worker's `SYNTHETIC_BOOTSTRAP_TOKEN` secret, run
 `wrangler dev --config src/workers/kratos/wrangler.synthetic-bootstrap-local.jsonc --ip 127.0.0.1 --port 18789`, and pipe that token privately on stdin to
 `node src/workers/kratos/synthetic-bootstrap-client.mjs`. For the browser,
 run `wrangler dev --config src/workers/kratos/wrangler.synthetic-browser-local.jsonc --ip 127.0.0.1 --port 18788`, then run
