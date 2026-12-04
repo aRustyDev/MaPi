@@ -28,3 +28,9 @@ This does not validate real sessions, trusted production routing, the product's
 policy mapping or delegation semantics, hosted operation, commit-time
 reauthorization, or application integration. The 100-tuple proof limit and
 snapshot evaluation described in the [PoC report](keto-sqlite-do-poc.md) apply.
+
+## Private handler cancellation boundary
+
+At candidate `881dc69` (based on MaPi `e113518d2fcfe57167862a334a1eef7920cd4669`), the local workerd regression used `src/experiments/keto-sqlite-do/cancellation-test.wrangler.jsonc`, compatibility date `2026-11-18`, no named environment, and a temporary SQLite Durable Object. On Darwin arm64, Node 26.14.0, the pinned Keto v26.2.0 reactor SHA-256 was `d8b02c33bdfe6d947a8d7984dac5dfa219cabd669bff316aee702391be89a048`, and the example policy SHA-256 was `005bd49c74b5f01c7602ea555406507295176a13950c7a15e16efdd3b51eff26`. The test passed with `node src/experiments/keto-sqlite-do/test-cancellation-local.mjs` after building the reactor.
+
+The normal private staging handler returned 503 for an already-aborted request before dispatch. A check denied the absent grant, and a different mutation with the same operation ID succeeded, showing neither effect nor marker was created. A separate proxy let a real SQLite transaction complete, then aborted before the handler returned: the response was 503, the grant was present, replay returned 204, and a different body with that ID returned 409. A held test double returned an allow after its signal was aborted; the handler returned 503. Signals were constructed in workerd; this does not test network disconnect propagation. The test does not cancel a dispatched synchronous transaction, establish PostgreSQL behavior, or prove that an ambiguous request rolled back. Resolve lost replies with the existing marker rather than assuming cancellation prevented commit.

@@ -17,10 +17,14 @@ export default {
     // selector retain the original smoke namespace and storage identity.
     const name = fixtureGraph(request.headers.get("x-keto-fixture-project"));
     if (name === null) return new Response(null, { status: 400 });
+    // Only cancellation observed before dispatch is a known no-op. Once the RPC
+    // is dispatched, resolve an ambiguous mutation by retrying its operation ID.
+    if (request.signal.aborted) return new Response(null, { status: 503 });
     const graph = env.GRAPH.getByName(name);
     const result = request.method === "PATCH"
       ? await graph.patch(body, undefined, request.headers.get("idempotency-key"))
       : await graph.check(body);
+    if (request.signal.aborted) return new Response(null, { status: 503 });
     return result.status === 200 ? Response.json({ allowed: result.allowed }) : new Response(null, { status: result.status });
   },
 };

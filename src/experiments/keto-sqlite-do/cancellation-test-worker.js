@@ -1,0 +1,61 @@
+import handler, { KetoGraph } from './staging-worker.js';
+export { KetoGraph };
+
+const headers = { 'content-type': 'application/json', 'idempotency-key': 'cancel-test' };
+const tuple = { namespace: 'File', object: 'design', relation: 'owners', subject_set: { namespace: 'User', object: 'alice' } };
+const delta = (action) => [{ action, relation_tuple: tuple }];
+function request(path, method, body, signal) {
+  return new Request(`https://private${path}`, { method, headers, body: JSON.stringify(body), signal });
+}
+function assert(value, message) { if (!value) throw new Error(message); }
+export default {
+  async fetch(requestIn, env) {
+    if (new URL(requestIn.url).pathname === "/health") return new Response("ok");
+    try {
+      const patch = '/admin/relation-tuples';
+      const check = '/relation-tuples/check/openapi';
+      const controller = new AbortController();
+      controller.abort();
+      const cancelled = await handler.fetch(request(patch, 'PATCH', delta('insert'), controller.signal), env);
+      assert(cancelled.status === 503, `cancelled patch ${cancelled.status}`);
+      const read = await handler.fetch(request(check, 'POST', { ...tuple, relation: 'view' }), env);
+      assert(read.status === 200 && !(await read.json()).allowed, 'cancelled grant changed graph');
+      // A different body with the same ID succeeds only if no receipt was written.
+      const retry = await handler.fetch(request(patch, 'PATCH', delta('delete')), env);
+      assert(retry.status === 204, `cancelled grant wrote receipt: ${retry.status}`);
+      const replay = await handler.fetch(request(patch, 'PATCH', delta('insert')), env);
+      assert(replay.status === 409, `committed marker not retained: ${replay.status}`);
+      // Model caller loss after a real transaction completes. The request gets
+      // unavailable, while the operation ID still resolves to the committed body.
+      const loss = new AbortController();
+      const actual = env.GRAPH.getByName('staging-smoke');
+      const proxy = { GRAPH: { getByName: () => ({ patch: async (...args) => {
+        const result = await actual.patch(...args);
+        loss.abort();
+        return result;
+      } }) } };
+      const committedBody = delta('insert');
+      const committedRequest = () => new Request(`https://private${patch}`, { method: 'PATCH', headers: { ...headers, 'idempotency-key': 'lost-reply' }, body: JSON.stringify(committedBody), signal: loss.signal });
+      const lost = await handler.fetch(committedRequest(), proxy);
+      assert(lost.status === 503, `lost response ${lost.status}`);
+      const retryHeaders = { ...headers, 'idempotency-key': 'lost-reply' };
+      const resolved = await handler.fetch(new Request(`https://private${patch}`, { method: 'PATCH', headers: retryHeaders, body: JSON.stringify(committedBody) }), env);
+      assert(resolved.status === 204, `receipt replay ${resolved.status}`);
+      const conflict = await handler.fetch(new Request(`https://private${patch}`, { method: 'PATCH', headers: retryHeaders, body: JSON.stringify(delta('delete')) }), env);
+      assert(conflict.status === 409, `receipt conflict ${conflict.status}`);
+      const allowed = await handler.fetch(request(check, 'POST', { ...tuple, relation: 'view' }), env);
+      assert(allowed.status === 200 && (await allowed.json()).allowed, 'committed grant missing');
+      let release, started;
+      const entered = new Promise(resolve => { started = resolve; });
+      const inFlight = new AbortController();
+      const fake = { GRAPH: { getByName: () => ({ check: () => { started(); return new Promise(resolve => { release = resolve; }); } }) } };
+      const pending = handler.fetch(request(check, 'POST', { ...tuple, relation: 'view' }, inFlight.signal), fake);
+      await entered;
+      inFlight.abort();
+      release({ status: 200, allowed: true });
+      const result = await pending;
+      assert(result.status === 503, `cancelled check released allow: ${result.status}`);
+      return new Response('cancellation boundaries passed');
+    } catch (error) { return new Response(String(error.stack || error), { status: 500 }); }
+  },
+};
