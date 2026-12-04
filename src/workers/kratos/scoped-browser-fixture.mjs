@@ -1,0 +1,93 @@
+// LOCAL TEST FIXTURE ONLY: synthetic provisioning, credentials and backend.
+import { DurableObject } from 'cloudflare:workers';
+import { FixtureRegistry, FixtureOwner, FixtureBindings } from './prototype-scope-fixture.mjs';
+import { SessionStore } from './session-authority.mjs';
+import { ScopedBrowser } from './scoped-browser.mjs';
+export { FixtureRegistry, FixtureOwner, FixtureBindings };
+export class FixtureSessions extends SessionStore {
+  count() { return this.sql.exec('SELECT count(*) AS n FROM bindings').one().n; }
+}
+export class FixtureOwners extends DurableObject {
+  constructor(ctx, env) { super(ctx,env); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS owners(org TEXT, db TEXT, identifier TEXT, identity_id TEXT, PRIMARY KEY(org,db,identifier))'); }
+  seed() { this.ctx.storage.sql.exec("INSERT INTO owners VALUES ('org-a','db-a','member@example.invalid','identity-a'), ('org-b','db-b','foreign@example.invalid','identity-b')"); }
+  armRouteChange(origin, lookupNumber) { this.routeChange = {origin, remaining:lookupNumber}; }
+  async lookup(org,db,identifier) {
+    const row = this.ctx.storage.sql.exec('SELECT org,db,identity_id FROM owners WHERE org=? AND db=? AND identifier=?', org,db,identifier).toArray()[0];
+    if (this.routeChange && --this.routeChange.remaining === 0) {
+      const origin = this.routeChange.origin; this.routeChange = null;
+      await this.env.REGISTRY.getByName('projects').bump(origin);
+    }
+    return row ? {orgId:row.org, database:row.db, identityId:row.identity_id} : null;
+  }
+}
+export class FixtureKratos extends DurableObject {
+  constructor(ctx,env) { super(ctx,env); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS metrics(submits INTEGER NOT NULL, sessions INTEGER NOT NULL)'); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS fixture_session_identity(identity_id TEXT NOT NULL)'); if (!ctx.storage.sql.exec('SELECT * FROM fixture_session_identity').toArray().length) ctx.storage.sql.exec("INSERT INTO fixture_session_identity VALUES ('identity-a')"); if (!ctx.storage.sql.exec('SELECT * FROM metrics').toArray().length) ctx.storage.sql.exec('INSERT INTO metrics VALUES (0,0)'); }
+  stats() { return this.ctx.storage.sql.exec('SELECT * FROM metrics').one(); }
+  identity(value) { this.ctx.storage.sql.exec('UPDATE fixture_session_identity SET identity_id=?', value); }
+  async fetch(request) {
+    const url=new URL(request.url);
+    if (url.pathname === '/self-service/login/browser') return new Response(null,{status:303,headers:{location:'/login?flow=12345678-1234-1234-1234-123456789abc','set-cookie':'csrf_token=synthetic; Path=/'}});
+    if (url.pathname === '/self-service/login/flows') return Response.json({type:'browser',ui:{nodes:[{attributes:{name:'csrf_token',value:'synthetic'}}]}});
+    if (url.pathname === '/self-service/login') {
+      this.ctx.storage.sql.exec('UPDATE metrics SET submits=submits+1');
+      const data=await request.json();
+      if (data.password !== 'synthetic-password') return Response.json({}, {status:400});
+      this.ctx.storage.sql.exec('UPDATE metrics SET sessions=sessions+1');
+      return Response.json({session:{active:true}}, {headers:{'set-cookie':'ory_kratos_session=synthetic; Path=/'}});
+    }
+    if (url.pathname === '/sessions/whoami') return Response.json({id:'session-a',active:true,identity:{id:this.ctx.storage.sql.exec('SELECT identity_id FROM fixture_session_identity').one().identity_id},expires_at:new Date(Date.now()+60000).toISOString()});
+    return new Response(null,{status:404});
+  }
+}
+export class FixtureBrowser extends DurableObject {
+  constructor(ctx,env) {
+    super(ctx,env);
+    const kratos=env.KRATOS.getByName('backend');
+    this.browser=new ScopedBrowser({storage:ctx.storage,service:kratos,baseURL:'https://kratos.internal',registry:env.REGISTRY.getByName('projects'),bindings:env.BINDINGS.getByName('private'),owners:env.IDENTITY_OWNERS.getByName('private'),sessions:env.SESSIONS,whoami:(_scope,cookie)=>kratos.fetch(new Request('https://kratos.internal/sessions/whoami',{headers:{cookie}}))});
+  }
+  dispatch(request) { return this.browser.fetch(request); }
+}
+function check(value,label) { if (!value) throw new Error(label); }
+export default { async fetch(request,env) {
+  if (new URL(request.url).pathname !== '/run') return new Response(null,{status:404});
+  try {
+    const registry=env.REGISTRY.getByName('projects'), bindings=env.BINDINGS.getByName('private'), owners=env.IDENTITY_OWNERS.getByName('private');
+    const browser=env.BROWSER.getByName('adapter'), backend=env.KRATOS.getByName('backend');
+    const a='https://a.example.invalid', b='https://b.example.invalid', stale='https://stale.example.invalid';
+    for (const [origin,project,owner] of [[a,'proj_a','a'],[b,'proj_b','b'],[stale,'proj_stale','stale']]) {
+      await registry.reserve(origin,owner); await env.NEXTGEN_APPLICATION.getByName(owner).prepare(project); await registry.activate(origin,owner,project);
+    }
+    await bindings.seed([['proj_a','org-a',a,'a',1],['proj_b','org-b',b,'b',1],['proj_stale','org-a',stale,'stale',1]], [['org-a','db-a','default',1],['org-b','db-b','default',1]]);
+    await owners.seed();
+    const req=(origin,path,body,cookie='')=>new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});
+    const start=async origin=>{ const r=await browser.dispatch(req(origin,'/__nextgen/flows',{project_id:origin===a?'proj_a':origin===stale?'proj_stale':'proj_b',purpose:'login'})); check(r.status===201,'start'); return {id:(await r.json()).id,cookie:r.headers.get('set-cookie').split(';')[0]}; };
+    const flow=await start(a), staleFlow=await start(stale);
+    const submit=(origin,id,cookie,identifier)=>req(origin,`/__nextgen/flows/${id}/submit`,{action:'submit',fields:{identifier,password:'synthetic-password'}},cookie);
+    const before=await backend.stats();
+    check((await browser.dispatch(submit(a,flow.id,flow.cookie,'foreign@example.invalid'))).status===400,'foreign identifier');
+    check((await browser.dispatch(submit(b,flow.id,flow.cookie,'member@example.invalid'))).status===403,'foreign route');
+    check((await browser.dispatch(submit('https://missing.example.invalid',flow.id,flow.cookie,'member@example.invalid'))).status===403,'missing route');
+    await registry.bump(stale);
+    check((await browser.dispatch(submit(stale,staleFlow.id,staleFlow.cookie,'member@example.invalid'))).status===403,'stale route');
+    const after=await backend.stats();
+    check(after.submits===before.submits && after.sessions===before.sessions && after.sessions===0,'denied mutation or session');
+    for (const project of ['proj_a','proj_b','proj_stale']) {
+      check(await env.SESSIONS.getByName(project).count()===0, 'denied continuation for ' + project);
+    }
+    const allowed=await browser.dispatch(submit(a,flow.id,flow.cookie,'member@example.invalid'));
+    check(allowed.status===200,'allowed submission');
+    check((await backend.stats()).sessions===1,'allowed session');
+    check(await env.SESSIONS.getByName('proj_a').count()===1,'allowed continuation');
+    const mismatch=await start(a); await backend.identity('wrong-identity');
+    check((await browser.dispatch(submit(a,mismatch.id,mismatch.cookie,'member@example.invalid'))).status===503,'mismatched live identity');
+    const mismatchStats = await backend.stats();
+    check(mismatchStats.submits===2 && mismatchStats.sessions===2,'mismatch did not reach post-submit validation');
+    check(await env.SESSIONS.getByName('proj_a').count()===1,'mismatched identity issued continuation');
+    const racing=await start(a); await backend.identity('identity-a');
+    await owners.armRouteChange(a, 2);
+    check((await browser.dispatch(submit(a,racing.id,racing.cookie,'member@example.invalid'))).status===503,'route change during final owner lookup');
+    check((await registry.resolve(a)).generation===2,'route change was not injected');
+    check(await env.SESSIONS.getByName('proj_a').count()===1,'route change issued continuation');
+    return Response.json({ok:true,cases:['route change during final owner lookup','mismatched live identity denied continuation','owner denial','foreign route','missing route','stale route','no denied dispatch or session','allowed owner and live identity']});
+  } catch (error) { return Response.json({error:error.message},{status:500}); }
+}};

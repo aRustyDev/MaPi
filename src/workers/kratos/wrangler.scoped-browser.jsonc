@@ -1,0 +1,9 @@
+{
+  "name":"mapi-kratos-scoped-browser-test", "main":"scoped-browser-fixture.mjs", "compatibility_date":"2026-11-18", "workers_dev":false, "preview_urls":false,
+  "durable_objects":{"bindings":[
+    {"name":"REGISTRY","class_name":"FixtureRegistry"}, {"name":"NEXTGEN_APPLICATION","class_name":"FixtureOwner"},
+    {"name":"BINDINGS","class_name":"FixtureBindings"}, {"name":"IDENTITY_OWNERS","class_name":"FixtureOwners"},
+    {"name":"KRATOS","class_name":"FixtureKratos"}, {"name":"SESSIONS","class_name":"FixtureSessions"}, {"name":"BROWSER","class_name":"FixtureBrowser"}
+  ]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["FixtureRegistry","FixtureOwner","FixtureBindings","FixtureOwners","FixtureKratos","FixtureSessions","FixtureBrowser"]}]
+}

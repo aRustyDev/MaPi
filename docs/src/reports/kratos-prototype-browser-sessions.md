@@ -26,6 +26,17 @@ MAPI_KRATOS_STORAGE=sqlite MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos nod
 
 The browser harness also supports `MAPI_KRATOS_STORAGE=postgres` with Docker and the `postgres:17-alpine` image. The session fixture instructions cover the separate run against a native Kratos server and restarting the workerd session store. [Session fixture instructions](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/session-live.md)
 
+## Verified route and owner admission
+
+A separate local workerd fixture uses the MaPi `ProjectRegistry.reserve`, `activate` and `resolve` methods and persists project bindings in SQLite. It derives the organization, database identifier and schema version from the verified origin and current generation. It covers sibling projects, independent organizations, request-supplied scope fields, missing and pending routes, stale generations, a route change during lookup and persistence after restart.
+
+A second fixture connects that resolver to the browser adapter and session store with synthetic owners and one counted Kratos stand-in. A missing, foreign or stale route or a foreign identifier produced zero password submissions, backend sessions or continuations. The stale route previously had its own valid flow. A valid owner obtained a continuation. A mismatched live identity and a route change during the final owner lookup both denied a continuation after submit. Upstream session creation can precede those denials.
+
+```sh
+node src/workers/kratos/prototype-scope-test.mjs
+node src/workers/kratos/scoped-browser-test.mjs
+```
+
 ## Remaining gaps
 
-The browser harness supplies scope selection and admission from fixture code and keeps flow state in memory. The workerd RPC shim and application endpoint are loopback fixtures. The inventory covers sessions consumed by this authority, positive live results and stored expiry. Complete active and inactive stock filters, disable and re-enable races, snapshot behavior across pages, verified route ownership, two distinct backends and hosted behavior remain open. [Browser contract](https://github.com/aRustyDev/MaPi/issues/216) · [Session checks](https://github.com/aRustyDev/MaPi/issues/219)
+The browser harness supplies scope selection and admission from fixture code and keeps flow state in memory. The workerd RPC shim and application endpoint are loopback fixtures. The inventory covers sessions consumed by this authority, positive live results and stored expiry. Complete active and inactive stock filters, disable and re-enable races, snapshot behavior across pages and hosted behavior remain open. The route fixtures still need a real authoritative owner lookup, separate Kratos backends, authorized binding provisioning and an atomic owner-level commit or release fence. They map an unavailable lookup to admission failure. [Browser contract](https://github.com/aRustyDev/MaPi/issues/216) · [Session checks](https://github.com/aRustyDev/MaPi/issues/219)
