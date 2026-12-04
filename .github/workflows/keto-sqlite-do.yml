@@ -45,3 +45,9 @@ jobs:
         run: just -f src/experiments/keto-sqlite-do/.justfile verify
       - name: Verify native and scoped permission contracts
         run: just -f src/experiments/keto-sqlite-do/.justfile verify-contract
+      - name: Verify private soak closure and packaging
+        run: |
+          node src/experiments/keto-sqlite-do/test-soak-proxy.mjs
+          node --check src/experiments/keto-sqlite-do/hosted-soak.mjs
+          npx wrangler deploy --config src/experiments/keto-sqlite-do/wrangler.staging.jsonc --dry-run
+          npx wrangler deploy --config src/experiments/keto-sqlite-do/wrangler.soak.jsonc --dry-run

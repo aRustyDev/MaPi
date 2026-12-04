@@ -13,6 +13,33 @@ npx wrangler deploy --config src/experiments/keto-sqlite-do/wrangler.staging.jso
 node src/experiments/keto-sqlite-do/staging-smoke.mjs redeploy RUN_UUID
 ```
 
-Use the `run` value emitted by the initial JSON result as `RUN_UUID`. It names synthetic objects in the fixed graph. The initial sequence checks deny, nested grant and allow, revoke acknowledgment, and the first fresh deny. The second checks the same state after redeployment and repeats grant/revoke. Printed elapsed times include the local remote-binding proxy and are not hosted service-only latency measurements. Each run retains two structural tuples in the dedicated graph; the proof has a 100-tuple limit, so this is not a load test. A failed run is not evidence of persistence or privacy.
+Use the `run` value emitted by the initial JSON result as `RUN_UUID`. It names synthetic objects in the fixed graph. The initial sequence checks deny, nested grant and allow, revoke acknowledgment, and the first fresh deny. The second checks the same state after redeployment and repeats grant/revoke. Printed elapsed times include the local remote-binding proxy and are not hosted service-only latency measurements. Each run retains two structural tuples in the dedicated graph; the indexed evaluator limits each query to 100 rows and each check to 1,000 rows and 512 reads; this smoke is not a load test. A failed run is not evidence of persistence or privacy.
 
 See [remote bindings](https://developers.cloudflare.com/workers/local-development/#remote-bindings) and [service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/).
+
+## Synthetic indexed component soak
+
+After deploying a reviewed indexed candidate that includes the strict synthetic
+project selector, run the loopback-only remote-binding harness:
+
+```sh
+node src/experiments/keto-sqlite-do/hosted-soak.mjs
+KETO_SOAK_SECONDS=1800 KETO_SOAK_CHECKS_PER_SECOND=15 KETO_SOAK_TUPLES_PER_PROJECT=25000 node src/experiments/keto-sqlite-do/hosted-soak.mjs
+```
+
+The default runs for 30 seconds at two scheduled checks per second with 100
+rows in each of four separate synthetic Durable Objects. A run seeds its own
+four objects; the run UUID and those objects persist after the run. The upper
+bounds are 30 minutes, 15 checks per second and 25,000 rows per object.
+Mutations are sequential and never retried after ambiguous failures. Other checks
+retry at most twice on transport errors or 503; every first post-revoke check
+never retries. Metrics report retries and skipped checks. The first check after each acknowledged revoke must deny.
+Each synthetic graph has a stable control subject, and a separate object's
+revocation is checked against the hot object's still-allowed membership.
+
+The result reports client-observed percentiles including loopback, proxy and
+remote-binding overhead, not same-region service latency. This is component
+evidence only: it does not exercise Admin endpoints, lists, product audit,
+held-commit races, restart or recovery, and does not measure SQL work, CPU,
+memory or service-side telemetry. It does not satisfy #208 or establish
+production tenant isolation. Avoid publishing credentials or raw request data.
