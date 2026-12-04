@@ -151,11 +151,8 @@ try {
   }
   const cyclic = tuple("File", "cycle", "view", user("alice"));
   for (const [url, headers] of [[`${address.read}/relation-tuples/check/openapi`, {}], [`${workerURL}/relation-tuples/check/openapi`, { "x-test-graph": "alpha" }]]) {
-    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(cyclic), signal: AbortSignal.timeout(5000) });
-    const text = await response.text();
-    assert.equal(response.status, 200, `cycle: ${text}`);
-    assert.equal(JSON.parse(text).allowed, false, `cycle: ${text}`);
-    console.log(`Cycle returned HTTP ${response.status} without an allow.`);
+    await request(url, "POST", cyclic, 200, false, headers);
+    console.log("Cycle returned HTTP 200 without an allow.");
   }
   console.log(`Matched ${cases.length} OPL decisions against native Keto and local workerd.`);
 } finally {
