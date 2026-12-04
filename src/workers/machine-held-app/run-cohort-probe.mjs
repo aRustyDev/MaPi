@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { run } from '../../../scripts/talos-load-runner.mjs';
+import { formatLoadFailure, run } from '../../../scripts/talos-load-runner.mjs';
 import { createLoadFixture } from './load-fixture.mjs';
 
 // This diagnostic reports the smaller measured cohort. Approval of a release
@@ -12,4 +12,7 @@ try {
   });
   console.log(JSON.stringify(result, null, 2));
   if (!result.passed) process.exitCode = 1;
-} catch { console.error('Private cohort probe could not finish. Check the protected fixture diagnostics.'); process.exitCode = 1; }
+} catch (error) {
+  console.error(formatLoadFailure(error));
+  process.exitCode = 1;
+}

@@ -8,6 +8,20 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 const fail = message => { throw Error(message); };
+const failureReasons = new WeakMap();
+
+function loadFailure(reason, priorFailure) {
+  const reasons = [...(failureReasons.get(priorFailure) ?? []), reason];
+  const error = Error(`Load run failed [${reasons.join(', ')}].`);
+  failureReasons.set(error, reasons);
+  return error;
+}
+
+export function formatLoadFailure(error) {
+  const reasons = failureReasons.get(error);
+  const status = reasons ? ` [${reasons.join(', ')}]` : '';
+  return `Load run failed${status}. Check the private fixture and diagnostics.`;
+}
 const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
 const percentile = (values, p) => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] : null;
 
@@ -18,10 +32,15 @@ function validateAggregate(value) {
   if (!value || !valid(value.registry,false) || !Array.isArray(value.owners) || value.owners.length !== 2 || !value.owners.every(row => valid(row,true))) fail('Invalid aggregate observation');
 }
 function compareAggregate(before, after, successes) {
-  if (!isDeepStrictEqual(before.registry, after.registry)) fail('Registry evidence changed');
-  for (let i=0;i<2;i++) {
-    const a=before.owners[i], b=after.owners[i];
-    if (a.bootId!==b.bootId || a.schemaDigest!==b.schemaDigest || a.changes!==b.changes || a.auditEvents!==b.auditEvents || b.handlerStarts-a.handlerStarts!==successes[i]) fail('Owner evidence changed unexpectedly');
+  if (before.registry.bootId !== after.registry.bootId) throw loadFailure('registry-restarted');
+  if (!isDeepStrictEqual(before.registry, after.registry)) throw loadFailure('registry-state-changed');
+  for (const [index, initial] of before.owners.entries()) {
+    const current = after.owners[index];
+    if (initial.bootId !== current.bootId) throw loadFailure('owner-restarted');
+    if (initial.schemaDigest !== current.schemaDigest || initial.changes !== current.changes || initial.auditEvents !== current.auditEvents) {
+      throw loadFailure('owner-state-changed');
+    }
+    if (current.handlerStarts - initial.handlerStarts !== successes[index]) throw loadFailure('owner-handler-count-mismatch');
   }
 }
 
@@ -46,6 +65,14 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
       ]);
     } finally { clearTimeout(timer); }
   };
+  const observe = async () => {
+    let observation;
+    try { observation = await call('observe'); }
+    catch { throw loadFailure('observation-unavailable'); }
+    try { validateAggregate(observation); }
+    catch { throw loadFailure('observation-invalid'); }
+    return observation;
+  };
   const total = rate * durationSeconds, latencies = [], buckets = [];
   let attempted = 0, completed = 0, errors = 0, falseAllows = 0, missed = 0, lateMissed = 0, capacityMissed = 0, peakConcurrency = 0;
   let maxScheduleLagMs = 0, maxSchedulerGapMs = 0, previousScheduleCheck;
@@ -56,12 +83,12 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   const preflight = await call('preflight');
   if (!preflight || preflight.verified !== true) fail('Fixture did not verify the target');
   verifyDeploymentPin(preflight.qualified, preflight.live);
+  let failure;
   try {
     const prepared = await call('prepare', { keyCount, projectKeys: [keyCount * 0.7, keyCount * 0.3] });
     if (!prepared || prepared.projectKeys?.[0] !== keyCount * 0.7 || prepared.projectKeys?.[1] !== keyCount * 0.3 || prepared.isolated !== true) fail('Fixture did not confirm isolated issued keys');
     const projectKeys = [keyCount * 0.7, keyCount * 0.3];
-    const before = aggregate ? await call('observe') : null;
-    if (aggregate) validateAggregate(before);
+    const before = aggregate ? await observe() : null;
     const loadStartedAt = new Date().toISOString();
     start = clock.now();
     previousScheduleCheck = start;
@@ -114,11 +141,19 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
     const loadEndedAt = new Date().toISOString();
     const schedule = { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed, maxScheduleLagMs, maxSchedulerGapMs, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets };
     if (scheduleEvidencePath !== undefined) await writeFile(scheduleEvidencePath, JSON.stringify({ qualified: false, ...schedule }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-    if (aggregate) { const after = await call('observe'); validateAggregate(after); compareAggregate(before, after, successes); verifyDeploymentPin(preflight.qualified, await call('postflight')); }
+    if (aggregate) {
+      compareAggregate(before, await observe(), successes);
+      try { verifyDeploymentPin(preflight.qualified, await call('postflight')); }
+      catch { throw loadFailure('deployment-postflight-unverified'); }
+    }
     return { ...schedule, endedAt: new Date().toISOString(), passed: errors === 0 && falseAllows === 0 && missed === 0 };
+  } catch (error) {
+    failure = error;
+    throw error;
   } finally {
     await Promise.all(active);
-    await call('cleanup');
+    try { await call('cleanup'); }
+    catch { throw loadFailure('cleanup-unverified', failure); }
   }
 }
 
@@ -130,8 +165,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const result = await run(fixture, { qualificationTimeoutMs: 60_000, scheduleEvidencePath });
     console.log(JSON.stringify(result, null, 2));
     if (!result.passed) process.exitCode = 1;
-  } catch {
-    console.error('Load run failed. Check the private fixture and diagnostics.');
+  } catch (error) {
+    console.error(formatLoadFailure(error));
     process.exitCode = 1;
   }
 }
