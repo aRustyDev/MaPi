@@ -2,6 +2,7 @@
 import app from '../../../worker/app.js';
 import { capacityNoop } from './capacity-noop.mjs';
 import { changeFixtureKey } from '../../workers/talos/staging-keys/control.mjs';
+import { authorityScope } from './authority-scope.mjs';
 export { NextgenApplication, ProjectRegistry } from '../../../worker/app.js';
 
 export default {
@@ -24,6 +25,12 @@ export default {
       if (request.method !== 'POST') return new Response(null, { status: 404 });
       const { operation, input } = await request.json();
       switch (url.pathname) {
+        case '/__fixture/authority-evidence': {
+          const scope = authorityScope(env.MAPI_CAPACITY_AUTHORITY_EVIDENCE, env.TALOS_MACHINE_FIXTURES, input);
+          if (!scope) return new Response(null, { status: 404 });
+          const [talos, keto] = await Promise.all([env.PROJECTS.getByName(scope.project).evidence(), env.AUTHORITY_GRAPHS.getByName(scope.graph).evidence()]);
+          return Response.json({ talos, keto });
+        }
         case '/__fixture/key': {
           const result = await changeFixtureKey(env, operation, input);
           return result.status === 204 ? new Response(null, { status: 204 }) : Response.json(result, { status: result.status });
