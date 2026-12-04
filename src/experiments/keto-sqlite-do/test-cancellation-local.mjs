@@ -38,6 +38,32 @@ try {
   const body = await response.text();
   assert.equal(response.status, 200, body);
   console.log(body);
+  const initial = await fetch(`${base}/transport/check`);
+  assert.equal(initial.status, 200);
+  assert.equal((await initial.json()).allowed, false, 'transport graph begins denied');
+  const abort = new AbortController();
+  const held = fetch(`${base}/transport/hold`, { signal: abort.signal });
+  // Attach the rejection handler before aborting so it cannot become unhandled.
+  const result = held.then(() => 'response', error => error.name);
+  let committed = false;
+  for (let n = 0; n < 100; n++) {
+    const status = await (await fetch(`${base}/transport/status`, { signal: AbortSignal.timeout(1000) })).json();
+    if (status.committed) { committed = true; break; }
+    await delay(50);
+  }
+  assert.ok(committed, 'transport transaction did not commit');
+  abort.abort();
+  assert.equal(await result, 'AbortError');
+  assert.equal((await fetch(`${base}/transport/release`)).status, 204);
+  const check = await fetch(`${base}/transport/check`);
+  assert.equal(check.status, 200);
+  assert.equal((await check.json()).allowed, true, 'committed graph before replay');
+  const replay = await fetch(`${base}/transport/replay`);
+  assert.equal(replay.status, 204, 'same operation replay');
+  const conflict = await fetch(`${base}/transport/replay?changed=1`);
+  assert.equal(conflict.status, 409, 'different operation body');
+  const observed = await (await fetch(`${base}/transport/status`)).json();
+  console.log(`Loopback caller aborted after commit; incoming abort observed: ${observed.aborted}. Receipt and graph survived.`);
 } finally {
   if (worker && worker.exitCode === null && worker.signalCode === null) { const exited = once(worker, 'exit'); worker.kill('SIGTERM'); await exited; }
   rmSync(state, { recursive: true, force: true });
