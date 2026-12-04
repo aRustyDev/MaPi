@@ -34,3 +34,17 @@ Start the local-only remote binding caller with `npx wrangler dev --config src/w
 Run `node src/workers/machine-stage/prepare-tenant-map.mjs .mapi/machine-private/fixtures.json` to create `.mapi/machine-private/tenant.json` (mode 0600, no overwrite). The file contains the two project/tenant pairs under `MAPI_MACHINE_TENANT_MAP`; the control owners configure the same project, tenant and principal entries independently. After review and coordination, deploy the mapped tenant Worker with `npx wrangler deploy --config src/workers/machine-stage/wrangler.tenant.jsonc --secrets-file .mapi/machine-private/tenant.json`. Never put secrets or project scope files in Git or logs. Changes to the scope require a newly reviewed protected file and coordinated service update; do not silently alter an active mapping.
 
 Record the actual deployed versions, binding targets, synthetic scope and results separately before drawing a hosted conclusion. The app's project-status check is read-only, and the Talos final check and owner read are not atomic across Workers. The hosted Admin dependency and lifecycle/load/redaction evidence remain open.
+
+## Bounded hosted smoke
+
+Verify the exact private versions and scopes before starting the three local
+relays. Use this app relay on port 8787, the Talos fixture relay on 8791 and the
+Keto fixture relay on 8792. Keep the relay token files
+`talos-loopback.env` and `keto-loopback.env` in `.mapi/machine-private`.
+From the repository root run `node src/workers/machine-stage/smoke.mjs`.
+It issues disposable keys, checks both synthetic projects and retires the
+keys from acknowledged or reconciled responses. It replays an uncertain
+issue request to learn the key ID. An uncertain rotation requires a separate
+scoped receipt lookup before rerunning. A successful smoke leaves the two
+intended synthetic policy grants configured.
+[Hosted evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-machine-staging-preparation.md#hosted-two-project-machine-smoke)
