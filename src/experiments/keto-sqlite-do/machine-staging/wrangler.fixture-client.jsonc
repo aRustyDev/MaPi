@@ -1,0 +1,8 @@
+{
+  "name": "mapi-keto-machine-fixture-client-local",
+  "main": "fixture-client.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [{ "binding": "FIXTURE_CONTROL", "service": "mapi-keto-machine-private-staging", "entrypoint": "FixtureControl", "remote": true }]
+}
