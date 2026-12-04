@@ -7,6 +7,7 @@ export { ProjectRegistry };
 export class TestOwner extends NextgenApplication {
   arm(route) { initializeOwnerFence(this.ctx.storage, route); }
   freeze(route) { freezeOwnerFence(this.ctx.storage, route, 'test-move'); }
+  breakRevision() { this.ctx.storage.sql.exec('DROP TRIGGER mapi_admin_revision_authz_assignments_insert'); }
   revisionExists() { return this.ctx.storage.sql.exec("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name='mapi_admin_list_revision'").one().n; }
   touchPolicy() { this.ctx.storage.sql.exec("UPDATE authz_relations SET relation=relation WHERE catalog_id='cat_sys_1' AND rowid=(SELECT min(rowid) FROM authz_relations WHERE catalog_id='cat_sys_1')"); }
   unrelatedGrant(project, user) {
@@ -78,6 +79,7 @@ export default { async fetch(_request, env) {
   await owner.grant(projectId, second.userId, 'asgn_fixture_c');
   await owner.revokeGrant(projectId, 'asgn_fixture_a');
   check((await list(a)).status>=400, 'revoked actor admitted');
+  await owner.breakRevision(); check((await list(b)).status===503, 'damaged revision schema did not fail closed');
   return Response.json({ok:true});
  } catch (e) { return Response.json({error:String(e)}, {status:500}); }
 }};
