@@ -31,6 +31,8 @@ The admission runner report describes the fixture interface and outstanding live
 
 The [private project-status candidate](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-machine-route.md) records the first route matrix and local synthetic-double checks; real service integration and hosted acceptance remain open.
 
+The [private staging profile preparation](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-machine-staging-preparation.md) records its local checks and outstanding hosted dependencies.
+
 ## Issues and blockers
 
 - [W-005](../../docs/github-issues.md#w-005) Verify the Talos machine-ingress and Admin credential boundary. Plan dependency [W-002](../../docs/github-issues.md#w-002), [W-003](../../docs/github-issues.md#w-003), [W-004](../../docs/github-issues.md#w-004). Existing issue gates [#146](https://github.com/aRustyDev/MaPi/issues/146) · [#148](https://github.com/aRustyDev/MaPi/issues/148) · [#150](https://github.com/aRustyDev/MaPi/issues/150) · [#152](https://github.com/aRustyDev/MaPi/issues/152).

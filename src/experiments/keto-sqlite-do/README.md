@@ -77,3 +77,16 @@ The test restarts and rebuilds the local Worker bundle for each policy. It uses
 an isolated generated Wrangler alias rather than changing the default policy
 artifact. These synthetic test policies do not establish production policy
 activation or PostgreSQL behavior.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-policy-activation`
+to compare both pinned variants against native Keto with the same seeded graph
+retained across local workerd restarts. It also checks that a policy missing the mapped namespace and a malformed
+policy return unavailable. This exercises deployment-time bundle replacement,
+not a dynamic policy API or production activation.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-cancellation` for
+the private staging handler with local workerd and temporary SQLite state. A
+pre-dispatch cancelled request leaves the graph and marker untouched. A
+separate simulated lost reply after a completed real transaction resolves via
+the existing operation ID; a held test double checks suppression of an allow
+after cancellation. This does not interrupt a dispatched Durable Object RPC.

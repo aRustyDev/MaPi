@@ -97,10 +97,13 @@ seeded entries were returned once across all pages. The shared [permission adapt
 passed against the real adapter with a mocked decision backend. They are
 separate from the native Keto wire observations.
 
+A follow-up on 2026-12-03, based on MaPi `940b7e22af939c9bf74c6eda095ff59c4cdc4da9`, used the same pinned native binary and loopback SQLite setup. With redirects disabled, trailing slashes on the read check and OpenAPI POST and on the write tuple PUT returned 404; PUT on the canonical read check and GET on the canonical write tuple route returned 405. The write route on the read listener and check route on the write listener returned 404. None supplied a Location redirect. PUT of a separate tuple returned 201, the created tuple, and a relative read-listener Location; following it returned 200 and that tuple. A filtered DELETE returned 204, removed that tuple, and preserved the original grant.
+
+The OpenAPI-generated Go client bundled at `internal/httpclient` in Keto commit `e4393662cd2e744deeb79de77669e07b6ccf51f3` exercised all four check methods. Its observed HTTP methods and paths matched the raw cases; allow returned a successful true result, OpenAPI deny a successful false result, and status-mirroring deny a 403 client error. This is the upstream in-tree generated client, not a separately versioned public client release; public-client release compatibility remains open. These observations cover only the listed native routes and do not establish target private ingress behavior.
+
 Reproduce by running `just -f src/experiments/keto-sqlite-do/.justfile
 verify-contract`; the native build verifies the pinned source archive digest.
-These observations do not establish PostgreSQL parity, generated-client wire
-coverage, hosted Admin qualification, or tenant/project enforcement by Keto.
+These observations do not establish PostgreSQL parity, compatibility with separately released clients, hosted Admin qualification, or tenant/project enforcement by Keto.
 
 ## Scoped OPL and policy variants
 

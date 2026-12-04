@@ -17,6 +17,7 @@ Start from [E-03](../../docs/assessment.md#e-03) · [E-08](../../docs/assessment
 ## Acceptance evidence
 
 - [W-003](../../docs/github-issues.md#w-003) Inject mixed-result writes, lost commit response, timeout, cancellation, and read-after-revoke. Pool reuse leaves no tenant or transaction context behind. Known abort rolls back the entire mutation. Resolve an unknown outcome using the proof transaction marker. Public grant receipts are covered by the hosted mutation work.
+  - [Local SQLite private-handler cancellation evidence](../../../../../../docs/src/reports/keto-scoped-local.md#private-handler-cancellation-boundary) covers pre-dispatch abort and a committed lost reply; PostgreSQL cancellation and rollback remain open.
   - **Abort a mixed change batch**. Known abort leaves an unchanged graph and never acknowledges success. Ambiguous commit resolves to one signed-off terminal outcome without state or connection bleed
   - **Check again after committed revoke**. Every fresh check denies the revoked authority. The adjacent policy remains intact and invalid or stale state cannot yield an allow
 

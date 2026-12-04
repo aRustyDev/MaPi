@@ -13,6 +13,9 @@ verify-oracle: oracle
 verify: reactor
     node compare.mjs
 
+verify-cancellation: reactor
+    node test-cancellation-local.mjs
+
 verify-scoped: reactor
     node test-scoped-local.mjs
 
@@ -22,6 +25,9 @@ verify-contract: oracle
 
 verify-scoped-opl: reactor
     node compare-scoped-opl.mjs
+
+verify-policy-activation: reactor
+    node compare-policy-activation.mjs
 
 verify-policy-variants: reactor
     node compare-policy-variant.mjs intersection

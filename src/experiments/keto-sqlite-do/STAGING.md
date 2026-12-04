@@ -17,6 +17,16 @@ Use the `run` value emitted by the initial JSON result as `RUN_UUID`. It names s
 
 See [remote bindings](https://developers.cloudflare.com/workers/local-development/#remote-bindings) and [service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/).
 
+To verify tuple receipts on a staging build that supports `Idempotency-Key`, run
+`node src/experiments/keto-sqlite-do/staging-smoke.mjs receipts`. The runner uses
+two fresh synthetic graph objects with overlapping subject and resource
+identifiers. After the acknowledged revoke, the very next check must deny. A
+replay of the earlier grant returns 204 and the graph stays revoked. A different
+body with the same key returns 409 in the original graph and commits in the
+other graph. On success the runner removes the structural tuples. The two
+synthetic objects and three receipt rows remain. Omit the optional run UUID for
+a fresh run.
+
 ## Synthetic indexed component soak
 
 After deploying a reviewed indexed candidate that includes the strict synthetic

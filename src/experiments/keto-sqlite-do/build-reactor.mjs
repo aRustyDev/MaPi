@@ -28,7 +28,7 @@ for (const [name, version, dir] of [
   rmSync(destination, { recursive: true, force: true });
   cpSync(info.Dir, destination, { recursive: true });
   execFileSync("chmod", ["-R", "u+w", destination]);
-  execFileSync("go", ["mod", "edit", `-replace=${name}=${destination}`], { cwd: candidate, env });
+  execFileSync("go", ["mod", "edit", `-replace=${name}=../modules/${dir}`], { cwd: candidate, env });
 }
 const logrus = resolve(build, "modules/logrus");
 writeFileSync(resolve(logrus, "terminal_check_wasip1.go"), 'package logrus\n\nfunc isTerminal(int) bool { return false }\n');
@@ -37,7 +37,7 @@ writeFileSync(pq, readFileSync(pq, "utf8").replace("//go:build js || android || 
 const jaeger = resolve(candidate, "oryx/otelx/jaeger.go");
 writeFileSync(jaeger, `//go:build !wasip1\n\n${readFileSync(jaeger, "utf8")}`);
 writeFileSync(resolve(candidate, "oryx/otelx/jaeger_wasip1.go"), `package otelx\n\nimport ("errors"; "go.opentelemetry.io/otel/trace")\n\nfunc SetupJaeger(*Tracer, string, *Config) (trace.Tracer, error) { return nil, errors.New("Jaeger unavailable on WASI") }\n`);
-execFileSync("go", ["build", "-mod=readonly", "-trimpath", "-ldflags=-s -w", "-buildmode=c-shared", "-o", resolve(build, "reactor.wasm"), "./cmd/mapi-keto-reactor"], {
+execFileSync("go", ["build", "-mod=readonly", "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-buildmode=c-shared", "-o", resolve(build, "reactor.wasm"), "./cmd/mapi-keto-reactor"], {
   cwd: candidate, env: { ...env, GOOS: "wasip1", GOARCH: "wasm", CGO_ENABLED: "0" }, stdio: "inherit",
 });
 console.log("Built the Keto WASI evaluator reactor.");

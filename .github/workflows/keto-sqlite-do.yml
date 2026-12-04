@@ -53,6 +53,11 @@ jobs:
           node src/experiments/keto-sqlite-do/compare-scoped-opl.mjs
           node src/experiments/keto-sqlite-do/compare-policy-variant.mjs intersection
           node src/experiments/keto-sqlite-do/compare-policy-variant.mjs union
+      - name: Verify scoped checks, cancellation, and policy replacement
+        run: |
+          node src/experiments/keto-sqlite-do/test-scoped-local.mjs
+          node src/experiments/keto-sqlite-do/test-cancellation-local.mjs
+          node src/experiments/keto-sqlite-do/compare-policy-activation.mjs
       - name: Verify private soak closure and packaging
         run: |
           node src/experiments/keto-sqlite-do/test-soak-proxy.mjs
