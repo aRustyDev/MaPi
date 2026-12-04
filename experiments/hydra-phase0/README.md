@@ -34,3 +34,22 @@ fixture does not implement the PostgreSQL service, connect this owner to Hydra,
 or establish that the owner state itself is a Hydra grant link. Its service
 binding must enforce immutable registration, session and grant associations,
 and return success for cleanup only after the exact grant is durably revoked.
+
+The standalone owner also has a PostgreSQL intent adapter. To exercise it with
+local workerd and a disposable loopback `postgres:17-alpine` container, install
+`pg` separately and set `PG_TEST_MODULE` to its absolute `lib/index.js` path:
+
+```sh
+PG_TEST_MODULE=/absolute/path/to/pg/lib/index.js \
+  experiments/hydra-phase0/registration-postgres.test.sh
+```
+
+The fixture creates minimal synthetic tables with Hydra's relevant `nid`,
+`request_id` and `signature` columns. It commits a provider-specific intent
+from the code row, loses the acknowledgement, restarts workerd, and checks
+exact cleanup while an adjacent grant and a second Hydra network survive.
+This is not a stock Hydra migration, actual authorization-code issuance or a
+deployable database service. A real issuer still needs a reviewed migration,
+a private authenticated PostgreSQL service, a trusted scope-to-session binding,
+Hydra transaction and release admission wiring, and tests of concurrent mint
+versus cleanup. The registration owner state is not itself a Hydra fence.
