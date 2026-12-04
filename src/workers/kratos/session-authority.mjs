@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 // Internal-only authority. Callers must resolve scope and provide a project-scoped
 // private WhoAmI binding; never derive either from an untrusted request body.
 const validScope = s => s && ['projectId', 'orgId', 'origin'].every(k => typeof s[k] === 'string' && s[k].length > 0) && Number.isSafeInteger(s.generation) && s.generation > 0;
+const validIdentity = id => typeof id === 'string' && id.length > 0;
 const scopeKey = s => JSON.stringify([s.projectId, s.orgId, s.generation, s.origin]);
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
 const digest = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
@@ -17,16 +18,31 @@ export class SessionAuthority {
       if (response.status === 401 || response.status === 403) return { status: 'unauthenticated' };
       if (!response.ok) return { status: 'unavailable' };
       const session = await response.json();
-      if (session.active !== true || typeof session.id !== 'string' || !session.id || typeof session.identity?.id !== 'string' || !session.identity.id || !Number.isFinite(Date.parse(session.expires_at)) || Date.parse(session.expires_at) <= Date.now()) return { status: 'unauthenticated' };
+      if (session.active !== true || typeof session.id !== 'string' || !session.id || !validIdentity(session.identity?.id) || session.identity.state === 'inactive' || !Number.isFinite(Date.parse(session.expires_at)) || Date.parse(session.expires_at) <= Date.now()) return { status: 'unauthenticated' };
       return { status: 'active', session };
     } catch { return { status: 'unavailable' }; }
   }
-  async issue(scope, cookie) {
+  // The browser captures an admission before it submits credentials to Kratos.
+  async admitIdentity(scope, identityId) {
+    if (!validScope(scope) || !validIdentity(identityId)) return null;
+    const key = scopeKey(scope);
+    const epoch = await this.object(scope).identityEpoch(key, identityId);
+    return epoch === null ? null : { key, identityId, epoch };
+  }
+  async setIdentityEnabled(scope, identityId, enabled) {
+    if (!validScope(scope) || !validIdentity(identityId) || typeof enabled !== 'boolean') throw new TypeError('invalid identity fence');
+    return this.object(scope).setIdentityEnabled(scopeKey(scope), identityId, enabled);
+  }
+  async issue(scope, cookie, admission) {
     if (!validScope(scope) || typeof cookie !== 'string' || !cookie) throw new Error('session unavailable');
     const result = await this.read(scope, cookie);
     if (result.status !== 'active') throw new Error(`session ${result.status}`);
+    const key = scopeKey(scope);
+    const identityId = result.session.identity.id;
+    if (admission !== undefined && (admission?.key !== key || admission.identityId !== identityId || !Number.isSafeInteger(admission.epoch) || admission.epoch < 0)) throw new Error('session admission changed');
     const continuation = token();
-    await this.object(scope).issue(scopeKey(scope), await digest(continuation), cookie, result.session.id, result.session.identity.id, Date.parse(result.session.expires_at));
+    const issued = await this.object(scope).issue(key, await digest(continuation), cookie, result.session.id, identityId, Date.parse(result.session.expires_at), admission?.epoch ?? null);
+    if (!issued) throw new Error('session admission changed');
     return continuation;
   }
   async consume(scope, continuation) {
@@ -37,14 +53,19 @@ export class SessionAuthority {
   }
   async authenticate(scope, handle) {
     if (!validScope(scope) || !validToken(handle)) return { status: 'unauthenticated' };
+    const key = scopeKey(scope);
+    const handleDigest = await digest(handle);
     let binding;
-    try { binding = await this.object(scope).lookup(scopeKey(scope), await digest(handle)); }
+    try { binding = await this.object(scope).lookup(key, handleDigest); }
     catch { return { status: 'unavailable' }; }
     if (!binding) return { status: 'unauthenticated' };
     const result = await this.read(scope, binding.cookie);
     if (result.status !== 'active') return result;
     if (result.session.id !== binding.sessionId || result.session.identity.id !== binding.identityId) return { status: 'unauthenticated' };
-    return result;
+    // Release against the current local binding after the live read completes.
+    try {
+      return await this.object(scope).hasBinding(key, handleDigest) ? result : { status: 'unauthenticated' };
+    } catch { return { status: 'unavailable' }; }
   }
   // Identity and scope for this private method must be authorized by the caller.
   // Inventory contains only sessions admitted through this authority.
@@ -55,14 +76,19 @@ export class SessionAuthority {
     const current = await this.authenticate(scope, handle);
     if (current.status !== 'active') return current;
     // Excluding the current session before pagination avoids short pages caused by it.
-    return this.listIdentityExcluding(scope, current.session.identity.id, current.session.id, options);
+    return this.listIdentityExcluding(scope, current.session.identity.id, current.session.id, options, await digest(handle));
   }
-  async listIdentityExcluding(scope, identityId, excludedId, options = {}) {
+  async listIdentityExcluding(scope, identityId, excludedId, options = {}, requestingHandle = '') {
     if (!options || typeof options !== 'object' || Array.isArray(options)) return { status: 'invalid' };
     const { limit = 20, cursor = '' } = options;
     if (!validScope(scope) || typeof identityId !== 'string' || !identityId || !Number.isSafeInteger(limit) || limit < 1 || limit > 50 || typeof cursor !== 'string' || cursor.length > 256) return { status: 'invalid' };
-    let rows;
-    try { rows = await this.object(scope).candidates(scopeKey(scope), identityId, cursor, excludedId); }
+    const key = scopeKey(scope);
+    let rows, epoch;
+    try {
+      const object = this.object(scope);
+      epoch = await object.identityEpoch(key, identityId);
+      rows = epoch === null ? [] : await object.candidates(key, identityId, cursor, excludedId);
+    }
     catch { return { status: 'unavailable' }; }
     const sessions = [];
     let scanned = 0;
@@ -75,7 +101,12 @@ export class SessionAuthority {
         if (sessions.length === limit) break;
       }
     }
-    return { status: 'ok', sessions, nextCursor: scanned < rows.length ? rows[scanned - 1].sessionId : null };
+    try {
+      const retained = await this.object(scope).releaseInventory(key, identityId, epoch, requestingHandle, sessions.map(session => session.id));
+      if (retained === null) return { status: 'unauthenticated' };
+      const ids = new Set(retained);
+      return { status: 'ok', sessions: sessions.filter(session => ids.has(session.id)), nextCursor: scanned < rows.length ? rows[scanned - 1].sessionId : null };
+    } catch { return { status: 'unavailable' }; }
   }
   async revoke(scope, handle) {
     if (!validScope(scope) || !validToken(handle)) return false;
@@ -91,9 +122,33 @@ export class SessionStore extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS bindings (continuation TEXT PRIMARY KEY, handle TEXT UNIQUE, scope TEXT NOT NULL, cookie TEXT NOT NULL, session_id TEXT NOT NULL, identity_id TEXT NOT NULL, expires INTEGER NOT NULL)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS bindings_inventory ON bindings (scope, identity_id, session_id)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS identity_state (
+      scope TEXT NOT NULL, identity_id TEXT NOT NULL, epoch INTEGER NOT NULL, enabled INTEGER NOT NULL,
+      PRIMARY KEY (scope, identity_id)
+    )`);
   }
-  issue(scope, continuation, cookie, sessionId, identityId, expires) {
-    this.sql.exec('INSERT INTO bindings VALUES (?, NULL, ?, ?, ?, ?, ?)', continuation, scope, cookie, sessionId, identityId, expires);
+  identityEpoch(scope, identityId) {
+    const row = this.sql.exec('SELECT epoch, enabled FROM identity_state WHERE scope = ? AND identity_id = ?', scope, identityId).toArray()[0];
+    return row?.enabled === 0 ? null : (row?.epoch ?? 0);
+  }
+  setIdentityEnabled(scope, identityId, enabled) {
+    return this.ctx.storage.transactionSync(() => {
+      if (enabled && this.identityEpoch(scope, identityId) === 0) return false;
+      const flag = Number(enabled);
+      const changed = this.sql.exec(`INSERT INTO identity_state VALUES (?, ?, 1, ?)
+        ON CONFLICT(scope, identity_id) DO UPDATE SET epoch = epoch + 1, enabled = excluded.enabled
+        WHERE enabled != excluded.enabled RETURNING epoch`, scope, identityId, flag).toArray();
+      if (!enabled && changed.length) this.sql.exec('DELETE FROM bindings WHERE scope = ? AND identity_id = ?', scope, identityId);
+      return changed.length === 1;
+    });
+  }
+  issue(scope, continuation, cookie, sessionId, identityId, expires, expectedEpoch) {
+    return this.ctx.storage.transactionSync(() => {
+      const epoch = this.identityEpoch(scope, identityId);
+      if (epoch === null || (expectedEpoch ?? 0) !== epoch) return false;
+      this.sql.exec('INSERT INTO bindings VALUES (?, NULL, ?, ?, ?, ?, ?)', continuation, scope, cookie, sessionId, identityId, expires);
+      return true;
+    });
   }
   consume(scope, continuation, handle) {
     return this.ctx.storage.transactionSync(() => {
@@ -104,6 +159,16 @@ export class SessionStore extends DurableObject {
   lookup(scope, handle) {
     const row = this.sql.exec('SELECT cookie, session_id, identity_id FROM bindings WHERE handle = ? AND scope = ? AND expires > ?', handle, scope, Date.now()).toArray()[0];
     return row ? { cookie: row.cookie, sessionId: row.session_id, identityId: row.identity_id } : null;
+  }
+  hasBinding(scope, handle) {
+    return this.sql.exec('SELECT 1 FROM bindings WHERE handle = ? AND scope = ? AND expires > ?', handle, scope, Date.now()).toArray().length === 1;
+  }
+  releaseInventory(scope, identityId, epoch, requestingHandle, liveIds) {
+    if (requestingHandle && !this.hasBinding(scope, requestingHandle)) return null;
+    if (epoch === null || this.identityEpoch(scope, identityId) !== epoch || !liveIds.length) return [];
+    return this.sql.exec(`SELECT DISTINCT session_id FROM bindings
+      WHERE scope = ? AND identity_id = ? AND handle IS NOT NULL AND expires > ?
+      AND session_id IN (SELECT value FROM json_each(?))`, scope, identityId, Date.now(), JSON.stringify(liveIds)).toArray().map(row => row.session_id);
   }
   candidates(scope, identityId, cursor, excludedId = '') {
     return this.sql.exec(`SELECT session_id, MIN(cookie) AS cookie FROM bindings
