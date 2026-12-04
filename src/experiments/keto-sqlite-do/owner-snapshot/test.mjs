@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { evaluateSnapshot } from './keto-profile.mjs';
 import { createOwnerKetoCheck } from './owner-host.mjs';
+import { createCapture, createReplay } from './split-owner-host.mjs';
 import { execFileSync } from 'node:child_process';
 import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
 const source=process.env.MAPI_NEXTGEN_SOURCE || '.mapi/nextgen';
@@ -25,6 +26,15 @@ assert.equal(hostCall('begin'),1);tx=true;assert.equal(hostCall('commit','create
 assert.equal(hostCall('begin'),1);db.exec("UPDATE mapi_owner_fence SET generation=2");tx=true;assert.equal(hostCall('commit'),0,'generation must match');tx=false;db.exec("UPDATE mapi_owner_fence SET generation=1");
 assert.equal(hostCall('begin'),1); tx=true;assert.equal(hostCall('commit'),1);assert.equal(hostCall('commit'),0,'one shot');tx=false;
 assert.equal(hostCall('begin'),1);db.exec("UPDATE authz_assignments SET revoked_at=5 WHERE id='direct'");tx=true;assert.equal(hostCall('commit'),0,'revocation invalidates admitted check');tx=false;db.exec("UPDATE authz_assignments SET revoked_at=NULL WHERE id='direct'");
+const params={sql:{exec:(statement,...args)=>({toArray:()=>db.prepare(statement).all(...args)})},route,inTransaction:()=>tx};
+const capture=createCapture(params);
+const call=(f,phase,action='create',principal='alice')=>{const b=new TextEncoder().encode(JSON.stringify({phase,project:'p',principalType:'user',principal,action}));return f(()=>b.buffer,0,b.length);};
+assert.equal(call(capture.check,'begin'),0,'preflight cannot write');
+const proof=capture.result();assert.ok(proof);assert.equal(evaluateSnapshot(wasm,proof.snapshot),true);
+const replay=createReplay({...params,proof});assert.equal(call(replay,'begin'),1);tx=true;assert.equal(call(replay,'commit','delete'),0);tx=false;
+const replay2=createReplay({...params,proof});assert.equal(call(replay2,'begin'),1);db.exec("UPDATE authz_assignments SET revoked_at=5 WHERE id='direct'");tx=true;assert.equal(call(replay2,'commit'),0,'stale detached allow rejected');tx=false;db.exec("UPDATE authz_assignments SET revoked_at=NULL WHERE id='direct'");
+const replay3=createReplay({...params,proof});assert.equal(call(replay3,'begin'),1);tx=true;assert.equal(call(replay3,'commit'),1);assert.equal(call(replay3,'commit'),0);tx=false;
+
 
 assert.equal(JSON.parse(snapshot).assignments.length,2);assert.equal(JSON.parse(snapshot).members.length,1);
 db.exec('BEGIN IMMEDIATE');assertSnapshotUnchanged(db,route,'alice',snapshot);db.exec('COMMIT');

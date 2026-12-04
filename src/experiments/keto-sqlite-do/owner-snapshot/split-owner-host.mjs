@@ -1,0 +1,36 @@
+// Experimental private two-pass owner protocol. State is allocated per
+// invocation and is installed only around a synchronous authenticated call.
+import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
+const dec=new TextDecoder();
+export function createCapture({sql, route, inTransaction}) {
+  const db={prepare:statement=>({all:(...args)=>sql.exec(statement,...args).toArray()})};
+  let saved=null;
+  function check(memory,ptr,length) {
+    try {
+      if (length<2 || length>4096 || inTransaction()) return 0;
+      const x=JSON.parse(dec.decode(new Uint8Array(memory(),ptr,length)));
+      if (Object.keys(x).length!==5 || x.phase!=='begin' || x.project!==route.projectId || x.principalType!=='user' || typeof x.principal!=='string' || !x.principal || !['create','delete'].includes(x.action)) return 0;
+      const snapshot=projectSnapshot(db,route,x.principal);
+      saved={binding:{project:x.project,principalType:x.principalType,principal:x.principal,action:x.action,route},snapshot};
+    } catch { saved=null; }
+    return 0; // Preflight always ends before the grant handler can mutate.
+  }
+  return {check, result:()=>saved};
+}
+export function createReplay({sql,route,inTransaction,proof}) {
+  const db={prepare:statement=>({all:(...args)=>sql.exec(statement,...args).toArray()})};
+  let admitted=false, consumed=false;
+  return (memory,ptr,length)=>{
+    try {
+      if (length<2 || length>4096 || consumed) return 0;
+      const x=JSON.parse(dec.decode(new Uint8Array(memory(),ptr,length)));
+      if (Object.keys(x).length!==5 || !['begin','commit'].includes(x.phase)) return 0;
+      const binding={project:x.project,principalType:x.principalType,principal:x.principal,action:x.action,route};
+      if(JSON.stringify(binding)!==JSON.stringify(proof.binding))return 0;
+      if ((x.phase==='begin' && inTransaction()) || (x.phase==='commit' && (!inTransaction() || !admitted))) return 0;
+      assertSnapshotUnchanged(db,route,x.principal,proof.snapshot);
+      if(x.phase==='begin') admitted=true; else consumed=true;
+      return 1;
+    } catch { consumed=true; return 0; }
+  };
+}

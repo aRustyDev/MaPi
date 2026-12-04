@@ -6,7 +6,10 @@ import { resolve } from 'node:path';
 
 const production = process.env.MAPI_MANAGEMENT_PRODUCTION === '1';
 const adminOwner = process.env.MAPI_ADMIN_OWNER_ENABLED === '1';
-const ketoOwner = process.env.MAPI_KETO_OWNER_EXPERIMENT === '1';
+const splitKetoOwner = process.env.MAPI_KETO_OWNER_SPLIT_EXPERIMENT === '1';
+const localKetoOwner = process.env.MAPI_KETO_OWNER_EXPERIMENT === '1';
+if (splitKetoOwner && localKetoOwner) throw Error('Choose one Keto experiment');
+const ketoOwner = localKetoOwner || splitKetoOwner;
 if (ketoOwner && !adminOwner) throw Error('Keto experiment requires admin owner');
 const combined = process.env.MAPI_MANAGEMENT_COMBINED === '1';
 const phase1 = process.env.MAPI_PHASE1_OWNER === '1';
@@ -151,7 +154,7 @@ try {
   }
   let app = await readFile('worker/app.js', 'utf8');
   app = app.replace('"./generated/baseline.json"', '"./baseline.json"').replace('"./wasm-module.js"', `"./${wasmName}"`).replace(/from "\.\/([^"/]+\.js)"/g, 'from "../$1"');
-  if (ketoOwner) {
+  if (localKetoOwner) {
     app = 'import ketoWasm from "../../.mapi/keto-sqlite-do/reactor.wasm";\nimport { createOwnerKetoCheck } from "../../src/experiments/keto-sqlite-do/owner-snapshot/owner-host.mjs";\n' + app;
     const field = '  #failAudit = 0;';
     if (!app.includes(field)) throw Error('Owner field anchor missing');
@@ -161,6 +164,17 @@ try {
     app = app.replace(imports, `        this.#ketoOwnerCheck = createOwnerKetoCheck({sql: this.ctx.storage.sql, wasm: ketoWasm, route: () => this.#authority, inTransaction: () => this.#insideTransaction});
         return {
           keto_owner_check: (ptr, size) => this.#ketoOwnerCheck(memory, ptr, size),
+          sql: (ptr, size) => {`);
+  }
+  if (splitKetoOwner) {
+    app = 'import { createCapture, createReplay } from "../../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs";\n' + app;
+    const field = '  #failAudit = 0;';
+    if (!app.includes(field)) throw Error('Owner field anchor missing');
+    app = app.replace(field, field + '\n  #ketoOwnerCheck;');
+    const imports = '        return {\n          sql: (ptr, size) => {';
+    if (!app.includes(imports)) throw Error('Owner import anchor missing');
+    app = app.replace(imports, `        return {
+          keto_owner_check: (ptr, size) => this.#ketoOwnerCheck?.(memory, ptr, size) ?? 0,
           sql: (ptr, size) => {`);
   }
   if (phase1 && adminOwner) {
@@ -174,6 +188,43 @@ try {
       if (admin && (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true)) return { status: 503, headers: {}, body: null };
       return this.#handleRequest(request);
     });`);
+    if (splitKetoOwner) {
+      const current = `  handleRequest(request) {
+    // Preserve the build scripts' insertion anchor while accepting owner authority.
+    const route = arguments[1];
+    const admin = isAdminManagementRoute(request.method, new URL(request.url).pathname);
+    if (admin && this.env.MAPI_ADMIN_OWNER_ENABLED !== "1") return { status: 404, headers: {}, body: null };
+    return this.#withRoute(route, () => {
+      if (admin && (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true)) return { status: 503, headers: {}, body: null };
+      return this.#handleRequest(request);
+    });`;
+      if (!app.includes(current)) throw Error('Split request anchor missing');
+      app = app.replace(current, `  async handleRequest(request) {
+    const route = arguments[1];
+    const admin = isAdminManagementRoute(request.method, new URL(request.url).pathname);
+    if (admin && this.env.MAPI_ADMIN_OWNER_ENABLED !== "1") return { status: 404, headers: {}, body: null };
+    const run = check => this.#withRoute(route, () => {
+      if (admin && (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true)) return { status: 503, headers: {}, body: null };
+      this.#ketoOwnerCheck = check;
+      try { return this.#handleRequest(request); } finally { this.#ketoOwnerCheck = undefined; }
+    });
+    if (!admin || request.method === "GET") return run(undefined);
+    const params = {sql:this.ctx.storage.sql,route,inTransaction:()=>this.#insideTransaction};
+    const capture = createCapture(params);
+    const preliminary = await run(capture.check);
+    const proof = capture.result();
+    if (!proof) return preliminary;
+    try {
+      const nonce = crypto.randomUUID();
+      const body = JSON.stringify({nonce,binding:proof.binding,snapshot:proof.snapshot});
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(body))).toHex();
+      const response = await this.env.MAPI_KETO_EVALUATOR.fetch("https://keto-evaluator.internal/check", {method:"POST",headers:{"content-type":"application/json"},body});
+      if (!response.ok) throw new Error("evaluation unavailable");
+      const result = await response.json();
+      if (result?.allowed !== true || result.digest !== digest) throw new Error("evaluation denied");
+      return await run(createReplay({...params,proof}));
+    } catch { return { status: 503, headers: {}, body: null }; }`);
+    }
     const statusAnchor = '      fenceReady,\n      wasmMemoryBytes:';
     if (!app.includes(statusAnchor)) throw Error('Admin status anchor missing');
     app = app.replace(statusAnchor, `      fenceReady,
@@ -184,7 +235,7 @@ try {
     const fenceImports = [...app.matchAll(/^import \{([^}]+)\} from "\.\.\/owner-fence\.js";$/gm)];
     const fenceNames = fenceImports.length === 1 ? fenceImports[0][1].split(',').map(name => name.trim()) : [];
     if (!fenceNames.includes('initializeOwnerFence') || !fenceNames.includes('withOwnerFence')) throw Error('Phase 1 owner fence import missing');
-    const appAnchor = '  handleRequest(request) {';
+    const appAnchor = splitKetoOwner ? '  async handleRequest(request) {' : '  handleRequest(request) {';
     if (!app.includes(appAnchor)) throw Error('Phase 1 control hook anchor missing');
     app = app.replace(appAnchor, `  phase1Control(route, controlToken, action, userId) {
     const expected = this.env.MAPI_PHASE1_CONTROL_TOKEN;
@@ -217,7 +268,7 @@ try {
 ${appAnchor}`);
   }
   if (!production) {
-  const appAnchor = '  handleRequest(request) {';
+  const appAnchor = splitKetoOwner ? '  async handleRequest(request) {' : '  handleRequest(request) {';
   if (!app.includes(appAnchor)) throw Error('Application test hook anchor missing');
   app = app.replace(appAnchor, `  testManagementToken(route) {
     if (this.env.MAPI_LOCAL_TEST !== "1") throw new Error("Local only");
