@@ -35,3 +35,4 @@
 - [Talos prototype qualification](reports/talos-prototype.md)
 - [Talos admission runner preparation](reports/talos-admission-runner.md)
 - [Talos machine project status candidate](reports/talos-machine-route.md)
+- [Talos machine staging preparation](reports/talos-machine-staging-preparation.md)

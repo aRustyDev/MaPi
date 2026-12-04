@@ -1,0 +1,27 @@
+{
+  "name": "mapi-machine-private-staging",
+  "main": "../../../worker/app.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "MAPI_APP_ORIGIN": "https://a.machine-stage.invalid",
+    "MAPI_SCHEMA_TARGET": "2",
+    "MAPI_MACHINE_ENABLED": "1"
+  },
+  "services": [
+    { "binding": "TALOS_MACHINE", "service": "mapi-talos-staging", "entrypoint": "TalosMachine" },
+    { "binding": "MAPI_MACHINE_PERMISSION", "service": "mapi-keto-machine-private-staging", "entrypoint": "MachinePermission" },
+    { "binding": "MAPI_MACHINE_TENANTS", "service": "mapi-machine-tenant-private-staging" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "NEXTGEN_APPLICATION", "class_name": "NextgenApplication" },
+      { "name": "PROJECT_REGISTRY", "class_name": "ProjectRegistry" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["NextgenApplication"] },
+    { "tag": "v2", "new_sqlite_classes": ["ProjectRegistry"] }
+  ]
+}
