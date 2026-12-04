@@ -33,3 +33,12 @@ Run `just -f src/experiments/keto-sqlite-do/.justfile verify-contract` for
 the native SQLite HTTP contract and the shared permission adapter tests. See
 the [MaPi permission adapter contract](../../../docs/src/reference/permission-adapter.md)
 for semantics and limitations.
+
+The local OPL truth table compares the upstream example policy in both native
+SQLite Keto and the SQLite Durable Object candidate. After building the reactor
+with `just -f src/experiments/keto-sqlite-do/.justfile reactor`, run
+`node src/experiments/keto-sqlite-do/compare-opl.mjs`. It checks a pinned policy
+digest, direct and nested subjects, union branches, a cycle, and denials. The
+local test selector is not a trusted private binding. The example policy has no
+intersection; PostgreSQL, project isolation, policy changes and fault cases
+remain separate qualification work.
