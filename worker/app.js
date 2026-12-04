@@ -799,13 +799,17 @@ export class NextgenApplication extends DurableObject {
     }
   }
 
-  // Check registry routing and recovery state in the same synchronous owner
-  // turn as the operation, so no state change can interleave after admission.
+  #usesDefaultSessionTTL() {
+    return this.env.MAPI_SESSION_DEFAULT_TTL === undefined && this.env.MAPI_SESSION_MAX_TTL === undefined;
+  }
+
   #configurationReady(verifyRuntime = false) {
-    if (!verifyRuntime && this.env.MAPI_SESSION_DEFAULT_TTL === undefined && this.env.MAPI_SESSION_MAX_TTL === undefined) return true;
+    if (!verifyRuntime && this.#usesDefaultSessionTTL()) return true;
     try { this.#initialize(); return true; } catch { return false; }
   }
 
+  // Check registry routing and recovery state in the same synchronous owner
+  // turn as the operation, so no state change can interleave after admission.
   #admitRoute(route) {
     return Boolean(route?.projectId && route.origin && this.env.MAPI_MAINTENANCE !== "1" &&
       this.projectId() === route.projectId && this.projectOrigin() === route.origin &&
@@ -1273,7 +1277,10 @@ export class NextgenApplication extends DurableObject {
         if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
         if (!this.#admitRoute(route)) return { decision: "unavailable" };
         if (this.env.MAPI_MACHINE_EVIDENCE === "1") this.#machineHandlerStarts++;
-        const state = this.#status(false);
+        // Reuse only the identity just checked in this synchronous turn. A
+        // custom TTL can initialize the reactor, so retain its fresh read.
+        const checkedProjectId = this.#usesDefaultSessionTTL() ? route.projectId : undefined;
+        const state = this.#status(false, checkedProjectId);
         if (!state.fenceReady || !state.recoveryReady || state.maintenance) return { decision: "unavailable" };
         return { decision: "allow", ready: state.ready };
       });
@@ -1299,8 +1306,8 @@ export class NextgenApplication extends DurableObject {
     return this.#withRoute(route, () => this.#status(verifyRuntime));
   }
 
-  #status(verifyRuntime) {
-    const projectId = this.projectId();
+  #status(verifyRuntime, checkedProjectId) {
+    const projectId = checkedProjectId ?? this.projectId();
     // Preserve the existing lazy startup for deployments with default TTLs.
     // An explicitly configured TTL must be validated by the Go reactor before
     // an object can report ready, including before provisioning and after restart.

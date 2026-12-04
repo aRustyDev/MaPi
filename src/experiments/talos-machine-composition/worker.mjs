@@ -20,6 +20,17 @@ export class TenantFixture extends WorkerEntrypoint {
   resolve(projectId) { return this.env.CONTROL.getByName('fixture').resolve(projectId); }
 }
 export class NextgenApplication extends Application {
+  measuringIdentity = false;
+  identityCalls = 0;
+  projectId() { if (this.measuringIdentity) this.identityCalls++; return super.projectId(); }
+  identityReadCost() {
+    const sql = this.ctx.storage.sql;
+    const catalog = sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_project'");
+    catalog.toArray();
+    const row = sql.exec('SELECT project_id FROM mapi_project');
+    row.toArray();
+    return { calls: this.identityCalls, catalogRowsRead: catalog.rowsRead, projectRowsRead: row.rowsRead };
+  }
   // Synthetic-only simulation of a previously moved, active owner.
   markMoved(moveId, state) {
     if (!['active', 'frozen'].includes(state)) throw Error('invalid fixture owner state');
@@ -28,7 +39,11 @@ export class NextgenApplication extends Application {
   }
   async machineProjectStatus(route, eligibility) {
     const control = this.env.CONTROL.getByName('fixture');
-    const result = await super.machineProjectStatus(route, eligibility);
+    this.identityCalls = 0;
+    this.measuringIdentity = true;
+    let result;
+    try { result = await super.machineProjectStatus(route, eligibility); }
+    finally { this.measuringIdentity = false; }
     if (result.decision === 'allow') await control.read();
     return result;
   }
@@ -40,6 +55,10 @@ export default {
     const control = env.CONTROL.getByName('fixture');
     if (path === '/__fixture/health') return new Response('ok');
     if (path === '/__fixture/route') return Response.json(await env.PROJECT_REGISTRY.getByName('projects').resolve(url.origin));
+    if (path === '/__fixture/identity-cost') {
+      const route = await env.PROJECT_REGISTRY.getByName('projects').resolveMachine(url.origin);
+      return Response.json(await env.NEXTGEN_APPLICATION.getByName(route.object_name).identityReadCost());
+    }
     if (path === '/__fixture/evidence') {
       const registry = env.PROJECT_REGISTRY.getByName('projects');
       try {
