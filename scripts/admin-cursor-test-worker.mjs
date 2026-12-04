@@ -24,7 +24,8 @@ const check = (v, message) => { if (!v) throw Error(message); };
 const rejects = async fn => { try { await fn(); } catch { return; } throw Error('expected unavailable'); };
 export default { async fetch(_request, env) {
  try {
-  const origin = 'https://owner.example', owner = env.OWNER.getByName('application'), registry = env.PROJECT_REGISTRY.getByName('projects');
+  const origin = 'https://owner.example', registry = env.PROJECT_REGISTRY.getByName('projects');
+  let owner = env.OWNER.getByName('application');
   await registry.reserve(origin, 'application');
   const projectId = (await owner.provision('Identity test', origin, {projectId:null, origin, objectName:'application', generation:1})).projectId;
   await registry.activate(origin, 'application', projectId);
@@ -56,12 +57,17 @@ export default { async fetch(_request, env) {
   const firstPage=await list(a);
   if (env.MAPI_TEST_EVALUATOR_FAILURE === '1') { check(firstPage.status === 503, 'evaluator failure did not fail closed'); return Response.json({ok:true}); }
   check(firstPage.status===200, `first list ${firstPage.status}`); const firstData=parse(firstPage); check(firstData.admins.length===1 && firstData.next_page_token, 'first page');
-  const token=firstData.next_page_token;
+  let token=firstData.next_page_token;
   const next=await list(a,`&page_token=${encodeURIComponent(token)}`); check(next.status===200 && parse(next).admins.length===1 && !parse(next).next_page_token, 'second page');
+  const ids=[firstData.admins[0].user.user_id,parse(next).admins[0].user.user_id].sort(); check(JSON.stringify(ids)===JSON.stringify([first.userId,second.userId].sort()), 'wrong paginated admins');
   check((await list(a,`&page_token=${encodeURIComponent(token+'x')}`)).status===400, 'tampered cursor');
   check((await list(c)).status>=400, 'ungranted principal');
   check((await list(a,`&page_token=${encodeURIComponent(token)}`,foreignProject)).status>=400, 'foreign project');
   const changedViewer=await list(b,`&page_token=${encodeURIComponent(token)}`); check(changedViewer.status===400, 'viewer cursor replay');
+  try { await owner.evict(); } catch {}
+  owner = env.OWNER.getByName('application');
+  check((await list(a,`&page_token=${encodeURIComponent(token)}`)).status===400, 'evicted cursor accepted');
+  const restarted=await list(a); check(restarted.status===200 && parse(restarted).next_page_token, 'fresh list after eviction'); token=parse(restarted).next_page_token;
   await owner.touchPolicy(); const policyStale=await list(a,`&page_token=${encodeURIComponent(token)}`); check(policyStale.status===409 && parse(policyStale).code==='mapi.admin_list_restart', 'policy revision cursor');
   const afterPolicy=await list(a); const policyToken=parse(afterPolicy).next_page_token;
   await owner.unrelatedGrant(projectId, ordinary.userId); await owner.removeUnrelated(projectId); const reverted=await list(a,`&page_token=${encodeURIComponent(policyToken)}`); check(reverted.status===409 && parse(reverted).code==='mapi.admin_list_restart', 'reverted graph cursor');
