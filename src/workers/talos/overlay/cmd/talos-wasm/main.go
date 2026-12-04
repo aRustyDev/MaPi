@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"time"
@@ -26,7 +28,6 @@ import (
 	talosv2alpha1 "github.com/ory/talos/pkg/api/talos/v2alpha1"
 	"github.com/ory/x/configx"
 	"github.com/prometheus/client_golang/prometheus"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 var input, output []byte
@@ -107,12 +108,12 @@ func issueDigest() uint64 {
 		return result(response{Error: err.Error()})
 	}
 	var issue talosv2alpha1.IssueApiKeyRequest
-	if err := protojson.Unmarshal(req.Body, &issue); err != nil {
-		return result(response{Error: err.Error()})
+	if err := httpserver.NewDurationAwareJSONPb().NewDecoder(bytes.NewReader(req.Body)).Decode(&issue); err != nil && !errors.Is(err, io.EOF) {
+		return result(map[string]any{"decode_error": true})
 	}
 	normalized, err := validation.ValidateAndNormalizeIssueRequest(&issue, 720*time.Hour, 8760*time.Hour)
 	if err != nil {
-		return result(response{Error: err.Error()})
+		return result(map[string]any{"request_id": issue.RequestId, "invalid": true})
 	}
 	visibility := int32(talosv2alpha1.KeyVisibility_KEY_VISIBILITY_SECRET)
 	if issue.GetVisibility() == talosv2alpha1.KeyVisibility_KEY_VISIBILITY_PUBLIC {

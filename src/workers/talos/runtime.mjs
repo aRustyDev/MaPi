@@ -75,7 +75,7 @@ export class TalosProject extends DurableObject {
     this.initialize();
     if (request.method === 'POST' && new URL(request.url, 'https://private.invalid').pathname === '/v2alpha1/admin/issuedApiKeys') {
       let canonical;
-      try { canonical = this.call('talos_issue_digest', request); } catch { /* let Talos report validation errors */ }
+      try { canonical = this.call('talos_issue_digest', request); } catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
       if (canonical?.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) {
         return { status: 409, body: btoa('{"error":"request conflict"}') };
       }
@@ -94,7 +94,9 @@ export class TalosProject extends DurableObject {
     this.initialize();
     let canonical;
     try { canonical = this.call('talos_issue_digest', request); }
-    catch { return { status: 400, body: btoa('{"error":"invalid request"}') }; }
+    catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
+    if (canonical.invalid && canonical.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) return { status: 409, body: btoa('{"error":"request conflict"}') };
+    if (canonical.invalid || canonical.decode_error) return this.call('talos_request', request);
     if (!canonical.request_id) return this.call('talos_request', request);
     const conflict = { status: 409, body: btoa('{"error":"request conflict"}') };
     const sql = this.ctx.storage.sql;

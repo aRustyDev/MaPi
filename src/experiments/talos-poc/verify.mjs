@@ -233,6 +233,22 @@ try {
   assert.equal((await owned({ ...ownedPayload, name: 'changed' }, tokenA, 'synthetic-admin-one')).status, 409);
   assert.equal((await post(workerBase, issued, ownedPayload, tokenA)).status, 409);
   assert.equal((await post(workerBase, issued + '?probe=1', ownedPayload, tokenA)).status, 409);
+  // The gateway ignores unknown fields and accepts human-friendly duration strings.
+  const gatewayEquivalent = { ...ownedPayload, ttl: '1h', ignored_by_gateway: 'ignored' };
+  const gatewayReplay = await owned(gatewayEquivalent, tokenA, 'synthetic-admin-one');
+  assert.equal(gatewayReplay.status, 201); assert.equal(gatewayReplay.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id); assert.ok(!gatewayReplay.body.secret);
+  assert.equal((await owned(gatewayEquivalent, tokenA, 'synthetic-admin-two')).status, 409);
+  assert.equal((await post(workerBase, issued, gatewayEquivalent, tokenA)).status, 409);
+  const invalidOwned = { ...ownedPayload, ttl: '1h', name: '' };
+  assert.equal((await post(workerBase, issued, invalidOwned, tokenA)).status, 409);
+  assert.equal((await owned(invalidOwned, tokenA, 'synthetic-admin-one')).status, 409);
+  const invalidUnowned = { ...invalidOwned, request_id: randomUUID() };
+  const nativeInvalid = await post(`http://127.0.0.1:${nativePorts[0]}`, issued, invalidUnowned);
+  const legacyInvalid = await post(workerBase, issued, invalidUnowned, tokenA);
+  const rpcInvalid = await owned(invalidUnowned, tokenA, 'synthetic-admin-one');
+  assert.equal(legacyInvalid.status, nativeInvalid.status); assert.equal(rpcInvalid.status, nativeInvalid.status);
+  assert.equal(legacyInvalid.status, 400);
+
   const ownOtherProject = await owned(ownedPayload, tokenB, 'synthetic-admin-two');
   assert.equal(ownOtherProject.status, 201); assert.notEqual(ownOtherProject.body.issued_api_key.key_id, ownFirst.body.issued_api_key.key_id);
   const racePayload = { ...ownedPayload, request_id: randomUUID() };

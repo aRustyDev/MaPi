@@ -22,6 +22,10 @@ export default {
     if (!env.PROJECT_A_TOKEN || !env.PROJECT_B_TOKEN || !env.TALOS_HMAC) {
       return new Response('Missing local configuration', { status: 503 });
     }
+    if (env.TALOS_TEST === '1') {
+      const secrets = [env.PROJECT_A_TOKEN, env.PROJECT_B_TOKEN, env.ADMIN_A1_TOKEN, env.ADMIN_A2_TOKEN, env.ADMIN_B2_TOKEN, env.TALOS_HMAC];
+      if (secrets.some(secret => typeof secret !== 'string' || !secret) || new Set(secrets).size !== secrets.length) return new Response('Invalid local configuration', { status: 503 });
+    }
     const auth = request.headers.get('authorization');
     const testPrincipal = env.TALOS_TEST === '1' && auth === `Bearer ${env.ADMIN_A1_TOKEN}` ? 'synthetic-admin-one' :
       env.TALOS_TEST === '1' && auth === `Bearer ${env.ADMIN_A2_TOKEN}` ? 'synthetic-admin-two' :
