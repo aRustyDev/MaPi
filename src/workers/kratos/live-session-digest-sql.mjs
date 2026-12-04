@@ -2,10 +2,38 @@
 const ident=/^[a-z_][a-z0-9_]{0,62}$/;
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const value=/^[A-Za-z0-9_.:-]{1,200}$/;
-export function liveSessionDigestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion,requiredAal}={}) {
+export function liveSessionDigestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion,requiredAal,managed}={}) {
   if(!ident.test(database||'') || !ident.test(ownerRole||'') || !ident.test(readerRole||'') || ownerRole===readerRole ||
      (!uuid.test(network||'') || network.toLowerCase()==='00000000-0000-0000-0000-000000000000') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||
      !Number.isSafeInteger(generation) || generation<1 || !Number.isSafeInteger(schemaVersion) || schemaVersion<1)throw Error('Invalid live-session installation scope');
+  if (managed !== undefined) {
+    if (!managed || typeof managed !== 'object' || Array.isArray(managed) || Object.keys(managed).sort().join(',') !== 'databaseOwner,grantorRole,migrationRole,provisionerRole' ||
+        ![managed.databaseOwner,managed.grantorRole,managed.migrationRole,managed.provisionerRole].every(x => ident.test(x||'')) || managed.databaseOwner !== managed.migrationRole ||
+        new Set([ownerRole,readerRole,managed.migrationRole,managed.provisionerRole,managed.grantorRole]).size !== 5) throw Error('Invalid managed role scope');
+  }
+  // The migration role may SET ROLE to the function owner only during install.
+  // A privileged provisioner must revoke that edge before the routine admits.
+  const membershipInvalid = phase => {
+    const m=managed;
+    const adminEdge=`r.rolname IN ('${ownerRole}','${readerRole}') AND u.rolname='${m.provisionerRole}' AND g.rolname='${m.grantorRole}' AND x.admin_option AND NOT x.inherit_option AND NOT x.set_option`;
+    const temporary=`r.rolname='${ownerRole}' AND u.rolname='${m.migrationRole}' AND g.rolname='${m.provisionerRole}' AND NOT x.admin_option AND NOT x.inherit_option AND x.set_option`;
+    const rows=`pg_catalog.pg_auth_members x JOIN pg_catalog.pg_roles r ON r.oid=x.roleid JOIN pg_catalog.pg_roles u ON u.oid=x.member JOIN pg_catalog.pg_roles g ON g.oid=x.grantor`;
+    return `(SELECT count(*) FROM ${rows} WHERE ${adminEdge})<>2 OR
+      (SELECT count(*) FROM ${rows} WHERE ${temporary})<>${phase==='install' ? 1 : 0} OR
+      EXISTS (SELECT 1 FROM ${rows} WHERE (r.rolname IN ('${ownerRole}','${readerRole}','${m.migrationRole}','${m.provisionerRole}') OR u.rolname IN ('${ownerRole}','${readerRole}','${m.migrationRole}','${m.provisionerRole}')) AND NOT (${adminEdge})${phase==='install' ? ` AND NOT (${temporary})` : ''})`;
+  };
+  const managedRoleGuard = managed ? `IF pg_catalog.current_setting('server_version_num')::integer < 180000 OR session_user <> '${managed.migrationRole}' OR current_user <> session_user OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.oid=d.datdba WHERE d.datname=current_database() AND r.rolname='${managed.databaseOwner}') OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.migrationRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.provisionerRole}' AND rolcanlogin AND rolcreaterole AND NOT (rolsuper OR rolcreatedb OR rolreplication OR rolbypassrls)) OR
+    ${membershipInvalid('install')} THEN RAISE EXCEPTION 'managed roles are not isolated'; END IF;` : '';
+  const managedRuntimeGuard = managed ? `IF
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.oid=d.datdba WHERE d.datname=current_database() AND r.rolname='${managed.databaseOwner}') OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}' AND NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${readerRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.migrationRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
+    NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.provisionerRole}' AND rolcanlogin AND rolcreaterole AND NOT (rolsuper OR rolcreatedb OR rolreplication OR rolbypassrls)) OR
+    ${membershipInvalid('runtime')} THEN RETURN QUERY SELECT 'fallback'::text,NULL::timestamptz; RETURN; END IF;` : '';
   const routine=requiredAal==='highest_available' ? 'read_session_highest_available' : 'read_session';
   const credentialTables=requiredAal==='highest_available' ? ", 'public.identity_credential_identifiers'" : '';
   const credentialGrants=requiredAal==='highest_available' ? `GRANT SELECT (id,config) ON public.identity_credentials TO ${ownerRole};
@@ -16,12 +44,13 @@ DO $guard$ BEGIN
  IF current_database()<>'${database}' THEN RAISE EXCEPTION 'wrong database'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${ownerRole}' AND NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
     NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${readerRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
-    EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname IN ('${ownerRole}','${readerRole}')) THEN RAISE EXCEPTION 'roles are not isolated'; END IF;
+    ${managed ? 'FALSE' : `EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname IN ('${ownerRole}','${readerRole}'))`} THEN RAISE EXCEPTION 'roles are not isolated'; END IF;
+ ${managedRoleGuard}
  IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types'${credentialTables}]) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+ ${managed ? `IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types'${credentialTables}]) AS t(name) WHERE pg_catalog.has_table_privilege('${ownerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR pg_catalog.has_any_column_privilege('${ownerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'owner has pre-existing table access'; END IF;` : ''}
  IF pg_catalog.to_regprocedure('pg_catalog.sha256(bytea)') IS NULL OR pg_catalog.to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NULL THEN RAISE EXCEPTION 'required validation unavailable'; END IF;
 END $guard$;
 CREATE SCHEMA mapi_live_session AUTHORIZATION ${ownerRole};
-REVOKE ALL ON SCHEMA mapi_live_session FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO ${ownerRole};
 GRANT SELECT (id,nid,identity_id,token,active,expires_at,authentication_methods) ON public.sessions TO ${ownerRole};
 GRANT SELECT (id,nid,state,schema_id,available_aal) ON public.identities TO ${ownerRole};
@@ -31,11 +60,14 @@ GRANT SELECT (organization,singleton) ON public.mapi_identity_database TO ${owne
 GRANT SELECT (identity_id,nid,identity_credential_type_id) ON public.identity_credentials TO ${ownerRole};
 GRANT SELECT (id,name) ON public.identity_credential_types TO ${ownerRole};
 ${credentialGrants}
+${managed ? `SET LOCAL ROLE ${ownerRole};` : ''}
+REVOKE ALL ON SCHEMA mapi_live_session FROM PUBLIC;
 CREATE FUNCTION mapi_live_session.${routine}(p_session uuid,p_identity uuid,p_digest bytea)
 RETURNS TABLE(status text, expires_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $function$
 DECLARE checked_at timestamptz := pg_catalog.clock_timestamp();
 BEGIN
+ ${managedRuntimeGuard}
  RETURN QUERY
  SELECT CASE
    WHEN s.active IS NOT TRUE OR s.expires_at IS NULL OR s.expires_at<=checked_at OR i.state IS DISTINCT FROM 'active' THEN 'unauthenticated'::text
@@ -77,5 +109,6 @@ DO $guard$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a WHERE n.nspname='mapi_live_session' AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'USAGE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected schema ACL'; END IF;
  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE n.nspname='mapi_live_session' AND p.oid='mapi_live_session.${routine}(uuid,uuid,bytea)'::regprocedure AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'EXECUTE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected function ACL'; END IF;
 END $guard$;
+${managed ? 'RESET ROLE;' : ''}
 COMMIT;`;
 }
