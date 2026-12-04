@@ -16,6 +16,8 @@ Sol fetched `origin/main` and pinned `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`.
 
 [#499](https://github.com/aRustyDev/MaPi/pull/499) published the stage pack. [#516](https://github.com/aRustyDev/MaPi/pull/516) and [#521](https://github.com/aRustyDev/MaPi/pull/521) published references, candidate material and the reusable evidence workflow. The fetched tree still lacks build inputs including issuer `main.go` and `worker.js`. Its staging configs and RP and lifecycle harness hashes differ from the retained receipts. The fetched RP SHA-256 is `3923f9333fdd972fbb538644627853e4deaedd61475ecc10db588312e2cd0b6b` and the fetched revocation harness SHA-256 is `1819ae8ffb3dd2eb71240285e9646164264d659a9f97acea146c1bce4fae8443`. The retained results remain scoped to their original inputs. Any dependent fresh build or new case needs the missing source and matching checks against its selected artifact.
 
+A second fetch advanced `origin/main` to `2c4b0bc040878ebfacafe78ecba458cc4adc80ed`. [#529](https://github.com/aRustyDev/MaPi/pull/529) and [#530](https://github.com/aRustyDev/MaPi/pull/530) concern Talos and leave the retained Hydra manifest unchanged. #529 changes tracked `worker/app.js` to SHA-256 `1c32a01932092f6f1095a602cac6e2ab28ec709522a16b9ee3958b2101b925b1`. The lane base stays pinned to `c49ebe3`. A build incorporating changed app bytes requires a new manifest and fresh artifact, composition, app-dependent lifecycle and hosted identity checks before promotion.
+
 ## Dispatched work
 
 | Stage | Lane branch | SHA reviewed by Sol | Disposition |
@@ -24,8 +26,8 @@ Sol fetched `origin/main` and pinned `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`.
 | H11 | `codex/hydra-h11-namespace-c49ebe3` | `3e623cb2a98bb580b4968ac0fb60ad36713e02cf` | Blocked. Accepted the [read-only provenance review](../../../docs/src/reports/hydra-h11-namespace-preflight.md). Requires protected provider lineage or old-event drain evidence and a named independent reviewer decision. |
 | H15 | `codex/hydra-h15-bearer-c49ebe3` | `cd1edc9a563c139a322af8259230c032ea765940` | Draft complete. Accepted [v0.1.0 for owner review](../../../docs/src/reports/hydra-h15-bearer-profile.md). The #133 winning rotation and #134 profile and OIDF decisions remain open. |
 | H14 preparation | `codex/hydra-h14-ci-review-c49ebe3` | `bd05ebf56eb4101bb39cdcb3a60944932d43c8ab` | [Offline review complete](../../../docs/src/reports/hydra-h14-artifact-ci-review.md). W-001 needs tracked verifier dependencies, signer and trust custody, a required release caller and CI promotion controls. Local controls used explicit verified fixture substitutions. |
-| H17 preparation | `codex/hydra-h17-offline-rps-c49ebe3` | Pending | In progress. |
-| H18 preparation | `codex/hydra-h18-offline-workload-c49ebe3` | Pending | In progress. |
+| H17 preparation | `codex/hydra-h17-offline-rps-c49ebe3` | `50728ecc823f4d098dc4915495ecefa7c9128029` | [Offline fixtures and four-cell matrix complete](../../../docs/src/reports/hydra-h17-offline-rps.md). Both independent RPs passed on both synthetic loopback origins. The hosted runners and outcomes need the approved profile and signed candidate. |
+| H18 preparation | `codex/hydra-h18-offline-workload-c49ebe3` | `0dfde0efe4c4297b18ec99bae937a9aab381b62e` | [Offline workload and incident checklist complete](../../../docs/src/reports/hydra-h18-workload-preparation.md). The 97-case plan and scorer passed synthetic checks. Hosted collection and scoring need the verified signed pair and an authorized separate window. |
 
 ## Successor decisions
 
@@ -34,4 +36,6 @@ Sol fetched `origin/main` and pinned `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`.
 - H16 needs owner-recorded H15 and H08 inputs matched to the signed build. H17 and H18 hosted runs require accepted H14, H16 and provenance for the actual signed deployment, with separate windows. H18's MVP decision needs H17 on the same versions.
 - H19 and H20 wait for H18. H21 waits for H19 and H20.
 
-Sol made no shared staging changes.
+All six lanes reached their assigned stop points. The next available execution paths are H12 after the migration and namespace decisions and authorized change window, and H16 after the approved bearer profile and matching build and composition inputs. The W-001 gap requires its release owner's decision and an enforcing CI change.
+
+Sol repeated the H17 loopback fixture and H18 scorer tests, checked new relative links and all 22 stage dependencies, and verified the book with `just docs check`. Sol made no shared staging changes.
