@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import proxy from './capacity-operator-local-proxy.mjs';
+const token='a'.repeat(43), calls=[];
+const env={LOCAL_PORT:'18880',PROJECT_ID:'proj_synthetic_a',OPERATOR:{async read(input){calls.push(input);return {status:'ok',identities:[{id:'synthetic-private'}]};}}};
+const request=(path,authorization=token)=>new Request('http://127.0.0.1:18880'+path,{method:'POST',headers:{authorization}});
+const result=await proxy.fetch(request('/read'),env);assert.equal(result.status,200);assert.deepEqual(await result.json(),{status:'ok',projectId:'proj_synthetic_a'});assert.deepEqual(calls,[{projectId:'proj_synthetic_a',operator:token,action:'list',limit:1,cursor:''}]);
+assert.equal((await proxy.fetch(request('/read','bad'),env)).status,403);assert.equal((await proxy.fetch(request('/read?project=other'),env)).status,404);
+assert.equal((await proxy.fetch(request('/read'),{...env,PROJECT_ID:'proj_other;bad'})).status,404);
+assert.equal((await proxy.fetch(request('/read'),{...env,LOCAL_PORT:'18881'})).status,404);assert.equal(calls.length,1);
+const failed=await proxy.fetch(request('/read'),{...env,OPERATOR:{read(){throw Error('credential '+token);}}});assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{status:'unavailable'});
+console.log('PASS loopback capacity operator proxy scope, projection and redaction');
