@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {allPages} from './phase1-benchmark-page-inventory.mjs';
 import {readBenchmarkJsonResponse} from './phase1-benchmark-inventory.mjs';
-import {verifyDeploymentPin} from './talos-deployment-pin.mjs';
+import {namespaceOwnerRoles,verifyDeploymentPin} from './talos-deployment-pin.mjs';
 
 const roles=['app','hold','talos','talosControl','keto','tenant','outage'];
 const names=['mapi-machine-held-private-staging','mapi-machine-hold-private-staging','mapi-talos-staging','mapi-talos-machine-held-control-private-staging','mapi-keto-machine-held-private-staging','mapi-machine-tenant-held-private-staging','mapi-machine-outage-private-staging'];
@@ -53,7 +53,7 @@ export async function inventoryHeldDeployment({accountId,provenance,get}) {
   const objects=bindings.filter(b=>b.type==='durable_object_namespace'), services=bindings.filter(b=>b.type==='service');
   if (objects.length!==objectSpecs[role].length || services.length!==serviceSpecs[role].length) throw Error('Binding topology mismatch');
   for(const [binding,klass,key] of objectSpecs[role]) {
-   const b=objects.find(x=>x.name===binding), owner=key==='talos' ? names[2] : name;
+   const b=objects.find(x=>x.name===binding), owner=names[roles.indexOf(namespaceOwnerRoles[key])];
    if (!b || b.class_name!==klass || !hex32.test(b.namespace_id??'') || (b.script_name && b.script_name!==owner) || b.environment || b.dispatch_namespace) throw Error('Object binding mismatch');
    const matches=namespaces.filter(n=>n.id===b.namespace_id && n.script===owner && n.class===klass && n.use_sqlite===true);
    if(matches.length!==1 || (named[key] && named[key]!==b.namespace_id)) throw Error('Namespace ownership mismatch');

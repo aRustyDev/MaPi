@@ -18,10 +18,18 @@ func configureMaPiAdminOwner(h *Handler, server *generated.Server, mux *http.Ser
 	server.MountMaPiAdminOwner(mux, "/api/v1")
 }
 
-func (r cloudflareRoutes) ownerContext(ctx context.Context, project string, allowProjectSecret bool, action string) (context.Context, error) {
+func (r cloudflareRoutes) adminScope(ctx context.Context, project string, allowProjectSecret bool) (ScopeContext, error) {
 	scope, ok := GetScopeContext(ctx)
 	if !ok || scope.ProjectID != r.projectID || project != r.projectID || (scope.PrincipalType != domain.AuthzPrincipalTypeUser && !(allowProjectSecret && scope.PrincipalType == domain.AuthzPrincipalTypeSKProj && scope.PrincipalID == project)) || scope.PrincipalID == "" {
-		return nil, domain.ErrGrantNotFound()
+		return scope, domain.ErrGrantNotFound()
+	}
+	return scope, nil
+}
+
+func (r cloudflareRoutes) ownerContext(ctx context.Context, project string, allowProjectSecret bool, action string) (context.Context, error) {
+	scope, err := r.adminScope(ctx, project, allowProjectSecret)
+	if err != nil {
+		return nil, err
 	}
 	access, op := grantAccess, opDelete
 	if action == "list" {
@@ -45,13 +53,6 @@ func (r cloudflareRoutes) ownerContext(ctx context.Context, project string, allo
 		}
 		return nil
 	}), nil
-}
-func (r cloudflareRoutes) CreateGrant(ctx context.Context, req *generated.CreateGrantRequest, p generated.CreateGrantParams) (generated.CreateGrantRes, error) {
-	ctx, err := r.ownerContext(ctx, string(p.ProjectID), true, "create")
-	if err != nil {
-		return nil, err
-	}
-	return r.handler.CreateGrant(ctx, req, p)
 }
 func (r cloudflareRoutes) DeleteGrant(ctx context.Context, p generated.DeleteGrantParams) (generated.DeleteGrantRes, error) {
 	ctx, err := r.ownerContext(ctx, string(p.ProjectID), false, "delete")

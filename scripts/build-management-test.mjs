@@ -136,6 +136,15 @@ try {
       if (body.split(tx).length !== 2) throw Error('Grant transaction anchor mismatch');
       grant = grant.slice(0, i) + body.replace(tx, tx + `\n        if err := checkMaPiGrantGuard(ctx, tx.Statements(), ${target}); err != nil { return err }`) + grant.slice(j);
     }
+    // Identifier creates absorb assignment duplicates to preserve their empty
+    // 202 response. Audit failures must propagate to the enclosing receipt
+    // transaction even when the underlying failure is a unique constraint.
+    const auditReturn = '\t\treturn nil, err\n\t}\n\treturn asgn, nil';
+    const mapError = 'func mapGrantWriteError(err error) error {';
+    if (grant.split(auditReturn).length !== 2 || grant.split(mapError).length !== 2) throw Error('Grant audit error anchor mismatch');
+    grant = grant
+      .replace(auditReturn, auditReturn.replace('return nil, err', 'return nil, domain.ErrInternal(err)'))
+      .replace(mapError, mapError + '\n\tif errors.Is(err, domain.ErrInternal(nil)) { return err }');
     await writeFile(grantPath, grant);
   }
   const adapter = resolve(source, 'apps/api/internal/api/cloudflare_wasip1.go');

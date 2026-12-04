@@ -5,6 +5,7 @@ import { projectFenceStatus } from "../worker/relocation.js";
 import { initializeOwnerFence, freezeOwnerFence, reserveMoveDestination } from "../worker/owner-fence.js";
 import { inspectRelocationSource, inspectRelocationDestination, prepareRelocationDestination, restoreRelocationMetadata, digestRelocationPage } from "../worker/relocation-manifest.js";
 import issuerSchema from "../worker/relocation-issuer-schema.json";
+import grantReceiptSchema from "../upstream/overlay/apps/api/internal/storage/dialect/sqlite/mapi_grant_receipts_schema.json";
 import { beginChunkExport, exportChunk, beginChunkImport, importChunk, chunkExportStatus, chunkImportStatus } from "../worker/relocation-chunks.js";
 
 const origin = 'https://large-fixture.example';
@@ -42,6 +43,8 @@ export class NextgenRelocation extends DurableObject {
       sql.exec("INSERT INTO teams (project_id, id, name, created_at, updated_at) VALUES ('proj_fixture', 'team_fixture', 'Fixture team', 1, 1)");
       sql.exec("INSERT INTO json_schemas (project_id, url, kind, created_at, payload) VALUES ('proj_fixture', 'https://example.test/schema', 'user-schema', 1, ?)", '{"type":"object"}');
       sql.exec("INSERT INTO encryption_keys (project_id, id, key, algorithm, state, created_at, purpose) VALUES ('proj_fixture', 'key_fixture', 'synthetic-key', 'test', 'inactive', 1, 'fixture')");
+      sql.exec(grantReceiptSchema.sql);
+      sql.exec("INSERT INTO mapi_grant_receipts VALUES ('proj_fixture', ?, (SELECT created_at FROM projects WHERE id = 'proj_fixture'), 'user', 'user_00000000', 'create', ?, ?, 1, 202, '')", origin, 'a'.repeat(64), 'b'.repeat(64));
       for (const item of issuerSchema.filter(item => item.type === 'table')) sql.exec(item.sql);
       for (const item of issuerSchema.filter(item => item.type === 'index')) sql.exec(item.sql);
       for (const item of issuerSchema.filter(item => item.type === 'table')) {

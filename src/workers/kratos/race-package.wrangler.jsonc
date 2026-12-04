@@ -1,0 +1,25 @@
+{
+  // Template only: use reviewed, distinct private services and a private
+  // synthetic SessionStore namespace. No deployment is implied by this file.
+  "name": "mapi-kratos-race-qualification",
+  "main": "race-package.mjs",
+  "compatibility_date": "2026-12-04",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "CASE_MODE": "synthetic" },
+  "durable_objects": { "bindings": [
+    { "name": "CASE_STORE", "class_name": "SyntheticRaceCaseStore" },
+    { "name": "SESSIONS", "class_name": "SessionStore", "script_name": "replace-with-private-browser" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyntheticRaceCaseStore"] }],
+  "services": [
+    { "binding": "CASE_REGISTER_AUTH", "service": "mapi-kratos-race-qualification", "entrypoint": "QualificationAuth" },
+    { "binding": "CASE_AUTH", "service": "mapi-kratos-race-qualification", "entrypoint": "QualificationAuth" },
+    { "binding": "CASE_RECEIPT", "service": "mapi-kratos-race-qualification", "entrypoint": "QualificationReceipt" },
+    { "binding": "CASE_RECORD", "service": "mapi-kratos-race-qualification", "entrypoint": "QualificationRecord" },
+    { "binding": "CASE_BINDING", "service": "mapi-kratos-race-qualification", "entrypoint": "KratosRaceCase" },
+    { "binding": "CASE_INPUT", "service": "replace-with-private-fixed-input" },
+    { "binding": "CASE_SCOPE", "service": "replace-with-private-fixed-scope" },
+    { "binding": "KRATOS", "service": "replace-with-private-kratos-ingress" }
+  ]
+}
