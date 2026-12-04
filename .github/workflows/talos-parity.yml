@@ -49,6 +49,7 @@ jobs:
             src/workers/talos/reactor-memory.test.mjs \
             src/workers/talos/issued-query.test.mjs \
             src/experiments/keto-sqlite-do/machine-staging/reactor-observation.test.js
+          node --experimental-vm-modules scripts/test-owner-machine-status-identity.mjs
       - uses: actions/setup-go@v5
         if: steps.changes.outputs.run == 'true'
         with:

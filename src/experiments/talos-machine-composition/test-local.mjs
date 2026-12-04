@@ -79,6 +79,9 @@ try {
  const initialA = await evidence(originA), initialB = await evidence(originB);
  assert.equal((await control('mark-moved')).status, 204);
  assert.deepEqual(await machine(originA,ka.secret),{status:200,body:{ready:true}}); assert.deepEqual(await machine(originB,kb.secret),{status:200,body:{ready:true}});
+ const identityCosts = await Promise.all([originA, originB].map(origin => call(origin, '/__fixture/identity-cost')));
+ for (const result of identityCosts) { assert.equal(result.status, 200); assert.equal(result.body.calls, 1); assert.ok(Number.isSafeInteger(result.body.catalogRowsRead) && Number.isSafeInteger(result.body.projectRowsRead)); }
+ console.log(`Owner identity reads: ${JSON.stringify(identityCosts.map(result => result.body))}`);
  const allowedA = await evidence(originA), allowedB = await evidence(originB);
  assert.deepEqual(allowedA, {...initialA, owner: {...initialA.owner, changes: initialA.owner.changes + 1, handlerStarts: initialA.owner.handlerStarts + 1}});
  assert.deepEqual(allowedB, {...initialB, owner: {...initialB.owner, handlerStarts: initialB.owner.handlerStarts + 1}});
