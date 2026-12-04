@@ -76,6 +76,7 @@ async function startWorker() {
   worker = spawn(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "dev", "--local", "--config", workerConfig, "--env-file", envFile, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector), "--persist-to", resolve(state, "workerd")], {
     env: { ...childEnv, WRANGLER_LOG_PATH: resolve(state, "wrangler.log"), WRANGLER_SEND_METRICS: "false" },
     stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
   });
   worker.stdout.on("data", (data) => { diagnostics += data; });
   worker.stderr.on("data", (data) => { diagnostics += data; });
@@ -90,14 +91,21 @@ async function startWorker() {
 // A child may already have exited from a signal. Bound both termination waits
 // so a stuck process cannot prevent independent cleanup of the other process.
 async function stopChild(child, label) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise((done) => child.once("exit", done));
-  child.kill("SIGTERM");
-  await Promise.race([exited, delay(5000)]);
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill("SIGKILL");
-  await Promise.race([exited, delay(5000)]);
-  if (child.exitCode === null && child.signalCode === null) throw new Error(`${label} did not exit after SIGKILL`);
+  if (!child?.pid) return;
+  const group = child === worker;
+  const hasExited = () => child.exitCode !== null || child.signalCode !== null;
+  function signal(name) {
+    try { process.kill(group ? -child.pid : child.pid, name); }
+    catch (error) { if (error.code !== "ESRCH") throw error; }
+  }
+  if (!group && hasExited()) return;
+  const exited = hasExited() ? Promise.resolve() : once(child, "exit");
+  signal("SIGTERM");
+  await Promise.race([exited, delay(5000, undefined, { ref: false })]);
+  // Wrangler's CLI or workerd can outlive its Node wrapper.
+  if (group || !hasExited()) signal("SIGKILL");
+  await Promise.race([exited, delay(5000, undefined, { ref: false })]);
+  if (!hasExited()) throw new Error(`${label} did not exit after SIGKILL`);
 }
 
 async function start() {
