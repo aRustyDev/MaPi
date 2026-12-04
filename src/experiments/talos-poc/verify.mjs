@@ -220,6 +220,9 @@ try {
   assert.equal((await get(workerBase, issued + `?filter=${activeFilter}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
   const tampered = page.token.slice(0, -2) + (page.token.endsWith('AA') ? 'BB' : 'AA');
   assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(tampered)}`, tokenA)).status, 400);
+  const wrongProject = await post(workerBase, '/__test/wrong-project', {}, adminA1);
+  assert.equal(wrongProject.status, 200);
+  assert.deepEqual(wrongProject.body, { issue: 403, rotate: 403, receipt: null });
   // Private RPC is reached only through the local synthetic identity adapter.
   async function owned(payload, token, principal) {
     const r = await fetch(workerBase + issued, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token === tokenB ? adminB2 : principal === 'synthetic-admin-two' ? adminA2 : adminA1}` }, body: JSON.stringify(payload) });
@@ -300,31 +303,48 @@ try {
   assert.equal((await post(workerBase, verify, { credential: rollbackSource.body.secret }, tokenA)).body.is_valid, true);
   assert.equal((await post(workerBase, `${issued}/${rollbackId}:rotate`, {}, adminA1)).status, 201);
 
-  // The proxy consumes the committed upstream success then closes the downstream
-  // socket without delivering any response bytes to the client.
+  // Each proxy exposes only this designated loopback route. It consumes a
+  // committed upstream reply and closes the client socket without response bytes.
+  async function loseReply(target, payload, token) {
+    let outcome;
+    const proxy = createHttpServer(async (req, res) => {
+      if (req.method !== 'POST' || req.url !== '/__drop-committed-reply') { res.writeHead(404).end(); return; }
+      try {
+        const chunks = []; for await (const chunk of req) chunks.push(chunk);
+        const upstream = await fetch(workerBase + target, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: Buffer.concat(chunks) });
+        const body = await upstream.text();
+        const keyId = upstream.status === 201 ? JSON.parse(body).issued_api_key?.key_id : undefined;
+        outcome = { status: upstream.status, keyId, location: upstream.headers.get('location') };
+        res.socket.destroy();
+      } catch (error) { res.socket?.destroy(error); }
+    });
+    await new Promise((resolve, reject) => proxy.listen(0, '127.0.0.1', resolve).once('error', reject));
+    try {
+      await assert.rejects(fetch(`http://127.0.0.1:${proxy.address().port}/__drop-committed-reply`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }));
+      assert.ok(outcome, 'proxy must receive the committed upstream reply');
+      return outcome;
+    } finally { await new Promise(resolve => proxy.close(resolve)); }
+  }
+  const lostIssuePayload = { ...ownedPayload, request_id: randomUUID() };
+  const lostIssue = await loseReply(issued, lostIssuePayload, adminA1);
+  assert.equal(lostIssue.status, 201); assert.ok(lostIssue.keyId);
+  const issueRecovery = await owned(lostIssuePayload, tokenA, 'synthetic-admin-one');
+  assert.equal(issueRecovery.status, 201); assert.equal(issueRecovery.body.issued_api_key.key_id, lostIssue.keyId);
+  assert.equal(issueRecovery.location, lostIssue.location); assert.ok(!issueRecovery.body.secret);
+  assert.equal((await owned(lostIssuePayload, tokenA, 'synthetic-admin-two')).status, 409);
+
   const lostSource = await owned({ ...ownedPayload, request_id: randomUUID() }, tokenA, 'synthetic-admin-one');
   const lostId = lostSource.body.issued_api_key.key_id;
-  let upstreamStatus;
-  const proxy = createHttpServer(async (req, res) => {
-    try {
-      const chunks = []; for await (const chunk of req) chunks.push(chunk);
-      const upstream = await fetch(workerBase + req.url, { method: req.method, headers: { 'content-type': 'application/json', authorization: `Bearer ${adminA1}` }, body: Buffer.concat(chunks) });
-      upstreamStatus = upstream.status; await upstream.arrayBuffer();
-      res.socket.destroy();
-    } catch (error) { res.socket?.destroy(error); }
-  });
-  await new Promise((resolve, reject) => proxy.listen(0, '127.0.0.1', resolve).once('error', reject));
-  try {
-    await assert.rejects(fetch(`http://127.0.0.1:${proxy.address().port}${issued}/${lostId}:rotate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
-    assert.equal(upstreamStatus, 201);
-  } finally { await new Promise(resolve => proxy.close(resolve)); }
+  const lostRotation = await loseReply(`${issued}/${lostId}:rotate`, {}, adminA1);
+  assert.equal(lostRotation.status, 201);
   const lostReceipt = await receipt(lostId, adminA1);
-  assert.equal(lostReceipt.status, 200); assert.equal(lostReceipt.body.predecessor, lostId); assert.ok(lostReceipt.body.successor); assert.deepEqual(Object.keys(lostReceipt.body).sort(), ['predecessor', 'successor']);
+  assert.equal(lostReceipt.status, 200); assert.equal(lostReceipt.body.predecessor, lostId); assert.equal(lostReceipt.body.successor, lostRotation.keyId); assert.deepEqual(Object.keys(lostReceipt.body).sort(), ['predecessor', 'successor']);
   assert.equal((await receipt(lostId, adminA2)).status, 404); assert.equal((await receipt(lostId, adminB2)).status, 404);
   assert.notEqual((await post(workerBase, `${issued}/${lostId}:rotate`, {}, adminA1)).status, 201);
   assert.equal((await post(workerBase, verify, { credential: lostSource.body.secret }, tokenA)).body.is_valid, false);
   const successorId = lostReceipt.body.successor;
-  assert.equal((await post(workerBase, `${issued}/${successorId}:revoke`, {}, tokenA)).status, 204);
+  const lostRevoke = await loseReply(`${issued}/${successorId}:revoke`, {}, tokenA);
+  assert.equal(lostRevoke.status, 204);
   assert.equal((await post(workerBase, `${issued}/${successorId}:revoke`, {}, tokenA)).status, 409);
   const retained = await get(workerBase, `${issued}/${successorId}`, tokenA); assert.equal(retained.status, 200); assert.equal(retained.body.status, 'KEY_STATUS_REVOKED');
   const other = await post(workerBase, issued, { name: 'synthetic', actor_id: 'test-actor', scopes: ['read'], ttl: '3600s', request_id: requestId }, tokenB); assert.equal(other.status, 201);

@@ -79,6 +79,14 @@ export default {
         return new Response(null, { status: 204 });
       }
     }
+    if (env.TALOS_TEST === '1' && testPrincipal && request.method === 'POST' && url.pathname === '/__test/wrong-project') {
+      const wrongProject = project === 'a' ? 'b' : 'a';
+      const requestBase = { project: wrongProject, method: 'POST', body: 'e30=' };
+      const issue = await object.handleAuthorizedIssue({ ...requestBase, url: '/v2alpha1/admin/issuedApiKeys' }, testPrincipal);
+      const rotate = await object.handleAuthorizedRotation({ ...requestBase, url: '/v2alpha1/admin/issuedApiKeys/00000000-0000-0000-0000-000000000000:rotate' }, testPrincipal);
+      const receipt = await object.getAuthorizedRotationReceipt(wrongProject, testPrincipal, '00000000-0000-0000-0000-000000000000');
+      return Response.json({ issue: issue.status, rotate: rotate.status, receipt });
+    }
     const receiptMatch = /^\/__test\/rotation-receipt\/([a-f0-9-]+)$/.exec(url.pathname);
     if (env.TALOS_TEST === '1' && request.method === 'GET' && receiptMatch) {
       if (!testPrincipal) return new Response('Not found', { status: 404 });

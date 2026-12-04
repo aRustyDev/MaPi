@@ -27,7 +27,7 @@ The smoke proxy uses a remote service binding and must only run locally; do not 
 
 ## Private issuance RPC
 
-`TalosProject.handleAuthorizedIssue(request, principal)` is a Durable Object binding RPC for an already authenticated and project-authorized caller. The caller must select the project object and supply a stable principal from its authentication context; request fields, headers and the staging project bearer token are not administrator identities. The production ingress adapter is not implemented. The loopback experiment maps distinct synthetic bearer secrets to principals and exercises this RPC.
+`TalosProject.handleAuthorizedIssue(request, principal)` is a Durable Object binding RPC for an already authenticated and project-authorized caller. The RPC verifies that the supplied project matches the selected named object. The caller must select the project object and supply a stable principal from its authentication context; request fields, headers and the staging project bearer token are not administrator identities. The production ingress adapter is not implemented. The loopback experiment maps distinct synthetic bearer secrets to principals and exercises this RPC.
 
 For requests with an ID, the object retains a versioned normalized request digest, principal and key ID in the same SQLite transaction as issuance. Receipts have no expiry in this prototype, including after the key expires. Matching retries return Talos metadata without the secret; changed requests, different owners, missing legacy receipts and inconsistent records conflict. Existing staging requests remain a separate compatibility surface and cannot replay an RPC-owned receipt. Production recovery guarantees remain open.
 

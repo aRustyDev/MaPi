@@ -114,7 +114,7 @@ export class TalosProject extends DurableObject {
   handleAuthorizedRotation(request, principal) {
     const match = typeof request.url === 'string' && /^\/v2alpha1\/admin\/issuedApiKeys\/([a-f0-9-]+):rotate$/.exec(request.url);
     if (typeof principal !== 'string' || !principal || principal.length > 512 ||
-        typeof request.project !== 'string' || !request.project || request.method !== 'POST' || !match) {
+        typeof request.project !== 'string' || !request.project || request.project !== this.ctx.id.name || request.method !== 'POST' || !match) {
       return { status: 403, body: btoa('{"error":"unauthorized"}') };
     }
     this.initialize();
@@ -142,7 +142,7 @@ export class TalosProject extends DurableObject {
   }
 
   getAuthorizedRotationReceipt(project, principal, predecessor) {
-    if (typeof project !== 'string' || !project || typeof principal !== 'string' || !principal || principal.length > 512 ||
+    if (typeof project !== 'string' || !project || project !== this.ctx.id.name || typeof principal !== 'string' || !principal || principal.length > 512 ||
         typeof predecessor !== 'string' || !/^[a-f0-9-]+$/.test(predecessor)) return null;
     this.initialize();
     const row = this.ctx.storage.sql.exec('SELECT predecessor, successor FROM mapi_rotation_receipts WHERE project = ? AND owner = ? AND predecessor = ?', project, principal, predecessor).toArray()[0];
@@ -153,7 +153,7 @@ export class TalosProject extends DurableObject {
   // for this project before invoking this method. Never derive it from HTTP input.
   handleAuthorizedIssue(request, principal) {
     if (typeof principal !== 'string' || !principal || principal.length > 512 ||
-        typeof request.project !== 'string' || !request.project ||
+        typeof request.project !== 'string' || !request.project || request.project !== this.ctx.id.name ||
         request.method !== 'POST' || request.url !== '/v2alpha1/admin/issuedApiKeys') {
       return { status: 403, body: btoa('{"error":"unauthorized"}') };
     }
