@@ -19,6 +19,15 @@ assert.equal(createHash("sha256").update(policyBytes).digest("hex"), pinnedDiges
 assert.equal(readFileSync(resolve(build, "policy.js"), "utf8"), `export default ${JSON.stringify(policyBytes.toString("utf8"))};\n`, "candidate policy differs from oracle");
 const state = mkdtempSync(resolve(tmpdir(), "keto-sqlite-do-"));
 const config = resolve(state, "keto.json");
+// Do not inherit DSN, SERVE_*, NAMESPACES_*, Cloudflare credentials or proxy
+// settings: this fixture must target only its own disposable local state.
+const childEnv = {
+  PATH: process.env.PATH || "/usr/bin:/bin",
+  HOME: state,
+  TMPDIR: state,
+  XDG_CONFIG_HOME: resolve(state, "config"),
+  XDG_CACHE_HOME: resolve(state, "cache"),
+};
 const listeners = ["read", "write", "metrics", "opl"];
 const serve = Object.fromEntries(listeners.map((name) => [name, {
   host: "127.0.0.1", port: 0, write_listen_file: pathToFileURL(resolve(state, name)).href,
@@ -33,13 +42,7 @@ writeFileSync(config, JSON.stringify({
 
 const user = (object) => ({ namespace: "User", object });
 const tuple = (namespace, object, relation, subject_set) => ({ namespace, object, relation, subject_set });
-const alice = tuple("Group", "staff", "members", user("alice"));
 const delta = (action, relation_tuple) => ({ action, relation_tuple });
-const structure = [
-  tuple("File", "design", "parents", { namespace: "Folder", object: "root" }),
-  tuple("Folder", "root", "viewers", { namespace: "Group", object: "staff", relation: "members" }),
-  tuple("File", "design", "owners", user("bob")),
-];
 let server;
 let worker;
 let workerURL;
@@ -60,34 +63,39 @@ async function startWorker() {
   const envFile = resolve(state, "empty.env");
   writeFileSync(envFile, "");
   worker = spawn(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "dev", "--local", "--config", resolve(root, "src/experiments/keto-sqlite-do/wrangler.jsonc"), "--env-file", envFile, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector), "--persist-to", resolve(state, "workerd")], {
-    env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, "wrangler.log"), WRANGLER_SEND_METRICS: "false" },
+    env: { ...childEnv, WRANGLER_LOG_PATH: resolve(state, "wrangler.log"), WRANGLER_SEND_METRICS: "false" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   worker.stdout.on("data", (data) => { diagnostics += data; });
   worker.stderr.on("data", (data) => { diagnostics += data; });
   for (let attempts = 0; attempts < 200; attempts++) {
-    if (worker.exitCode !== null) throw new Error(`Worker exited: ${diagnostics}`);
-    try { if ((await fetch(`${workerURL}/health`)).ok) return; } catch {}
+    if (worker.exitCode !== null || worker.signalCode !== null) throw new Error(`Worker exited: ${diagnostics}`);
+    try { if ((await fetch(`${workerURL}/health`, { signal: AbortSignal.timeout(1000) })).ok) return; } catch {}
     await delay(100);
   }
   throw new Error(`Worker did not start: ${diagnostics}`);
 }
 
-async function stopWorker() {
-  if (!worker || worker.exitCode !== null || worker.signalCode !== null) return;
-  const exited = once(worker, "exit");
-  worker.kill("SIGTERM");
-  await exited;
-  worker = undefined;
+// A child may already have exited from a signal. Bound both termination waits
+// so a stuck process cannot prevent independent cleanup of the other process.
+async function stopChild(child, label) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((done) => child.once("exit", done));
+  child.kill("SIGTERM");
+  await Promise.race([exited, delay(5000)]);
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  child.kill("SIGKILL");
+  await Promise.race([exited, delay(5000)]);
+  if (child.exitCode === null && child.signalCode === null) throw new Error(`${label} did not exit after SIGKILL`);
 }
 
 async function start() {
   for (const name of listeners) rmSync(resolve(state, name), { force: true });
-  server = spawn(oracle, ["serve", "--sqa-opt-out", "--config", config], { stdio: ["ignore", "pipe", "pipe"] });
+  server = spawn(oracle, ["serve", "--sqa-opt-out", "--config", config], { env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
   server.stdout.on("data", (chunk) => { diagnostics += chunk; });
   server.stderr.on("data", (chunk) => { diagnostics += chunk; });
   for (let attempts = 0; attempts < 200; attempts++) {
-    if (server.exitCode !== null) throw new Error(`Keto exited: ${diagnostics}`);
+    if (server.exitCode !== null || server.signalCode !== null) throw new Error(`Keto exited: ${diagnostics}`);
     if (["read", "write"].every((name) => existsSync(resolve(state, name)) && readFileSync(resolve(state, name), "utf8").trim())) {
       return Object.fromEntries(["read", "write"].map((name) => [name, `http://${readFileSync(resolve(state, name), "utf8").trim()}`]));
     }
@@ -96,18 +104,6 @@ async function start() {
   throw new Error(`Keto did not start: ${diagnostics}`);
 }
 
-async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const child = server;
-  const exited = new Promise((done) => child.once("exit", done));
-  child.kill("SIGTERM");
-  await Promise.race([exited, delay(5000)]);
-  if (child.exitCode === null) {
-    child.kill("SIGKILL");
-    await exited;
-  }
-  server = undefined;
-}
 
 async function request(url, method, body, status, allowed, headers = {}) {
   const response = await fetch(url, {
@@ -121,7 +117,7 @@ async function request(url, method, body, status, allowed, headers = {}) {
 }
 
 try {
-  const migration = spawnSync(oracle, ["migrate", "up", "--yes", "--config", config], { encoding: "utf8" });
+  const migration = spawnSync(oracle, ["migrate", "up", "--yes", "--config", config], { env: childEnv, encoding: "utf8", timeout: 30000, killSignal: "SIGKILL" });
   if (migration.error || migration.status !== 0) throw new Error(`Keto migration failed: ${migration.error || migration.stderr}`);
   const address = await start();
   await startWorker();
@@ -163,7 +159,13 @@ try {
   }
   console.log(`Matched ${cases.length} OPL decisions against native Keto and local workerd.`);
 } finally {
-  await stopWorker();
-  await stop();
-  rmSync(state, { recursive: true, force: true });
+  try {
+    await stopChild(worker, "workerd");
+  } finally {
+    try {
+      await stopChild(server, "Keto");
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
+  }
 }
