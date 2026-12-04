@@ -248,7 +248,10 @@ try {
   assert.equal(neighborLive.status, 'active');
   const before = await (await privateCall('intent-count', {scope})).json();
   // The application loses this successful response and retries the same handle.
-  assert.equal((await (await privateCall('logout', {scope, handle:browserHandle.value})).json()).status, 'complete');
+  const lostReply = await privateCall('logout', {scope, handle:browserHandle.value});
+  assert.equal(lostReply.status, 200); // The application response body is lost.
+  const adminAfter = await fetch(A.adminURL + '/sessions/' + encodeURIComponent(live.session.id));
+  assert.ok(adminAfter.status === 404 || (adminAfter.ok && (await adminAfter.json()).active === false));
   assert.equal((await (await privateCall('logout', {scope, handle:browserHandle.value})).json()).status, 'complete');
   assert.equal(await (await privateCall('intent-count', {scope})).json(), before + 1);
   assert.equal((await authority.authenticate(scope, neighborHandle.value)).status, 'active');
