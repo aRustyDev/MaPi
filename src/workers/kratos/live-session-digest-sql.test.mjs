@@ -30,5 +30,7 @@ assert.match(controlled,/r.rolname='migration' AND u.rolname='provisioner'/);
 for(const bad of [{...trustedControl,acknowledgeUnrelatedMemberships:false},{...trustedControl,adminGrantor:input.ownerRole},{...trustedControl,adminGrantor:'bad;sql'},{...trustedControl,migrationInherit:'false'},{...trustedControl,provisionerFlags:{...trustedControl.provisionerFlags,createdb:'true'}},{...trustedControl,provisionerFlags:{...trustedControl.provisionerFlags,extra:true}}]) assert.throws(()=>liveSessionDigestSQL({...input,managed:{...managed,trustedControl:bad}}));
 console.log('PASS scoped digest routine installation guard');
 
-assert.match(liveSessionPrebindingSQL({database:input.database,readerRole:input.readerRole,requiredAal:'highest_available'}),/has_database_privilege/);
+assert.match(liveSessionPrebindingSQL({...input,managed,requiredAal:'highest_available'}),/has_database_privilege/);
 assert.throws(()=>liveSessionPrebindingSQL({database:'bad;sql',readerRole:input.readerRole,requiredAal:'aal1'}));
+assert.throws(()=>liveSessionPrebindingSQL({...input,requiredAal:'highest_available'}));
+assert.throws(()=>liveSessionPrebindingSQL({...input,managed,requiredAal:'aal1'}));
