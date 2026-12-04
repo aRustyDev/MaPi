@@ -34,6 +34,7 @@
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto D1 local mixed runner](reports/keto-d1-c73b75d.md)
   - [Keto D2 local indexed read cap](reports/keto-d2-ca2b4b1.md)
+  - [Keto D3 private-staging closeout](reports/keto-d3-497b933.md)
   - [Keto machine warm evaluator local preparation](reports/keto-machine-warm-local.md)
   - [Keto private staging](reports/keto-private-staging.md)
   - [Keto private staging storage decision](decisions/keto-private-staging.md)
