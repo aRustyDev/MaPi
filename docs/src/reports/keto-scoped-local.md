@@ -1,0 +1,30 @@
+# Keto scoped adapter local integration
+
+This experiment checks the shared MaPi permission adapter against a local
+workerd SQLite Durable Object using synthetic caller and target identities. The
+source baseline is MaPi `34105058fff3733f96d9e7170e5412df357c0d3c` plus this
+fixture. Keto Community v26.2.0 is pinned at
+`e4393662cd2e744deeb79de77669e07b6ccf51f3`; its source archive SHA-256 is
+`f2ad126548ac90a73956613479a3dfa7c6cecd05d7e2fa36c59bfc417de7989c`.
+The policy is `contrib/rewrites-example/namespaces.keto.ts`, SHA-256
+`005bd49c74b5f01c7602ea555406507295176a13950c7a15e16efdd3b51eff26`.
+
+The test uses the separate `src/experiments/keto-sqlite-do/scoped-test.wrangler.jsonc`
+configuration, no named environment, local workerd and a new temporary SQLite
+storage directory. No hosted service is involved. The graph name is a JSON
+array of the verified tenant and project identifiers, and `file`/`read` maps to
+Keto `File`/`view` with a `User` subject. The adapter's scope guard runs before
+the backend; backend errors become unavailable. Fixture identity selectors and
+mutation endpoints are only test interfaces, not authentication.
+
+On darwin/arm64 with Node 26.14.0 and the pinned local reactor, the harness
+passed overlapping-principal and object checks across tenant and project,
+cross-scope rejection, unsupported action, failed read, delimiter-containing
+scope names, and an immediate denial after an acknowledged revoke. Reproduce
+with `just -f src/experiments/keto-sqlite-do/.justfile verify-scoped`; this
+builds the checksum-verified native source and the reactor first.
+
+This does not validate real sessions, trusted production routing, the product's
+policy mapping or delegation semantics, hosted operation, commit-time
+reauthorization, or application integration. The 100-tuple proof limit and
+snapshot evaluation described in the [PoC report](keto-sqlite-do-poc.md) apply.

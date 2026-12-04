@@ -13,6 +13,9 @@ verify-oracle: oracle
 verify: reactor
     node compare.mjs
 
+verify-scoped: reactor
+    node test-scoped-local.mjs
+
 verify-contract: oracle
     node test-native-contract.mjs
     node --test ../../../worker/permission-adapter.test.js

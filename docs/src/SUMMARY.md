@@ -10,6 +10,7 @@
 - [ZITADEL frontend baseline](reports/zitadel-frontend-baseline.md)
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
+  - [Keto scoped adapter local integration](reports/keto-scoped-local.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
   - [Keto private staging](reports/keto-private-staging.md)
   - [Keto PostgreSQL Check oracle](reports/keto-postgres-check-oracle.md)
