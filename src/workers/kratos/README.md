@@ -49,7 +49,7 @@ object by project. `KRATOS_DATABASE` must exactly match the database selected by
 the scope; the one private Kratos service binding must point to that database's
 engine ingress. The adapter talks to the engine's fixed loopback URL through
 the binding; the outer HTTPS origin is independent. The candidate serves the
-pinned component and provides a fresh WhoAmI-backed `/app/session` check.
+pinned component and provides a fresh WhoAmI-backed `/app/session` check and authenticated `/app` landing page. The complete scope is revalidated after WhoAmI before an active result is released, and again at adapter dispatch against the scope selected by the entry point.
 
 `wrangler.private-browser.example.jsonc` is a route-free template, not a
 ready deployment: its external registry, scope binding, and owner scripts and

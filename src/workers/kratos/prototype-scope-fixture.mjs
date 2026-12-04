@@ -4,6 +4,7 @@ import { ProjectRegistry } from '../../../worker/registry.js';
 import { PrototypeScopeBindings, resolvePrototypeScope, ScopeUnavailable } from './prototype-scope.mjs';
 
 export class FixtureRegistry extends ProjectRegistry {
+  resetGeneration(origin) { this.ctx.storage.sql.exec('UPDATE project_routes SET generation = 1 WHERE origin = ?', origin); }
   bump(origin) { this.ctx.storage.sql.exec('UPDATE project_routes SET generation = generation + 1 WHERE origin = ?', origin); }
 }
 export class FixtureOwner extends DurableObject {

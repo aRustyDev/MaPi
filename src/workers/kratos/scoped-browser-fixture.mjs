@@ -2,7 +2,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import { FixtureRegistry, FixtureOwner, FixtureBindings } from './prototype-scope-fixture.mjs';
 import { SessionAuthority, SessionStore } from './session-authority.mjs';
-import { PrivateBrowser } from './private-browser.mjs';
+import entry, { PrivateBrowser } from './private-browser.mjs';
+import { resolvePrototypeScope } from './prototype-scope.mjs';
 export { FixtureRegistry, FixtureOwner, FixtureBindings };
 export class FixtureSessions extends SessionStore {
   count() { return this.sql.exec('SELECT count(*) AS n FROM bindings').one().n; }
@@ -58,6 +59,10 @@ export class FixtureBrowser extends PrivateBrowser {
     const service = env.KRATOS.getByName('backend');
     super(ctx, {...env, KRATOS:service, KRATOS_DATABASE:'db-a'});
   }
+  async dispatch(request, scope) {
+    if (!scope) { try { scope = await resolvePrototypeScope(request, this.dependencies.registry, this.dependencies.bindings); } catch { return new Response(null, {status:403}); } }
+    return super.dispatch(request, scope);
+  }
 }
 
 function check(value,label) { if (!value) throw new Error(label); }
@@ -74,6 +79,11 @@ export default { async fetch(request,env) {
     await owners.seed();
     const req=(origin,path,body,cookie='')=>new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});
     const start=async origin=>{ const r=await browser.dispatch(req(origin,'/__nextgen/flows',{project_id:origin===a?'proj_a':origin===stale?'proj_stale':'proj_b',purpose:'login'})); check(r.status===201,'start'); return {id:(await r.json()).id,cookie:r.headers.get('set-cookie').split(';')[0]}; };
+    const raceEnv = {...env, KRATOS_DATABASE:'db-a', BROWSER:{getByName: () => ({async dispatch(request, scope) { await registry.bump(a); return browser.dispatch(request, scope); }})}};
+    const beforeDispatch = await backend.stats();
+    check((await entry.fetch(req(a, '/__nextgen/flows', {project_id:'proj_a',purpose:'login'}), raceEnv)).status === 403, 'changed scope between entry and dispatch');
+    check((await backend.stats()).submits === beforeDispatch.submits, 'changed scope dispatched credentials');
+    await registry.resetGeneration(a);
     const flow=await start(a), staleFlow=await start(stale);
     const submit=(origin,id,cookie,identifier)=>req(origin,`/__nextgen/flows/${id}/submit`,{action:'submit',fields:{identifier,password:'synthetic-password'}},cookie);
     const before=await backend.stats();
@@ -93,7 +103,18 @@ export default { async fetch(request,env) {
     const exchange = await browser.dispatch(req(a, '/__nextgen/sessions/exchange?project_id=proj_a', {handoff_token:completed.handoff_token}, flow.cookie));
     check(exchange.status === 200, 'exchange');
     const sessionCookie = exchange.headers.get('set-cookie').split(';')[0];
-    const app = () => browser.dispatch(new Request(a + '/app/session', {headers:{cookie:sessionCookie}}));
+    const entryEnv = {...env, KRATOS_DATABASE:'db-a', BROWSER:{getByName: () => browser}};
+    const app = (path='/app/session', cookie=sessionCookie) => entry.fetch(new Request(a + path, {headers:{cookie}}), entryEnv);
+    check((await entry.fetch(new Request(a + '/login'), entryEnv)).status === 200, 'entry login');
+    check((await app('/app', '')).status === 401, 'entry landing denies missing session');
+    check((await app('/app')).status === 200, 'entry landing authorizes live session');
+    check((await entry.fetch(new Request(b + '/login'), entryEnv)).status === 403, 'entry denies foreign database');
+    await backend.holdWhoami();
+    const heldApp = app();
+    await Promise.race([backend.waitForWhoami(), heldApp.then(() => { throw new Error('authorization never reached held WhoAmI'); })]);
+    try { await registry.bump(a); } finally { await backend.releaseWhoami(); }
+    check((await heldApp).status === 403, 'changed registry cannot release authorization');
+    await registry.resetGeneration(a);
     check((await app()).status === 200, 'live authorization');
     check((await backend.stats()).sessions===1,'allowed session');
     check(await env.SESSIONS.getByName('proj_a').count()===1,'allowed continuation');
@@ -126,6 +147,6 @@ export default { async fetch(request,env) {
     check((await browser.dispatch(submit(a,racing.id,racing.cookie,'member@example.invalid'))).status===503,'route change during final owner lookup');
     check((await registry.resolve(a)).generation===2,'route change was not injected');
     check(await env.SESSIONS.getByName('proj_a').count()===1,'route change issued continuation');
-    return Response.json({ok:true,cases:['held browser admission denied after disable and re-enable','route change during final owner lookup','mismatched live identity denied continuation','owner denial','foreign route','missing route','stale route','no denied dispatch or session','allowed owner and live identity']});
+    return Response.json({ok:true,cases:['exact entry landing and denial','held authorization scope change denied','entry-to-dispatch scope change denied','held browser admission denied after disable and re-enable','route change during final owner lookup','mismatched live identity denied continuation','owner denial','foreign route','missing route','stale route','no denied dispatch or session','allowed owner and live identity']});
   } catch (error) { return Response.json({error:error.message},{status:500}); }
 }};
