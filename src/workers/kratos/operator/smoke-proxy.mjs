@@ -5,7 +5,16 @@ function same(a,b) {
 }
 export default { async fetch(request,env) {
   const url=new URL(request.url);
-  if (url.hostname !== '127.0.0.1' || request.method !== 'POST' || url.pathname !== '/operator' || url.search || !same(request.headers.get('x-mapi-local-gate'),env.GATE)) return new Response(null,{status:404});
+  if (url.hostname !== '127.0.0.1' || url.search) return new Response(null,{status:404});
+  if (request.method === 'GET' && url.pathname === '/ready') {
+    const challenge=request.headers.get('x-mapi-challenge');
+    if (typeof env.GATE !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(env.GATE) || !/^[A-Za-z0-9_-]{43}$/.test(challenge || '')) return new Response(null,{status:404});
+    const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.GATE),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const signature=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(challenge)));
+    const proof=btoa(String.fromCharCode(...signature)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+    return new Response(null,{status:204,headers:{'x-mapi-ready':proof,'cache-control':'no-store'}});
+  }
+  if (request.method !== 'POST' || url.pathname !== '/operator' || !same(request.headers.get('x-mapi-local-gate'),env.GATE)) return new Response(null,{status:404});
   try {
     const body=await request.json();
     if (!body || !['primary','secondary'].includes(body.lane) || !body.read || typeof body.read !== 'object') return new Response(null,{status:400});

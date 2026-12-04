@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkOperatorFixture } from './smoke-check.mjs';
+import { localOperatorChannel } from './smoke-channel.mjs';
 
 const [phase, wrangler] = process.argv.slice(2);
 if (!['before','after'].includes(phase) || !wrangler || process.argv.length !== 4) throw Error('usage: smoke-remote.mjs <before|after> <wrangler-path> < fixture.json');
@@ -18,6 +19,7 @@ const gate=randomBytes(32).toString('base64url');
 const temp=await mkdtemp(join(tmpdir(),'mapi-operator-proxy-'));
 let processHandle;
 let interrupted=false;
+let spawnFailed=false;
 const interrupt=()=>{ interrupted=true; if(processHandle?.exitCode===null) processHandle.kill('SIGTERM'); };
 process.once('SIGINT',interrupt); process.once('SIGTERM',interrupt);
 try {
@@ -32,12 +34,13 @@ try {
   ]};
   const path=join(temp,'wrangler.json'); await writeFile(path,JSON.stringify(config),{mode:0o600,flag:'wx'});
   processHandle=spawn(resolve(wrangler),['dev','--config',path,'--ip','127.0.0.1','--port',String(port),'--inspector-port','0','--log-level','error'],{stdio:'ignore',env:{...process.env,XDG_CONFIG_HOME:join(temp,'config')}});
+  processHandle.once('error',()=>{ spawnFailed=true; });
   const endpoint=`http://127.0.0.1:${port}/operator`;
-  const post=async body => fetch(endpoint,{method:'POST',headers:{'content-type':'application/json','x-mapi-local-gate':gate},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
+  const channel=localOperatorChannel(endpoint,gate,()=>!interrupted && !spawnFailed && processHandle.exitCode===null && processHandle.signalCode===null);
   let ready=false;
-  for(let i=0;i<120;i++) { try { if((await post({})).status===400){ready=true;break;} } catch {} if(processHandle.exitCode!==null) break; await new Promise(resolve=>setTimeout(resolve,250)); }
+  for(let i=0;i<120;i++) { try { if(await channel.probe()){ready=true;break;} } catch {} if(spawnFailed || processHandle.exitCode!==null) break; await new Promise(resolve=>setTimeout(resolve,250)); }
   if(!ready || interrupted) throw Error('Local operator proxy unavailable');
-  const call=async (lane,read)=>{ const response=await post({lane,read}); if(!response.ok) throw Error('Private operator unavailable'); return response.json(); };
+  const call=async (lane,read)=>{ const response=await channel.post({lane,read}); if(!response.ok) throw Error('Private operator unavailable'); return response.json(); };
   await checkOperatorFixture(call,fixture,phase);
   if (interrupted) throw Error('Interrupted');
   console.log(`PASS private operator ${phase} fixture (two tenants)`);
