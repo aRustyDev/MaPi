@@ -22,4 +22,4 @@ cd "$root"
 XDG_CONFIG_HOME="$tmp/config" CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_KRATOS_POSTGRES="$reader_dsn" "$wrangler" dev --config "$here/test.wrangler.jsonc" --config "$here/engine.wrangler.jsonc" --local --ip 127.0.0.1 --port 18979 --persist-to "$tmp/data" --log-level error >"$tmp/worker.log" 2>&1 &
 worker=$!
 for _ in {1..60}; do if curl -s -X POST http://127.0.0.1:18979/ -d '{}' >/dev/null; then break; fi; kill -0 "$worker" 2>/dev/null || { cat "$tmp/worker.log" >&2; exit 1; }; sleep 1; done
-MAPI_OPERATOR_FIXTURE_CONTAINER="$container" node "$here/test.mjs"
+MAPI_OPERATOR_FIXTURE_PG_PORT="$port" node "$here/test.mjs"

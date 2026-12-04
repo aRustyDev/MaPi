@@ -123,9 +123,44 @@ test('failed postflight preserves unqualified schedule and cleans up', async () 
     assert.equal(f.calls.at(-1), 'cleanup');
     const evidence = JSON.parse(await readFile(path, 'utf8'));
     assert.equal(evidence.qualified, false); assert.equal(evidence.scheduled, 10); assert.equal(evidence.attempted, 10);
+    assert.equal(evidence.missed, evidence.lateMissed + evidence.capacityMissed);
+    assert.equal(evidence.buckets[0].missed, evidence.buckets[0].lateMissed + evidence.buckets[0].capacityMissed);
+    assert.ok(Number.isFinite(evidence.maxScheduleLagMs)); assert.ok(Number.isFinite(evidence.maxSchedulerGapMs));
     assert.equal(evidence.passed, undefined); assert.ok(!JSON.stringify(evidence).includes('private diagnostic'));
     assert.equal((await stat(path)).mode & 0o777, 0o600);
     await assert.rejects(run(f, { ...opts, scheduleEvidencePath: path }), { code: 'EEXIST' });
     assert.equal(f.calls.at(-1), 'cleanup');
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('monotonic scheduler distinguishes a stall from a concurrency cap', async () => {
+  function clock() {
+    let time = 0;
+    return { now: () => time, advance: ms => { time += ms; }, sleep: async ms => { const deadline = time + ms; await Promise.resolve(); time = Math.max(time, deadline); } };
+  }
+  const stalledClock = clock(), stalled = fixture();
+  let first = true; const starts = [];
+  stalled.verify = async request => {
+    starts.push({ sequence: request.sequence, time: stalledClock.now() });
+    if (first) { first = false; stalledClock.advance(350); }
+    return { expected: 'allow', decision: 'allow', dispatches: 1, mutations: 0, successAudits: 0 };
+  };
+  const late = await run(stalled, { ...opts, concurrency: 256 }, stalledClock);
+  assert.equal(late.lateMissed, 2); assert.equal(late.capacityMissed, 0);
+  assert.equal(late.missed, 2); assert.equal(late.maxScheduleLagMs, 250);
+  assert.equal(late.maxSchedulerGapMs, 350); assert.equal(late.buckets[0].lateMissed, 2);
+  assert.deepEqual(starts.map(row => row.sequence), [0, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(starts[2].time - starts[1].time, 50);
+  assert.equal(late.scheduled, late.attempted + late.missed);
+  assert.equal(late.attempted, late.completed + late.errors);
+
+  const capacityClock = clock(), saturated = fixture();
+  saturated.verify = async (_, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('timeout'))));
+  const capacity = await run(saturated, { ...opts, concurrency: 1 }, capacityClock);
+  assert.equal(capacity.lateMissed, 0); assert.equal(capacity.capacityMissed, 9);
+  assert.equal(capacity.missed, 9); assert.equal(capacity.maxScheduleLagMs, 0);
+  assert.equal(capacity.maxSchedulerGapMs, 100); assert.equal(capacity.buckets[0].capacityMissed, 9);
+  assert.equal(capacity.scheduled, capacity.attempted + capacity.missed);
+  assert.equal(capacity.attempted, capacity.completed + capacity.errors);
+  assert.equal(saturated.calls.at(-1), 'cleanup');
 });
