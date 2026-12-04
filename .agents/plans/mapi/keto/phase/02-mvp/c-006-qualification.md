@@ -14,6 +14,8 @@ Build on the [PoC plan](../../phase/00-poc/c-006-qualification.md). Prerequisite
 
 1. Run a Keto-only staged soak with synthetic controls, restart, revocation under load, one overloaded/expensive graph, and one unaffected project. Bind admission, query, transaction and audit telemetry together. Publish usage, bundle, CPU, memory, and latency with candidate identifiers and the selected capacity budget.
 
+The [indexed local profiling diagnostic](../../../../../../docs/src/reports/keto-indexed-local-profile.md) records bounded local stage and queue observations for #291. It does not close the hosted capacity gate.
+
 ## Acceptance evidence
 
 - [W-007](../../docs/github-issues.md#w-007) Store per-operation p50/p95/p99, errors, retries, SQL work, connection use, overhead and redaction evidence for the declared fixture. The proposed fixture has two tenants, four projects and 25,000 tuples per project. Run the hot project for 30 minutes at 15 checks/s, two lists/s and one grant mutation/s. Record same-region results against proposed check p95 ≤125 ms, write p95 ≤400 ms and at least 25% isolate memory headroom. Identify fail-closed overload behavior and obtain disposition for misses. No stale allow or data leak is acceptable.
