@@ -117,7 +117,10 @@ export async function runMixedLoad({ operations, durationMs, maxOutstanding = 16
     await Promise.all(active);
   }
 
-  const offerWindowMs = Math.max(0, Math.min(durationMs, (stoppedAt ?? deadline) - start));
+  const interrupted = stoppedAt !== undefined && stoppedAt < deadline;
+  // Use the planned duration when the offer window completed; subtracting
+  // fractional monotonic timestamps can round a full window slightly short.
+  const offerWindowMs = interrupted ? Math.max(0, Math.min(durationMs, stoppedAt - start)) : durationMs;
   const elapsedMs = Math.max(0, clock.now() - start);
   const perSecond = (n, windowMs) => windowMs > 0 ? Number((n * 1000 / windowMs).toFixed(3)) : null;
   const result = {};
@@ -132,7 +135,7 @@ export async function runMixedLoad({ operations, durationMs, maxOutstanding = 16
       achievedIncludingDrainPerSecond: perSecond(counts.achieved, elapsedMs),
     };
   }
-  return { durationMs, offerWindowMs, elapsedMs, interrupted: offerWindowMs < durationMs, maxOutstanding, peakOutstanding, operations: result };
+  return { durationMs, offerWindowMs, elapsedMs, interrupted, maxOutstanding, peakOutstanding, operations: result };
 }
 
 export function aggregateProfile(adapter) {

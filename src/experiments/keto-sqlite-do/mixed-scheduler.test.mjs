@@ -114,3 +114,31 @@ test('controlled stop preserves in-flight evidence and retries without offering 
   assert.equal(result.operations.pointCheck.retries, 1);
   assert.equal(result.operations.pointCheck.skipped, 0);
 });
+
+test('fractional monotonic start preserves a completed planned offer window', async () => {
+  let time = 56000.108785658646;
+  const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+  const result = await runMixedLoad({ durationMs: 45000, clock, operations: { check: { rate: 100, run: async () => {} } } });
+  assert.equal(result.operations.check.offered, 4500);
+  assert.equal(result.offerWindowMs, 45000);
+  assert.equal(result.interrupted, false);
+});
+
+test('abort at the deadline during in-flight drain does not truncate the offer window', async () => {
+  const controller = new AbortController();
+  let time = 56000.108785658646, finish;
+  const start = time;
+  const clock = { now: () => time, sleep: async ms => { time += ms; } };
+  const running = runMixedLoad({ durationMs: 1000, signal: controller.signal, clock,
+    operations: { check: { rate: 1, run: () => new Promise(resolve => { finish = resolve; }) } } });
+  await new Promise(resolve => setImmediate(resolve));
+  time = start + 1000;
+  controller.abort();
+  time += 25;
+  finish();
+  const result = await running;
+  assert.equal(result.interrupted, false);
+  assert.equal(result.offerWindowMs, 1000);
+  assert.ok(result.elapsedMs >= 1025);
+  assert.equal(result.operations.check.achieved, 1);
+});
