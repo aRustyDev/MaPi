@@ -67,7 +67,7 @@ export async function collectHyperdrive({ account, configurations, startedAt, fi
   token, fetcher = fetch, signal,
 } = {}) {
   if (!id.test(account ?? '') || !Array.isArray(configurations) || configurations.length !== 2 ||
-      !configurations.every(config => id.test(config ?? '')) || configurations[0] === configurations[1] ||
+      !id.test(configurations[0] ?? '') || !id.test(configurations[1] ?? '') || configurations[0] === configurations[1] ||
       !timestamp(startedAt) || !timestamp(finishedAt) || startedAt >= finishedAt ||
       typeof token !== 'string' || !token.trim()) throw new Error('Expected a reviewed two-lane Hyperdrive window and analytics credential');
 

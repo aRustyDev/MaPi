@@ -88,7 +88,20 @@ test('keeps partial scheduled evidence when measurements are missing and runs cl
   assert.equal(result.cleanup, true);
 });
 
-test('requires analytics for the exact healthy window and both Hyperdrive pins', async () => {
+test('rejects missing measurements for either Hyperdrive lane', async () => {
+  const target = fixture();
+  const measured = target.metrics.bind(target);
+  target.metrics = async input => {
+    const result = await measured(input);
+    delete result.hyperdrive.lanes[1];
+    return result;
+  };
+  const result = await runShort(target);
+  assert.equal(result.failedPhase, 'diagnostics');
+  assert.equal(result.cleanup, true);
+});
+
+test('rejects analytics measured for a different lane order', async () => {
   const target = fixture();
   const measured = target.metrics.bind(target);
   target.metrics = async input => {

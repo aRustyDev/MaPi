@@ -159,7 +159,7 @@ function hyperdriveDiagnostics(record, window, target) {
   const latencies = ['averageQueryMs', 'averageOriginConnectMs'];
   if (record?.startedAt !== window.startedAt || record?.finishedAt !== window.finishedAt ||
       !Array.isArray(record.lanes) || record.lanes.length !== 2) fail('Missing measured Hyperdrive diagnostics');
-  return record.lanes.map((lane, index) => {
+  return Array.from(record.lanes, (lane, index) => {
     if (lane?.configuration !== target.projects[index].hyperdrive || counts.some(key => !count(lane[key])) ||
         latencies.some(key => !ms(lane[key])) || !lane.queries || !lane.successfulQuerySamples ||
         !lane.poolLocations || !lane.maxPoolSize || lane.errors > lane.queries || lane.cacheHits > lane.queries) fail('Missing measured Hyperdrive diagnostics');

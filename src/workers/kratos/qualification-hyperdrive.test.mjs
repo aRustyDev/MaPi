@@ -50,9 +50,14 @@ test('collects ordered, redacted measurements for both exact lanes and window', 
   }
 });
 
-test('rejects a duplicate binding before network access', async () => {
-  await assert.rejects(collectHyperdrive({ ...window, configurations: Array(2).fill(window.configurations[0]) },
-    { token, fetcher: () => assert.fail('Requested analytics for the invalid input') }), /reviewed two-lane/);
+test('rejects a missing or duplicate binding before network access', async () => {
+  const duplicate = Array(2).fill(window.configurations[0]);
+  const missing = Array(2);
+  missing[0] = window.configurations[0];
+  for (const configurations of [duplicate, missing]) {
+    await assert.rejects(collectHyperdrive({ ...window, configurations },
+      { token, fetcher: () => assert.fail('Requested analytics for the invalid input') }), /reviewed two-lane/);
+  }
 });
 
 test('refuses a missing pool sample and suppresses GraphQL error data', async () => {
