@@ -47,6 +47,17 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
       if (response.status === 401) return false;
       throw new Error('verifier unavailable');
     },
+    async generatePassword(password) {
+      const timeout = AbortSignal.timeout(60000);
+      const response = await verifier.fetch('http://verifier.internal/generate', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password }), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (response.status !== 200) throw new Error('password generator unavailable');
+      const encoded = await response.text();
+      if (encoded.length > 1024 || !/^\$argon2id\$v=19\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/.test(encoded)) throw new Error('password generator returned an invalid hash');
+      return encoded;
+    },
     async dial(hostname, requestedPort, timeout) {
       if (hostname !== target.hostname || requestedPort !== port) throw new Error('database target outside binding');
       signal?.throwIfAborted();

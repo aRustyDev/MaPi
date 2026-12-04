@@ -1,7 +1,7 @@
 // Loopback-only fixture: the default export delegates unmodified browser
 // requests to the real private entry point. The control origin is never exposed
 // by the HTTPS browser server.
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import candidate, { PrivateBrowser, SessionStore } from './private-browser.mjs';
 import { FixtureRegistry, FixtureOwner, FixtureBindings } from './prototype-scope-fixture.mjs';
 export { PrivateBrowser, SessionStore, FixtureRegistry, FixtureOwner, FixtureBindings };
@@ -13,6 +13,9 @@ export class NativeFixtureOwners extends DurableObject {
     return row ? {orgId:org, database:db, identityId:row.identity_id} : null;
   }
 }
+export class NativeFixtureOwnerService extends WorkerEntrypoint {
+  async lookup(scope, identifier) { return (await this.env.OWNERS.getByName('private').lookup(scope.orgId, scope.database, identifier))?.identityId ?? null; }
+}
 export default { async fetch(request, env) {
   const url = new URL(request.url);
   if (url.origin === 'http://private-browser-fixture.test' && url.pathname === '/seed' && request.method === 'POST') {
@@ -22,7 +25,7 @@ export default { async fetch(request, env) {
     await env.NEXTGEN_APPLICATION.getByName('fixture-owner').prepare('proj_fixture');
     await registry.activate(origin, 'fixture-owner', 'proj_fixture');
     await env.BINDINGS.getByName('private').seed([['proj_fixture','org-fixture',origin,'fixture-owner',1]], [['org-fixture','db-fixture','default',1]]);
-    await env.IDENTITY_OWNERS.getByName('private').seed('org-fixture','db-fixture','member@example.invalid',identityId);
+    await env.OWNERS.getByName('private').seed('org-fixture','db-fixture','member@example.invalid',identityId);
     return new Response(null,{status:204});
   }
   return candidate.fetch(request, env);

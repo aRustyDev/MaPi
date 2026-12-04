@@ -13,3 +13,7 @@ smoke:
 # Synthetic local-only fenced lifecycle, using the built pinned Talos artifact.
 fence-test:
     cd "{{root}}" && node "{{worker}}/fence-test.mjs"
+
+# Synthetic local-only machine evidence, using the built pinned Talos artifact.
+machine-evidence-test:
+    cd "{{root}}" && node "{{worker}}/machine-evidence-test.mjs"

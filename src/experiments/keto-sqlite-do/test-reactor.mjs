@@ -10,10 +10,12 @@ const policy = readFileSync(resolve(build, "source/contrib/rewrites-example/name
 const module = new WebAssembly.Module(readFileSync(resolve(build, "reactor.wasm")));
 let failReads = false;
 let malformedRow = false;
+const invocationReads = [];
 const reactor = instantiateReactor(module, (memory) => ({
   read_tuples(ptr, length, out, capacity) {
     if (failReads) return -1;
     const q = JSON.parse(new TextDecoder().decode(new Uint8Array(memory(), ptr, length)));
+    if (q._mapi_invocation) invocationReads.push(q._mapi_invocation);
     const rows = tuples.filter((t) => t.namespace === q.namespace && t.object === q.object && t.relation === q.relation &&
       (q.subject_id === undefined || t.subject_id === q.subject_id) &&
       (q.subject_set === undefined || (t.subject_set && t.subject_set.namespace === q.subject_set.namespace && t.subject_set.object === q.subject_set.object && (t.subject_set.relation || "") === (q.subject_set.relation || ""))));
@@ -99,3 +101,28 @@ const badPolicyPointer = reactor.keto_alloc(badPolicy.length);
 new Uint8Array(reactor.memory.buffer, badPolicyPointer, badPolicy.length).set(badPolicy);
 assert.equal(reactor.keto_check(), 2, "malformed policy must not allow");
 console.log("Malformed OPL policy fails closed in the reactor.");
+
+// A prepared policy is reused, but every decision uses fresh tuple reads and a
+// new adapter. A failed replacement must clear the previously valid policy.
+const put = bytes => { const p=reactor.keto_alloc(bytes.length);new Uint8Array(reactor.memory.buffer,p,bytes.length).set(bytes); };
+const preparedCheck = new TextEncoder().encode(JSON.stringify({check,invocation:'00000000-0000-4000-8000-000000000000'}));
+put(policy);assert.equal(reactor.keto_prepare_policy(),0);
+put(preparedCheck);assert.equal(reactor.keto_check_prepared(),1);
+assert.ok(invocationReads.length > 0 && invocationReads.every(id => id === '00000000-0000-4000-8000-000000000000'));
+const saved=tuples.pop();put(preparedCheck);assert.equal(reactor.keto_check_prepared(),0,'revoked tuple must be visible immediately');tuples.push(saved);
+failReads=true;put(preparedCheck);assert.equal(reactor.keto_check_prepared(),2);failReads=false;
+put(preparedCheck);assert.equal(reactor.keto_check_prepared(),1,'failure must not persist in the next adapter');
+put(new TextEncoder().encode('class File { invalid !!!'));assert.equal(reactor.keto_prepare_policy(),2);
+put(preparedCheck);assert.equal(reactor.keto_check_prepared(),2,'invalid replacement must clear the old policy');
+console.log('Prepared policy uses fresh facts and failures clear safely.');
+
+// An old Wasm goroutine cannot access the next check's SQL reader or budget.
+const { invocationReader } = await import('./tuple-reader.js');
+const heap2 = new ArrayBuffer(4096);let calls=0;
+const current = {id:'new-invocation',reader:{read(){calls++;return 2;}}};
+const guard = invocationReader(()=>heap2,()=>current);
+const writeQuery = id => {const b=new TextEncoder().encode(JSON.stringify({_mapi_invocation:id,namespace:'File',object:'design',relation:'parents'}));new Uint8Array(heap2,0,b.length).set(b);return b.length;};
+assert.equal(guard(0,writeQuery('old-invocation'),2048,256),-1);assert.equal(calls,0);
+assert.equal(guard(0,writeQuery('new-invocation'),2048,256),2);assert.equal(calls,1);
+assert.equal(guard(0,writeQuery('old-invocation'),2048,256),-1);assert.equal(calls,1);
+console.log('Stale tuple reads cannot access the current invocation.');

@@ -31,3 +31,5 @@ Open question. Exact ZITADEL flow nodes and verifier capacity.
 ## Other milestones for this item
 
 [Kratos PoC](../../phase/00-poc/f-002-password-browser.md) · [Kratos Prototype](../../phase/01-prototype/f-002-password-browser.md)
+
+The [synthetic private composition preparation](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-synthetic-composition-local.md) records the route-free bindings and remaining hosted provisioning gates.

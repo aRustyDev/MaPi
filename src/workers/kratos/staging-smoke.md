@@ -45,3 +45,26 @@ node src/workers/kratos/staging-signin-baseline.mjs
 ```
 
 If another service owns port 8788, run the browser proxy on a free loopback port and set `KRATOS_BROWSER_PROXY_PORT` to that port. The driver's Chromium process remaps the socket while preserving the configured browser origin. Keep the Admin and stock provisioning endpoints on ports 8789 and 8790. The driver provisions four synthetic identities, checks immediate revocation and three neighboring sessions in the first batch, then measures 20 logins across five batches of four fresh Chromium contexts. It reports redacted durations and attempts deletion for each identity ID returned by provisioning. If provisioning fails or the final count differs, reconcile the `baseline-…@example.invalid` identities privately in the dedicated synthetic database before rerunning. Read these timings as a baseline for a single project and the staging password fixture.
+
+## Secondary stage and two-project qualification
+
+Use `KRATOS_STAGING_LANE=secondary` with `prepare.mjs` and the baseline above. It selects `mapi-kratos-staging-secondary-engine` and `mapi-kratos-staging-secondary-ingress`. Pass the separately verified secondary Hyperdrive ID to the package builder. Each staging database has a dedicated role and secret reference. Keep the password fixture proxy on loopback and point it at the chosen ingress and engine. Read the deployed version IDs from Wrangler for the selected lane. Use the identity schema whose checksum is in the staged manifest for both the engine and stock synthetic preparation.
+
+The sustained workload driver is separate from the smoke.
+
+```sh
+node src/workers/kratos/qualification-load.mjs /absolute/private/fixture.mjs /absolute/private/reviewed-pin.json /absolute/new/evidence.json
+```
+
+Use a reviewed JSON record containing `deployment` and `stockArgon2`. The deployment record includes the account, build revision, upstream Kratos pin, browser asset and configuration digests, ordered project binding and database digests, migration ledger and identity schema digests, and Worker names, versions, deployments, traffic shares, upload sizes and startup measurements. Export a private fixture object with the operations below. Setup and outage operations must honor the supplied abort signal, await all child work, and use a recoverable synthetic data scope. A run with unconfirmed quiescence keeps cleanup unverified. Reconcile the private synthetic scope before repeating an interrupted run.
+
+| Fixture operation | Required observation |
+| --- | --- |
+| `observe` | Read back the same complete deployment and schema record before and after the run. |
+| `prepare` | Independently count exactly 10,000 synthetic identities per project, verify isolation, and read the deployed Argon2 parameters for comparison with the stock control. |
+| `warm`, `session`, `password`, `browser`, `management` | Verify both project warm-ups, return typed live outcomes, and verify warm password sign-in and concurrent private operator calls. |
+| `originUnavailable` | Observe a typed closed session read and password attempt, no issued session, an active neighboring project, and restored origin health. |
+| `metrics`, `characterize` | Report observations for the exact version IDs and healthy test window, with sample counts, CPU, memory, overloads, verification queue, DB and component timings. Separately measure cold behavior, controlled saturation and pool disposal. |
+| `cleanup` | Verify synthetic rows and temporary fault state were removed. |
+
+The driver schedules the hot project at 20 session reads and two password attempts per second for 30 minutes. The secondary project adds one read per second as an isolation check. Browser batches run 20 journeys per project at concurrency four, then repeat with concurrent operator traffic. The driver reports missed arrivals without sending catch-up bursts and requires a concurrent management observation for each mixed-mode browser journey. It creates the evidence file before contacting the fixture. Passing its gates produces evidence for review. Pilot qualification also requires inspecting the live binding topology and measurement provenance and running the separate hosted browser and Hydra lifecycle scenarios.

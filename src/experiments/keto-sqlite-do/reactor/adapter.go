@@ -24,6 +24,7 @@ import (
 )
 
 type adapter struct {
+	invocation string
 	rt.Manager
 	config  *config.Config
 	logger  *logrusx.Logger
@@ -112,7 +113,10 @@ func (a *adapter) read(ctx context.Context, q *rt.RelationQuery) (result []*rt.R
 	if err != nil {
 		return nil, err
 	}
-	request, err := json.Marshal(api)
+	request, err := json.Marshal(struct {
+		*ketoapi.RelationQuery
+		Invocation string `json:"_mapi_invocation,omitempty"`
+	}{api, a.invocation})
 	if err != nil {
 		return nil, err
 	}

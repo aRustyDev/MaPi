@@ -73,7 +73,7 @@ assert content.count(original_jsonnet) == 1
 content = content.replace(original_jsonnet, '''func (m *RegistryDefault) JsonnetVM(ctx context.Context) (jsonnetsecure.VM, error) {
 \treturn nil, errors.New("Jsonnet is unavailable in the password-only Worker")
 }''')
-for strategy in ('oidc', 'code', 'link', 'totp', 'passkey', 'webauthn', 'lookup', 'idfirst'):
+for strategy in ('oidc', 'link', 'totp', 'passkey', 'webauthn', 'lookup', 'idfirst'):
     line = f'\t\t\t\t{strategy}.NewStrategy(m),\n'
     assert content.count(line) == 1, strategy
     content = content.replace(line, '')
@@ -89,6 +89,20 @@ assert content.count('\t"github.com/ory/kratos/hash"\n') == 1
 content = content.replace('\t"github.com/ory/kratos/hash"\n', '')
 login.write_text(content.replace('hash.Compare(ctx, []byte(p.Password), []byte(o.HashedPassword))', 'mapiCompare(ctx, []byte(p.Password), []byte(o.HashedPassword))'))
 (source / 'selfservice/strategy/password/mapi_compare.go').write_text((experiment / 'password_compare.go.in').read_text())
+settings = source / 'selfservice/strategy/password/settings.go'
+content = settings.read_text()
+generate = 's.d.Hasher(ctx).Generate(ctx, []byte(p.Password))'
+assert content.count(generate) == 1
+settings.write_text(content.replace(generate, 'mapiGenerate(ctx, []byte(p.Password))'))
+one_time_code = source / 'persistence/sql/persister_code.go'
+content = one_time_code.read_text()
+consume = 'return tx.RawQuery(fmt.Sprintf("UPDATE %s SET used_at = ? WHERE id = ? AND nid = ?", target.TableName(ctx)), time.Now().UTC(), target.GetID(), nid).Exec()'
+assert content.count(consume) == 1
+one_time_code.write_text(content.replace(consume, '''now := time.Now().UTC()
+\t\tclaimed, err := tx.RawQuery(fmt.Sprintf("UPDATE %s SET used_at = ? WHERE id = ? AND nid = ? AND used_at IS NULL AND expires_at > ?", target.TableName(ctx)), now, target.GetID(), nid, now).ExecWithCount()
+\t\tif err != nil { return err }
+\t\tif claimed != 1 { return errors.WithStack(code.ErrCodeNotFound) }
+\t\treturn nil'''))
 device = source / 'persistence/sql/devices/persister_devices.go'
 content = device.read_text()
 anchor = 'func (p *DevicePersister) CreateDevice(ctx context.Context, d *session.Device) error {\n'

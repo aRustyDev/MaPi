@@ -13,6 +13,9 @@ test-local build:
 test-sqlite build:
     KRATOS_STORAGE=sqlite KRATOS_WORKER_BUILD='{{build}}' node control.mjs
 
+test-email-flows build:
+    KRATOS_TEST_EMAIL_FLOWS=true KRATOS_WORKER_BUILD='{{build}}' node control.mjs
+
 hosted-sqlite build:
     node hosted-setup.mjs '{{build}}'
 
