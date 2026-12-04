@@ -14,6 +14,8 @@ for (const changed of [{origin:'https://other.example'}, {generation:2}, {orgId:
 assert.equal((await call('authenticate', scope, handle, {failure:503})).status, 'unavailable');
 assert.equal((await call('authenticate', scope, handle, {failure:401})).status, 'unauthenticated');
 assert.equal((await call('authenticate', scope, handle, {active:false})).status, 'unauthenticated');
+assert.equal((await call('authenticate', scope, handle, {identityState:'inactive'})).status, 'unauthenticated');
+assert.equal((await call('authenticate', scope, handle, {expiresAt:'2000-01-01T00:00:00Z'})).status, 'unauthenticated');
 assert.equal(await call('consume', scope, continuation), null);
 const other = await call('issue', scope, null, {credential:'synthetic-session-2'});
 const otherHandle = await call('consume', scope, other);
@@ -28,4 +30,5 @@ assert.equal((await call('listIdentity', scope, null, {identityId:'identity-1', 
 assert.equal(await call('revoke', scope, handle), true);
 assert.deepEqual((await call('listSelf', scope, otherHandle)).sessions, []);
 assert.equal((await call('authenticate', scope, handle)).status, 'unauthenticated');
-console.log('workerd SQLite session authority: passed');
+assert.deepEqual(await call('verifyIdentityFence', scope), {status:'ok'});
+console.log('workerd SQLite session authority and disable/re-enable fence: passed');

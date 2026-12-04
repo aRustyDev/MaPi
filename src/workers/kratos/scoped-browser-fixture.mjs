@@ -1,7 +1,7 @@
 // LOCAL TEST FIXTURE ONLY: synthetic provisioning, credentials and backend.
 import { DurableObject } from 'cloudflare:workers';
 import { FixtureRegistry, FixtureOwner, FixtureBindings } from './prototype-scope-fixture.mjs';
-import { SessionStore } from './session-authority.mjs';
+import { SessionAuthority, SessionStore } from './session-authority.mjs';
 import { ScopedBrowser } from './scoped-browser.mjs';
 export { FixtureRegistry, FixtureOwner, FixtureBindings };
 export class FixtureSessions extends SessionStore {
@@ -24,6 +24,9 @@ export class FixtureKratos extends DurableObject {
   constructor(ctx,env) { super(ctx,env); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS metrics(submits INTEGER NOT NULL, sessions INTEGER NOT NULL)'); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS fixture_session_identity(identity_id TEXT NOT NULL)'); if (!ctx.storage.sql.exec('SELECT * FROM fixture_session_identity').toArray().length) ctx.storage.sql.exec("INSERT INTO fixture_session_identity VALUES ('identity-a')"); if (!ctx.storage.sql.exec('SELECT * FROM metrics').toArray().length) ctx.storage.sql.exec('INSERT INTO metrics VALUES (0,0)'); }
   stats() { return this.ctx.storage.sql.exec('SELECT * FROM metrics').one(); }
   identity(value) { this.ctx.storage.sql.exec('UPDATE fixture_session_identity SET identity_id=?', value); }
+  holdWhoami() { this.whoamiGate = { entered: Promise.withResolvers(), resume: Promise.withResolvers() }; }
+  waitForWhoami() { return this.whoamiGate.entered.promise; }
+  releaseWhoami() { this.whoamiGate.resume.resolve(); this.whoamiGate = null; }
   async fetch(request) {
     const url=new URL(request.url);
     if (url.pathname === '/self-service/login/browser') return new Response(null,{status:303,headers:{location:'/login?flow=12345678-1234-1234-1234-123456789abc','set-cookie':'csrf_token=synthetic; Path=/'}});
@@ -35,7 +38,14 @@ export class FixtureKratos extends DurableObject {
       this.ctx.storage.sql.exec('UPDATE metrics SET sessions=sessions+1');
       return Response.json({session:{active:true}}, {headers:{'set-cookie':'ory_kratos_session=synthetic; Path=/'}});
     }
-    if (url.pathname === '/sessions/whoami') return Response.json({id:'session-a',active:true,identity:{id:this.ctx.storage.sql.exec('SELECT identity_id FROM fixture_session_identity').one().identity_id},expires_at:new Date(Date.now()+60000).toISOString()});
+    if (url.pathname === '/sessions/whoami') {
+      const gate = this.whoamiGate;
+      if (gate) {
+        gate.entered.resolve();
+        await gate.resume.promise;
+      }
+      return Response.json({id:'session-a',active:true,identity:{id:this.ctx.storage.sql.exec('SELECT identity_id FROM fixture_session_identity').one().identity_id},expires_at:new Date(Date.now()+60000).toISOString()});
+    }
     return new Response(null,{status:404});
   }
 }
@@ -83,11 +93,27 @@ export default { async fetch(request,env) {
     const mismatchStats = await backend.stats();
     check(mismatchStats.submits===2 && mismatchStats.sessions===2,'mismatch did not reach post-submit validation');
     check(await env.SESSIONS.getByName('proj_a').count()===1,'mismatched identity issued continuation');
-    const racing=await start(a); await backend.identity('identity-a');
+    const held = await start(a);
+    await backend.identity('identity-a');
+    await backend.holdWhoami();
+    const pending = browser.dispatch(submit(a, held.id, held.cookie, 'member@example.invalid'));
+    await Promise.race([backend.waitForWhoami(), pending.then(() => { throw new Error('browser never reached held WhoAmI'); })]);
+    const fence = new SessionAuthority(env.SESSIONS);
+    const aScope = { projectId:'proj_a', orgId:'org-a', origin:a, generation:1 };
+    try {
+      check(await fence.setIdentityEnabled(aScope, 'identity-a', false), 'browser identity disable committed');
+      check(await fence.setIdentityEnabled(aScope, 'identity-a', true), 'browser identity re-enable committed');
+    } finally { await backend.releaseWhoami(); }
+    check((await pending).status === 503, 'previously admitted browser submission released after re-enable');
+    check(await env.SESSIONS.getByName('proj_a').count() === 0, 'held submission issued a continuation');
+    const fresh = await start(a);
+    check((await browser.dispatch(submit(a, fresh.id, fresh.cookie, 'member@example.invalid'))).status === 200, 'fresh browser flow after re-enable');
+    check(await env.SESSIONS.getByName('proj_a').count() === 1, 'fresh browser continuation missing');
+    const racing=await start(a);
     await owners.armRouteChange(a, 2);
     check((await browser.dispatch(submit(a,racing.id,racing.cookie,'member@example.invalid'))).status===503,'route change during final owner lookup');
     check((await registry.resolve(a)).generation===2,'route change was not injected');
     check(await env.SESSIONS.getByName('proj_a').count()===1,'route change issued continuation');
-    return Response.json({ok:true,cases:['route change during final owner lookup','mismatched live identity denied continuation','owner denial','foreign route','missing route','stale route','no denied dispatch or session','allowed owner and live identity']});
+    return Response.json({ok:true,cases:['held browser admission denied after disable and re-enable','route change during final owner lookup','mismatched live identity denied continuation','owner denial','foreign route','missing route','stale route','no denied dispatch or session','allowed owner and live identity']});
   } catch (error) { return Response.json({error:error.message},{status:500}); }
 }};
