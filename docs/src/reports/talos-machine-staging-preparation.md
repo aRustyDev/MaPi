@@ -58,3 +58,25 @@ separate deployed OAuth and signed-webhook checks, a held-request revocation
 run, and correlated proof of zero handler starts and durable mutations.
 The held race and OAuth protocol have separate local evidence. Hosted load,
 platform headroom and redacted audit/trace capture remain in #199.
+
+## Two-project held admission runner
+
+In local workerd, the held admission runner exercised real MaPi owners and
+registry, the pinned Talos SQLite authority and the Keto SQLite OPL adapter
+through the same hold control used by the private profile. The runner observed
+two allowed status reads, twelve ordinary denials, eight fresh post-revoke
+denials and two held requests rejected after a real revoke acknowledgment. For
+the rejected requests, the observed MaPi owners had zero new handler starts,
+SQLite row changes or audit entries. The registry counters and schema were
+unchanged. Comparisons required stable boot IDs.
+
+The local runner used the Nextgen and Talos Wasm digests above and Keto Wasm
+SHA-256 `236e1f8bd6451d4e0bfe242e31a7b64be6f7ae97bbdd495bf53ec28565f578e4`.
+The local harness is `node src/experiments/talos-machine-composition/test-local.mjs`
+after building and installing its dependencies. The [held admission runbook](https://github.com/aRustyDev/MaPi/blob/main/src/workers/machine-held-app/ADMISSION.md)
+records the hosted relay and scope prerequisites. This run was local only.
+
+Separately, the private Admin Worker passed a two-project hosted run using
+real Nextgen sessions and Keto-backed grant writes, including immediate denial
+for a revoked delegate with a still-valid session. Hosted trusted key lifecycle
+and the integrated held, OAuth and webhook checks remain open. [Hosted Admin split](keto-owner-snapshot-local.md#hosted-private-admin-split)

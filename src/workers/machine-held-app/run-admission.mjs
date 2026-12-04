@@ -1,0 +1,221 @@
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { request } from 'node:http';
+import { resolve } from 'node:path';
+import { isDeepStrictEqual, parseEnv } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const projects = [0, 1];
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const hex = /^[a-f0-9]{64}$/;
+const count = n => Number.isSafeInteger(n) && n >= 0;
+const ensure = (condition, label) => { if (!condition) throw new Error(label); };
+
+function evidence(sample, owner = false) {
+  ensure(typeof sample?.bootId === 'string' && uuid.test(sample.bootId) && count(sample.changes) &&
+    typeof sample.schemaDigest === 'string' && hex.test(sample.schemaDigest), 'Invalid SQLite observation');
+  const { bootId, changes, schemaDigest, handlerStarts, auditEvents } = sample;
+  if (!owner) return { bootId, changes, schemaDigest };
+  ensure(count(handlerStarts) && count(auditEvents), 'Invalid owner observation');
+  return { bootId, changes, schemaDigest, handlerStarts, auditEvents };
+}
+
+// This fixture observes the two MaPi owners and registry. Authorized fixture
+// mutations and the hold coordinator are outside the measured stores.
+export async function runHeldAdmission(client, pause = delay) {
+  const issued = new Map();
+  const unresolved = new Map();
+  const grants = new Set();
+  let pending;
+  async function snapshots() {
+    const samples = await Promise.all(projects.map(index => client.evidence(index)));
+    const registry = evidence(samples[0]?.registry);
+    ensure(isDeepStrictEqual(registry, evidence(samples[1]?.registry)), 'Registry changed during observation');
+    return { registry, owners: samples.map(sample => evidence(sample?.owner, true)) };
+  }
+  async function sameEffects(expected) {
+    ensure(isDeepStrictEqual(expected, await snapshots()), 'Unexpected handler starts or SQLite effects');
+  }
+  function storeKey(result, fixture) {
+    const keyId = result.body?.keyId;
+    ensure(result.status === 201 && typeof keyId === 'string' && uuid.test(keyId), 'Fixture issue did not return a key ID');
+    issued.set(fixture + ':' + keyId, { fixture, keyId });
+    return keyId;
+  }
+  async function issue(fixture, kind) {
+    const requestId = randomUUID();
+    const input = { fixture, kind, requestId };
+    unresolved.set(requestId, input);
+    const result = await client.key('issue', input);
+    const keyId = storeKey(result, fixture);
+    unresolved.delete(requestId);
+    const secret = result.body.secret;
+    ensure(typeof secret === 'string' && /^[A-Za-z0-9_-]{1,4096}$/.test(secret), 'Fixture issue did not return a usable new key');
+    return { keyId, secret };
+  }
+
+  // Check both owners before writing, then initialize both Talos project stores
+  // before running the foreign verification cases.
+  await snapshots();
+  let failure;
+  try {
+    const keys = [];
+    for (const fixture of projects) {
+      grants.add(fixture);
+      ensure(await client.grant(fixture, true) === 204, 'Fixture permission grant failed');
+      keys.push({ main: await issue(fixture, 'allowed'), limited: await issue(fixture, 'wrong-scope'), ungranted: await issue(fixture, 'ungranted') });
+    }
+    for (const fixture of projects) {
+      const { main, limited, ungranted } = keys[fixture];
+      for (const [label, key, status, headers] of [
+        ['same-project allow', main.secret, 200], ['missing key', null, 401], ['invalid key', 'synthetic-invalid', 401],
+        ['mixed credentials', main.secret, 400, { cookie: 'synthetic=marker' }], ['foreign project', keys[1 - fixture].main.secret, 401],
+        ['wrong key scope', limited.secret, 403], ['ungranted identity', ungranted.secret, 403],
+      ]) {
+        const expected = await snapshots();
+        ensure(await client.machine(fixture, key, headers) === status, 'Unexpected status for ' + label);
+        if (status === 200) expected.owners[fixture].handlerStarts++;
+        await sameEffects(expected);
+      }
+
+      const before = await snapshots();
+      const arm = await client.hold('arm', { fixture, keyId: main.keyId });
+      ensure(arm.status === 200 && arm.body?.state === 'armed' && typeof arm.body.receipt === 'string' && uuid.test(arm.body.receipt), 'Hold did not arm');
+      const control = { fixture, receipt: arm.body.receipt };
+      pending = { control, keyId: main.keyId, response: client.machine(fixture, main.secret).catch(() => null) };
+      let held = false;
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const observed = await client.hold('observe', control);
+        ensure(observed.status === 200 && ['armed', 'held'].includes(observed.body?.state), 'Hold observation failed');
+        if (observed.body.state === 'held') { held = true; break; }
+        await pause(100);
+      }
+      ensure(held, 'Owner did not reach the bounded generation hold');
+      ensure((await client.key('revoke', { fixture, keyId: main.keyId })).status === 204, 'Talos revoke did not acknowledge');
+      issued.delete(fixture + ':' + main.keyId);
+      // The first fresh request finishes while the older request is still held.
+      ensure(await client.machine(fixture, main.secret) === 401, 'First fresh request did not deny after revoke');
+      const release = await client.hold('release', control);
+      ensure(release.status === 200 && release.body?.state === 'released', 'Held request could not be released');
+      ensure(await pending.response === 401, 'Released stale-generation request did not deny');
+      const done = await client.hold('observe', control);
+      ensure(done.status === 200 && done.body?.state === 'done', 'Held request did not complete its rendezvous');
+      pending = undefined;
+      await sameEffects(before);
+      for (let probe = 0; probe < 3; probe++) {
+        ensure(await client.machine(fixture, main.secret) === 401, 'Follow-up request did not deny after revoke');
+        await sameEffects(before);
+      }
+    }
+  } catch (error) { failure = error; }
+  finally {
+    let cleanupFailed = false;
+    for (const input of unresolved.values()) {
+      try { storeKey(await client.key('issue', input), input.fixture); } catch { cleanupFailed = true; }
+    }
+    for (const [id, input] of issued) {
+      try {
+        ensure([204, 409].includes((await client.key('revoke', input)).status), 'Fixture retirement failed');
+        issued.delete(id);
+      } catch { cleanupFailed = true; }
+    }
+    // On failure release only after confirmed retirement of the held key.
+    if (pending && !issued.has(pending.control.fixture + ':' + pending.keyId)) {
+      try {
+        const state = await client.hold('observe', pending.control);
+        if (state.status === 200 && state.body?.state === 'held') {
+          const release = await client.hold('release', pending.control);
+          ensure(release.status === 200 && release.body?.state === 'released', 'Fixture release failed');
+        }
+      } catch { cleanupFailed = true; }
+    }
+    if (pending) await pending.response;
+    for (const fixture of grants) {
+      try { ensure(await client.grant(fixture, false) === 204, 'Fixture permission cleanup failed'); }
+      catch { cleanupFailed = true; }
+    }
+    if (cleanupFailed) throw new Error('Fixture cleanup incomplete', { cause: failure });
+    if (failure) throw failure;
+  }
+  return { projects: 2, allowed: 2, deniedBeforeRevoke: 12, freshDeniedAfterRevoke: 8, heldDeniedAfterRevoke: 2,
+    measuredStores: ['mapi-owners', 'mapi-registry'], rejectedHandlerStarts: 0, rejectedSQLiteChanges: 0, rejectedAuditEvents: 0 };
+}
+
+async function relayToken(directory, filename, name) {
+  const file = await open(resolve(directory, filename), constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const info = await file.stat();
+    ensure(info.isFile() && (info.mode & 0o777) === 0o600 && info.size <= 8192, 'Unprotected fixture relay input');
+    const value = parseEnv(await file.readFile('utf8'))[name];
+    ensure(typeof value === 'string' && hex.test(value), 'Missing fixture relay token');
+    return value;
+  } finally { await file.close(); }
+}
+
+function loopback(port, path, headers, input) {
+  const payload = input === undefined ? undefined : JSON.stringify(input);
+  return new Promise((accept, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method: payload === undefined ? 'GET' : 'POST',
+      agent: false, signal: AbortSignal.timeout(25_000),
+      headers: { ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) } }, res => {
+      const chunks = [];
+      let bytes = 0;
+      res.on('data', chunk => {
+        bytes += chunk.length;
+        if (bytes > 8192) res.destroy(new Error('Invalid fixture relay response'));
+        else chunks.push(chunk);
+      });
+      res.on('error', reject);
+      res.on('end', () => {
+        let body;
+        try { if (bytes) body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+        catch { reject(new Error('Invalid fixture relay response')); return; }
+        accept({ status: res.statusCode, body });
+      });
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
+async function hostedClient(directory) {
+  const [app, hold, talos, keto] = await Promise.all([
+    relayToken(directory, 'relay.env', 'HELD_APP_LOOPBACK_TOKEN'),
+    relayToken(directory, 'hold-loopback.env', 'HOLD_LOOPBACK_TOKEN'),
+    relayToken(directory, 'talos-loopback.env', 'TALOS_FIXTURE_LOOPBACK_TOKEN'),
+    relayToken(directory, 'keto-loopback.env', 'KETO_FIXTURE_GATE'),
+  ]);
+  const appHeaders = { 'x-fixture-gate': app };
+  const projectPath = (index, path) => '/' + 'ab'[index] + path;
+  return {
+    async evidence(index) {
+      const result = await loopback(8788, projectPath(index, '/evidence'), appHeaders);
+      ensure(result.status === 200, 'Held app evidence relay unavailable');
+      return result.body;
+    },
+    async machine(index, credential, extra) {
+      const result = await loopback(8788, projectPath(index, '/_mapi/machine/project/status'), {
+        ...appHeaders, ...extra, ...(credential === null ? {} : { authorization: 'Bearer ' + credential }),
+      });
+      ensure(result.status !== 200 || result.body?.ready === true, 'Machine handler returned an unexpected response');
+      return result.status;
+    },
+    key: (operation, input) => loopback(8795, '/' + operation, { authorization: 'Bearer ' + talos }, input),
+    hold: (operation, input) => loopback(8794, '/' + operation, { authorization: 'Bearer ' + hold }, input),
+    async grant(index, grant) { return (await loopback(8796, '/fixture/grant', { 'x-fixture-gate': keto }, { index, grant })).status; },
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    ensure(process.argv.length === 3 && process.argv[2] === '--private-held-staging', 'Explicit held staging target required');
+    const client = await hostedClient(resolve('.mapi/machine-held-private'));
+    console.log(JSON.stringify(await runHeldAdmission(client)));
+  } catch (error) {
+    // Keep credentials, project IDs, receipts and relay responses out of output.
+    console.error(error?.message === 'Fixture cleanup incomplete' ? 'Held admission run failed and fixture cleanup needs reconciliation.' : 'Held admission run failed. Check the private relay diagnostics.');
+    process.exitCode = 1;
+  }
+}
