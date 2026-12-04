@@ -200,3 +200,19 @@ missed capacity, latency and memory targets, and the lower-rate run still
 missed latency. There is no approved rollout limit. Independently reviewed
 local Keto setup optimization prepares the next candidate and needs a new
 hosted pass. [Keto follow-up](https://github.com/aRustyDev/MaPi/pull/429)
+## Local two-project capacity
+
+On December 4, 2026, two synthetic loopback runs loaded 7,000 and 3,000 issued keys, then scheduled 12,000 status reads at 100/s over two minutes. The fixture passed every pre-load held-admission case in both runs. It observed two ordinary allows, twelve ordinary denials, eight fresh and two held denials after acknowledged revoke, and four receipt-confirmed Talos or Keto failures. Rejected requests caused zero handler starts, SQLite row changes or audit entries in the measured MaPi owners and registry.
+
+The capacity fixture uses the real MaPi project registry and owner, Talos v26.2.0 on Go/Wasm, prepared Keto policy, and the real tenant, hold, and outage services. It uses the local app schema and loopback fixture control. The hosted profile uses an OIDC-enabled build, a different schema target, and a separate control Worker. All measured requests used known valid same-project credentials. Each arrival expired after 10 ms and at most 128 requests could be outstanding. The client canceled its request after 10 s.
+
+| Run | Attempts | Successful | Pre-send misses, capacity / late | Client timeouts | Successful reads/s including drain | Successful p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial local run | 10,077 | 10,000 | 1,895 / 28 | 77 | 82.47 | 1,616 / 4,406 ms |
+| Repeat from committed fixture | 8,566 | 8,515 | 3,408 / 26 | 51 | 70.52 | 3,144 / 6,242 ms |
+
+The owners recorded as many handler starts as the client attempted requests in each project. Their boot IDs held steady, and schema, SQLite change and audit observations remained unchanged. The difference between handler starts and complete successful responses equaled the client timeout count in both runs. Client cancellation is therefore ambiguous about completion after admission. The fixture exits unsuccessfully when counts diverge or slots are missed. The pre-load denial matrix has its own unchanged-state checks.
+
+The reactor observations recorded 38 and 32 Keto quota replacements during the two schedules, plus two initial preparations each. No Talos startup events were observed during the schedules. These opt-in startup logs report only ready buffer sizes. Six process samples taken during the repeat showed approximately one logical core across two local workerd processes, and aggregate RSS increased from 2,327 to 2,643 MiB during that sample. Summed RSS may include shared pages. These samples reflect the local multi-Worker process topology and cannot attribute CPU or memory to a specific actor. Client contention and serialized Workerd execution can affect both throughput and latency. The data does not localize the hosted bottleneck or support changing the reactor quota or approving a cohort limit.
+
+The repeat used macOS arm64, Node 26.14.0, Wrangler 4.165.0 and workerd 1.20261118.1 from clean harness revision `51dc84a0e2691bab3ba66129ab5d0a9ec032fe1d`. Local Wasm sizes were 52,940,546 bytes for MaPi, 56,629,608 for Talos, and 54,217,357 for Keto. The local aggregate records the input artifact digests, runtime versions, and measured UTC window. Reproduce with the loopback fixture and its documented build prerequisites. [Local capacity fixture](https://github.com/aRustyDev/MaPi/tree/main/src/experiments/talos-machine-composition#local-two-project-capacity)

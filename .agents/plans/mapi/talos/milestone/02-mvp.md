@@ -27,6 +27,8 @@ Existing delivery authority and evidence come from [#146](https://github.com/aRu
 
 Local follow-up measured the initialized Talos memory floor and compared early GC and direct-verifier variants. The timing fixture validates redacted measurements at each admission stage. Cloudflare latency and memory remain unqualified. [Local runtime measurements](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-local-memory-profile.md#local-gc-tuning-and-initial-memory-attribution) · [Admission stage diagnostics](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-machine-route.md#local-per-hop-timing-preparation) · [Load result diagnostics](https://github.com/aRustyDev/MaPi/pull/443)
 
+The separate loopback capacity fixture passed the held-revoke and dependency-outage matrix on both runs. At 10,000 issued keys and 100 scheduled reads/s, two-minute runs achieved 82.47 and 70.52 successful reads/s including drain. Local results leave W-006 open. [Two-project capacity evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#local-two-project-capacity)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)
