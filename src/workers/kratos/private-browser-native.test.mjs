@@ -44,7 +44,7 @@ try {
   const observations=[];
   const nativeBinding=async request=>{
     const original=new URL(request.url); assert.equal(original.origin,serviceURL);
-    assert.ok(['/self-service/login/browser','/self-service/login/flows','/self-service/login','/sessions/whoami'].includes(original.pathname));
+    assert.ok(['/self-service/login/browser','/self-service/login/flows','/self-service/login','/sessions/whoami','/self-service/logout/browser','/self-service/logout'].includes(original.pathname));
     const target=new URL(original.pathname+original.search,publicURL);
     const response=await fetch(target,{method:request.method,headers:request.headers,redirect:'manual',...(request.method==='POST'?{body:await request.arrayBuffer()}: {})});
     if(original.pathname==='/sessions/whoami' && response.ok){const session=await response.clone().json(); observations.push(session.id);}
@@ -54,7 +54,7 @@ try {
   runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[{name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture',KRATOS_TIMINGS:String(process.env.KRATOS_TIMINGS === 'true')},serviceBindings:{IDENTITY_OWNERS:{name:'private-native-fixture',entrypoint:'NativeFixtureOwnerService'},KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}})}}]}));
   await runtime.ready;
   let origin;
-  server=createServer({key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))},async(req,res)=>{try{if (!origin || req.headers.host !== new URL(origin).host || !/^\/(?!\/)[^\x00-\x20#\\]*$/.test(req.url)) {res.writeHead(400);res.end();return;} const url=new URL(req.url,origin); if(url.origin!==origin){res.writeHead(400);res.end();return;} const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);const response=await runtime.dispatchFetch(url.href,{method:req.method,headers,...(body.length?{body}: {})});const out=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)out['set-cookie']=cookies;res.writeHead(response.status,out);res.end(Buffer.from(await response.arrayBuffer()));}catch(e){console.error(e);res.writeHead(500);res.end();}});
+  server=createServer({key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))},async(req,res)=>{try{if (!origin || req.headers.host !== new URL(origin).host || !/^\/(?!\/)[^\x00-\x20#\\]*$/.test(req.url)) {res.writeHead(400);res.end();return;} const url=new URL(req.url,origin); if(url.origin!==origin){res.writeHead(400);res.end();return;} const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);const response=await runtime.dispatchFetch(url.href,{method:req.method,headers,redirect:'manual',...(body.length?{body}: {})});const out=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)out['set-cookie']=cookies;res.writeHead(response.status,out);res.end(Buffer.from(await response.arrayBuffer()));}catch(e){console.error(e);res.writeHead(500);res.end();}});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));origin=`https://localhost:${server.address().port}`;
   const rejectedTarget = path => new Promise((resolve,reject)=>{const req=httpsRequest(origin,{path,method:'GET',rejectUnauthorized:false},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end();});
   assert.equal(await rejectedTarget('http://private-browser-fixture.test/seed'),400);
@@ -64,13 +64,25 @@ try {
   async function signIn(){const context=await browser.newContext({ignoreHTTPSErrors:true}), page=await context.newPage();page.setDefaultTimeout(10000);await page.goto(origin+'/login');await page.getByLabel('Email').fill('member@example.invalid');await page.getByTestId('zitadel-input-password').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL('**/app');assert.equal((await page.reload()).status(),200);assert.equal((await context.request.get(origin+'/app/session')).status(),200);const sessionId=observations.at(-1);assert.ok(sessionId);return {context,page,sessionId};}
   const missing=await browser.newContext({ignoreHTTPSErrors:true}); const missingPage=await missing.newPage(); assert.equal((await missingPage.goto(origin+'/app')).status(),401); await missing.close();
   const first=await signIn(), neighbor=await signIn(); assert.notEqual(first.sessionId,neighbor.sessionId);
-  const revoked=await fetch(adminURL+'/sessions/'+encodeURIComponent(first.sessionId),{method:'DELETE'});assert.equal(revoked.status,204);
-  assert.equal((await first.context.request.get(origin+'/app/session')).status(),401);
-  assert.equal((await first.page.reload()).status(),401);
+  const firstCookie=(await first.context.cookies()).find(cookie=>cookie.name==='__Host-mapi_session'); assert.ok(firstCookie);
+  const denied=await first.context.request.post(origin+'/app/logout',{headers:{origin:'https://attacker.invalid'},maxRedirects:0}); assert.equal(denied.status(),403);
+  assert.equal((await first.context.request.get(origin+'/app/session')).status(),200);
+  const [logoutResponse] = await Promise.all([first.page.waitForResponse(response=>response.url()===origin+'/app/logout'), first.page.getByRole('button',{name:'Sign out'}).click()]); assert.equal(logoutResponse.status(),303);
+  await first.page.waitForURL('**/login');
+  const savedHandle=`__Host-mapi_session=${firstCookie.value}`;
+  // Exercise the retained cookie via the HTTPS fixture without TLS verification.
+  const requestStatus=(path,headers={},method='GET')=>new Promise((resolve,reject)=>{const req=httpsRequest(origin,{path,headers,method,rejectUnauthorized:false},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end();});
+  assert.equal(await requestStatus('/app/session',{cookie:savedHandle}),401);
+  assert.equal(await requestStatus('/app/logout',{cookie:savedHandle,origin},'POST'),303);
+  assert.equal(await requestStatus('/app/session',{cookie:savedHandle}),401);
+  const target=await (await fetch(adminURL+'/sessions/'+encodeURIComponent(first.sessionId))).json();
+  const adjacent=await (await fetch(adminURL+'/sessions/'+encodeURIComponent(neighbor.sessionId))).json();
+  assert.equal(target.id,first.sessionId); assert.equal(target.active,false);
+  assert.equal(adjacent.id,neighbor.sessionId); assert.equal(adjacent.active,true);
   assert.equal((await neighbor.context.request.get(origin+'/app/session')).status(),200);
   assert.equal((await neighbor.page.reload()).status(),200);
   await first.context.close();await neighbor.context.close();
-  console.log('PASS exact private browser entry: pinned component, two Chromium sign-ins and reloads, stock revoke, immediate 401 and live neighboring session');
+  console.log('PASS exact private browser entry: pinned component, two Chromium sign-ins and reloads, same-origin logout, local denial, exact stock revocation and live neighboring session');
 } finally {
   await browser?.close();await runtime?.dispose();
   if(kratos && kratos.exitCode===null && kratos.signalCode===null){const exited=new Promise(r=>kratos.once('exit',r));kratos.kill('SIGTERM');await exited;}

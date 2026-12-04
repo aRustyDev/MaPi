@@ -27,25 +27,5 @@ export class LogoutAuthority {
   }
 }
 
-// Separate prototype class: no public fetch endpoint and no production migration.
-export class LogoutStore extends SessionStore {
-  constructor(ctx, env) {
-    super(ctx, env);
-    this.sql.exec('CREATE TABLE IF NOT EXISTS logout_intents (scope TEXT NOT NULL, handle TEXT NOT NULL, cookie TEXT, session_id TEXT NOT NULL, complete INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(scope, handle))');
-  }
-  beginLogout(scope, handle) {
-    return this.ctx.storage.transactionSync(() => {
-      let row = this.sql.exec('SELECT cookie, session_id, complete FROM logout_intents WHERE scope = ? AND handle = ?', scope, handle).toArray()[0];
-      if (!row) {
-        const binding = this.sql.exec('DELETE FROM bindings WHERE scope = ? AND handle = ? AND expires > ? RETURNING cookie, session_id', scope, handle, Date.now()).toArray()[0];
-        if (!binding) return null;
-        this.sql.exec('INSERT INTO logout_intents (scope, handle, cookie, session_id) VALUES (?, ?, ?, ?)', scope, handle, binding.cookie, binding.session_id);
-        row = { ...binding, complete: 0 };
-      }
-      return { cookie: row.cookie, sessionId: row.session_id, complete: !!row.complete };
-    });
-  }
-  intentCount() { return this.sql.exec("SELECT count(*) AS n FROM logout_intents").one().n; }
-  logoutComplete(scope, handle) { return this.sql.exec('SELECT complete FROM logout_intents WHERE scope = ? AND handle = ?', scope, handle).toArray()[0]?.complete === 1; }
-  completeLogout(scope, handle) { this.sql.exec('UPDATE logout_intents SET complete = 1, cookie = NULL WHERE scope = ? AND handle = ?', scope, handle); }
-}
+// Retain the prototype class name and namespace for existing fixtures.
+export class LogoutStore extends SessionStore {}
