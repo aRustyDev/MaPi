@@ -1,0 +1,31 @@
+# Kratos prototype browser and session checks
+
+The retained ZITADEL login component drove a real password flow in Chromium against native Kratos v26.2.0. The browser exchanged the successful login for a MaPi session handle in a SQLite Durable Object running in local workerd. The application fixture authorized the handle through a fresh, cookie-based Kratos WhoAmI. A direct Kratos Admin session revoke returned 204, and the first subsequent application request returned 401.
+
+## Results
+
+| Check | Observation |
+| --- | --- |
+| Browser flow | Chromium exercised create, resume and read, wrong-password retry, successful login and session exchange. The browser initialization request required `Accept: text/html` for the stock 303 redirect. |
+| Project scope | The fixture confirmed that both requests with the copied flow cookie reached the second origin. Flow read and submit returned 403, and the foreign submit never reached Kratos. A copied application handle reached the second origin and returned 401. Both origins used one disposable Kratos backend. |
+| Missing session and revocation | A browser with no handle received 401. The successful handle was resolved against live WhoAmI before and after direct revocation. This check used the fixture's `/app/session` endpoint. |
+| Interrupted submit | The mock adapter test simulates an uncertain submit, fences off the old flow and starts and reads a new one. The live browser check exercises wrong-password retry. |
+| Scoped inventory | The separate local workerd fixture verifies durable handles after restart, public self-list exclusion, private identity inventory, pagination, a known zero-session identity, exclusion of foreign scope and removal after direct revocation. Each included candidate gets a fresh WhoAmI read. |
+
+The combined run used macOS arm64, Node 26.14.0, pinned Kratos commit `9d7085948039ffb8960160d4979f71527b5cf4d5` and the repository's `@zitadel/components` 0.7.0 standalone asset. The harness verifies its SHA-256 `4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36`. The SQLite-enabled native binary had SHA-256 `d925cc8ecc2237d79c11c37d755ef7861748c6aceff697f6b16e0a00c3b369d4`. An earlier single-origin browser run exercised stock PostgreSQL. The two-origin combined run uses SQLite because a later attempt to start the local PostgreSQL fixture hit a Docker storage error.
+
+## Reproduce
+
+Run from the repository root with Node.js 24 or later, `npm ci` dependencies and Playwright Chromium. The live harness also requires OpenSSL and a checksum-verified native Kratos v26.2.0 binary. Use a SQLite-enabled binary for the command below. The harness generates fixture credentials, assigns loopback ports and cleans up its temporary database and process.
+
+```sh
+node src/workers/kratos/browser-adapter.test.mjs
+node src/workers/kratos/browser-component.test.mjs
+MAPI_KRATOS_STORAGE=sqlite MAPI_KRATOS_BINARY=/path/to/sqlite-enabled-kratos node src/workers/kratos/browser-component-kratos.test.mjs
+```
+
+The browser harness also supports `MAPI_KRATOS_STORAGE=postgres` with Docker and the `postgres:17-alpine` image. The session fixture instructions cover the separate run against a native Kratos server and restarting the workerd session store. [Session fixture instructions](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/session-live.md)
+
+## Remaining gaps
+
+The browser harness supplies scope selection and admission from fixture code and keeps flow state in memory. The workerd RPC shim and application endpoint are loopback fixtures. The inventory covers sessions consumed by this authority, positive live results and stored expiry. Complete active and inactive stock filters, disable and re-enable races, snapshot behavior across pages, verified route ownership, two distinct backends and hosted behavior remain open. [Browser contract](https://github.com/aRustyDev/MaPi/issues/216) · [Session checks](https://github.com/aRustyDev/MaPi/issues/219)

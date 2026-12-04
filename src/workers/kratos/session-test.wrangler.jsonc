@@ -1,0 +1,8 @@
+{
+  "name": "kratos-session-test",
+  "main": "session-test-worker.mjs",
+  "compatibility_date": "2026-11-25",
+  "workers_dev": false,
+  "durable_objects": {"bindings": [{"name": "SESSIONS", "class_name": "SessionStore"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["SessionStore"]}]
+}
