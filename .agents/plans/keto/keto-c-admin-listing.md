@@ -28,3 +28,5 @@ against its own case. Send the hosted report to the
 [Product Admin runbook](../../../src/workers/keto-admin/README.md#private-staging-split-evaluator)
 
 [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375) · [Hosted synthetic Admin evidence](../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
+
+[Hosted C3 page and stale-continuation observations for `497b933`](../../../docs/src/reports/keto-c3-497b933.md).

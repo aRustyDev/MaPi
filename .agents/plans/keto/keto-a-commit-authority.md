@@ -57,3 +57,5 @@ smoke. Send the separate session, denial, audit and freshness results to Sol
 for the [integrated functional gate](keto-d-capacity-qualification.md#integrated-functional-gate).
 
 [Merged fixture #377](https://github.com/aRustyDev/MaPi/pull/377) · [Earlier hosted baseline #360](https://github.com/aRustyDev/MaPi/pull/360) · [Hosted synthetic Admin evidence](../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
+
+[Hosted A3 owner and restoration evidence for `497b933`](../../../docs/src/reports/keto-a3-497b933.md).

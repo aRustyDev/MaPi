@@ -68,12 +68,14 @@ fresh synthetic projects, bootstraps their administrators through the native
 project-credential path, and obtains user sessions. It pauses with cookies and
 CSRF values in process memory. At that pause, in a separate terminal build and
 upload the split owner to the **same** private owner config using the **same**
-owner secrets, then press Enter in the runner:
+owner secrets:
 
 ```sh
 MAPI_ADMIN_OWNER_ENABLED=1 MAPI_KETO_OWNER_SPLIT_EXPERIMENT=1 node scripts/build-phase1-owner.mjs
 npx wrangler deploy --config src/workers/keto-admin/wrangler.split-staging.jsonc --secrets-file .mapi/keto-admin-private/owner.json
 ```
+
+Check `wrangler deployments status --config src/workers/keto-admin/wrangler.split-staging.jsonc --json` and wait for the intended split version at 100%. Stop the bootstrap loopback caller and restart it on the same address before pressing Enter. For continuation qualification, require a signed first-page token before collecting revision results. A caller retained across the version switch can still return native pagination. [Hosted C3 comparison](../../../docs/src/reports/keto-c3-497b933.md#refreshed-relay-and-restoration)
 
 The resumed runner checks the ordinary authenticated create/list/revoke and
 CSRF cases. Split mode rejects project-secret bootstrap, so bootstrap must

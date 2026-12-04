@@ -61,3 +61,5 @@ for the candidate, then update the compatibility matrix, MVP milestone and
 linked issue criteria with the supporting evidence. [D3 closeout](stages/d3-run-qualifying-soak.md#stop-point)
 
 [Scheduler #378](https://github.com/aRustyDev/MaPi/pull/378) · [Earlier component soak](../../../docs/src/reports/keto-private-staging.md#hosted-indexed-component-qualification) · [Keto MVP milestone](https://github.com/aRustyDev/MaPi/milestone/16)
+
+[Integrated product functional gate disposition for `497b933`](../../../docs/src/reports/keto-integrated-admin-497b933.md).
