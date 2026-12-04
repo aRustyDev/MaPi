@@ -20,6 +20,7 @@ try {
     assert.equal(result.ok, true);
     assert.equal(result.run, run);
     assert.equal(result.phase, phase);
+    assert.deepEqual(result.heldRace, {completed:true, allowed:false, grant:false, audit:false, receipt:false});
     return {receipt: result.receipt, deleteReceipt: result.deleteReceipt};
   };
   const initial = execute('initial');
