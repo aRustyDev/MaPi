@@ -32,7 +32,7 @@ Prerequisite work uses permission-adapter sign-off and synthetic telemetry fixtu
 - [W-005](../../docs/github-issues.md#w-005) Verify the Talos machine-ingress and Admin credential boundary. Plan dependency [W-002](../../docs/github-issues.md#w-002), [W-003](../../docs/github-issues.md#w-003), [W-004](../../docs/github-issues.md#w-004). Existing issue gates [#146](https://github.com/aRustyDev/MaPi/issues/146) · [#148](https://github.com/aRustyDev/MaPi/issues/148) · [#150](https://github.com/aRustyDev/MaPi/issues/150) · [#152](https://github.com/aRustyDev/MaPi/issues/152).
 - [W-006](../../docs/github-issues.md#w-006) Measure Talos revocation freshness, runtime, and redaction under load. Plan dependency [W-005](../../docs/github-issues.md#w-005). Existing issue gates [#145](https://github.com/aRustyDev/MaPi/issues/145) · [#152](https://github.com/aRustyDev/MaPi/issues/152).
 
-Local two-project reactor measurements and the limits of test-only recycling are recorded in the [Talos local memory profile](../../../../../../docs/src/reports/talos-local-memory-profile.md). Hosted latency under failure, memory attribution, and audit sink ownership remain open.
+Local two-project reactor measurements and the limits of test-only recycling are recorded in the [Talos local memory profile](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-local-memory-profile.md). Hosted latency under failure, memory attribution, and audit sink ownership remain open.
 
 ## Other milestones
 

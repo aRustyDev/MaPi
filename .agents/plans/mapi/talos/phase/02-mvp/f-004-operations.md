@@ -27,7 +27,7 @@ Prerequisite work uses per-project generation and scoped operator access.
 
 - [W-006](../../docs/github-issues.md#w-006) Measure Talos revocation freshness, runtime, and redaction under load. Plan dependency [W-005](../../docs/github-issues.md#w-005). Existing issue gates [#145](https://github.com/aRustyDev/MaPi/issues/145) · [#152](https://github.com/aRustyDev/MaPi/issues/152).
 
-Local warm Keto evaluator preparation, measurements and open hosted checks: [warm evaluator report](../../../../../../docs/src/reports/keto-machine-warm-local.md). This does not close W-006.
+Local warm Keto evaluator preparation, measurements and open hosted checks: [warm evaluator report](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/keto-machine-warm-local.md). This does not close W-006.
 
 Remaining question concerns maintenance cost and validated reopen criteria.
 
