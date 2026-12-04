@@ -16,11 +16,20 @@ test('reduces only numeric fixed boundaries without retaining raw logs',()=>{
  reducer.push(event(group(sample(15,1,{rejected:1}),sample(16),sample(14))));
  reducer.push(event(group(sample(15,1,{failed:1}),sample(16),sample(14))));
  reducer.push(event(group(sample(15,1),sample(16,1,{failed:1}),sample(14))));
+ reducer.push(event([sample(13),sample(14),sample(15),sample(16)]));
  reducer.push(event([sample(13,1),sample(14,1)]));
  reducer.push({...event([]),logs:[{message:['SECRET_LOG']} ]});
- const out=reducer.result();assert.deepEqual([out.events,out.proofEvents,out.proofOnly,out.fallback,out.denied,out.unavailable,out.stockOnlyEvents,out.noTimingEvents],[7,5,1,2,1,1,1,1]);
+ const out=reducer.result();assert.deepEqual([out.events,out.proofEvents,out.proofOnly,out.fallback,out.denied,out.unavailable,out.stockOnlyEvents,out.noTimingEvents],[8,6,1,2,1,1,1,1]);
+ assert.equal(out.proofUnobserved,1);assert.equal(out.boundaries[15].count,5);
  assert.deepEqual(out.boundaries[16],{count:2,failed:1,rejected:0,durationMs:4});assert.equal(out.coverageProven,false);assert(!JSON.stringify(out).includes('SECRET'));
  out.boundaries[16].count=999;assert.equal(reducer.result().boundaries[16].count,2);
+});
+test('rejects coercible mutable script and version pins',()=>{
+ for(const field of ['script','version']) {
+  let value=pin[field];const mutable={toString(){return value;}};
+  assert.throws(()=>createBrowserTimingReducer({...pin,[field]:mutable}),/Invalid browser timing observation/);
+  value='foreign';
+ }
 });
 test('rejects foreign or malformed events and impossible numeric combinations',()=>{
  const valid=event(group(sample(15,1),sample(16)));

@@ -16,7 +16,7 @@ function record(value) {
   return value;
 }
 export function createBrowserTimingReducer(pin) {
-  if(!pin || !name.test(pin.script??'') || !uuid.test(pin.version??'') || !number(pin.startMs) || !number(pin.endMs) || pin.startMs>=pin.endMs || pin.endMs-pin.startMs>3600000)fail();
+  if(!pin || typeof pin.script!=='string' || typeof pin.version!=='string' || !name.test(pin.script) || !uuid.test(pin.version) || !number(pin.startMs) || !number(pin.endMs) || pin.startMs>=pin.endMs || pin.endMs-pin.startMs>3600000)fail();
   const target={script:pin.script,version:pin.version,startMs:pin.startMs,endMs:pin.endMs};
   const totals=Object.fromEntries(boundaries.map(id=>[id,{count:0,failed:0,rejected:0,durationMs:0}]));
   const summary={events:0,proofEvents:0,noTimingEvents:0,stockOnlyEvents:0,proofOnly:0,fallback:0,denied:0,unavailable:0,proofUnobserved:0};

@@ -121,7 +121,9 @@ numeric boundary 13–16 aggregates. It rejects truncated, malformed, foreign,
 incomplete and interleaved proof records and fails if no proof was observed.
 `proofOnly` counts successful proof calls without a stock fallback; it does not
 assert a successful final browser response. `fallback`, `denied` and
-`unavailable` count their respective proof paths. Ordinary stock-only and
+`unavailable` count their respective proof paths. `proofEvents` includes
+complete proof-shaped records where boundary 15 was unobserved; use
+`boundaries[15].count` for measured proof calls. Ordinary stock-only and
 no-timing events are counted separately and do not count as proof. The output
 always says `coverageProven:false`; Tail sampling, missing events and duplicates
 still prevent a coverage claim.
