@@ -127,3 +127,26 @@ On December 4, 2026 at 16:56 UTC, the synthetic Stage A browser Worker was updat
 Cloudflare confirmed deployment `f4034c97-dc80-4775-b3e8-860d25843bc0` serving version `8848e850-8473-4855-848c-bcceb9658beb` at 100%. The browser Worker has workers.dev and preview URLs disabled and no custom domains. The exact merged source passed the local Chromium fixture with stock Kratos v26.2.0 and workerd. Chromium signed in through the retained UI and signed out. A subsequent HTTPS request replaying the old application cookie returned 401. An independent stock session check found the target inactive and the neighboring session active.
 
 Through the private remote service binding, requests to login, session validation, and sign-out each returned 403 while the synthetic scope was unbootstrapped. The positive hosted run requires the authorized staging credentials and synthetic bootstrap token. The updated driver keeps the independent PostgreSQL readback and exercises Admin revocation and browser sign-out on different sessions. [Hosted browser qualification #143](https://github.com/aRustyDev/MaPi/issues/143)
+
+## Secondary browser lane preparation
+
+The second Stage A package uses its own registry, browser, owner lookup, session namespaces, and bootstrap secret. The browser binds to the existing secondary Kratos ingress. The owner binds to its own Hyperdrive configuration for the dedicated secondary database. The two UI origins use distinct hostnames so the browser scopes its host-only session cookies separately. [Durable Objects and Worker environments](https://developers.cloudflare.com/durable-objects/reference/environments/)
+
+| Secondary interface | Address or backing resource |
+| --- | --- |
+| Browser and local forwarding proxy | `https://kratos-secondary.localhost:18477` and `127.0.0.1:18793` |
+| Bootstrap and revoke-only proxies | `127.0.0.1:18794` and `127.0.0.1:18795` |
+| Stock Kratos Admin and public listeners | `127.0.0.1:18796` and `127.0.0.1:18797` |
+| Dedicated PostgreSQL database and owner reader | `mapi_kratos_staging_secondary` and `mapi_kratos_owner_143_secondary` |
+
+Build the pinned ZITADEL 0.7.0 asset with `npm run build:login-assets`. Supply a reviewed private JSON file with `account`, `primaryOwnerHyperdrive`, `ownerHyperdrive` for the secondary reader, and the secondary stock Kratos `network` UUID. The owner Hyperdrive identifiers must be distinct. Use the authorized Cloudflare account to read back each binding's actual database and role, cache-disabled setting, hostname-verified TLS and pinned CA. Confirm that the secondary reader can connect to the secondary database and has the expected column grants before running the identity fixture.
+
+```sh
+node src/workers/kratos/prepare-stage-a-secondary.mjs /absolute/private/pin.json /absolute/new/stage-a-secondary
+```
+
+The package contains `scope.json`, `owner.json`, and `browser.json` for private staging, the corresponding loopback proxy configs, and a manifest with the exact scope and ports. The stage uses an independent `SYNTHETIC_BOOTSTRAP_TOKEN` from the approved secret workflow. The local relay uses the `secondary` argument and a certificate for `kratos-secondary.localhost`. Start the browser, bootstrap, and Admin proxies using their explicit configs and the loopback ports above. With the bootstrap proxy active, feed the token on stdin to `node src/workers/kratos/synthetic-bootstrap-client.mjs secondary`.
+
+To reuse the Stage A stock Admin and browser smoke, set `SYNTHETIC_STAGE_LANE=secondary`, `MAPI_STAGE_A_SYNTHETIC=dedicated-kratos-stage-a-143-secondary`, the exact secondary database and role references, and the secondary stock Admin and revoke-only proxy URLs. Both lane guards reject the other lane's reserved database. The test uses three independent browser contexts and verifies the unaffected session through the browser and direct PostgreSQL readback.
+
+Local workerd started both private registries and browsers, refused the primary bootstrap token on the secondary lane, and confirmed that each browser rejected the other origin. The secondary role and ownership setup also passed against stock Kratos v26.2.0 and disposable PostgreSQL. Wrangler dry runs measured 87.65 KiB for scope, 189.71 KiB for owner lookup, and 39.67 KiB for the browser before compression. The secondary browser deployment and positive hosted checks remain open. [Browser integration #143](https://github.com/aRustyDev/MaPi/issues/143) · [Capacity qualification #227](https://github.com/aRustyDev/MaPi/issues/227)

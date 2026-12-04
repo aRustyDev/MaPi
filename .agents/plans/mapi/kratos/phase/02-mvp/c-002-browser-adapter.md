@@ -23,6 +23,8 @@
   - **Recover without turning the flow into a reusable login**. Public outcomes meet the approved enumeration policy. Only the valid flow grants restricted settings, expired/replayed codes cannot replace credentials, and old-session behavior matches the lifecycle contract.
 - [W-009](../../docs/github-issues.md#w-009). Run 2 projects with 10,000 synthetic identities each. For a 30-minute proposed pilot profile at 20 session reads/s and 2 password attempts/s on the hot project, record warm p95, CPU, memory, pending verification and DB failures. Run 20 browser journeys per project at concurrency four with and without concurrent management. Meet the MaPi #49 limits of 55 MiB per Worker, 750 ms startup, 3.5 s warm sign-in p95 and zero CPU, memory or overload errors with unchanged Argon2. Exercise an unavailable Postgres origin and observe typed closed results.
 
+Both browser lanes passed local origin and registry isolation. The secondary package still needs its private PostgreSQL role, approved bootstrap secret and hosted version pins. [Secondary lane evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-synthetic-composition-local.md#secondary-browser-lane-preparation)
+
 [Compatibility cases](../../docs/source-spec.md#compatibility-and-acceptance-cases)
 
 ## Issues and blockers
