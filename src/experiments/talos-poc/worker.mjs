@@ -24,6 +24,12 @@ export class TalosProject extends Runtime {
   injectFailure() { this.failRotation = true; }
   injectVerificationFailure() { this.failVerification = true; }
   countChanges() { return this.ctx.storage.sql.exec('SELECT total_changes() AS count').one().count; }
+  async coldStorageSnapshot() {
+    const schema = this.ctx.storage.sql.exec("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").toArray();
+    const changes = this.countChanges();
+    const alarm = await this.ctx.storage.getAlarm();
+    return { schema, changes, alarm, lastUsedSchedules: this.lastUsedSchedules };
+  }
   countKeys() { this.initialize(); return this.ctx.storage.sql.exec('SELECT count(*) AS count FROM issued_api_keys').one().count; }
   keyStatus(keyId) { this.initialize(); return this.ctx.storage.sql.exec('SELECT status FROM issued_api_keys WHERE key_id = ?', keyId).one().status; }
 
@@ -90,6 +96,7 @@ export default {
       if (request.method === 'GET' && url.pathname === '/__test/audit') return Response.json(await object.auditRows());
       if (request.method === 'POST' && url.pathname === '/__test/fail-audit') { await object.injectAuditFailure(); return new Response(null, { status: 204 }); }
       if (request.method === 'GET' && url.pathname === '/__test/storage-changes') return Response.json(await object.countChanges());
+      if (request.method === 'GET' && url.pathname === '/__test/cold-storage') return Response.json(await object.coldStorageSnapshot());
       if (request.method === 'POST' && url.pathname === '/__test/fail-verification') {
         await object.injectVerificationFailure();
         return new Response(null, { status: 204 });

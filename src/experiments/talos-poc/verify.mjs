@@ -126,11 +126,19 @@ try {
   const changes = async (token = tokenA) => (await (await fetch(workerBase + '/__test/storage-changes', { headers: { authorization: `Bearer ${token}` } })).json());
   const machineDenied = { decision: 'deny' };
   const unavailable = { decision: 'unavailable' };
+  const storageSnapshot = async token => (await (await fetch(workerBase + '/__test/cold-storage', { headers: { authorization: `Bearer ${token}` } })).json());
+  const beforeCold = await storageSnapshot(tokenB);
+  console.log('Cold machine storage baseline:', JSON.stringify({schemaObjects:beforeCold.schema.map(({name,type})=>({name,type})),changes:beforeCold.changes,alarm:beforeCold.alarm,lastUsedSchedules:beforeCold.lastUsedSchedules}));
+  const coldKeyId = '00000000-0000-4000-8000-000000000000';
+  assert.deepEqual(await machineVerify('', tokenB), machineDenied);
+  assert.deepEqual(await machineVerify('arbitrary-unissued-credential', tokenB), machineDenied);
+  assert.deepEqual(await generationCheck({ keyId: 'malformed', generation: 'synthetic' }, tokenB), machineDenied);
+  assert.deepEqual(await generationCheck({ keyId: coldKeyId, generation: 'synthetic' }, tokenB), unavailable);
+  assert.deepEqual(await storageSnapshot(tokenB), beforeCold, 'cold denial and generation checks must not write schema, rows, or alarms');
   const machinePayload = { name: 'machine', actor_id: 'machine-actor', scopes: ['project:read'], ttl: '3600s', metadata: { private: 'omitted' } };
   const machineKey = (await post(workerBase, issued, machinePayload, tokenA)).body;
-  const emptyProjectChanges = await changes(tokenB);
   assert.deepEqual(await machineVerify(machineKey.secret, tokenB), unavailable);
-  assert.equal(await changes(tokenB), emptyProjectChanges, 'verification must not initialize project storage');
+  assert.deepEqual(await storageSnapshot(tokenB), beforeCold, 'cold foreign verification must not write schema, rows, or alarms');
   assert.equal((await post(workerBase, verify, { credential: 'eyJabc.def.ghi' }, tokenA)).status, 404);
   assert.equal((await post(workerBase, verify, { credential: 'mc_v1_example' }, tokenA)).status, 404);
   for (const credential of ['eyJabc.def.ghi', 'mc_v1_example']) assert.equal((await post(workerBase, verify + '?probe=1', { credential }, tokenA)).status, 404);
@@ -214,6 +222,7 @@ try {
   assert.equal((await get(workerBase, `${issued}/${workerInventory.id}`, tokenB)).status, 404);
   const foreignMachineKey = (await post(workerBase, issued, machinePayload, tokenB)).body;
   const machineChanges = await changes();
+  const machineStorageBefore = await storageSnapshot(tokenA);
   const beforeRotate = await machineVerify(machineKey.secret);
   assert.equal(typeof beforeRotate.generation, 'string');
   assert.deepEqual(beforeRotate, {
@@ -229,6 +238,7 @@ try {
   assert.equal((await post(workerBase, '/__test/fail-verification', {}, tokenA)).status, 204);
   assert.deepEqual(await machineVerify(machineKey.secret), unavailable);
   assert.equal(await changes(), machineChanges, 'valid, rejected and failed machine checks must not write');
+  assert.deepEqual(await storageSnapshot(tokenA), machineStorageBefore, 'machine checks must not change schema, rows, or alarms');
   const machineRotated = await post(workerBase, `${issued}/${beforeRotate.keyId}:rotate`, {}, tokenA);
   assert.equal(machineRotated.status, 201);
   assert.deepEqual(await generationCheck(beforeRotate), machineDenied);
