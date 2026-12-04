@@ -31,6 +31,8 @@ The separate loopback capacity fixture passed the held-revoke and dependency-out
 
 The prepared Keto build completed 171,429 of 180,000 scheduled reads in a 30-minute loopback run at the 10,000-key population. Both in-load held-revocation probes passed and the owner and registry comparisons matched. The 95.24 successful reads/s and 1.18 s client p95 fell short of the workload bounds. [Sustained loopback evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#sustained-loopback-with-held-revocation)
 
+Six shorter loopback trials showed similar process RSS growth at recycle intervals of 256, 1,024 and 4,096 checks. One no-replacement run still recorded a 913 ms p95. The 256-check default stays in place while hosted qualification remains open. [Recycle-interval evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-admission-runner.md#prepared-keto-recycle-interval-comparison) · [Follow-up #490](https://github.com/aRustyDev/MaPi/issues/490)
+
 ## Phase plans
 
 - [F-003 Authenticate machine routes and enforce scope](../phase/02-mvp/f-003-machine-request.md)

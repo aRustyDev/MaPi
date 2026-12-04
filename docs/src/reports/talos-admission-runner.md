@@ -240,3 +240,22 @@ Reproduce with the pinned inputs described in the capacity fixture README and a 
 ```sh
 node src/experiments/talos-machine-composition/capacity-local.mjs 1800 /tmp/talos-loopback-sustained.json --reactors --held-load
 ```
+
+### Prepared Keto recycle-interval comparison
+
+On December 4, 2026, six 45-second loopback runs compared recycle intervals of 256, 1,024 and 4,096 checks. They used the same macOS arm64 runtime versions and identical Wasm artifacts as the sustained run. Each fresh fixture used clean revision `b69036d881bc0382666e6d41951989e8f6082be1`, with only the recycle threshold changed in the two scratch variants. The trials ran serially in the order shown. Each provisioned 7,000 and 3,000 load keys, scheduled 4,500 reads at 100/s in the 70/30 mix, and used a separate disposable key in each project for the in-load held-revoke checks.
+
+| Order | Quota | Completed of 4,500 | Capacity / late misses | Successful p95 / p99 | Quota replacements | Peak summed workerd RSS | Sampled RSS growth |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 256 | 4,498 | 2 / 0 | 788 / 1,253 ms | 17 | 2.71 GiB | 21.89 MiB/s |
+| 2 | 1,024 | 4,458 | 28 / 14 | 877 / 1,390 ms | 4 | 2.79 GiB | 23.56 MiB/s |
+| 3 | 4,096 | 4,500 | 0 / 0 | 71 / 153 ms | 0 | 2.74 GiB | 22.11 MiB/s |
+| 4 | 4,096 | 4,401 | 99 / 0 | 913 / 2,121 ms | 0 | 2.72 GiB | 21.46 MiB/s |
+| 5 | 1,024 | 4,499 | 0 / 1 | 537 / 861 ms | 4 | 2.81 GiB | 24.75 MiB/s |
+| 6 | 256 | 4,240 | 223 / 37 | 1,254 / 3,371 ms | 15 | 2.54 GiB | 22.74 MiB/s |
+
+Every attempted read succeeded. Both held-revoke probes and the strict owner and registry comparisons passed in every trial. Each timed window observed two initial Keto preparations and zero Talos initialization events. The 4,096-check trials ended before either project reached that quota. The no-replacement windows still had similar RSS growth and one p95 of 913 ms. The observations weaken the hypothesis that recycling dominates the early local RSS growth or explains the entire latency tail. The 1,024-check trials gave mixed latency results, and their sampled memory did not improve. The 256-check default stays in place.
+
+Process samples were taken about every five seconds within each timed window. The RSS column uses the largest measured sum across the two workerd processes. Growth is the change from the first to the last sample divided by the time between samples. The samples do not attribute memory to a reactor or isolate. The last trial accounted for all 4,500 arrivals. Floating-point subtraction rounded its offer window to `44999.99999999999` ms and incorrectly marked it interrupted, which the scheduler regression now covers. Hosted #199 and the recycle follow-up remain open. [Recycle-interval follow-up #490](https://github.com/aRustyDev/MaPi/issues/490)
+
+Use the sustained fixture command with `45` seconds and a new output file for each fresh checkout. Keep the binaries, scheduling, probe behavior and process-sampling cadence fixed when comparing the scratch variants.
