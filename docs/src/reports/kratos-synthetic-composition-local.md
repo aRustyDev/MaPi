@@ -22,6 +22,42 @@ ASCII-only limitation and restricted database-role requirements remain in the
 identity lifecycle, remaining #143 journeys, and the #142 Hydra race have not
 been qualified by this preparation.
 
+## Approved journey scope for #143
+
+The [#147 launch matrix](https://github.com/aRustyDev/MaPi/issues/147)
+defines product scope. The [owner's private staging decision](https://github.com/aRustyDev/MaPi/issues/147#issuecomment-7399925678)
+approves the synthetic password and session staging lane using Kratos OSS
+v26.2.0 at `9d7085948039ffb8960160d4979f71527b5cf4d5`; it does not approve
+production cutover. Here **supported** means included in that launch scope,
+not that every journey has passed hosted acceptance. **Retained** identifies
+the existing baseline; **deferred** is outside the launch scope.
+
+The official UI pin is [`@zitadel/components` 0.7.0](https://www.npmjs.com/package/@zitadel/components/v/0.7.0),
+`dist/standalone.mjs`, SHA-256
+`4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36`.
+The browser Worker uses the Kratos-backed MaPi session interface. The
+[hosted sign-in, revoke and sign-out runs](#positive-hosted-stage-a-browser-runs)
+and [hosted expiry runs](#hosted-session-expiry) establish the stated checks
+on two private lanes, not all rows below on one common candidate.
+
+| Journey | Classification | Required success and denial or recovery checks | Evidence status |
+| --- | --- | --- | --- |
+| Password sign-in and live session | Supported | Correct password reaches the scoped app and a fresh session read succeeds; invalid credentials or scope must not create a session. Distinguish unauthenticated from unavailable authority. | Hosted synthetic sign-in and live reads passed in each lane. Invalid-credential and unavailable-authority browser outcomes still need qualification on the common candidate. |
+| Sign-out, expiry and direct revocation | Supported | Sign-out invalidates the old application cookie; expired or revoked sessions receive 401 on the next live check while an unrelated session stays active. A foreign-Origin sign-out is denied with 403. | Both hosted lanes passed these checks, including an expired stock row still marked active. |
+| Scoped session listing | Supported | Return only authorized sessions in the current scope; a known identity with no sessions yields an empty list, and foreign or unauthorized access grants nothing. Distinguish an unavailable authority from an empty result. | The [session parity contract](https://github.com/aRustyDev/MaPi/blob/main/.agents/plans/mapi/kratos/docs/source-spec.md#compatibility-and-acceptance-cases) defines the check; hosted browser qualification remains open. |
+| Administrator provisioning and invitation activation | Supported | An authorized administrator provisions within scope; a single-use invitation activates that existing account only. Expired, consumed, foreign-scope or otherwise invalid invitations cause no second activation or account creation. | Hosted frontend and delivery qualification remain open. |
+| Self-service password reset | Supported for projects with qualified recovery | A valid one-time code for the registered recovery address grants only restricted password settings. Successful reset revokes prior sessions and requires fresh sign-in; expired, replayed or foreign codes cannot change credentials. Public outcomes must meet the approved enumeration policy. | [Local stock PostgreSQL code-flow evidence](kratos-workers-poc.md#postgresql-browser-code-flows) is not hosted frontend or courier qualification. |
+| Public self-registration and account creation through invitation redemption | Deferred | These entry points must be unavailable by direct link and create no account. | Disabled-route and negative browser checks remain open. |
+| Step-up, legacy session upgrade, passkeys, admin-set password, password history and password-reuse guarantee | Deferred | No unsupported feature may be advertised; disabled journey links must be unavailable. No success or reuse guarantee is claimed for this release. | Deferred by #147; no hosted acceptance claim. |
+| Hydra login and consent; first Hydra-only pilot session authority | Retained | MaPi retains Hydra login and consent ownership; Nextgen remains the first Hydra-only pilot's session authority. Kratos must not be treated as an adopted production authority by this staging result. | Hydra browser composition and the live grant/revocation race remain open in [#142](https://github.com/aRustyDev/MaPi/issues/142). |
+
+External IdP, MFA enrollment and raw token journeys are outside the current
+approved browser matrix; do not advertise them without a later decision and
+qualification. All enabled journeys need their success and error or recovery
+paths exercised against the same hosted candidate. The two-stage evidence
+above does not close #143 or the exact common-build, two-project sustained
+pilot qualification in [#227](https://github.com/aRustyDev/MaPi/issues/227).
+
 From the repository root after `npm ci` and `npm run build:login-assets`, run
 these local-only checks:
 
