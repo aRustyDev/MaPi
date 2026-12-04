@@ -119,3 +119,11 @@ The Stage A composition was deployed in the Woven account using the existing ded
 Cloudflare readback showed workers.dev and previews disabled and an empty custom-domain list for all three Workers. The browser asset was the retained ZITADEL standalone component 0.7.0, SHA-256 `4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36`. The Stage A fixture source was `8b3bd6777cb9cdea063463660bdcdd9eafa1107c`.
 
 Before bootstrap, the hosted browser login returned 403. The private bootstrap proxy rejected an invalid synthetic credential with 403, and the next login attempt returned 403 again. The positive test must still check the fixed origin end to end and verify synthetic fixture cleanup. [Stage A acceptance #143](https://github.com/aRustyDev/MaPi/issues/143)
+
+## Stage A browser sign-out deployment
+
+On December 4, 2026 at 16:56 UTC, the synthetic Stage A browser Worker was updated from MaPi commit `79defcb688b734bc34c8405386a280abbf7c5e49`. The Worker retained the ZITADEL standalone component 0.7.0 with SHA-256 `4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36`. Wrangler reported a 39.10 KiB Worker upload and 1 ms startup. [Reviewed browser changes](https://github.com/aRustyDev/MaPi/pull/417)
+
+Cloudflare confirmed deployment `f4034c97-dc80-4775-b3e8-860d25843bc0` serving version `8848e850-8473-4855-848c-bcceb9658beb` at 100%. The browser Worker has workers.dev and preview URLs disabled and no custom domains. The exact merged source passed the local Chromium fixture with stock Kratos v26.2.0 and workerd. Chromium signed in through the retained UI, signed out, and received 401 on a subsequent request using the revoked local handle. An independent stock session check found the target inactive and the neighboring session active.
+
+Through the private remote service binding, requests to login, session validation, and sign-out each returned 403 before the synthetic scope was bootstrapped. The positive hosted run requires the authorized staging credentials and synthetic bootstrap token. The updated driver keeps the independent PostgreSQL readback and exercises Admin revocation and browser sign-out on different sessions. [Hosted browser qualification #143](https://github.com/aRustyDev/MaPi/issues/143)
