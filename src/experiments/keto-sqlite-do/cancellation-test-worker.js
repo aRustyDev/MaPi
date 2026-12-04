@@ -4,13 +4,43 @@ export { KetoGraph };
 const headers = { 'content-type': 'application/json', 'idempotency-key': 'cancel-test' };
 const tuple = { namespace: 'File', object: 'design', relation: 'owners', subject_set: { namespace: 'User', object: 'alice' } };
 const delta = (action) => [{ action, relation_tuple: tuple }];
+const transportTuple = { ...tuple, object: 'transport-design' };
+const transportDelta = (action) => [{ action, relation_tuple: transportTuple }];
 function request(path, method, body, signal) {
   return new Request(`https://private${path}`, { method, headers, body: JSON.stringify(body), signal });
 }
+let releaseTransport;
+let transportCommitted = false;
+let transportSignalAborted = false;
 function assert(value, message) { if (!value) throw new Error(message); }
 export default {
   async fetch(requestIn, env) {
-    if (new URL(requestIn.url).pathname === "/health") return new Response("ok");
+    const path = new URL(requestIn.url).pathname;
+    if (path === "/health") return new Response("ok");
+    if (path === "/transport/status") return Response.json({ committed: transportCommitted, aborted: transportSignalAborted });
+    if (path === "/transport/release") { releaseTransport?.(); return new Response(null, { status: 204 }); }
+    if (path === "/transport/hold") {
+      const actual = env.GRAPH.getByName('staging-smoke');
+      requestIn.signal.addEventListener('abort', () => { transportSignalAborted = true; });
+      const proxy = { GRAPH: { getByName: () => ({ patch: async (...args) => {
+        const result = await actual.patch(...args);
+        transportCommitted = true;
+        await new Promise(resolve => { releaseTransport = resolve; });
+        return result;
+      } }) } };
+      return handler.fetch(new Request('https://private/admin/relation-tuples', {
+        method: 'PATCH', headers: { ...headers, 'idempotency-key': 'transport-loss' },
+        body: JSON.stringify(transportDelta('insert')), signal: requestIn.signal,
+      }), proxy);
+    }
+    if (path === "/transport/replay") {
+      const changed = new URL(requestIn.url).searchParams.has('changed');
+      return handler.fetch(new Request('https://private/admin/relation-tuples', {
+        method: 'PATCH', headers: { ...headers, 'idempotency-key': 'transport-loss' },
+        body: JSON.stringify(transportDelta(changed ? 'delete' : 'insert')),
+      }), env);
+    }
+    if (path === "/transport/check") return handler.fetch(request('/relation-tuples/check/openapi', 'POST', { ...transportTuple, relation: 'view' }), env);
     try {
       const patch = '/admin/relation-tuples';
       const check = '/relation-tuples/check/openapi';
@@ -55,7 +85,17 @@ export default {
       release({ status: 200, allowed: true });
       const result = await pending;
       assert(result.status === 503, `cancelled check released allow: ${result.status}`);
-      return new Response('cancellation boundaries passed');
+      let releaseDeadline, deadlineStarted;
+      const deadlineEntered = new Promise(resolve => { deadlineStarted = resolve; });
+      const deadline = AbortSignal.timeout(250);
+      const deadlineFake = { GRAPH: { getByName: () => ({ check: () => { deadlineStarted(); return new Promise(resolve => { releaseDeadline = resolve; }); } }) } };
+      const deadlinePending = handler.fetch(request(check, 'POST', { ...tuple, relation: 'view' }, deadline), deadlineFake);
+      await deadlineEntered;
+      if (!deadline.aborted) await new Promise(resolve => deadline.addEventListener('abort', resolve, { once: true }));
+      releaseDeadline({ status: 200, allowed: true });
+      const deadlineResult = await deadlinePending;
+      assert(deadlineResult.status === 503, `deadline released allow: ${deadlineResult.status}`);
+      return new Response('cancellation and deadline boundaries passed');
     } catch (error) { return new Response(String(error.stack || error), { status: 500 }); }
   },
 };
