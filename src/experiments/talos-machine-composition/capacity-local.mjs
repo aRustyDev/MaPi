@@ -13,15 +13,24 @@ import { isDeepStrictEqual } from 'node:util';
 import { runMixedLoad, MixedLoadFailure } from '../keto-sqlite-do/mixed-scheduler.mjs';
 import { machineStatus, runHeldAdmission } from '../../workers/machine-held-app/run-admission.mjs';
 import { runCapacityHeldProbe } from './capacity-held.mjs';
+import { capacityEvidence } from './capacity-evidence.mjs';
+import { startCapacityObserver } from './capacity-observer.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load]');
+    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--observe-during-load'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--observe-during-load]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
+const controls = ['noop', 'talos-only', 'keto-only'].filter(name => options.includes(`--${name}`));
+if (controls.length > 1) throw Error('Choose one control mode');
+const controlMode = controls[0];
+const noop = Boolean(controlMode);
+const idleSample = options.includes('--idle-sample');
+const observeDuringLoad = options.includes('--observe-during-load');
+if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
 const projectKeys = [7_000, 3_000];
 const rate = 100;
 const ensure = (condition, label) => { if (!condition) throw Error(label); };
@@ -66,6 +75,7 @@ async function writeConfigs(scopes) {
     common('app', 'src/experiments/talos-machine-composition/capacity-worker.mjs', {
       MAPI_MASTER_KEY: master, MAPI_OPERATOR_TOKEN: operator, MAPI_APP_ORIGIN: origins[0], MAPI_LOCAL_TEST: '1',
       MAPI_MACHINE_ENABLED: '1', MAPI_MACHINE_EVIDENCE: '1', TALOS_MACHINE_FIXTURES: allowed,
+      ...(noop ? { MAPI_CAPACITY_NOOP: '1', MAPI_CAPACITY_ARM: controlMode, MAPI_CAPACITY_ORIGINS: JSON.stringify(scopes.map((scope, index) => ({ ...scope, origin: origins[index] }))) } : {}),
     }, [binding('NEXTGEN_APPLICATION', 'NextgenApplication'), binding('PROJECT_REGISTRY', 'ProjectRegistry'), binding('PROJECTS', 'TalosProject', 'talos')], [
       rpc('TALOS_MACHINE', 'outage', 'OutageTalos'), rpc('MAPI_MACHINE_PERMISSION', 'outage', 'OutagePermission'),
       rpc('MAPI_MACHINE_TENANTS', 'tenant'), rpc('GRANTS', 'keto', 'FixtureControl'),
@@ -161,8 +171,8 @@ async function ready() {
 
 const control = (route, operation, input) => call(0, `/__fixture/${route}`, { method: 'POST', fixture: true, data: { operation, input } });
 const machine = (index, token, headers) => call(index, pathname, { token, headers, timeoutMs: 10_000 });
-async function evidence(index) {
-  const result = await call(index, '/__fixture/evidence', { fixture: true });
+async function evidence(index, timeoutMs = 30_000) {
+  const result = await call(index, '/__fixture/evidence', { fixture: true, timeoutMs });
   ensure(result.status === 200 && result.body?.owner && result.body?.registry, 'Missing owner or registry evidence');
   return result.body;
 }
@@ -241,6 +251,7 @@ try {
   const statuses = {};
   const loadStartedAt = new Date().toISOString();
   const offerDeadline = performance.now() + +seconds * 1000;
+  const observer = observeDuringLoad ? startCapacityObserver(index => evidence(index, 1500), { signal: shutdown.signal, deadline: offerDeadline }) : null;
   const loadPromise = runMixedLoad({ durationMs: +seconds * 1000, maxOutstanding: 128, signal: shutdown.signal, operations: {
     verify: { rate, async run({ sequence }) {
       const slot = sequence % 10;
@@ -249,14 +260,14 @@ try {
       const key = (index === 0 ? group * 7 + slot : group * 3 + slot - 7) % projectKeys[index];
       attempts[index]++;
       let result;
-      try { result = await machine(index, keys[index][key]); }
+      try { result = await machine(index, keys[index][key], noop ? { 'x-capacity-noop': '1', 'x-fixture-token': operator } : undefined); }
       catch (error) { throw new MixedLoadFailure(error?.name === 'AbortError' ? 'timeout' : 'transport'); }
       statuses[result.status] = (statuses[result.status] ?? 0) + 1;
       if (result.status !== 200 || !isDeepStrictEqual(result.body, { ready: true })) throw new MixedLoadFailure('response');
       successful[index]++;
     } },
   } });
-  const timedLoad = loadPromise.then(load => ({
+  const timedLoad = loadPromise.finally(() => { if (observer) void observer.stop(); }).then(load => ({
     load, drainedAt: new Date().toISOString(),
     reactorLoad: Object.fromEntries(Object.entries(reactors).map(([key, value]) => [key, value.count - (starts[key]?.count ?? 0)])),
   }));
@@ -270,6 +281,7 @@ try {
     successCount: fixture => successful[fixture],
   }))) : Promise.resolve(null);
   const [loadResult, probeResult] = await Promise.allSettled([timedLoad, probePromise]);
+  const observerCounts = observer ? await observer.stop() : null;
   if (probeResult.status === 'fulfilled' && probeResult.value) probeResult.value.forEach((result, fixture) => { if (result.cleanup) probes[fixture].needsRetirement = false; });
   if (loadResult.status !== 'fulfilled' || probeResult.status !== 'fulfilled') throw Error('Load or probe failed');
   const { load, drainedAt: loadDrainedAt, reactorLoad } = loadResult.value;
@@ -277,23 +289,29 @@ try {
   const observations = await Promise.allSettled(keys.map((_, index) => evidence(index)));
   const ownerEvidence = observations.map((observation, index) => {
     if (observation.status !== 'fulfilled') return { stableStateAndExpectedStarts: false, observationUnavailable: true };
-    const row = observation.value;
-    const initial = before[index];
-    const expected = structuredClone(initial);
-    expected.owner.handlerStarts += successful[index];
-    return { stableStateAndExpectedStarts: isDeepStrictEqual(row, expected),
-      starts: row.owner.bootId === initial.owner.bootId ? row.owner.handlerStarts - initial.owner.handlerStarts : null,
-      changes: row.owner.bootId === initial.owner.bootId ? row.owner.changes - initial.owner.changes : null,
-      auditEvents: row.owner.bootId === initial.owner.bootId ? row.owner.auditEvents - initial.owner.auditEvents : null };
+    return capacityEvidence(before[index], observation.value, noop ? 0 : successful[index]);
   });
-  const report = { qualified: false, environment: 'loopback-workerd', source,
+  let idle;
+  if (idleSample) {
+    const idleStartedAt = new Date().toISOString();
+    let interrupted = false;
+    try { await sleep(15_000, undefined, { signal: shutdown.signal }); }
+    catch (error) {
+      if (!shutdown.signal.aborted) throw error;
+      interrupted = true;
+    }
+    idle = { idleStartedAt, idleEndedAt: new Date().toISOString(), interrupted };
+  }
+  const report = { qualified: false, environment: 'loopback-workerd', ...(noop ? { measurementScope: `loopback-${controlMode}-control` } : {}), source,
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
+    ...(observer ? { duringLoadObserver: observerCounts } : {}),
+    ...(idleSample ? { idle } : {}),
     ...(mode ? { reactorLoad, reactorObservations: reactors } : {}) };
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify(report));
-  if (load.interrupted || (heldLoad && heldResults.some(result => !result.passed)) || ownerEvidence.some(row => !row.stableStateAndExpectedStarts) ||
+  if (load.interrupted || idle?.interrupted || (heldLoad && heldResults.some(result => !result.passed)) || ownerEvidence.some(row => !row.stableStateAndExpectedStarts) ||
       load.operations.verify.errors > 0 || load.operations.verify.skipped > 0) process.exitCode = 1;
 } catch (error) {
   console.error(`Local capacity fixture failed during ${step}. ${error?.message ?? 'Unknown failure'}`);

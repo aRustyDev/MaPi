@@ -62,3 +62,35 @@ opt-in is disabled by default and never targets a hosted service. It adds
 control traffic during the measured window, so compare its performance with
 other runs accordingly. A short or saturated offer window may fail the probe
 rather than imply that revocation passed under load.
+
+For a local driver and HTTP transport control, add `--noop` instead of
+`--held-load`. The startup admission matrix still exercises the real route.
+After preparing the same 10,000 keys, the scheduled requests use the same hosts,
+path and bearer keys, with two additional fixture-control headers. The
+explicitly enabled, authenticated local wrapper returns the expected response
+without calling admission services. The `loopback-noop-control` result measures
+the local driver and HTTP path. The owner and
+registry snapshots must match exactly, including zero owner handler starts.
+The control cannot be combined with `--held-load`, whose probe requires real
+scheduled owner traffic.
+
+Add `--idle-sample` to keep the local runtime alive for 15 seconds after the
+final owner and registry snapshots. The report records the idle start and end
+timestamps for an external local process RSS sample. Interruptions cancel the
+idle wait, retain the completed load evidence, and proceed to normal cleanup.
+
+Use `--talos-only` to call the existing wrapped Talos verifier and fresh
+generation check. `--keto-only` calls the existing wrapped permission binding
+with the synthetic fixture scope selected by host.
+Each retains the no-op control's authenticated wrapper, scheduled bearer keys,
+startup matrix and unchanged owner and registry requirement. Keep those local
+component measurements separate from end-to-end qualification. Compare arms
+serially. Both component modes reject `--held-load`.
+
+Add `--observe-during-load` to poll the same read-only evidence endpoint for
+both projects every 3.5 seconds during the offer window. Each request is
+bounded to 1.5 seconds; the report includes only attempt and failure counts.
+The observer stops and settles before final snapshots and idle sampling. It
+adds local control traffic and may affect latency, resource use, and object
+lifetime; use the same setting across all compared arms. Final snapshot
+comparison remains strict, with only owner/registry mismatch flags on failure.
