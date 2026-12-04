@@ -5,7 +5,8 @@ import module from "./hydra-phase0.wasm";
 import { runHydra } from "./runtime.mjs";
 import { SessionFence } from "./session-fence.mjs";
 import { releaseKratosGrant } from "./kratos-release-boundary.mjs";
-import { selectedCheckpoint } from "./barrier-scope.mjs";
+import { checkpointDispatch } from "./barrier-scope.mjs";
+import { controlPrivateHold } from "./private-hold.mjs";
 
 const envFlag = env => env.SPIKE_KRATOS_RELEASE === "true";
 
@@ -90,14 +91,17 @@ export class HydraPhase0 extends WorkerEntrypoint {
           return fence.release(id, attempts.get(id));
         },
         async checkpoint(session, phase, grant) {
-          if (env.SPIKE_BARRIERS !== "true") return;
-          if (!selectedCheckpoint(env, session, grant, phase)) return;
+          const mode = checkpointDispatch(env, session, grant, phase);
+          if (mode === "skip") return;
           const fence = sessionFence(env, session);
-          let state = await fence.barrier(phase, "arrive");
+          const checkpoint = action => mode === "private"
+            ? fence.privateCheckpoint(grant, action)
+            : fence.barrier(phase, action);
+          let state = await checkpoint("arrive");
           const deadline = Date.now() + 15_000;
           while (state === "arrived" && Date.now() < deadline) {
             await new Promise((resolve) => setTimeout(resolve, 60));
-            state = await fence.barrier(phase, "read");
+            state = await checkpoint("read");
           }
           if (state !== "pass") throw new Error("staging barrier interrupted processing");
           return phase === "before_commit" && await fence.barrier("drop_ack", "read") === "armed";
@@ -156,7 +160,12 @@ export class HydraPhase0 extends WorkerEntrypoint {
     }
   }
 
+  async holdControl(action, credential) {
+    return controlPrivateHold(this.env, action, credential);
+  }
+
   async fixture({ action, session, grant, phase, state, loseAck, trace }) {
+    if (this.env.SPIKE_PRIVATE_HOLD === "true") throw new Error("local fixtures are disabled");
     if (this.env.SPIKE_BARRIERS !== "true") throw new Error("staging fixtures are disabled");
     const traceID = typeof trace === "string" && /^[0-9a-f-]{36}$/.test(trace) ? trace : null;
     console.log(JSON.stringify({ event: "mapi.hydra.phase0.fixture", action, phase: phase ?? null, state: state ?? null, trace: traceID }));
