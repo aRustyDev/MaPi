@@ -196,3 +196,35 @@ the median, with mixed p95 results. This comparison provides no allocation
 counts or hosted evidence. The earlier 1,923-to-1,469 ms comparison included
 lifecycle and diagnostic work with a distinct prototype, so it cannot establish
 the shared-service path's request latency. The direct path remains experimental.
+
+## Local longer-running Go memory-budget comparison
+
+On December 4, 2026, an isolated checkout of MaPi `f04b9b76fe18df53cc12c70828801c01dc653f47` compared per-reactor Go memory settings using pinned Talos OSS `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`, Go 1.26.9, Binaryen 133 `-Oz`, Node 26.14.0, Wrangler 4.165.0 and macOS arm64 local workerd. The existing diagnostic heap fixture was extended locally to perform 1,000 sequential verifications for each of two synthetic projects, sampling each after 200, 500 and 1,000 checks, then checking rotation, predecessor denial, successor verification, revocation and denial. Each trial used a separate workerd process with temporary SQLite persistence and one resident reactor and SQLite Durable Object per project. Both artifacts and measurements were local diagnostics.
+
+| Setting | Linear memory A / B after 1,000 checks, MiB | Go GC counts A / B | Verification p50 / p95 / p99, ms | Process-tree CPU, seconds |
+| --- | --- | --- | --- | --- |
+| Default, run 1 | 62.06 / 65.5 | 6 / 6 | 2.77 / 4.25 / 6.32 | Not sampled |
+| Default, run 2 | 63 / 62.56 | 6 / 6 | 2.66 / 3.93 / 5.81 | 6.68 |
+| 16 MiB soft Go limit, run 1 | 52.5 / 52.5 | 56 / 53 | 3.72 / 5.51 / 9.06 | Not sampled |
+| 16 MiB soft Go limit, run 2 | 52.5 / 52.5 | 53 / 50 | 5.81 / 13.69 / 44.94 | 13.65 |
+| 24 MiB soft Go limit, run 1 | 54.5 / 54.5 | 15 / 14 | 3.35 / 5.05 / 7.78 | 8.19 |
+| 24 MiB soft Go limit, run 2 | 54.5 / 55 | 15 / 19 | 2.96 / 4.99 / 8.35 | 7.18 |
+| GC percent 50, one run | 56.5 / 56.5 | 12 / 12 | 3.04 / 4.43 / 7.34 | 7.63 |
+
+Each timing distribution pools the 2,000 sequential local loopback verification calls, measured around the client call with `performance.now()` and sorted with the zero-based index `floor(n * percentile)`. The distribution measures sequential loopback traffic. CPU is the difference in summed `ps` process-tree CPU times before the verification loop and after lifecycle checks. It includes both Wrangler and workerd. The verification-and-lifecycle elapsed intervals were 6,178 / 5,901 ms default, 8,159 / 15,143 ms at 16 MiB, 7,352 / 6,732 ms at 24 MiB, and 6,823 ms for GC 50. Runs were sequential and the CPU sample was added after the first two. Ordering and local scheduling can affect comparisons. All fixture assertions passed. The 24 MiB diagnostic also passed the separate synthetic native and Worker SDK, lifecycle, isolation, injected rollback, workerd restart and delayed maintenance suite. Expected injected-failure errors appeared in local logs.
+
+The default reused the earlier instrumented optimized artifact SHA-256 `40248e3f60a6aa394e3215e62f7859e5e5dfdad30392c52da03f605999614844` (raw `b7a4346ddcb5075693acc0c65e3281460680d8422b454ae1db8f7a2556d40187`). The 16 MiB diagnostic was 56,632,207 bytes, optimized SHA-256 `474d9a5b2202c4a3e55539a944cbae1b39e9c8bc228a97b1c2765e4e72f437f0` (raw `d9d55c449b3f0743be0dcf98c7d0f3282aaafb75b4a95fea33e948d9b5fadcfc`). The same-size 24 MiB diagnostic was `03d9b2521ffc047d8cf001e3528d3cfbb12e84181fde04c9a41fcb303d2c3c41` (raw `df8f1df57b7cd1b5fd65f53443dc6bb1a9b69d04c380cc1b5c084a8132f100b7`). The GC 50 artifact was the one identified in the preceding section. The hashes identify the separately compiled artifacts.
+
+To reproduce in an isolated checkout, follow `src/experiments/talos-poc/README.md` and `src/experiments/talos-heap-profile/README.md` to obtain the pinned generated source and the verified Binaryen archive. Copy the generated source and its sibling `logrus` replacement to a private scratch tree. Copy `src/experiments/talos-heap-profile/profile_wasip1.go` into its `cmd/talos-wasm` directory. For each soft-limit variant add a Wasip1-only main-package file containing `import "runtime/debug"` and `func init() { debug.SetMemoryLimit(24 << 20) }`, substituting 16 for the other variant. Omit it for default and use `debug.SetGCPercent(50)` for GC 50. From the scratch source, build and optimize using the pinned archive's executable:
+
+```sh
+GOWORK=off GOTOOLCHAIN=go1.26.9 GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 \
+  go build -trimpath -ldflags='-s -w' -buildmode=c-shared -o /tmp/talos-profile-raw.wasm ./cmd/talos-wasm
+/path/to/verified/binaryen-version_133/bin/wasm-opt -Oz \
+  --enable-bulk-memory --enable-nontrapping-float-to-int \
+  /tmp/talos-profile-raw.wasm -o /tmp/talos-profile.wasm
+```
+
+Place each diagnostic artifact only in the heap fixture's private tree, update its manifest with the raw and optimized SHA-256 and optimized byte count, and run `node src/experiments/talos-heap-profile/run.mjs` after locally extending its loop to 1,000 per project, adding samples and timing as described above. Use separate local workerd processes and persistence for each run. The full lifecycle suite uses `node src/experiments/talos-poc/verify.mjs` with the diagnostic artifact only in a separate isolated fixture tree. Use the diagnostic files only in disposable local fixtures.
+
+The Go limit sets a soft target for memory accounted for by the Go runtime. The initialized Wasm buffer stayed near 42 MiB. The 24 MiB setting reduced observed growth in this small workload while increasing collection and measured CPU and tail times. The 16 MiB setting showed a substantially larger CPU and tail penalty. Isolate-wide memory, long-run performance, concurrent behavior and hosted capacity remain unverified. The limits and GC setting remain diagnostic only.
