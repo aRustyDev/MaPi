@@ -19,3 +19,13 @@ The tenant binding provides `resolve(projectId)` returning `{tenantId, projectId
 The local composition experiment in `src/experiments/talos-machine-composition/README.md` subsequently exercised the real MaPi registry and application owner, Talos named entrypoint and Keto OPL evaluator in local workerd. Two synthetic project keys allowed; wrong-project, missing scope, missing grant, mixed credentials and use on Admin denied. After an acknowledged Talos revoke, a new request and a request held immediately before the owner generation check denied without another allowed owner read. The project, user and event row counts on both application owners remained unchanged throughout the request matrix. This is a limited state observation and does not prove absence of changes in every table. The fixture uses synthetic policy and unauthenticated local controls; no hosted behavior or atomic cross-owner revoke/read ordering is established.
 
 At base `b590679`, the normal app entry now handles the exact machine status path before generic project reservation when `MAPI_MACHINE_ENABLED=1`. The flag is absent from existing configurations and intended for a separately secured staging composition. The local composition tests the disabled default and enabled denied requests against an initially unregistered configured origin, then verifies no project route was reserved. A valid-shaped credential on a cold origin can still instantiate the registry and create its schema before the read; the check does not establish zero registry writes. A read-only registry lookup seam remains follow-up work. The local-only Worker and bindings remain synthetic; no hosted deployment or Admin qualification is implied.
+
+The machine registry lookup reads persisted routing and recovery state without
+creating tables or applying epoch changes. Cold local tests cover empty, legacy,
+active, moving and recovering states, including an epoch mismatch after
+eviction. A simulated moved owner rechecks that read-only route before the
+final Talos RPC, then checks its own fence synchronously. Moving or freezing
+that fence while the Talos call waits returns 503 without a successful
+status read. Revocation tests still deny both the fresh and held requests.
+The broader recovery checkpoint harness currently has a baseline failure.
+[Recovery fixture follow-up](https://github.com/aRustyDev/MaPi/issues/320)

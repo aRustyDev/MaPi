@@ -57,8 +57,23 @@ try {
  const counts = async origin => { const result = await admin(origin, '/_mapi/admin/test/counts'); assert.equal(result.status, 200); assert.ok(Number.isInteger(result.body?.projects) && Number.isInteger(result.body?.users) && Number.isInteger(result.body?.events)); return result.body; };
  const countsA = await counts(originA), countsB = await counts(originB);
  const machine=(origin,token,headers)=>call(origin,'/_mapi/machine/project/status',{token,headers});
+ assert.equal((await control('mark-moved')).status, 204);
  assert.deepEqual(await machine(originA,ka.secret),{status:200,body:{ready:true}}); assert.deepEqual(await machine(originB,kb.secret),{status:200,body:{ready:true}});
  const before=(await call(originA,'/__fixture/state')).body.reads; assert.equal(before, 2);
+ // Change or freeze the local owner fence while the final Talos RPC is held.
+ for (const change of [{ moveId: 'fixture-move-two' }, { state: 'frozen' }]) {
+  assert.equal((await control('arm-generation')).status, 204);
+  const changing = machine(originA,ka.secret).then(value => ({value}), error => ({error}));
+  try {
+   for(let i=0;;i++){if((await call(originA,'/__fixture/state')).body.generationWaiting)break; if(i===100)throw Error('generation check did not pause');await delay(50);}
+   assert.equal((await control('mark-moved',change)).status, 204);
+  } finally { await control('release-generation'); }
+  const changed = await changing; if (changed.error) throw changed.error;
+  assert.equal(changed.value.status,503);
+  assert.equal((await call(originA,'/__fixture/state')).body.reads,before);
+  assert.equal((await control('mark-moved')).status, 204);
+ }
+
  assert.equal((await machine(originA,ungranted.secret)).status,403); assert.equal((await machine(originB,ka.secret)).status,401); assert.equal((await machine(originA,limited.secret)).status,403); assert.equal((await machine(originA,ka.secret,{cookie:'session=x'})).status,400);
  assert.equal((await call(originA,'/_mapi/admin/status',{token:ka.secret})).status,404); assert.equal((await call(originA,'/__fixture/state')).body.reads,before);
  await control('arm');
