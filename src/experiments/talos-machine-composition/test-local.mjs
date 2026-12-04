@@ -22,14 +22,30 @@ try {
  writeFileSync(config, JSON.stringify({name:'mapi-machine-local', main:resolve(dir,'worker.mjs'), compatibility_date:'2026-11-18', workers_dev:false, alias:{'../../../.mapi/keto-sqlite-do/policy.js':policy}, services, durable_objects:{bindings}, migrations:[{tag:'v1',new_sqlite_classes:['NextgenApplication','ProjectRegistry','TalosProject','KetoGraph','Control']}]}));
  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 4096, privateKeyEncoding:{type:'pkcs1',format:'pem'}, publicKeyEncoding:{type:'spki',format:'pem'} });
  const master = Buffer.from(JSON.stringify({id:'master-key.pem',pem:privateKey})).toString('base64'), operator = randomBytes(32).toString('hex');
- const vars = resolve(temp,'vars'); writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${randomBytes(32).toString('hex')}\n`, {mode:0o600});
- child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
- child.stdout.on('data',x=>logs+=x); child.stderr.on('data',x=>logs+=x);
+ const vars = resolve(temp,'vars'), hmac = randomBytes(32).toString('hex');
+ const writeVars = enabled => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\n' : ''}`, {mode:0o600});
+ const start = () => {
+  child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
+  child.stdout.on('data',x=>logs+=x); child.stderr.on('data',x=>logs+=x);
+ };
+ writeVars(false); start();
  const call = (origin,path,{method='GET',data,token,headers={}}={}) => new Promise((done,reject) => {
    const req = http.request({hostname:'127.0.0.1',port:p,path,method,headers:{host:new URL(origin).host,...(token?{authorization:`Bearer ${token}`} : {}),...headers}},res=>{ const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{const text=Buffer.concat(chunks).toString();let body;try{body=JSON.parse(text)}catch{}done({status:res.statusCode,body});}); });
    req.on('error',reject);req.setTimeout(30000,()=>req.destroy(Error('request timed out')));if(data!==undefined) req.write(JSON.stringify(data));req.end();
  });
- for(let i=0;;i++){ if(child.exitCode!==null || i===150) throw Error(`workerd failed: ${logs}`); try{if((await call(originA,'/__fixture/health')).status===200)break;}catch{} await delay(100); }
+ const ready = async () => { for(let i=0;;i++){ if(child.exitCode!==null || i===150) throw Error(`workerd failed: ${logs}`); try{if((await call(originA,'/__fixture/health')).status===200)break;}catch{} await delay(100); } };
+ await ready();
+ assert.equal((await call(originA, '/_mapi/machine/project/status', {token:'synthetic'})).status, 404);
+ assert.equal((await call(originA, '/_mapi/machine/project/status', {method:'POST',token:'synthetic'})).status, 404);
+ assert.equal((await call(originA, '/_mapi/machine/project/status?project_id=other', {token:'synthetic'})).status, 404);
+ assert.equal((await call(originA, '/__fixture/route')).body, null);
+ const stopped = once(child, 'exit'); child.kill('SIGTERM'); await stopped;
+ writeVars(true); start(); await ready();
+ assert.equal((await call(originA, '/_mapi/machine/project/status')).status, 401);
+ assert.equal((await call(originA, '/_mapi/machine/project/status', {token:'synthetic'})).status, 404);
+ assert.equal((await call(originA, '/_mapi/machine/project/status', {method:'POST',token:'synthetic'})).status, 404);
+ assert.equal((await call(originA, '/_mapi/machine/project/status?project_id=other', {token:'synthetic'})).status, 404);
+ assert.equal((await call(originA, '/__fixture/route')).body, null);
  const admin=(origin,path,data)=>call(origin,path,{method:data?'POST':'GET',data,token:operator});
  const control=(path,data={})=>call(originA,`/__fixture/${path}`,{method:'POST',data});
  const a=await admin(originA,'/_mapi/admin/init',{name:'Machine A'}); assert.equal(a.status,200, logs); const projectA=a.body.projectId;
