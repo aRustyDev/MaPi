@@ -116,6 +116,7 @@ async function request(port, path, method, body, status, allowed) {
   if (status === 204) assert.equal(response.text, '');
 }
 
+let touched = false, failure;
 try {
   writeFileSync(config, JSON.stringify({
     dsn: `sqlite://file:${resolve(state, "oracle.db")}?_fk=true`,
@@ -135,6 +136,7 @@ try {
   ];
   const check = tuple("File", "design", "view", user("alice"));
   const patch = (action) => request(address.write, "/admin/relation-tuples", "PATCH", edges.map(item => delta(action, item)), 204);
+  touched = true;
   assert.equal(await call("reset"), "ok");
   await patch("insert");
   assert.equal(await call("seed", "opl"), "ok");
@@ -153,7 +155,35 @@ try {
   await request(address.read, "/relation-tuples/check/openapi", "POST", { ...check, namespace: "UnknownNamespace" }, 200, false);
   assert.equal(await call("check", "alpha", "alpha", "unknown"), "unavailable");
   assert.equal(await call("check", "alpha", "alpha", "fault"), "unavailable");
+  // The same fixed cyclic graph is evaluated by both engines.
+  assert.equal(await call("reset"), "ok");
+  const cycle = [
+    tuple("File", "design", "parents", { namespace: "Folder", object: "loop" }),
+    tuple("Folder", "loop", "parents", { namespace: "Folder", object: "loop" }),
+  ];
+  await request(address.write, "/admin/relation-tuples", "PATCH", cycle.map(item => delta("insert", item)), 204);
+  assert.equal(await call("seed", "cycle"), "ok");
+  await request(address.read, "/relation-tuples/check/openapi", "POST", check, 200, false);
+  assert.equal(await call("check", "alpha", "alpha", "normal"), "deny");
+  // Check both sides of the candidate's 100-row per-query budget.
+  assert.equal(await call("reset"), "ok");
+  assert.equal(await call("seed", "budget100"), "ok");
+  assert.equal(await call("check", "alpha", "alpha", "normal"), "deny");
+  assert.equal(await call("seed", "budget101"), "ok");
+  assert.equal(await call("check", "alpha", "alpha", "normal"), "unavailable");
+  assert.equal(await call("reset"), "ok");
+  assert.equal(await call("check", "alpha", "alpha", "normal"), "deny");
   console.log("Pinned OPL decisions matched the native SQLite oracle through the scoped adapter and private qualification binding.");
+} catch (error) {
+  failure = error;
 } finally {
-  try { await stopChild(server, "Keto"); } finally { rmSync(state, { recursive: true, force: true }); }
+  // The reset is best effort even after an ambiguous remote mutation failure.
+  // Never mask the original comparison error with cleanup failures.
+  if (touched) {
+    try { if (await call("reset") !== "ok") throw new Error("Fixture reset returned unavailable"); }
+    catch (error) { if (!failure) failure = error; else console.error("Fixture reset failed during cleanup."); }
+  }
+  try { await stopChild(server, "Keto"); } catch (error) { if (!failure) failure = error; else console.error("Native oracle cleanup failed."); }
+  try { rmSync(state, { recursive: true, force: true }); } catch (error) { if (!failure) failure = error; else console.error("Temporary state cleanup failed."); }
 }
+if (failure) throw failure;
