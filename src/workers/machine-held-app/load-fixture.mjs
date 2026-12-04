@@ -72,6 +72,7 @@ export function createLoadFixture() {
   async postflight(signal){const [issueInfo,comments,live]=await Promise.all([gh(['api','repos/aRustyDev/MaPi/issues/198'],signal),gh(['api','repos/aRustyDev/MaPi/issues/198/comments','--paginate','--slurp'],signal),collectHeldDeployment({accountId:provenance.accountId,provenance,qualified,get:path=>api(path,signal)})]);await verifyQualification(qualificationRaw,issueInfo,comments);return live;},
   async prepare({keyCount,projectKeys},signal){
    preparing=(async()=>{ensure(keyCount===10000&&projectKeys[0]===7000&&projectKeys[1]===3000);journal=await open(resolve(directory,`load-recovery-${randomUUID()}.jsonl`),'wx',0o600);
+   await record({event:'profile',qualificationSha256:createHash('sha256').update(qualificationRaw).digest('hex')});
    for(const i of [0,1]){await record({event:'grant-pending',fixture:i});grants.add(i);ensure((await grant(i,true,signal)).status===204);await record({event:'grant-set',fixture:i});}
    const tasks=Array.from({length:10000},(_,index)=>index%10<7?0:1);
    try { await bounded(tasks,4,i=>issue(i,signal),signal); }
@@ -81,9 +82,10 @@ export function createLoadFixture() {
   },
   async verify({project,keyIndex},signal){const secret=keys[project]?.[keyIndex];ensure(secret);const result=await loopback(8788,`/${'ab'[project]}/_mapi/machine/project/status`,{'x-fixture-gate':app,authorization:`Bearer ${secret}`},undefined,signal);return {expected:'allow',decision:result.status===200?'allow':'unavailable',status:result.status,body:result.body};},
   async observe(signal){const samples=await Promise.all([0,1].map(i=>loopback(8788,`/${'ab'[i]}/evidence`,{'x-fixture-gate':app},undefined,signal)));ensure(samples.every(x=>x.status===200));ensure(JSON.stringify(samples[0].body.registry)===JSON.stringify(samples[1].body.registry));return {registry:samples[0].body.registry,owners:samples.map(x=>x.body.owner)};},
-  async cleanup(signal){await preparing?.catch(()=>{});if(!journal)return;let failed=false;for(const input of unresolved.values()){try{const r=await key('issue',input,signal);ensure(r.status===201&&uuid.test(r.body?.keyId??''));issued.set(`${input.fixture}:${r.body.keyId}`,{fixture:input.fixture,keyId:r.body.keyId});await record({event:'issued',fixture:input.fixture,requestId:input.requestId,keyId:r.body.keyId});}catch{failed=true;}}
-   await bounded([...issued.values()],8,async input=>{try{const r=await key('revoke',input,signal);ensure([204,409].includes(r.status));await record({event:'revoked',...input});}catch{failed=true;}},signal).catch(()=>{failed=true;});
+  async cleanup(signal){await preparing?.catch(()=>{});if(!journal)return;let failed=false;
    for(const i of grants){try{ensure((await grant(i,false,signal)).status===204);await record({event:'grant-cleared',fixture:i});}catch{failed=true;}}
+   for(const input of unresolved.values()){try{const r=await key('issue',input,signal);ensure(r.status===201&&uuid.test(r.body?.keyId??''));issued.set(`${input.fixture}:${r.body.keyId}`,{fixture:input.fixture,keyId:r.body.keyId});await record({event:'issued',fixture:input.fixture,requestId:input.requestId,keyId:r.body.keyId});}catch{failed=true;}}
+   await bounded([...issued.values()],8,async input=>{try{const r=await key('revoke',input,signal);ensure([204,409].includes(r.status));await record({event:'revoked',...input});}catch{failed=true;}},signal).catch(()=>{failed=true;});
    keys=[[],[]];await serial.catch(()=>{failed=true;});await journal.close();journal=null;if(failed)throw Error('Fixture cleanup incomplete');
   },
  };

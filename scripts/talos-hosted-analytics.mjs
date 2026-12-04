@@ -42,17 +42,19 @@ async function main() {
   const quoted = JSON.stringify;
   const timerange = `datetime_geq:${quoted(start)},datetime_lt:${quoted(end)}`;
   const wrap = body => `{viewer{accounts(filter:{accountTag:${quoted(accountId)}}){${body}}}}`;
-  const invocations = workers.map(({role,name}) => `${role}:workersInvocationsAdaptive(limit:1,filter:{${timerange},scriptName:${quoted(name)}}){sum{requests errors subrequests}quantiles{cpuTimeP50 cpuTimeP95 cpuTimeP99 startupCpuTimeUsP95 startupCpuTimeUsP99 memoryUsageBytesP95 memoryUsageBytesP99 memoryUsageBytesP999 wasmMemoryBytesP99 wallTimeP95 wallTimeP99}}`).join(' ');
+  const invocations = workers.map(({role,name}) => `${role}:workersInvocationsAdaptive(limit:1,filter:{${timerange},scriptName:${quoted(name)}}){sum{requests errors subrequests cpuTimeUs startupCpuTimeUs}max{memoryUsageBytes wasmMemoryBytes startupCpuTimeUs}quantiles{cpuTimeP50 cpuTimeP95 cpuTimeP99 startupCpuTimeUsP95 startupCpuTimeUsP99 memoryUsageBytesP95 memoryUsageBytesP99 memoryUsageBytesP999 wasmMemoryBytesP99 wallTimeP95 wallTimeP99}}`).join(' ');
   const objects = Object.entries(namespaces).map(([role,namespaceId]) => `${role}:durableObjectsInvocationsAdaptiveGroups(limit:1,filter:{${timerange},namespaceId:${quoted(namespaceId)}}){sum{requests errors wallTime}quantiles{cpuTimeP50 cpuTimeP95 cpuTimeP99 wallTimeP95 wallTimeP99}}`).join(' ');
-  const storage = Object.entries(namespaces).map(([role,namespaceId]) => `${role}:durableObjectsPeriodicGroups(limit:1,filter:{${timerange},namespaceId:${quoted(namespaceId)}}){sum{activeTime cpuTime duration rowsRead rowsWritten storageReadUnits storageWriteUnits storageDeletes subrequests exceededCpuErrors exceededMemoryErrors fatalInternalErrors}}`).join(' ');
+  const storage = Object.entries(namespaces).map(([role,namespaceId]) => `${role}:durableObjectsPeriodicGroups(limit:1,filter:{${timerange},namespaceId:${quoted(namespaceId)}}){sum{activeTime cpuTime duration rowsRead rowsWritten storageReadUnits storageWriteUnits storageDeletes subrequests exceededCpuErrors exceededMemoryErrors fatalInternalErrors}quantiles{memoryUsageBytesP95 memoryUsageBytesP99 memoryUsageBytesP999}}`).join(' ');
   const groups = { workers: invocations, objects, storage };
   const stats = { start, end };
   await Promise.all(Object.entries(groups).map(async ([section, selection]) => {
     try { stats[section] = (await queryCloudflare(wrap(selection), token)).viewer.accounts[0]; }
     catch { stats[section] = null; }
   }));
-  await writePrivateInventory(resolve(output), stats);
-  console.log(JSON.stringify({ workers: Boolean(stats.workers), objects: Boolean(stats.objects), storage: Boolean(stats.storage) }));
+  const required = { workers: ['app'], objects: ['appOwner', 'talos', 'keto'], storage: ['appOwner', 'talos', 'keto'] };
+  const missing = Object.entries(required).flatMap(([section, roles]) => roles.filter(role => !stats[section]?.[role]?.length).map(role => `${section}.${role}`));
+  await writePrivateInventory(resolve(output), { ...stats, missing });
+  console.log(JSON.stringify({ workers: Boolean(stats.workers), objects: Boolean(stats.objects), storage: Boolean(stats.storage), missing }));
   if (!stats.workers) process.exitCode = 1;
 }
 try { await main(); } catch { console.error('Protected hosted analytics unavailable.'); process.exitCode = 1; }
