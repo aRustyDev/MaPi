@@ -109,3 +109,19 @@ Both lanes warmed successfully. Each subsequent browser batch scheduled 20 sign-
 A version-filtered Wrangler Tail admitted 81 events with the exact primary engine version `e4ba7a70-58b0-4608-a187-b22c40438345`. It recorded 15 `exceededMemory` and 66 `ok` events. Those observations establish that the candidate exceeded its isolate memory allowance. Coverage and deduplication were unverified, so these observations cannot account for each failed request. [Cloudflare memory outcomes](https://developers.cloudflare.com/workers/platform/limits/#memory)
 
 The Chromium contexts closed and the traffic client reported incomplete logout cleanup. The independent guarded teardown then removed the stock identities and sentinels. Direct PostgreSQL readback verified zero identities, sessions and fixture ownership rows and the 338-entry migration ledger in both databases. The engine, browser, scope, owner, ingress, operator and verifier version and deployment observations matched before and after. The full 30-minute, two-project, 20,000-identity qualification remains open pending a corrected candidate and hosted fault and runtime measurements. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+### Streamed Wasm memory comparison
+
+Primary staging briefly used Worker version `8e81c01e-ae9e-4af9-9efe-7d0b7fcbd24b` in deployment `56858ddb-7d5d-4d29-bb90-0215fc0fecec`. The experiment streamed the packed memory image directly into each instance and retained its compressed bytes. The same Wasm and identity schema digests were used, and both local backend tests passed. The primary upload was 40,838.36 KiB and Cloudflare reported 106 ms startup. The hosted primary browser passed sign-in, immediate revocation, expiry and sign-out at low load. The secondary engine and shared stock verifier retained their previous versions. [Streaming experiment #459](https://github.com/aRustyDev/MaPi/pull/459)
+
+The repeated 45-second workload started at `18:51:30.945Z`. Sustained calls drained at `18:52:24.573Z` and the browser batches ended at `18:55:02.409Z` on December 4, 2026. The same inventory, request rates, browser batches and stock Argon2 parameters were used.
+
+| Scheduled operation | Scheduled | Completed | Failed | Missed |
+| --- | ---: | ---: | ---: | ---: |
+| Primary live session read | 900 | 5 | 553 | 342 |
+| Primary password sign-in | 90 | 0 | 48 | 42 |
+| Secondary live session read | 45 | 34 | 11 | 0 |
+
+All 80 browser attempts again failed the preflight assertion and produced no warm sign-in p95. Private operator list reads completed 132 times on primary and 154 times on secondary during the mixed batches. The streamed version's filtered Tail contained 44 `exceededMemory`, 31 `ok` and one `canceled` event. Tail coverage and deduplication remain unverified. Sampled Hyperdrive analytics for the two test windows reported zero query errors, cache hits and waiting clients in both lanes. [Cloudflare memory outcomes](https://developers.cloudflare.com/workers/platform/limits/#memory) · [Hyperdrive analytics](https://developers.cloudflare.com/hyperdrive/observability/metrics/)
+
+The browser contexts closed. Independent PostgreSQL checks verified clean teardown and the unchanged migration ledger, and the exact pins stayed constant throughout the run. The preflight failed the capacity gate. The streamed implementation remains a draft, and primary returned to version `e4ba7a70-58b0-4608-a187-b22c40438345` at 100% under deployment `2c95bf32-1371-4add-adb8-61cf8002bd78`. Hosted session-read optimization must carry forward stock credential and assurance checks. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
