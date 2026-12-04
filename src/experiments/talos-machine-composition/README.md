@@ -103,15 +103,17 @@ control accepts a fixture index and derives both object names from the trusted
 fixture configuration. The harness checks both stores around allows, denials,
 outages and recovery. While a request is held it observes both stores before
 revoke, then checks the first fresh denial and released denial against a
-synchronous in-memory counter checkpoint captured immediately after the
-acknowledged revoke. It checks follow-up denials against that new baseline.
+synchronous counter checkpoint captured in the Talos object after the revoke
+transaction and before its acknowledgment. It checks follow-up denials against
+that new baseline.
 
-Results contain only aggregate success facts, not store IDs or digests.
+The final result contains aggregate success facts.
 Deliberate provisioning, grant, issue, revoke and cleanup writes are outside
-the no-write windows; hold and outage coordinator stores are also excluded.
+the no-write windows. The hold and outage coordinators are outside the observed
+store set.
 The counter checkpoint cannot distinguish additional writes inside the
 intentional revoke itself. Alarm evidence compares only scheduled versus not
 scheduled, so it cannot detect a change between two scheduled times. Object
-replacement or incomplete observations fail the comparison. These snapshots
-are local observations, not a proof about transient changes, atomicity across
-objects, or hosted operation.
+replacement or incomplete observations fail the comparison. These local
+snapshots cover the sampled boundaries of each store. Hosted effects and
+cross-object atomicity require separate evidence.
