@@ -36,7 +36,10 @@ export function createReactorReducer({ role, script, version, start, end }) {
     attempts: 0, ready: 0, failed: 0, unresolved: 0, maxReadyLinearMemoryBytes: null,
   }]));
   const inWindow = timestamp => timestamp >= start && timestamp < end;
-  const stats = { invalidEnvelopes: 0, truncatedEnvelopes: 0, unattributedEnvelopes: 0, invalidMarkers: 0, orphanOutcomes: 0, invalidPairs: 0 };
+  const stats = {
+    invalidEnvelopes: 0, truncatedEnvelopes: 0, overloadNotifications: 0,
+    unattributedEnvelopes: 0, invalidMarkers: 0, orphanOutcomes: 0, invalidPairs: 0,
+  };
 
   function valid(marker) {
     if (marker.broken || !integer(marker.timestamp)) return false;
@@ -56,6 +59,10 @@ export function createReactorReducer({ role, script, version, start, end }) {
         stats.invalidEnvelopes++;
         return;
       }
+      if (entry.event?.type === 'overload') {
+        stats.overloadNotifications++;
+        return;
+      }
       if (entry.truncated === true) {
         stats.truncatedEnvelopes++;
         return;
@@ -68,11 +75,9 @@ export function createReactorReducer({ role, script, version, start, end }) {
         return;
       }
       const invalid = markers.filter(marker => !valid(marker)).length;
-      if (invalid) {
-        stats.invalidMarkers += invalid;
-        return;
-      }
+      stats.invalidMarkers += invalid;
       const [attempt, outcome] = markers;
+      if (!valid(attempt)) return;
       if (attempt.value.phase !== 'start') {
         if (inWindow(attempt.timestamp)) stats.orphanOutcomes++;
         if (markers.length > 1) stats.invalidPairs++;
@@ -81,7 +86,7 @@ export function createReactorReducer({ role, script, version, start, end }) {
       if (!inWindow(attempt.timestamp)) return;
       const counts = totals[attempt.value.reason];
       counts.attempts++;
-      if (!outcome) {
+      if (!outcome || invalid) {
         counts.unresolved++;
         return;
       }
@@ -100,7 +105,7 @@ export function createReactorReducer({ role, script, version, start, end }) {
 }
 
 async function reduceCapture(path, options) {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = await file.stat();
     if (!before.isFile() || (before.mode & 0o777) !== 0o600 || before.size > maxCaptureBytes) throw Error('Protected capture required');
@@ -143,7 +148,7 @@ async function main() {
   }));
   const observations = Object.fromEntries(sources);
   const incomplete = Object.values(observations).some(item => !item.framingComplete || !item.capturedEnvelopes ||
-    item.sensitivePatternDetected || item.invalidEnvelopes || item.truncatedEnvelopes || item.invalidMarkers || item.invalidPairs || item.unattributedEnvelopes ||
+    item.sensitivePatternDetected || item.invalidEnvelopes || item.truncatedEnvelopes || item.overloadNotifications || item.invalidMarkers || item.invalidPairs || item.unattributedEnvelopes ||
     item.orphanOutcomes || Object.values(item.reasons).some(counts => counts.unresolved));
   await writePrivateInventory(resolve(output), { startAt, endAt, observations, coverage: 'unverified', incomplete });
   console.log(JSON.stringify({ collected: true, incomplete, coverage: 'unverified' }));

@@ -35,8 +35,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify Talos admission and load runners
-        run: node --test scripts/talos-admission-runner.test.mjs scripts/talos-load-runner.test.mjs
+      - name: Verify Talos runners and reactor observations
+        run: |
+          node --test \
+            scripts/talos-admission-runner.test.mjs \
+            scripts/talos-load-runner.test.mjs \
+            scripts/talos-reactor-observations.test.mjs \
+            scripts/talos-telemetry-sampler.test.mjs \
+            src/workers/talos/reactor-memory.test.mjs \
+            src/experiments/keto-sqlite-do/machine-staging/reactor-observation.test.js
       - uses: actions/setup-go@v5
         if: steps.changes.outputs.run == 'true'
         with:
