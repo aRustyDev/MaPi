@@ -10,7 +10,7 @@ Select the authorized staging account through Wrangler. Build the pinned source 
 npm ci
 npm run build
 npm run baseline
-npm run build:phase1-owner
+MAPI_ADMIN_OWNER_ENABLED=1 npm run build:phase1-owner
 node src/workers/keto-admin/prepare-secrets.mjs
 npx wrangler deploy --config src/workers/keto-admin/wrangler.staging.jsonc --dry-run
 npx wrangler deploy --config src/workers/keto-admin/wrangler.control.jsonc --dry-run
