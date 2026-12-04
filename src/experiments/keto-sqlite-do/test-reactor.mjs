@@ -99,3 +99,16 @@ const badPolicyPointer = reactor.keto_alloc(badPolicy.length);
 new Uint8Array(reactor.memory.buffer, badPolicyPointer, badPolicy.length).set(badPolicy);
 assert.equal(reactor.keto_check(), 2, "malformed policy must not allow");
 console.log("Malformed OPL policy fails closed in the reactor.");
+
+// A prepared policy is reused, but every decision uses fresh tuple reads and a
+// new adapter. A failed replacement must clear the previously valid policy.
+const put = bytes => { const p=reactor.keto_alloc(bytes.length);new Uint8Array(reactor.memory.buffer,p,bytes.length).set(bytes); };
+const preparedCheck = new TextEncoder().encode(JSON.stringify({check}));
+put(policy);assert.equal(reactor.keto_prepare_policy(),0);
+put(preparedCheck);assert.equal(reactor.keto_check_prepared(),1);
+const saved=tuples.pop();put(preparedCheck);assert.equal(reactor.keto_check_prepared(),0,'revoked tuple must be visible immediately');tuples.push(saved);
+failReads=true;put(preparedCheck);assert.equal(reactor.keto_check_prepared(),2);failReads=false;
+put(preparedCheck);assert.equal(reactor.keto_check_prepared(),1,'failure must not persist in the next adapter');
+put(new TextEncoder().encode('class File { invalid !!!'));assert.equal(reactor.keto_prepare_policy(),2);
+put(preparedCheck);assert.equal(reactor.keto_check_prepared(),2,'invalid replacement must clear the old policy');
+console.log('Prepared policy uses fresh facts and failures clear safely.');

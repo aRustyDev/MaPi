@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/ory/keto/internal/check"
+	"github.com/ory/keto/internal/namespace"
 	"github.com/ory/keto/ketoapi"
 	"github.com/ory/keto/schema"
 )
@@ -16,6 +17,7 @@ import (
 var engine = check.NewEngine
 
 var input []byte
+var preparedPolicy []namespace.Namespace
 
 //go:wasmexport keto_alloc
 func alloc(size uint32) unsafe.Pointer {
@@ -33,6 +35,32 @@ func parse() uint32 {
 	return uint32(len(namespaces))
 }
 
+//go:wasmexport keto_prepare_policy
+func preparePolicy() uint32 {
+	// Clear first: an invalid replacement must not retain a previously valid policy.
+	preparedPolicy = nil
+	namespaces, errs := schema.Parse(string(input))
+	input = nil
+	if len(errs) != 0 || len(namespaces) == 0 {
+		return 2
+	}
+	preparedPolicy = namespaces
+	return 0
+}
+
+//go:wasmexport keto_check_prepared
+func runPreparedCheck() uint32 {
+	var req struct {
+		Check *ketoapi.RelationTuple `json:"check"`
+	}
+	if json.Unmarshal(input, &req) != nil || req.Check == nil || len(preparedPolicy) == 0 {
+		input = nil
+		return 2
+	}
+	input = nil
+	return evaluate(preparedPolicy, req.Check)
+}
+
 //go:wasmexport keto_check
 func runCheck() uint32 {
 	var req struct {
@@ -40,6 +68,7 @@ func runCheck() uint32 {
 		Check  *ketoapi.RelationTuple `json:"check"`
 	}
 	if json.Unmarshal(input, &req) != nil || req.Check == nil {
+		input = nil
 		return 2
 	}
 	input = nil
@@ -47,12 +76,17 @@ func runCheck() uint32 {
 	if len(errs) != 0 {
 		return 2
 	}
+	return evaluate(namespaces, req.Check)
+}
+
+// A new adapter and engine for every check: only parsed policy is retained.
+func evaluate(namespaces []namespace.Namespace, relation *ketoapi.RelationTuple) uint32 {
 	a, err := newAdapter(namespaces)
 	if err != nil {
 		return 2
 	}
-	t, err := a.ReadOnlyMapper().FromTuple(context.Background(), req.Check)
-	if err != nil {
+	t, err := a.ReadOnlyMapper().FromTuple(context.Background(), relation)
+	if err != nil || len(t) != 1 {
 		return 2
 	}
 	allowed, err := check.NewEngine(a).CheckIsMember(context.Background(), t[0], 16)
