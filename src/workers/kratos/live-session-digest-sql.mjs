@@ -2,7 +2,7 @@
 const ident=/^[a-z_][a-z0-9_]{0,62}$/;
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const value=/^[A-Za-z0-9_.:-]{1,200}$/;
-export function liveSessionDigestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion,requiredAal,managed}={}) {
+function digestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion,requiredAal,managed}={}, prebinding=false) {
   if(!ident.test(database||'') || !ident.test(ownerRole||'') || !ident.test(readerRole||'') || ownerRole===readerRole ||
      (!uuid.test(network||'') || network.toLowerCase()==='00000000-0000-0000-0000-000000000000') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||
      !Number.isSafeInteger(generation) || generation<1 || !Number.isSafeInteger(schemaVersion) || schemaVersion<1)throw Error('Invalid live-session installation scope');
@@ -46,10 +46,22 @@ export function liveSessionDigestSQL({database,ownerRole,readerRole,network,proj
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.migrationRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)${migrationFlags}) OR
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='${managed.provisionerRole}' AND rolcanlogin AND rolcreaterole${provisionerFlags}) OR
     ${membershipInvalid('runtime')} THEN RETURN QUERY SELECT 'fallback'::text,NULL::timestamptz; RETURN; END IF;` : '';
+  if (prebinding && (!managed || requiredAal!=='highest_available')) throw Error('Prebinding requires managed PostgreSQL 18 and highest_available');
   const routine=requiredAal==='highest_available' ? 'read_session_highest_available' : 'read_session';
   const credentialTables=requiredAal==='highest_available' ? ", 'public.identity_credential_identifiers'" : '';
   const credentialGrants=requiredAal==='highest_available' ? `GRANT SELECT (id,config) ON public.identity_credentials TO ${ownerRole};
 GRANT SELECT (identity_credential_id,nid,identifier) ON public.identity_credential_identifiers TO ${ownerRole};` : '';
+  const aclGuard = ` IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a WHERE n.nspname='mapi_live_session' AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'USAGE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected schema ACL'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE n.nspname='mapi_live_session' AND p.oid='mapi_live_session.${routine}(uuid,uuid,bytea)'::regprocedure AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'EXECUTE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected function ACL'; END IF;`;
+  if (prebinding) return `DO $guard$ BEGIN
+ IF pg_catalog.current_setting('server_version_num')::integer / 10000 <> 18 THEN RAISE EXCEPTION 'prebinding requires PostgreSQL 18'; END IF;
+ IF current_database()<>'${database}' OR NOT pg_catalog.has_database_privilege('${readerRole}',current_database(),'CONNECT') THEN RAISE EXCEPTION 'reader cannot connect to intended database'; END IF;
+ ${managedRuntimeGuard.replace("THEN RETURN QUERY SELECT 'fallback'::text,NULL::timestamptz; RETURN; END IF;", "THEN RAISE EXCEPTION 'managed runtime roles are not isolated'; END IF;")}
+ IF EXISTS (SELECT 1 FROM pg_catalog.pg_database d WHERE d.datallowconn AND d.datname<>current_database() AND pg_catalog.has_database_privilege('${readerRole}',d.oid,'CONNECT')) THEN RAISE EXCEPTION 'reader can connect to another database'; END IF;
+ IF NOT pg_catalog.has_schema_privilege('${readerRole}','mapi_live_session','USAGE') OR NOT pg_catalog.has_function_privilege('${readerRole}','mapi_live_session.${routine}(uuid,uuid,bytea)','EXECUTE') THEN RAISE EXCEPTION 'reader cannot execute intended routine'; END IF;
+ ${aclGuard}
+ IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types','public.identity_credential_identifiers']) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+END $guard$;`;
   return `BEGIN;
 SET LOCAL lock_timeout='500ms'; SET LOCAL statement_timeout='5000ms';
 DO $guard$ BEGIN
@@ -118,9 +130,15 @@ GRANT USAGE ON SCHEMA mapi_live_session TO ${readerRole};
 GRANT EXECUTE ON FUNCTION mapi_live_session.${routine}(uuid,uuid,bytea) TO ${readerRole};
 DO $guard$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types'${credentialTables}]) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
- IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a WHERE n.nspname='mapi_live_session' AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'USAGE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected schema ACL'; END IF;
- IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE n.nspname='mapi_live_session' AND p.oid='mapi_live_session.${routine}(uuid,uuid,bytea)'::regprocedure AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'EXECUTE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected function ACL'; END IF;
+ ${aclGuard}
 END $guard$;
 ${managed ? 'RESET ROLE;' : ''}
 COMMIT;`;
 }
+
+export function liveSessionDigestSQL(input={}) { return digestSQL(input); }
+// Run on the intended origin after finalizing the managed PostgreSQL 18
+// highest_available installation, before binding. This checks effective CONNECT,
+// not foreign object ACLs: separately audit those through an administrator or
+// verify a dedicated origin inventory, without reading foreign rows.
+export function liveSessionPrebindingSQL(input={}) { return digestSQL(input,true); }

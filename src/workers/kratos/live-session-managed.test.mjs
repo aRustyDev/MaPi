@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { liveSessionDigestSQL } from './live-session-digest-sql.mjs';
+import { liveSessionDigestSQL, liveSessionPrebindingSQL } from './live-session-digest-sql.mjs';
 const image = process.env.MAPI_PG18_IMAGE || 'sha256:32ca0af8e77bfb8c6610c488e4691f83f972a3e9e64d3b02facf3ab111ad5500';
 if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error('a pinned local image ID is required');
 const container = 'mapi-managed-sql-' + randomBytes(6).toString('hex');
@@ -139,6 +139,39 @@ try {
   assert.equal(reader(highRequest),'fallback');
   provision('REVOKE definer FROM migration');
   assert.equal(reader(highRequest),'active');
+  const prebinding=liveSessionPrebindingSQL({...input,requiredAal:'highest_available'});
+  // Default PUBLIC CONNECT on another database defeats a role-specific revoke.
+  sql('REVOKE CONNECT ON DATABASE postgres FROM reader');
+  assert.throws(()=>sql(prebinding), 'PUBLIC CONNECT to another database blocks binding');
+  // Only this disposable cluster changes PUBLIC, to model a dedicated origin.
+  sql('REVOKE CONNECT ON DATABASE postgres FROM PUBLIC; REVOKE CONNECT ON DATABASE template1 FROM PUBLIC');
+  sql(prebinding);
+  provision('ALTER ROLE reader CREATEROLE');
+  assert.throws(()=>sql(prebinding), 'unsafe reader flags block binding');
+  provision('ALTER ROLE reader NOCREATEROLE');
+  sql('GRANT rogue TO reader WITH ADMIN FALSE, INHERIT FALSE, SET TRUE');
+  assert.throws(()=>sql(prebinding), 'SET-only role membership blocks binding');
+  sql('REVOKE rogue FROM reader');
+  provision('GRANT definer TO migration WITH ADMIN FALSE, INHERIT FALSE, SET TRUE');
+  assert.throws(()=>sql(prebinding), 'temporary installation edge blocks binding');
+  provision('REVOKE definer FROM migration');
+  sql(prebinding);
+  sql('GRANT EXECUTE ON FUNCTION mapi_live_session.read_session_highest_available(uuid,uuid,bytea) TO PUBLIC');
+  assert.throws(()=>sql(prebinding), 'unexpected function ACL blocks binding');
+  sql('REVOKE EXECUTE ON FUNCTION mapi_live_session.read_session_highest_available(uuid,uuid,bytea) FROM PUBLIC');
+  sql(prebinding);
+  assert.throws(()=>exec('reader','postgres','SELECT 1'), 'reader cannot connect to foreign database');
+  assert.equal(exec('reader','fixture','SELECT 1'),'1');
+  assert.equal(reader(highRequest.replace('synthetic-token','wrong-token')),'unauthenticated');
+  assert.throws(()=>reader(request), 'wrong assurance routine is unavailable');
+  for (const table of ['sessions','identities','mapi_identity_owner','mapi_identity_binding','mapi_identity_database','identity_credentials','identity_credential_types','identity_credential_identifiers']) assert.throws(()=>reader(`SELECT * FROM public.${table} LIMIT 0`), `direct access to ${table}`);
+  sql('GRANT CONNECT ON DATABASE postgres TO reader');
+  assert.throws(()=>sql(prebinding), 'explicit foreign database CONNECT blocks binding');
+  sql('REVOKE CONNECT ON DATABASE postgres FROM reader');
+  migrate('GRANT SELECT (token) ON sessions TO reader');
+  assert.throws(()=>sql(prebinding), 'direct column access blocks binding');
+  migrate('REVOKE SELECT (token) ON sessions FROM reader');
+  sql(prebinding);
   assert.throws(()=>reader('SELECT config FROM identity_credentials'));
   assert.throws(()=>reader('SELECT identifier FROM identity_credential_identifiers'));
   provision('GRANT definer TO migration WITH ADMIN FALSE, INHERIT FALSE, SET TRUE');
@@ -153,5 +186,7 @@ try {
     REVOKE SELECT (identity_credential_id,nid,identifier) ON identity_credential_identifiers FROM definer;
     REVOKE SELECT (id,name) ON identity_credential_types FROM definer;`);
   provision('REVOKE definer FROM migration; DROP ROLE definer; DROP ROLE reader');
+  assert.equal(sql("SELECT count(*) FROM pg_roles WHERE rolname IN ('definer','reader')"),'0');
+  assert.equal(sql("SELECT count(*) FROM pg_namespace WHERE nspname='mapi_live_session'"),'0');
   console.log(`PASS PostgreSQL 18 ${parallelEdge ? 'parallel-edge' : trustedControl ? 'trusted-control' : 'strict'} non-superuser install, runtime gate and provisioner cleanup`);
-} finally { if(started) try { execFileSync('docker',['rm','-f',container],{stdio:'ignore',timeout:20000}); } catch {} }
+} finally { if(started) { execFileSync('docker',['rm','-f',container],{stdio:'ignore',timeout:20000}); const remaining=execFileSync('docker',['ps','-a','--filter',`name=^/${container}$`,'--format','{{.Names}}'],{encoding:'utf8',timeout:20000}).trim(); assert.equal(remaining,'', 'fixture container removed'); } }
