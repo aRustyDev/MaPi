@@ -59,3 +59,7 @@ The published common-engine build is MaPi `692a4e0b747f531fbb90f8514ca0851404bb9
 | Primary private cookie verifier | `eb24cf83-8ca1-46ed-a513-ca5cb84c4c90` | `70ad8032-0ece-4f25-ac25-e0f4c727f75d` | |
 
 A3 needs a fresh two-lane serving inventory before selecting a candidate or restore target. The Woven database owner owns the unresolved isolation proof and the approved origin decision. Sol owns A3 admission and the exclusive window once the proof is available. Stage 0010 remains incomplete. Stage 0011 stays blocked pending a passing preflight tied to the same candidate. [Stage stop point](NOTES.md#december-4-stop-point)
+
+### December 4 current origin readback
+
+The database owner selected verification of the existing Woven Neon origin. At 5:58 p.m. EST the read-only probe matched two approved endpoint references, verified the client TLS hostname and certificate against the stored CA, and confirmed the login owns the intended PostgreSQL 18 database. The reader schema was absent. The catalog showed three other connectable databases with a `PUBLIC CONNECT` grant. This fails the A1 prebinding condition before a new reader or Hyperdrive is created. Object-level permissions in those databases remain unverified at the current revision. The database owner owns any further authorized access changes. A3 retains first queue position and an exclusive two-lane window remains unclaimed. [Current isolation receipt](../../../../../docs/src/reports/kratos-private-staging.md#stage-0010-origin-readback)
