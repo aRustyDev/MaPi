@@ -101,7 +101,8 @@ try {
   // Synthetic adapters here exercise composition; stock seeding and independent
   // inventory/Argon2 readback have their own PostgreSQL fixture.
   const lanes=[0,1].map(()=>({seed:async()=>({count:4}),cleanup:async()=>({count:0})}));
-  const composed=createQualificationFixture({lanes,trafficOptions:{projects,operatorCredentialPaths:operatorPaths,warmSessionsPerProject:1,maxContexts:10},inspect:async({phase})=>phase==='prepared'?{counts:[4,4],isolationVerified:true,stockArgon2:{algorithm:'argon2id'},observedArgon2:{algorithm:'argon2id'}}:{verified:true},observe:async()=>({}),metrics:async()=>({}),originUnavailable:async()=>({}),characterize:async()=>({}),trafficFactory:async options=>(traffic=await createCapacityTraffic(options))});
+  const diagnostics=[];
+  const composed=createQualificationFixture({lanes,trafficOptions:{projects,operatorCredentialPaths:operatorPaths,warmSessionsPerProject:1,maxContexts:10,onDiagnostic:value=>diagnostics.push(value)},inspect:async({phase})=>phase==='prepared'?{counts:[4,4],isolationVerified:true,stockArgon2:{algorithm:'argon2id'},observedArgon2:{algorithm:'argon2id'}}:{verified:true},observe:async()=>({}),metrics:async()=>({}),originUnavailable:async()=>({}),characterize:async()=>({}),trafficFactory:async options=>(traffic=await createCapacityTraffic(options))});
   await composed.prepare({identitiesPerProject:4});
   assert.deepEqual(await composed.warm(),{bothReady:true});
   const preaborted=new AbortController();preaborted.abort();await assert.rejects(traffic.password({project:0,identity:0},preaborted.signal));
@@ -111,6 +112,9 @@ try {
   const callbackStart=performance.now();const operations=await Promise.all([traffic.password({project:0,identity:123}),traffic.browser({project:1,identity:456})]);const callbackEnd=performance.now();for(const result of operations){assert.equal(result.status,'authenticated');assert.equal(result.warm,true);assert.equal(result.cleanupComplete,true);assert.ok(Number.isFinite(result.signInMs) && result.signInMs>=0);assert.ok(result.signInStartedAtMs>=callbackStart);assert.ok(result.signInStartedAtMs+result.signInMs<=callbackEnd);}
   // Abort a held live read without affecting the neighboring lane.
   const held={i:0,path:'/sessions/whoami',entered:Promise.withResolvers(),resume:Promise.withResolvers()};hold=held;const controller=new AbortController();const pending=traffic.session({project:0,sequence:1},controller.signal);await held.entered.promise;controller.abort();held.resume.resolve();await assert.rejects(pending);
+  assert(diagnostics.some(row=>row.phase==='session' && row.status==='aborted'));
+  for(const row of diagnostics) assert.deepEqual(Object.keys(row).sort(),['phase','status']);
+  assert(!JSON.stringify(diagnostics).includes('SECRET_SENTINEL'));
   assert.deepEqual(await traffic.session({project:1,sequence:1}),{status:'active'});
   assert.deepEqual(await composed.cleanup(),{verified:true});traffic=null;
   for(const backend of backends){const response=await fetch(backend.adminURL+'/identities/'+backend.identity.id+'/sessions');assert.equal(response.status,200);const sessions=await response.json();assert.ok(Array.isArray(sessions));assert.equal(sessions.filter(s=>s.active).length,0);}
