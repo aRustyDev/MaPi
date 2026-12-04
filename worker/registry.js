@@ -7,6 +7,15 @@ import { isRelocationRealTag, RELOCATION_CHUNK_VERSION, RELOCATION_RECONCILIATIO
 import { authorizeSchemaMigration } from "./schema-migration.js";
 import { machineStorageEvidence } from "./machine-evidence.js";
 
+// Shared with the local SQLite cost regression so it measures the actual query.
+export const machineRegistryTables = Object.freeze(['project_routes', 'mapi_route_moves', 'mapi_route_move_ids', 'mapi_route_move_objects', 'mapi_move_reconciliation', 'mapi_move_journals', 'mapi_move_evidence', 'mapi_move_completion', 'mapi_move_history', 'mapi_move_intents', 'mapi_project_recoveries', 'mapi_recovery_intents', 'mapi_schema_migrations', 'mapi_recovery_scope_progress', 'mapi_recovery_scope_anchors', 'mapi_recovery_epoch_deployments']);
+export const machineRegistrySchemaQuery = `
+  WITH wanted(name) AS (VALUES ${machineRegistryTables.map(() => '(?)').join(', ')})
+  SELECT metadata.name FROM wanted CROSS JOIN pragma_table_list(wanted.name) AS metadata
+  WHERE metadata.schema = 'main' AND metadata.name = wanted.name COLLATE BINARY
+    AND metadata.type IN ('table', 'virtual', 'shadow')
+`;
+
 function authorizeRelocation(env, secret) {
   if (env.MAPI_RELOCATION_ENABLED !== "1" || !env.MAPI_RELOCATION_CONTROL_TOKEN ||
       typeof secret !== "string" || secret.length !== env.MAPI_RELOCATION_CONTROL_TOKEN.length) throw new Error("Relocation control denied");
@@ -192,13 +201,15 @@ export class ProjectRegistry extends DurableObject {
     origin = canonicalOrigin(origin);
     const sql = this.ctx.storage.sql;
     const epochs = recoveryEpochConfiguration(this.env);
-    const names = new Set(sql.exec("SELECT name FROM sqlite_schema WHERE type = 'table'").toArray().map(row => row.name));
+    // Target only the required tables on the initialized path. Preserve the
+    // catalog prefix check for a fresh or partially initialized registry.
+    const names = new Set(sql.exec(machineRegistrySchemaQuery, ...machineRegistryTables).toArray().map(row => row.name));
     if (!names.has('project_routes')) {
-      if (epochs || [...names].some(name => name.startsWith('mapi_'))) throw new Error('Registry initialization required');
+      const catalog = sql.exec("SELECT name FROM sqlite_schema WHERE type = 'table'").toArray();
+      if (epochs || catalog.some(row => row.name.startsWith('mapi_'))) throw new Error('Registry initialization required');
       return null;
     }
-    const required = ['mapi_route_moves', 'mapi_route_move_ids', 'mapi_route_move_objects', 'mapi_move_reconciliation', 'mapi_move_journals', 'mapi_move_evidence', 'mapi_move_completion', 'mapi_move_history', 'mapi_move_intents', 'mapi_project_recoveries', 'mapi_recovery_intents', 'mapi_schema_migrations', 'mapi_recovery_scope_progress', 'mapi_recovery_scope_anchors', 'mapi_recovery_epoch_deployments'];
-    if (required.some(name => !names.has(name)) ||
+    if (machineRegistryTables.some(name => !names.has(name)) ||
         !sql.exec('PRAGMA table_info(project_routes)').toArray().some(column => column.name === 'generation') ||
         !sql.exec('PRAGMA table_info(mapi_project_recoveries)').toArray().some(column => column.name === 'clock_kind') ||
         !sql.exec('PRAGMA table_info(mapi_move_reconciliation)').toArray().some(column => column.name === 'journal_version')) throw new Error('Registry initialization required');
