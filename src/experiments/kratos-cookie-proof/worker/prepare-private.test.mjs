@@ -14,7 +14,7 @@ try {
  const hashes={};for(const file of files)hashes[file]=sha(await readFile(join(build,file)));
  const scope={projectId:'project-a',orgId:'org-a',database:'db-a',origin:'https://a.example.invalid',objectName:'owner',generation:1,schemaId:'default',schemaVersion:1};
  const pin={confirmation:'private-kratos-cookie-digest-227',account:'a'.repeat(32),kratos:'9d7085948039ffb8960160d4979f71527b5cf4d5',scope,sha256:hashes};
- for(const changed of [{kratos:'0'.repeat(40)},{scope:{...scope,extra:'bad'}},{sha256:{...hashes,'cookie.wasm':'0'.repeat(64)}}])await assert.rejects(preparePrivateCookie({build,output,pin:{...pin,...changed}}));
+ for(const changed of [{account:[pin.account]},{kratos:'0'.repeat(40)},{scope:{...scope,extra:'bad'}},{sha256:{...hashes,'cookie.wasm':'0'.repeat(64)}}])await assert.rejects(preparePrivateCookie({build,output,pin:{...pin,...changed}}));
  const altered=join(temp,'altered');await mkdir(altered);for(const file of files)await writeFile(join(altered,file),await readFile(join(build,file)));const alteredWorker=Buffer.from('export default {};');await writeFile(join(altered,'worker.mjs'),alteredWorker);
  await assert.rejects(preparePrivateCookie({build:altered,output,pin:{...pin,sha256:{...hashes,'worker.mjs':sha(alteredWorker)}}}));
  const manifest=await preparePrivateCookie({build,output,pin});assert.deepEqual((await readdir(output)).sort(),['cookie.wasm','manifest.json','wasm_exec.js','worker.mjs','wrangler.json']);

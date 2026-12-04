@@ -9,7 +9,7 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=()=>new Error('Private cookie package rejected');
 export async function preparePrivateCookie({build,output,pin}) {
   if(!isAbsolute(build||'') || !isAbsolute(output||'') || resolve(build)===resolve(output) || pin?.confirmation!=='private-kratos-cookie-digest-227' ||
-     pin.kratos!=='9d7085948039ffb8960160d4979f71527b5cf4d5' || !/^[a-f0-9]{32}$/.test(pin.account||'') ||
+     pin.kratos!=='9d7085948039ffb8960160d4979f71527b5cf4d5' || typeof pin.account!=='string' || !/^[a-f0-9]{32}$/.test(pin.account) ||
      !pin.scope || Object.keys(pin.scope).length!==operatorScopeFields.length || !operatorScopeFields.every(k=>Object.hasOwn(pin.scope,k)) || !sameOperatorScope(pin.scope,pin.scope) ||
      !pin.sha256 || Object.keys(pin.sha256).length!==files.length || files.some(file=>!/^[a-f0-9]{64}$/.test(pin.sha256[file]||'')))throw fail();
   const data={};
