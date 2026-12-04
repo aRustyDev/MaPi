@@ -29,4 +29,5 @@
 - [Ory Polis Cloudflare assessment](reports/polis-cloudflare-assessment.md)
 - [Talos local proof of concept](reports/talos-local-poc.md)
 - [Talos private staging smoke](reports/talos-private-staging.md)
+- [Talos prototype qualification](reports/talos-prototype.md)
 - [Talos admission runner preparation](reports/talos-admission-runner.md)
