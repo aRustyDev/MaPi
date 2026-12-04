@@ -47,8 +47,8 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
   async function issue(fixture, kind) {
     const requestId = randomUUID();
     const input = { fixture, kind, requestId };
-    unresolved.set(requestId, input);
     await record({ event: 'issue-request', ...input });
+    unresolved.set(requestId, input);
     const result = await client.key('issue', input);
     const keyId = storeKey(result, fixture);
     await record({ event: 'issued', fixture, requestId, keyId });
@@ -65,8 +65,8 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
   try {
     const keys = [];
     for (const fixture of projects) {
-      grants.add(fixture);
       await record({ event: 'grant-pending', fixture });
+      grants.add(fixture);
       ensure(await client.grant(fixture, true) === 204, 'Fixture permission grant failed');
       await record({ event: 'grant-set', fixture });
       keys.push({ main: await issue(fixture, 'allowed'), limited: await issue(fixture, 'wrong-scope'), ungranted: await issue(fixture, 'ungranted') });
@@ -99,9 +99,9 @@ export async function runHeldAdmission(client, pause = delay, record = async () 
       ensure(held, 'Owner did not reach the bounded generation hold');
       ensure((await client.key('revoke', { fixture, keyId: main.keyId })).status === 204, 'Talos revoke did not acknowledge');
       issued.delete(fixture + ':' + main.keyId);
-      await record({ event: 'revoked', fixture, keyId: main.keyId });
       // The first fresh request finishes while the older request is still held.
       ensure(await client.machine(fixture, main.secret) === 401, 'First fresh request did not deny after revoke');
+      await record({ event: 'revoked', fixture, keyId: main.keyId });
       const release = await client.hold('release', control);
       ensure(release.status === 200 && release.body?.state === 'released', 'Held request could not be released');
       ensure(await pending.response === 401, 'Released stale-generation request did not deny');
