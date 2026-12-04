@@ -1,0 +1,27 @@
+# Kratos context and source inventory
+
+This plan uses MaPi repository snapshot `1f65ad4b72d16a84fdf4b51db54b3fdf2472e866` and related Codex project chats inspected on December 4, 2026. A chat observation supplies discovery context. A checked-in report, source pin, validated deployment or issue decision supplies the acceptance evidence. The active parent chat can move independently.
+
+The [MVP evidence review](mvp-review.md) records which results changed the dispatch decision.
+
+## Repository and published context
+
+- [Canonical Kratos workstream](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/README.md), [roadmap](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/ROADMAP.md), [engineering plan](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/PLAN.md), [features](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/FEATURES.md) and [capabilities](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/CAPABILITIES.md).
+- [All work item mappings and native dependencies](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/docs/github-issues.md), [build assessment](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/docs/assessment.md) and [original tracking](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/docs/existing-work.md).
+- [PoC](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/milestone/00-poc.md), [Local Prototype evidence and requirements](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/milestone/01-prototype.md), [Canonical MVP milestone](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/milestone/02-mvp.md) and [Canonical Production milestone](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/milestone/03-production.md).
+- [Kratos architecture and operation blueprints](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/docs/src/diagrams/kratos-cloudflare/production/index.md), [Kratos conversion map](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/docs/conversion-map.md) and [Canonical Kratos source specification](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/docs/source-spec.md).
+- [Common private staging build evidence](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/docs/src/reports/kratos-private-staging.md#common-engine-build-in-private-staging), [ZITADEL journey matrix and two-lane staging proof](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/docs/src/reports/kratos-synthetic-composition-local.md), [Private operator read evidence](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/docs/src/reports/kratos-operator-reads.md#hosted-evidence) and [Hosted capacity preflight and memory failure](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/docs/src/reports/kratos-private-staging.md#hosted-capacity-preflight).
+- [Local grant-scoped barrier and cleanup evidence](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/docs/src/reports/hydra-grant-scoped-barrier-local.md), [Kratos outage and isolated origin runbook](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/src/experiments/kratos-workers-poc/README.md), [Local courier scan, lease and scheduled relay](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/docs/src/reports/kratos-courier-scan.md), [Kratos acknowledgment, recovery and cutover contract](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/docs/recovery.md) and [Kratos telemetry and evidence contract](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/kratos/docs/telemetry.md).
+- [Kratos approval and journey scope](https://github.com/aRustyDev/MaPi/issues/147) and [Cross-workstream gates](https://github.com/aRustyDev/MaPi/blob/1f65ad4b72d16a84fdf4b51db54b3fdf2472e866/.agents/plans/mapi/docs/workstream-dependencies.md).
+
+## Codex project search
+
+| Chat title | Planning input |
+| --- | --- |
+| Kratos: Assess + PoC Proof | Original architecture and bounded two-backend PoC, private staging proof and latest capacity failure context |
+| Hydra: Assess + PoC Proof | Private staging provenance and independent issuer workstream |
+| Map identity conversion progress | Cross-workstream status and historical maturity baseline |
+| Issue Refactor (Post ORY Decision) | Owned versus superseded issue context and existing MaPi roadmap |
+| Map MaPi microservice seams | Release fence and token egress ownership across refresh and logout |
+
+Related older Codex history surfaced “Assess ORY and ZITADEL architecture” and “Review Workers and Wasm porting issues.” The exact acceptance assertions in this bundle use the pinned MaPi sources above.
