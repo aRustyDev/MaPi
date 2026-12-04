@@ -142,3 +142,20 @@ MAPI_KRATOS_BINARY=/path/to/stock-kratos MAPI_KRATOS_SOURCE=/path/to/stock-sourc
 Both hosted lanes currently use the stock `highest_available` assurance policy and continue to use stock WhoAmI. Repeat the same local command with `--highest-available` to run that stock policy against the separately named PostgreSQL routine. Two Chromium sessions on disposable stock PostgreSQL 17 passed password login, the immediate revocation check, and the unaffected-neighbor check. A stored higher-assurance state for the neighbor forced a stock WhoAmI fallback. Stock returned 403 and the app denied the session. Renaming the required routine to the AAL1 name produced a typed unavailable result without fallback. Restoring the correct name restored the valid session check.
 
 The local fixture uses a workerd Hyperdrive binding to disposable PostgreSQL. It does not verify the hosted policy/versions, query caching, role installation, deployment rollback, or throughput. Verify those pins and rerun the capacity preflight before the sustained qualification. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+## Managed Woven Neon reader rehearsal
+
+On December 4, 2026, the installer at MaPi revision `354d1f921b557812731b82ab887ecd54dcd040f6` ran against the existing primary synthetic PostgreSQL 18.7 database. The direct client verified the hostname over TLS and matched the earlier Hyperdrive origin readback. The migration role owned the database and the eight tables used by the reader. The stock ledger contained 338 entries through `20260114175904000000`. [Managed installer and fixture](https://github.com/aRustyDev/MaPi/pull/504)
+
+| Check | Observation |
+| --- | --- |
+| Managed role creation | A no-login probe confirmed the exact admin-only creator membership from the provider bootstrap role. The transaction rolled back and the probe role was absent afterward. |
+| Routine and grants | The non-superuser migration role installed the highest-available routine under a temporary definer grant. Catalog readback confirmed all 30 required column grants, the separate function owner, and the reader's execute permission. |
+| Finalization and denial | The reader returned `fallback` while the migration role could assume the definer. After removal of that grant it returned `unauthenticated` for a missing session. The reader's direct SQL queries to all eight protected tables failed with permission denied. |
+| Cleanup | The function, schema, connect and column grants, and both temporary roles were removed. A separate database check confirmed the roles and schema were absent and there were zero synthetic identities and sessions. |
+
+Neon rejected the prehashed password in the first two setup attempts. Both transactions cleaned up without retained role changes. The successful rehearsal supplied a newly generated temporary password directly to the verified Neon endpoint. The final catalog probe used the function OID so the migration role could verify the ACL without private-schema access after revocation. The password was never sent to Cloudflare. The denial checks covered the synthetic database and its protected tables.
+
+For a local reproduction, `node src/workers/kratos/live-session-managed.test.mjs` exercises the managed role edges and teardown. The stock Chromium fixture is `node src/workers/kratos/browser-session-postgres.test.mjs --managed-postgres-18`. The hosted run installed the same routine with temporary roles in the dedicated primary database, verified every column grant and direct denial, then performed and verified teardown.
+
+The primary browser and reader configs passed byte-for-byte offline upload dry runs at 45,169 and 196,511 bytes of Worker JavaScript respectively. Both hosted browsers continued using stock WhoAmI. The rehearsal does not establish a positive login or revocation through the new hosted reader, the exact reader Hyperdrive deployment, or the capacity gate. [Private package and rollback](https://github.com/aRustyDev/MaPi/pull/496) · [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
