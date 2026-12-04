@@ -249,7 +249,8 @@ try {
   const before = await (await privateCall('intent-count', {scope})).json();
   // The application loses this successful response and retries the same handle.
   const lostReply = await privateCall('logout', {scope, handle:browserHandle.value});
-  assert.equal(lostReply.status, 200); // The application response body is lost.
+  assert.equal(lostReply.status, 200);
+  await lostReply.body.cancel();
   const adminAfter = await fetch(A.adminURL + '/sessions/' + encodeURIComponent(live.session.id));
   assert.ok(adminAfter.status === 404 || (adminAfter.ok && (await adminAfter.json()).active === false));
   assert.equal((await (await privateCall('logout', {scope, handle:browserHandle.value})).json()).status, 'complete');
@@ -259,7 +260,7 @@ try {
   assert.equal(revoked.status, 204);
   assert.equal((await authority.authenticate(scope, neighborHandle.value)).status, 'unauthenticated');
   await neighborContext.close();
-  assert.equal(await appCheck(), 401, 'first application authentication after direct Kratos revocation');
+  assert.equal(await appCheck(), 401, 'application authentication after browser logout and reply replay');
   assert.equal(await checkB(), 200, 'other project remains active');
   // A known-live route is invalidated in the registry while its private binding remains stale.
   const beforeStale = calls.length;
