@@ -6,6 +6,9 @@ export function liveSessionDigestSQL({database,ownerRole,readerRole,network,proj
   if(!ident.test(database||'') || !ident.test(ownerRole||'') || !ident.test(readerRole||'') || ownerRole===readerRole ||
      !uuid.test(network||'') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||
      !Number.isSafeInteger(generation) || generation<1 || !Number.isSafeInteger(schemaVersion) || schemaVersion<1)throw Error('Invalid live-session installation scope');
+  const credentialTables=requiredAal==='highest_available' ? ", 'public.identity_credential_identifiers'" : '';
+  const credentialGrants=requiredAal==='highest_available' ? `GRANT SELECT (id,config) ON public.identity_credentials TO ${ownerRole};
+GRANT SELECT (identity_credential_id,nid,identifier) ON public.identity_credential_identifiers TO ${ownerRole};` : '';
   return `BEGIN;
 SET LOCAL lock_timeout='500ms'; SET LOCAL statement_timeout='5000ms';
 DO $guard$ BEGIN
@@ -13,8 +16,8 @@ DO $guard$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${ownerRole}' AND NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
     NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${readerRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
     EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname IN ('${ownerRole}','${readerRole}')) THEN RAISE EXCEPTION 'roles are not isolated'; END IF;
- IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types']) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
- IF pg_catalog.to_regprocedure('pg_catalog.sha256(bytea)') IS NULL THEN RAISE EXCEPTION 'sha256 unavailable'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types'${credentialTables}]) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+ IF pg_catalog.to_regprocedure('pg_catalog.sha256(bytea)') IS NULL OR pg_catalog.to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NULL THEN RAISE EXCEPTION 'required validation unavailable'; END IF;
 END $guard$;
 CREATE SCHEMA mapi_live_session AUTHORIZATION ${ownerRole};
 REVOKE ALL ON SCHEMA mapi_live_session FROM PUBLIC;
@@ -26,19 +29,34 @@ GRANT SELECT (project,organization,generation,schema_id,schema_version) ON publi
 GRANT SELECT (organization,singleton) ON public.mapi_identity_database TO ${ownerRole};
 GRANT SELECT (identity_id,nid,identity_credential_type_id) ON public.identity_credentials TO ${ownerRole};
 GRANT SELECT (id,name) ON public.identity_credential_types TO ${ownerRole};
+${credentialGrants}
 CREATE FUNCTION mapi_live_session.read_session(p_session uuid,p_identity uuid,p_digest bytea)
 RETURNS TABLE(status text, expires_at timestamptz)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $function$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $function$
 DECLARE checked_at timestamptz := pg_catalog.clock_timestamp();
 BEGIN
  RETURN QUERY
  SELECT CASE
    WHEN s.active IS NOT TRUE OR s.expires_at IS NULL OR s.expires_at<=checked_at OR i.state IS DISTINCT FROM 'active' THEN 'unauthenticated'::text
-   WHEN '${requiredAal}'<>'aal1' THEN 'fallback'::text
+   WHEN '${requiredAal}' NOT IN ('aal1','highest_available') THEN 'fallback'::text
    WHEN i.available_aal IS NOT NULL AND i.available_aal<>'aal1' THEN 'fallback'::text
    WHEN EXISTS (SELECT 1 FROM public.identity_credentials c JOIN public.identity_credential_types t ON t.id=c.identity_credential_type_id WHERE c.identity_id=i.id AND c.nid=i.nid AND t.name<>'password') THEN 'fallback'::text
    WHEN pg_catalog.jsonb_typeof(s.authentication_methods) IS DISTINCT FROM 'array' THEN 'fallback'::text
-   WHEN pg_catalog.jsonb_array_length(s.authentication_methods)<>1 OR s.authentication_methods->0->>'method' IS DISTINCT FROM 'password' OR s.authentication_methods->0->>'aal' IS DISTINCT FROM 'aal1' THEN 'fallback'::text
+   WHEN pg_catalog.jsonb_array_length(s.authentication_methods)<>1 THEN 'fallback'::text
+   WHEN pg_catalog.jsonb_typeof(s.authentication_methods->0) IS DISTINCT FROM 'object' THEN 'fallback'::text
+   WHEN s.authentication_methods->0->>'method' IS DISTINCT FROM 'password' OR s.authentication_methods->0->>'aal' IS DISTINCT FROM 'aal1' THEN 'fallback'::text
+   WHEN EXISTS (SELECT 1 FROM pg_catalog.jsonb_object_keys(s.authentication_methods->0) AS k(name) WHERE k.name NOT IN ('method','aal','completed_at','provider','organization')) THEN 'fallback'::text
+   WHEN (s.authentication_methods->0 ? 'provider' AND pg_catalog.jsonb_typeof(s.authentication_methods->0->'provider') IS DISTINCT FROM 'string') OR (s.authentication_methods->0 ? 'organization' AND pg_catalog.jsonb_typeof(s.authentication_methods->0->'organization') IS DISTINCT FROM 'string') THEN 'fallback'::text
+   WHEN pg_catalog.jsonb_typeof(s.authentication_methods->0->'completed_at') IS DISTINCT FROM 'string' THEN 'fallback'::text
+   WHEN (s.authentication_methods->0->>'completed_at') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$' THEN 'fallback'::text
+   WHEN pg_catalog.substring(s.authentication_methods->0->>'completed_at',12,2)::int>23 OR pg_catalog.substring(s.authentication_methods->0->>'completed_at',15,2)::int>59 OR pg_catalog.substring(s.authentication_methods->0->>'completed_at',18,2)::int>59 OR NOT pg_catalog.pg_input_is_valid(s.authentication_methods->0->>'completed_at','timestamp with time zone') THEN 'fallback'::text
+   ${requiredAal==='highest_available' ? `WHEN (SELECT count(*) FROM public.identity_credentials c WHERE c.identity_id=i.id AND c.nid=i.nid)<>1 THEN 'fallback'::text
+   WHEN NOT EXISTS (SELECT 1 FROM public.identity_credentials c JOIN public.identity_credential_types t ON t.id=c.identity_credential_type_id
+     WHERE c.identity_id=i.id AND c.nid=i.nid AND t.name='password' AND pg_catalog.jsonb_typeof(c.config)='object'
+     AND pg_catalog.jsonb_typeof(c.config->'hashed_password')='string' AND c.config->>'hashed_password'<>''
+     AND (NOT (c.config ? 'use_password_migration_hook') OR c.config->'use_password_migration_hook'='false'::jsonb)
+     AND NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_object_keys(CASE WHEN pg_catalog.jsonb_typeof(c.config)='object' THEN c.config ELSE '{}'::jsonb END) AS k(name) WHERE k.name NOT IN ('hashed_password','use_password_migration_hook'))
+     AND EXISTS (SELECT 1 FROM public.identity_credential_identifiers x WHERE x.identity_credential_id=c.id AND x.nid=c.nid AND x.identifier<>'')) THEN 'fallback'::text` : ''}
    ELSE 'active'::text END,
    CASE WHEN s.active IS TRUE AND s.expires_at>checked_at AND i.state='active' THEN s.expires_at ELSE NULL::timestamptz END
  FROM public.sessions s JOIN public.identities i ON i.id=s.identity_id AND i.nid=s.nid
@@ -54,7 +72,7 @@ REVOKE ALL ON FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) FROM PUBL
 GRANT USAGE ON SCHEMA mapi_live_session TO ${readerRole};
 GRANT EXECUTE ON FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) TO ${readerRole};
 DO $guard$ BEGIN
- IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types']) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types'${credentialTables}]) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
  IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a WHERE n.nspname='mapi_live_session' AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'USAGE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected schema ACL'; END IF;
  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE n.nspname='mapi_live_session' AND p.oid='mapi_live_session.read_session(uuid,uuid,bytea)'::regprocedure AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'EXECUTE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected function ACL'; END IF;
 END $guard$;
