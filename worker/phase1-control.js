@@ -17,13 +17,14 @@ export default {
     }
     if (request.method !== 'POST') return new Response(null, { status: 405 });
     const body = await request.json();
-    if (!body || typeof body.origin !== 'string' || !['initialize-fence', 'project-token', 'user-audit'].includes(body.action)) return new Response(null, { status: 400 });
+    if (!body || typeof body.origin !== 'string' || !['initialize-fence', 'project-token', 'user-audit', 'grant-audit'].includes(body.action)) return new Response(null, { status: 400 });
+    if (body.action === 'grant-audit' && (env.MAPI_ADMIN_OWNER_ENABLED !== '1' || typeof body.grantId !== 'string' || !/^asgn_[A-Za-z0-9_-]{1,128}$/.test(body.grantId))) return new Response(null, { status: 404 });
     try {
       const registry = env.PROJECT_REGISTRY.getByName('projects');
       const route = await registry.resolve(body.origin);
       if (!route || route.state !== 'active') return new Response(null, { status: 404 });
       const object = env.NEXTGEN_APPLICATION.getByName(route.object_name);
-      const result = await object.phase1Control({ projectId: route.project_id, origin: route.origin, objectName: route.object_name, generation: route.generation }, env.MAPI_PHASE1_CONTROL_TOKEN, body.action, body.userId);
+      const result = await object.phase1Control({ projectId: route.project_id, origin: route.origin, objectName: route.object_name, generation: route.generation }, env.MAPI_PHASE1_CONTROL_TOKEN, body.action, body.userId, body.grantId);
       return Response.json({ result }, { headers: { 'cache-control': 'no-store' } });
     } catch {
       return new Response(null, { status: 503 });

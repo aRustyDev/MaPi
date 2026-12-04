@@ -1,0 +1,8 @@
+{
+  "name": "mapi-keto-cancellation-test",
+  "main": "cancellation-test-worker.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "GRAPH", "class_name": "KetoGraph" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KetoGraph"] }]
+}
