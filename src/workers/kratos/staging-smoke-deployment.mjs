@@ -1,5 +1,11 @@
 import { execFileSync } from 'node:child_process';
 
+export function stagingWorkers(lane = process.env.KRATOS_STAGING_LANE) {
+  if (lane !== undefined && lane !== 'secondary') throw new Error('Invalid private staging lane');
+  const prefix = lane === 'secondary' ? 'mapi-kratos-staging-secondary' : 'mapi-kratos-staging';
+  return { engine: prefix + '-engine', ingress: prefix + '-ingress', verifier: 'mapi-kratos-staging-verifier' };
+}
+
 // Wrangler emits deployments ordered by created_on, oldest first.
 export function activeVersion(output) {
   let deployments;

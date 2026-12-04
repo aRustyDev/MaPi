@@ -40,3 +40,18 @@ On December 4, 2026, a second hosted run confirmed the engine and ingress versio
 Four password logins in independent Chromium contexts established four sessions. A private Admin DELETE returned 204. The target’s next WhoAmI returned 401, and the three adjacent sessions returned 200 with their original session IDs. Direct PostgreSQL readback confirmed all 338 migrations through `20260114175904000000` and zero identities and sessions before and after the run.
 
 The next five batches completed 20 password sign-ins at concurrency four. Timing started at browser navigation and ended after a successful WhoAmI for the expected identity. Nearest-rank p95 was **3,478 ms** against the 3,500 ms target. The observed range was 1,956 to 3,598 ms. This one-project sample used four synthetic identities and did not measure isolate temperature, sustained load, concurrent operator requests, or database failure. The two-project capacity gate remains open. [Baseline procedure](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#four-way-password-sign-in-baseline) · [Runtime capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+
+## Secondary project baseline
+
+A second dedicated database in the approved Woven Neon project was provisioned with separate migration, runtime and readback roles. The stock migration ledger again contained 338 entries through `20260114175904000000`. The new Hyperdrive binding used the restricted secondary runtime role, disabled query caching, and verified the direct origin hostname and TLS certificate. The provisioning login could no longer assume the secondary migration role after setup. Credentials remain in the authorized 1Password vault.
+
+| Secondary Worker | Version | Deployment |
+| --- | --- | --- |
+| Engine | `db30e5fd-8aa4-4656-882f-89a754db5113` | `007a95d5-ff15-43a4-b3ff-3469904b2433` |
+| Ingress | `bc2dddb0-96fd-4d48-a0fe-d414b17bc233` | `55629769-6e4c-43ce-a221-2fc22bc3bd5e` |
+
+The secondary engine used the optimized Wasm from [the code-flow build](kratos-workers-poc.md#postgresql-browser-code-flows) with the optional email flows disabled. The Wasm SHA-256 was `c1b83317f9e3fb1eaf4573a12338d4e555a426925737d895613c2d55b07f2a45`, and the identity schema SHA-256 was `7b46df83b26688388afe1563bc5ec647e690dd3e539563871798855d6cb86081`. Cloudflare reported **40,831.58 KiB** upload and **124 ms** Worker startup. The fixture used the existing private native Argon2 verifier. Cloudflare readback showed workers.dev and previews disabled and an empty custom-domain list for both secondary Workers.
+
+A secondary Admin revoke returned 204. The next WhoAmI for the target returned 401, and the other three sessions stayed active. The following 20 Chromium password logins at concurrency four recorded **3,266 ms p95**, with observations from 1,928 to 3,273 ms. Both secondary Workers were at the pinned versions throughout. Direct PostgreSQL audit found the full stock migration ledger and zero synthetic identities and sessions in both staging databases before and after the check.
+
+The secondary check exercised the password fixture. The sustained two-project run, isolate classification, unavailable-origin exercise, concurrent operator traffic and hosted adopted journeys are still open. [Reproduction and capacity runner](https://github.com/aRustyDev/MaPi/blob/main/src/workers/kratos/staging-smoke.md#secondary-stage-and-two-project-qualification) · [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
