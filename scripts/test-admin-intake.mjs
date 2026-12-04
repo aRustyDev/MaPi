@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { handleManagementApp } from '../worker/management-ingress.js';
 import { isAdminManagementRoute } from '../worker/management-proxy.js';
 
+// workerd exposes the typed-array encoder even on hosts running Node 24.
+Uint8Array.prototype.toBase64 ??= function () { return Buffer.from(this).toString('base64'); };
+
 const origin = 'https://project.example';
 const route = { origin, object_name: 'owner', project_id: 'proj_abc', generation: 4, state: 'active' };
 let calls = [], readiness = true, nextStatus = 200;
