@@ -4,6 +4,7 @@ import './wasm_exec.js';
 import module from './kratos.wasm';
 import schema from './identity.schema.txt';
 import { invokeKratos } from './runtime.mjs';
+import { timing } from './telemetry.mjs';
 import { execute, sqliteError, stringifySQLResponse } from './sql.js';
 
 const publicRoutes = new Set([
@@ -17,7 +18,7 @@ const accountRoutes = new Set([
   'GET /self-service/settings/browser', 'GET /self-service/settings/flows', 'POST /self-service/settings',
 ]);
 
-async function dispatch(request, env, admin = false) {
+async function dispatchRequest(request, env, admin = false) {
   const url = new URL(request.url);
   const route = `${request.method} ${url.pathname}`;
   const emailFlows = env.KRATOS_EMAIL_FLOWS === 'true' && Boolean(env.KRATOS_POSTGRES) && !env.KRATOS_SQLITE;
@@ -38,7 +39,7 @@ async function dispatch(request, env, admin = false) {
     dsn: env.KRATOS_POSTGRES.connectionString, publicURL: env.KRATOS_PUBLIC_URL,
     uiURL: env.KRATOS_UI_URL, schema, secret: env.KRATOS_SECRET,
     verifier: env.KRATOS_VERIFIER, dial: (hostname, port) => connect({ hostname, port }),
-    signal: request.signal,
+    signal: request.signal, telemetry: env.KRATOS_TIMINGS === 'true',
     abortBeforeDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-abort-before-device') === '1',
   }); } catch (error) {
     console.error('Kratos request failed:', error.message);
@@ -53,6 +54,16 @@ async function dispatch(request, env, admin = false) {
   }
   const bodyless = [101, 204, 205, 304].includes(result.status);
   return new Response(bodyless ? null : result.body || null, { status: result.status, headers });
+}
+
+async function dispatch(request, env, admin = false) {
+  const observations = timing(env.KRATOS_TIMINGS === 'true', [2]);
+  try {
+    const response = await observations.measure(2, () => dispatchRequest(request, env, admin));
+    if (response.status >= 500) observations.fail(2); else if (response.status >= 400) observations.reject(2);
+    return response;
+  }
+  finally { observations.flush(); }
 }
 
 export class KratosSQLite extends DurableObject {
@@ -81,7 +92,7 @@ export class KratosSQLite extends DurableObject {
     };
     return invokeKratos({ module, input, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
       publicURL: this.env.KRATOS_PUBLIC_URL, uiURL: this.env.KRATOS_UI_URL,
-      schema, secret: this.env.KRATOS_SECRET, verifier: this.env.KRATOS_VERIFIER, sqlite });
+      schema, secret: this.env.KRATOS_SECRET, verifier: this.env.KRATOS_VERIFIER, sqlite, telemetry: this.env.KRATOS_TIMINGS === 'true' });
   }
 
   initialize(fixture) {
