@@ -48,4 +48,5 @@ assert.deepEqual((await call('listSelf', scope, otherHandle)).sessions, []);
 assert.equal((await call('authenticate', scope, handle)).status, 'unauthenticated');
 assert.deepEqual(await call('verifyIdentityFence', scope), {status:'ok'});
 assert.deepEqual(await call('verifyBrowserProjectionFence', scope), {status:'ok'});
+assert.deepEqual(await call('verifyBrowserTiming', scope), {status:'ok'});
 console.log('workerd SQLite session authority and disable/re-enable fence: passed');
