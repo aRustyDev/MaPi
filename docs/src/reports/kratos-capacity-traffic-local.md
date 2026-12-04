@@ -132,7 +132,11 @@ cleanup remain open.
 ## Restricted token-digest read preparation
 
 `live-session-digest-sql.mjs` generates installation SQL for a single reviewed
-project, organization, database, network, schema and generation. It creates a
+project, organization, database, network, schema, generation and explicit
+reviewed WhoAmI assurance policy. Only a pinned `aal1` policy may use the
+narrow active result; all other policies return `fallback`. The caller must
+independently verify the policy and fence changes before enabling the path.
+It creates a
 new private schema and a fixed-search-path `SECURITY DEFINER` function. The
 function compares a caller-supplied 32-byte digest to SHA-256 of the current
 stock session token in the same scoped statement that reads the session,
@@ -149,8 +153,9 @@ browser. The migration principal must select the exact dedicated database and
 precreate two isolated roles: a non-login, non-administrative function owner
 and a separate non-administrative login reader, neither granted or inheriting
 other roles. The generator refuses an existing private schema, unexpected role
-attributes, any pre-existing reader SELECT access to the referenced tables,
-and unsafe scope values. The owner receives only the referenced table columns,
+attributes, any pre-existing reader read or write access to the referenced
+tables, unexpected schema or function ACLs, and unsafe scope values. The
+owner receives only the referenced table columns,
 including the stock token; the reader receives schema usage and function
 execution, not token or credential configuration selection. Inspect the role
 memberships, default/public privileges, resulting grants and ownership before
@@ -163,7 +168,9 @@ revoked, expired, inactive, foreign binding/network/identity and malformed
 digest outcomes. Replacing the stored stock token makes both stock WhoAmI and
 the digest function reject the former token. The test checks that the reader
 cannot select token or credential configuration, an unrelated role cannot
-execute the function, and unknown assurance metadata returns `fallback`.
+execute the function, and unknown assurance metadata or policy returns
+`fallback`. With stock `highest_available`, a password AAL1 session whose
+identity requires AAL2 receives stock WhoAmI 403 and routine `fallback`.
 These tests use a synthetic token digest, not the separately prototyped stock
 cookie codec. Browser-issued cookie equivalence, codec integration,
 assurance fallback, concurrent fencing, hosted role installation and memory

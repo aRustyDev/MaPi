@@ -2,9 +2,9 @@
 const ident=/^[a-z_][a-z0-9_]{0,62}$/;
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const value=/^[A-Za-z0-9_.:-]{1,200}$/;
-export function liveSessionDigestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion}={}) {
+export function liveSessionDigestSQL({database,ownerRole,readerRole,network,project,organization,schemaId,generation,schemaVersion,requiredAal}={}) {
   if(!ident.test(database||'') || !ident.test(ownerRole||'') || !ident.test(readerRole||'') || ownerRole===readerRole ||
-     !uuid.test(network||'') || ![project,organization,schemaId].every(x=>typeof x==='string' && value.test(x)) ||
+     !uuid.test(network||'') || ![project,organization,schemaId,requiredAal].every(x=>typeof x==='string' && value.test(x)) ||
      !Number.isSafeInteger(generation) || generation<1 || !Number.isSafeInteger(schemaVersion) || schemaVersion<1)throw Error('Invalid live-session installation scope');
   return `BEGIN;
 SET LOCAL lock_timeout='500ms'; SET LOCAL statement_timeout='5000ms';
@@ -13,7 +13,7 @@ DO $guard$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${ownerRole}' AND NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
     NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${readerRole}' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) OR
     EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname IN ('${ownerRole}','${readerRole}')) THEN RAISE EXCEPTION 'roles are not isolated'; END IF;
- IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types']) AS t(name) WHERE pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types']) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
  IF pg_catalog.to_regprocedure('pg_catalog.sha256(bytea)') IS NULL THEN RAISE EXCEPTION 'sha256 unavailable'; END IF;
 END $guard$;
 CREATE SCHEMA mapi_live_session AUTHORIZATION ${ownerRole};
@@ -34,6 +34,7 @@ BEGIN
  RETURN QUERY
  SELECT CASE
    WHEN s.active IS NOT TRUE OR s.expires_at IS NULL OR s.expires_at<=checked_at OR i.state IS DISTINCT FROM 'active' THEN 'unauthenticated'::text
+   WHEN '${requiredAal}'<>'aal1' THEN 'fallback'::text
    WHEN i.available_aal IS NOT NULL AND i.available_aal<>'aal1' THEN 'fallback'::text
    WHEN EXISTS (SELECT 1 FROM public.identity_credentials c JOIN public.identity_credential_types t ON t.id=c.identity_credential_type_id WHERE c.identity_id=i.id AND c.nid=i.nid AND t.name<>'password') THEN 'fallback'::text
    WHEN pg_catalog.jsonb_typeof(s.authentication_methods) IS DISTINCT FROM 'array' THEN 'fallback'::text
@@ -53,7 +54,9 @@ REVOKE ALL ON FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) FROM PUBL
 GRANT USAGE ON SCHEMA mapi_live_session TO ${readerRole};
 GRANT EXECUTE ON FUNCTION mapi_live_session.read_session(uuid,uuid,bytea) TO ${readerRole};
 DO $guard$ BEGIN
- IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types']) AS t(name) WHERE pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['public.sessions','public.identities','public.mapi_identity_owner','public.mapi_identity_binding','public.mapi_identity_database','public.identity_credentials','public.identity_credential_types']) AS t(name) WHERE pg_catalog.has_table_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR (CASE WHEN pg_catalog.current_setting('server_version_num')::integer>=170000 THEN pg_catalog.has_table_privilege('${readerRole}',t.name,'MAINTAIN') ELSE false END) OR pg_catalog.has_any_column_privilege('${readerRole}',t.name,'SELECT,INSERT,UPDATE,REFERENCES')) THEN RAISE EXCEPTION 'reader has direct table access'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a WHERE n.nspname='mapi_live_session' AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'USAGE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected schema ACL'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE n.nspname='mapi_live_session' AND p.oid='mapi_live_session.read_session(uuid,uuid,bytea)'::regprocedure AND (a.grantee NOT IN ((SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${ownerRole}'),(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}')) OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='${readerRole}') AND (a.privilege_type<>'EXECUTE' OR a.is_grantable)))) THEN RAISE EXCEPTION 'unexpected function ACL'; END IF;
 END $guard$;
 COMMIT;`;
 }
