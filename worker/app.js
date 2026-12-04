@@ -19,6 +19,7 @@ import { RELOCATION_CHUNK_VERSION, RELOCATION_RECONCILIATION_VERSION } from "./r
 import { destinationTransferHistory, sourceTransferHistory, transferHistoryStatus } from "./relocation-history.js";
 import { assertRecoveryEnvelope, readOwnerRecoveryScopes, recoveryPageDigest, validRecoveryStamp, validateRecoveryScope } from "./recovery-scopes.js";
 import { recoveryEpochConfiguration } from "./recovery-epochs.js";
+import { lifecycleStorageReady, pendingLifecycleIntent } from "./talos-admin-intents.js";
 import { authorizeSchemaMigration } from "./schema-migration.js";
 import { admitLogin } from "./login-throttle.js";
 import { readBoundedText as readLimited } from "./request-body.js";
@@ -98,11 +99,13 @@ export class NextgenApplication extends DurableObject {
   #recoveryObjectEpoch;
   #recoveryAuthority;
   #pendingAuthority;
+  #talosAdminState;
   constructor(ctx, env) {
     super(ctx, env);
     // Match the pinned SQLite dialect on every object session, including
     // existing, frozen and importing objects that skip schema initialization.
     ctx.storage.sql.exec("PRAGMA case_sensitive_like = ON");
+    this.#talosAdminState = lifecycleStorageReady(ctx.storage.sql);
     this.#recoveryObjectEpoch = recoveryObjectEpoch(env, ctx.id.toString());
     if (this.#recoveryObjectEpoch !== null) {
       const epochTable = ctx.storage.sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_recovery_epoch'").toArray().length;
@@ -713,6 +716,8 @@ export class NextgenApplication extends DurableObject {
   }
 
   #call(name, input) {
+    if (this.env.MAPI_TALOS_ADMIN_FENCE === "1") this.#talosAdminState ||= lifecycleStorageReady(this.ctx.storage.sql);
+    if (this.#talosAdminState && pendingLifecycleIntent(this.ctx.storage.sql)) throw new Error("Admin lifecycle intent unresolved");
     this.#wasmDiagnostic = "";
     try {
       if (this.#recoveryAuthority) {
