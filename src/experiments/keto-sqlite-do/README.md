@@ -52,3 +52,11 @@ digest, direct and nested subjects, union branches, a cycle, and denials. The
 local test selector is not a trusted private binding. The example policy has no
 intersection; PostgreSQL, project isolation, policy changes and fault cases
 remain separate qualification work.
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-scoped-opl` to
+compare the same pinned example policy and synthetic graph with native Keto
+SQLite and the scoped adapter's local Durable Object binding. The fixture
+checks repeated identifiers across tenant and project graphs, a conflicting
+selector, an unsupported resource type, and an injected storage failure. Its
+identity headers represent trusted state only in this local test harness; this
+does not qualify production authentication, PostgreSQL, or intersection.

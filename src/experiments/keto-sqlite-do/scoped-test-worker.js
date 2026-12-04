@@ -21,6 +21,16 @@ export default {
     let input;
     try { input = await request.json(); } catch { return new Response(null, { status: 400 }); }
     const stub = env.GRAPH.getByName(graphName(caller));
+    if (url.pathname === '/fixture/seed-opl' && request.method === 'POST') {
+      // Fixed synthetic data only; this fixture entry point is never deployed.
+      const tuples = [
+        { namespace: 'File', object: 'design', relation: 'parents', subject_set: { namespace: 'Folder', object: 'root' } },
+        { namespace: 'Folder', object: 'root', relation: 'viewers', subject_set: { namespace: 'Group', object: 'staff', relation: 'members' } },
+        { namespace: 'Group', object: 'staff', relation: 'members', subject_set: { namespace: 'User', object: 'alice' } },
+      ];
+      const result = await stub.patch(tuples.map(relation_tuple => ({ action: 'insert', relation_tuple })), null);
+      return new Response(null, { status: result.status });
+    }
     if (url.pathname === '/fixture/grant' && request.method === 'POST') {
       const action = input.grant ? 'insert' : 'delete';
       const result = await stub.patch([{ action, relation_tuple: owner('design', caller.principalId) }], null);
