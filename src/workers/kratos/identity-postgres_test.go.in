@@ -93,6 +93,16 @@ func TestRealKratosTransaction(t *testing.T) {
 	lookup(a, Scope{"a", "org-a", 2}, "default", 1, "synthetic@example.invalid", "", ErrRoute)
 	lookup(a, s, "default", 2, "synthetic@example.invalid", "", ErrSchema)
 	lookup(a, s, "default", 1, "missing@example.invalid", "", nil)
+	got, err := lookupPasswordOwner(ctx, a, s, "default", 1, "synthetic@example.invalid", func() error {
+		_, err := a.Persister().GetConnection(ctx).Store.Exec("UPDATE identity_credential_identifiers SET identifier=$1 WHERE identifier=$2", "renamed@example.invalid", "synthetic@example.invalid")
+		return err
+	})
+	if err != nil || got != "" {
+		t.Fatalf("renamed between reads: %q %v", got, err)
+	}
+	if _, err := a.Persister().GetConnection(ctx).Store.Exec("UPDATE identity_credential_identifiers SET identifier=$1 WHERE identifier=$2", "synthetic@example.invalid", "renamed@example.invalid"); err != nil {
+		t.Fatal(err)
+	}
 	conn := a.Persister().GetConnection(ctx)
 	if _, err := conn.Store.Exec("UPDATE identities SET state='inactive' WHERE id=$1", first.IdentityID); err != nil {
 		t.Fatal(err)
