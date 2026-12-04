@@ -23,7 +23,7 @@ try {
  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 4096, privateKeyEncoding:{type:'pkcs1',format:'pem'}, publicKeyEncoding:{type:'spki',format:'pem'} });
  const master = Buffer.from(JSON.stringify({id:'master-key.pem',pem:privateKey})).toString('base64'), operator = randomBytes(32).toString('hex');
  const vars = resolve(temp,'vars'), hmac = randomBytes(32).toString('hex');
- const writeVars = enabled => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\n' : ''}`, {mode:0o600});
+ const writeVars = enabled => writeFileSync(vars, `MAPI_MASTER_KEY=${master}\nMAPI_OPERATOR_TOKEN=${operator}\nMAPI_APP_ORIGIN=${originA}\nMAPI_LOCAL_TEST=1\nTALOS_HMAC=${hmac}\n${enabled ? 'MAPI_MACHINE_ENABLED=1\nMAPI_MACHINE_EVIDENCE=1\n' : ''}`, {mode:0o600});
  const start = () => {
   child = spawn(process.execPath, [resolve(root,'node_modules/wrangler/bin/wrangler.js'),'dev','--local','--config',config,'--env-file',vars,'--ip','127.0.0.1','--port',String(p),'--inspector-port',String(inspector),'--persist-to',resolve(temp,'state')], {cwd:root, env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_LOG_PATH:resolve(temp,'log')}, stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',x=>logs+=x); child.stderr.on('data',x=>logs+=x);
@@ -35,6 +35,7 @@ try {
  });
  const ready = async () => { for(let i=0;;i++){ if(child.exitCode!==null || i===150) throw Error(`workerd failed: ${logs}`); try{if((await call(originA,'/__fixture/health')).status===200)break;}catch{} await delay(100); } };
  await ready();
+ assert.equal((await call(originA, '/__fixture/evidence')).status, 503);
  assert.equal((await call(originA, '/_mapi/machine/project/status', {token:'synthetic'})).status, 404);
  assert.equal((await call(originA, '/_mapi/machine/project/status', {method:'POST',token:'synthetic'})).status, 404);
  assert.equal((await call(originA, '/_mapi/machine/project/status?project_id=other', {token:'synthetic'})).status, 404);
@@ -57,8 +58,17 @@ try {
  const counts = async origin => { const result = await admin(origin, '/_mapi/admin/test/counts'); assert.equal(result.status, 200); assert.ok(Number.isInteger(result.body?.projects) && Number.isInteger(result.body?.users) && Number.isInteger(result.body?.events)); return result.body; };
  const countsA = await counts(originA), countsB = await counts(originB);
  const machine=(origin,token,headers)=>call(origin,'/_mapi/machine/project/status',{token,headers});
+ const evidence = async origin => {
+  const response = await call(origin, '/__fixture/evidence');
+  assert.equal(response.status, 200);
+  return response.body;
+ };
+ const initialA = await evidence(originA), initialB = await evidence(originB);
  assert.equal((await control('mark-moved')).status, 204);
  assert.deepEqual(await machine(originA,ka.secret),{status:200,body:{ready:true}}); assert.deepEqual(await machine(originB,kb.secret),{status:200,body:{ready:true}});
+ const allowedA = await evidence(originA), allowedB = await evidence(originB);
+ assert.deepEqual(allowedA, {...initialA, owner: {...initialA.owner, changes: initialA.owner.changes + 1, handlerStarts: initialA.owner.handlerStarts + 1}});
+ assert.deepEqual(allowedB, {...initialB, owner: {...initialB.owner, handlerStarts: initialB.owner.handlerStarts + 1}});
  const before=(await call(originA,'/__fixture/state')).body.reads; assert.equal(before, 2);
  // Change or freeze the local owner fence while the final Talos RPC is held.
  for (const change of [{ moveId: 'fixture-move-two' }, { state: 'frozen' }]) {
@@ -74,7 +84,12 @@ try {
   assert.equal((await control('mark-moved')).status, 204);
  }
 
+ const deniedA = await evidence(originA), deniedB = await evidence(originB);
  assert.equal((await machine(originA,ungranted.secret)).status,403); assert.equal((await machine(originB,ka.secret)).status,401); assert.equal((await machine(originA,limited.secret)).status,403); assert.equal((await machine(originA,ka.secret,{cookie:'session=x'})).status,400);
+ assert.equal((await machine(originA)).status,401);
+ assert.equal((await control('map',{project:projectA,tenant:null})).status,204);
+ assert.equal((await machine(originA,ka.secret)).status,503);
+ assert.equal((await control('map',{project:projectA,tenant:'tenant-a'})).status,204);
  assert.equal((await call(originA,'/_mapi/admin/status',{token:ka.secret})).status,404); assert.equal((await call(originA,'/__fixture/state')).body.reads,before);
  await control('arm');
  const held = machine(originA,ka.secret).then(value => ({value}), error => ({error}));
@@ -82,10 +97,14 @@ try {
   for(let i=0;;i++){if((await call(originA,'/__fixture/state')).body.waiting)break; if(i===100)throw Error('request did not reach owner gate');await delay(50);}
   const revoked=await control('talos',{project:projectA,path:`/v2alpha1/admin/issuedApiKeys/${ka.issued_api_key.key_id}:revoke`}); assert.equal(revoked.status,204);
   assert.equal((await machine(originA,ka.secret)).status,401);
+  assert.deepEqual(await evidence(originA), deniedA);
+  assert.deepEqual(await evidence(originB), deniedB);
  } finally { await control('release'); }
  const heldResult = await held; if (heldResult.error) throw heldResult.error;
  assert.equal(heldResult.value.status,401);
  assert.equal((await call(originA,'/__fixture/state')).body.reads,before);
+ assert.deepEqual(await evidence(originA), deniedA);
+ assert.deepEqual(await evidence(originB), deniedB);
  assert.deepEqual(await counts(originA), countsA);
  assert.deepEqual(await counts(originB), countsB);
  console.log('Actual MaPi owner, Talos verification and Keto OPL passed the local scoped and held-revocation cases.');

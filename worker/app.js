@@ -8,6 +8,7 @@ import { renderLogin } from "./login-ui.js";
 import { handleFlowProxy } from "./flow-proxy.js";
 import { handleOAuthIngress, isOAuthRoute } from "./oauth-ingress.js";
 import { handleMachineIngress } from "./machine-ingress.js";
+import { machineStorageEvidence } from "./machine-evidence.js";
 import { logOverload, logReactorLifecycle, observeWasmHighWater } from "./runtime-diagnostics.js";
 import { classifyFlowSubmission } from "./flow-diagnostics.js";
 import { assertOwnerFence, createOwnerFenceTable, freezeOwnerFence, initializeOwnerFence, reserveMoveDestination, retireOwnerFence, withOwnerFence } from "./owner-fence.js";
@@ -83,6 +84,7 @@ export class NextgenApplication extends DurableObject {
   #reactor;
   #memory;
   #bootId = crypto.randomUUID();
+  #machineHandlerStarts = 0;
   #wasmHighWaterBytes = 0;
   #reactorInitializations = 0;
   #reactorAttempts = 0;
@@ -1247,11 +1249,23 @@ export class NextgenApplication extends DurableObject {
         this.#assertRecoveryObjectEpoch();
         if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
         if (!this.#admitRoute(route)) return { decision: "unavailable" };
+        if (this.env.MAPI_MACHINE_EVIDENCE === "1") this.#machineHandlerStarts++;
         const state = this.#status(false);
         if (!state.fenceReady || !state.recoveryReady || state.maintenance) return { decision: "unavailable" };
         return { decision: "allow", ready: state.ready };
       });
     } catch { return { decision: "unavailable" }; }
+  }
+
+  machineEvidence(projectId, origin) {
+    if (this.env.MAPI_MACHINE_EVIDENCE !== "1") throw new Error("Machine evidence is disabled");
+    this.#detectFence();
+    if (this.projectId() !== projectId || this.projectOrigin() !== origin) throw new Error("Machine evidence scope mismatch");
+    const sql = this.ctx.storage.sql;
+    return machineStorageEvidence(sql, this.#bootId, {
+      handlerStarts: this.#machineHandlerStarts,
+      auditEvents: sql.exec('SELECT COUNT(*) AS count FROM events').one().count,
+    });
   }
 
   status(verifyRuntime = false, route) {

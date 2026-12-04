@@ -5,6 +5,7 @@ import { assertRecoveryEnvelope, readAnchoredRecoveryScopes, recoveryPageDigest,
 import { recoveryEpochConfiguration } from "./recovery-epochs.js";
 import { isRelocationRealTag, RELOCATION_CHUNK_VERSION, RELOCATION_RECONCILIATION_VERSION } from "./relocation-values.js";
 import { authorizeSchemaMigration } from "./schema-migration.js";
+import { machineStorageEvidence } from "./machine-evidence.js";
 
 function authorizeRelocation(env, secret) {
   if (env.MAPI_RELOCATION_ENABLED !== "1" || !env.MAPI_RELOCATION_CONTROL_TOKEN ||
@@ -116,6 +117,13 @@ export class ProjectRegistry extends DurableObject {
   }
 
   #initialized = false;
+  #machineEvidenceBoot;
+
+  machineEvidence() {
+    if (this.env.MAPI_MACHINE_EVIDENCE !== "1") throw new Error("Machine evidence is disabled");
+    this.#machineEvidenceBoot ??= crypto.randomUUID();
+    return machineStorageEvidence(this.ctx.storage.sql, this.#machineEvidenceBoot);
+  }
 
   #initialize() {
     if (this.#initialized) return;

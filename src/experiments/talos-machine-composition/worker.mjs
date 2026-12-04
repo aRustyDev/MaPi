@@ -53,6 +53,16 @@ export default {
     const control = env.CONTROL.getByName('fixture');
     if (path === '/__fixture/health') return new Response('ok');
     if (path === '/__fixture/route') return Response.json(await env.PROJECT_REGISTRY.getByName('projects').resolve(url.origin));
+    if (path === '/__fixture/evidence') {
+      const registry = env.PROJECT_REGISTRY.getByName('projects');
+      try {
+        const registryEvidence = await registry.machineEvidence();
+        const route = await registry.resolveMachine(url.origin);
+        const owner = env.NEXTGEN_APPLICATION.getByName(route.object_name);
+        const ownerEvidence = await owner.machineEvidence(route.project_id, url.origin);
+        return Response.json({ registry: registryEvidence, owner: ownerEvidence });
+      } catch { return new Response(null, { status: 503 }); }
+    }
     if (path.startsWith('/__fixture/')) {
       const body = request.method === 'POST' ? await request.json() : {};
       if (path === '/__fixture/mark-moved') { await env.NEXTGEN_APPLICATION.getByName('application').markMoved(body.moveId ?? 'fixture-move', body.state ?? 'active'); return new Response(null, { status: 204 }); }

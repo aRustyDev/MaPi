@@ -18,3 +18,11 @@ The harness creates a temporary Wrangler configuration, isolated storage, fresh 
 Expected output is `Actual MaPi owner, Talos verification and Keto OPL passed the local scoped and held-revocation cases.` See the [candidate report](../../../docs/src/reports/talos-machine-route.md) for the authorization matrix and limitations. This is not hosted evidence, a deployed product policy, or proof that cross-owner revocation and read are atomic.
 
 The fixture also marks an active owner with a synthetic move ID. It checks that a machine read succeeds through the read-only registry recheck, then changes that ID while the final Talos generation check is held. The resumed request must return unavailable without completing a status read. This simulates local fence changes; it is not a hosted relocation or cross-object atomicity proof.
+
+The fixture enables `MAPI_MACHINE_EVIDENCE=1` for the two provisioned owners and
+the registry. The owner counts actual entries into the status handler after
+the generation and route fences. Read-only snapshots capture that count, the
+owner event count, connection change counters and schema digests. Matching boot
+IDs are required for a comparison. The test distinguishes the deliberate
+fixture fence writes from machine requests and compares state again before and
+after releasing a stale request.
