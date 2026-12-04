@@ -7,6 +7,7 @@
 - [Kratos Cloudflare feasibility](reports/kratos-cloudflare-feasibility.md)
 - [Kratos Workers proof of concept](reports/kratos-workers-poc.md)
 - [Kratos and Nextgen for the password pilot](reports/kratos-pilot-comparison.md)
+- [Kratos private staging adoption](decisions/kratos-private-staging.md)
 - [ZITADEL frontend baseline](reports/zitadel-frontend-baseline.md)
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
