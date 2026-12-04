@@ -47,6 +47,23 @@ test('only the scoped, stored cookie is verified and only the digest reaches Pos
   assert.deepEqual(await verify(scope, binding), active);
 });
 
+test('the highest-available browser profile selects only its own private reader method', async () => {
+  const active = {status:'active', expiresAtMs:Date.parse('2099-01-01T00:00:00Z')};
+  const env = {
+    ...pinned,
+    KRATOS_SESSION_READ_PROFILE:'kratos-v26.2.0-password-highest-available-v1',
+    KRATOS_COOKIE_DIGEST:{async verify() { return {status:'verified', digest}; }},
+  };
+  const aal1 = {async read() { return active; }};
+  const highest = {async readHighestAvailable(actualScope, tuple) {
+    assert.deepEqual(actualScope, scope);
+    assert.deepEqual(tuple, {sessionId:binding.sessionId, identityId:binding.identityId, digest});
+    return active;
+  }};
+  assert.deepEqual(await browserSessionProof({...env, KRATOS_LIVE_SESSION_READER:aal1})(scope, binding), {status:'unavailable'});
+  assert.deepEqual(await browserSessionProof({...env, KRATOS_LIVE_SESSION_READER:highest})(scope, binding), active);
+});
+
 test('only explicit incompatibility falls back and unexpected proofs fail closed', async () => {
   const verified = {status:'verified', digest};
   assert.deepEqual(await proof({status:'invalid'})(scope, binding), {status:'fallback'});

@@ -139,4 +139,6 @@ MAPI_KRATOS_BINARY=/path/to/stock-kratos MAPI_KRATOS_SOURCE=/path/to/stock-sourc
   node src/workers/kratos/browser-session-postgres.test.mjs
 ```
 
-This run uses a local Hyperdrive connection and an explicit `aal1` fixture. Both hosted lanes currently use the stock `highest_available` assurance policy and continue to use stock WhoAmI. The hosted profile requires a parity test for that policy and a repeat of the capacity preflight before the sustained qualification. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)
+Both hosted lanes currently use the stock `highest_available` assurance policy and continue to use stock WhoAmI. Repeat the same local command with `--highest-available` to run that stock policy against the separately named PostgreSQL routine. Two Chromium sessions on disposable stock PostgreSQL 17 passed password login, the immediate revocation check, and the unaffected-neighbor check. A stored higher-assurance state for the neighbor forced a stock WhoAmI fallback. Stock returned 403 and the app denied the session. Renaming the required routine to the AAL1 name produced a typed unavailable result without fallback. Restoring the correct name restored the valid session check.
+
+The local fixture uses a workerd Hyperdrive binding to disposable PostgreSQL. It does not verify the hosted policy/versions, query caching, role installation, deployment rollback, or throughput. Verify those pins and rerun the capacity preflight before the sustained qualification. [Capacity #227](https://github.com/aRustyDev/MaPi/issues/227)

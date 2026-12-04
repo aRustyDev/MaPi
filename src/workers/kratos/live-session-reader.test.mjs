@@ -27,7 +27,7 @@ try {
     CREATE TABLE identity_credential_types (id uuid PRIMARY KEY,name text);
     CREATE ROLE mapi_reader_owner NOLOGIN; CREATE ROLE mapi_reader LOGIN PASSWORD 'synthetic-reader';`);
   await db.query('INSERT INTO identities VALUES ($1,$2,$3,$4,NULL)',[identity,network,'active','default']);
-  await db.query('INSERT INTO sessions VALUES ($1,$2,$3,$4,true,clock_timestamp()+interval \'1 hour\',$5::jsonb)',[session,network,identity,token,JSON.stringify([{method:'password',aal:'aal1'}])]);
+  await db.query('INSERT INTO sessions VALUES ($1,$2,$3,$4,true,clock_timestamp()+interval \'1 hour\',$5::jsonb)',[session,network,identity,token,JSON.stringify([{method:'password',aal:'aal1',completed_at:new Date().toISOString()}])]);
   await db.query("INSERT INTO mapi_identity_database VALUES(true,'org-test'); INSERT INTO mapi_identity_binding VALUES('proj_test','org-test',1,'default',1)");
   await db.query('INSERT INTO mapi_identity_owner VALUES($1,$2)', ['synthetic',identity]);
   await db.query('INSERT INTO identity_credential_types VALUES($1,$2)',[type,'password']);
