@@ -1,6 +1,7 @@
 // Disposable stock Kratos PostgreSQL and local workerd; no hosted resources.
 import assert from 'node:assert/strict';
 import {prepareSQL,cleanupSQL,expireSessionSQL} from './stage-a-synthetic.mjs';
+import {readLiveSession} from './live-session-read.mjs';
 import { stageALane } from './stage-a-lanes.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
@@ -51,6 +52,38 @@ try {
   const first=await login(),neighbor=await login();
   const whoami=token=>fetch(publicURL+'/sessions/whoami',{headers:{'X-Session-Token':token}});
   assert.equal((await whoami(first.session_token)).status,200);assert.equal((await whoami(neighbor.session_token)).status,200);
+  const liveEnv={LIVE_ORGANIZATION:lane.scope.orgId,LIVE_DATABASE:lane.scope.database,LIVE_PROJECT:lane.scope.projectId,LIVE_ORIGIN:lane.scope.origin,LIVE_OBJECT:lane.scope.objectName,LIVE_NETWORK:nid,KRATOS_POSTGRES:{connectionString:dsn}};
+  const tuple={sessionId:first.session.id,identityId:stageIdentity.id};
+  const read=(scope=lane.scope,entry=tuple,environment=liveEnv)=>readLiveSession(environment,scope,entry);
+  assert.equal((await read()).status,'active');
+  sql(`UPDATE identities SET available_aal='aal2' WHERE id='${stageIdentity.id}'`);assert.equal((await read()).status,'unavailable');sql(`UPDATE identities SET available_aal=NULL WHERE id='${stageIdentity.id}'`);
+  sql(`CREATE ROLE mapi_live_reader LOGIN PASSWORD 'synthetic-live-reader'; GRANT CONNECT ON DATABASE ${database} TO mapi_live_reader; GRANT USAGE ON SCHEMA public TO mapi_live_reader; GRANT SELECT (id,nid,identity_id,active,expires_at,authentication_methods) ON sessions TO mapi_live_reader; GRANT SELECT (id,nid,state,schema_id,available_aal) ON identities TO mapi_live_reader; GRANT SELECT (identity_id) ON mapi_identity_owner TO mapi_live_reader; GRANT SELECT (project,organization,generation,schema_id,schema_version), UPDATE (generation) ON mapi_identity_binding TO mapi_live_reader; GRANT SELECT (organization,singleton), UPDATE (organization) ON mapi_identity_database TO mapi_live_reader; GRANT SELECT (identity_id,nid,identity_credential_type_id) ON identity_credentials TO mapi_live_reader; GRANT SELECT (id,name) ON identity_credential_types TO mapi_live_reader`);
+  assert.equal(sql("SELECT has_column_privilege('mapi_live_reader','sessions','token','SELECT') OR has_column_privilege('mapi_live_reader','identity_credentials','config','SELECT')"),'f');
+  const liveDsn=`postgres://mapi_live_reader:synthetic-live-reader@127.0.0.1:${dbPort}/${database}?sslmode=disable`;
+  const wranglerLive=join(process.cwd(),'node_modules/.bin/wrangler');
+  execFileSync(wranglerLive,['deploy','--config','src/workers/kratos/wrangler.live-session.example.jsonc','--dry-run','--outdir',join(temp,'live-bundle')],{env:{PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,XDG_CONFIG_HOME:join(temp,'wrangler')},stdio:'ignore',timeout:30000});
+  const liveBundle=await readFile(join(temp,'live-bundle','live-session-service.js'),'utf8');
+  const liveCaller=`export default {async fetch(req,env){const {scope,tuple}=await req.json();return Response.json(await env.LIVE.read(scope,tuple));}}`;
+  runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,telemetry:{enabled:false},workers:[{name:'live-caller',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'caller.mjs',contents:liveCaller}],serviceBindings:{LIVE:{name:'live',entrypoint:'LiveSessionReader'}}},{name:'live',compatibilityDate:'2026-11-25',compatibilityFlags:['nodejs_compat'],modules:[{type:'ESModule',path:'live.mjs',contents:liveBundle}],hyperdrives:{KRATOS_POSTGRES:liveDsn},bindings:{LIVE_ORGANIZATION:liveEnv.LIVE_ORGANIZATION,LIVE_DATABASE:liveEnv.LIVE_DATABASE,LIVE_PROJECT:liveEnv.LIVE_PROJECT,LIVE_ORIGIN:liveEnv.LIVE_ORIGIN,LIVE_OBJECT:liveEnv.LIVE_OBJECT,LIVE_NETWORK:nid}}]}));await runtime.ready;
+  const liveCall=async(entry=tuple)=>{const response=await runtime.dispatchFetch('http://caller.test/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({scope:lane.scope,tuple:entry})});assert.equal(response.status,200);return response.json();};
+  assert.equal((await (await runtime.getWorker('live')).fetch('https://private.invalid/')).status,404);
+  assert.equal((await liveCall()).status,'active');assert.equal((await liveCall({...tuple,identityId:identity.id})).status,'unauthenticated');
+  sql(`DELETE FROM mapi_identity_owner WHERE identity_id='${stageIdentity.id}'`);assert.equal((await liveCall()).status,'unauthenticated');sql(`INSERT INTO mapi_identity_owner VALUES ('${stageEmail}','${stageIdentity.id}')`);
+  sql(`UPDATE identities SET available_aal='aal2' WHERE id='${stageIdentity.id}'`);assert.equal((await liveCall()).status,'unavailable');sql(`UPDATE identities SET available_aal=NULL WHERE id='${stageIdentity.id}'`);
+  for(const change of [{orgId:'foreign'},{database:'foreign'},{projectId:'foreign'},{origin:'https://foreign.invalid'},{objectName:'foreign'},{generation:lane.scope.generation+1},{schemaVersion:lane.scope.schemaVersion+1}])assert.equal((await read({...lane.scope,...change})).status,'unauthenticated');
+  assert.equal((await read(lane.scope,{...tuple,identityId:identity.id})).status,'unauthenticated');
+  assert.equal((await read(lane.scope,tuple,{...liveEnv,LIVE_NETWORK:'00000000-0000-0000-0000-000000000000'})).status,'unauthenticated');
+  sql(`UPDATE identities SET state='inactive' WHERE id='${stageIdentity.id}'`);
+  assert.equal((await whoami(first.session_token)).status,401);assert.equal((await read()).status,'unauthenticated');assert.equal((await liveCall()).status,'unauthenticated');
+  sql(`UPDATE identities SET state='active' WHERE id='${stageIdentity.id}'`);
+  const revoked=await login();assert.equal((await fetch(adminURL+'/sessions/'+revoked.session.id,{method:'DELETE'})).status,204);
+  assert.equal((await whoami(revoked.session_token)).status,401);assert.equal((await read(lane.scope,{...tuple,sessionId:revoked.session.id})).status,'unauthenticated');assert.equal((await liveCall({...tuple,sessionId:revoked.session.id})).status,'unauthenticated');
+  // Exact tuple-only inspection cannot detect token replacement: do not wire
+  // the reader into browser authorization until credential parity is solved.
+  sql(`UPDATE sessions SET token='synthetic-rotated-token' WHERE id='${first.session.id}'`);
+  assert.equal((await whoami(first.session_token)).status,401);assert.equal((await read()).status,'active');
+  const pg=await import('pg');const repair=new pg.default.Client({connectionString:dsn});await repair.connect();try{await repair.query('UPDATE sessions SET token=$1 WHERE id=$2',[first.session_token,first.session.id]);}finally{await repair.end();}
+  assert.equal((await whoami(first.session_token)).status,200);
   assert.equal(sql(expireSessionSQL(stageIdentity.id,stageEmail,'00000000-0000-0000-0000-000000000000',first.session.id)),'0');
   assert.equal(sql(expireSessionSQL(identity.id,stageEmail,nid,first.session.id)),'0');
   assert.equal(sql(expireSessionSQL(stageIdentity.id,'stage-a-ffffffffffffffffffffffffffffffff@example.invalid',nid,first.session.id)),'0');
@@ -58,6 +91,10 @@ try {
   assert.equal(sql(expireSessionSQL(stageIdentity.id,stageEmail,nid,first.session.id)),'1');
   assert.equal(sql(`SELECT active AND expires_at<clock_timestamp() FROM sessions WHERE id='${first.session.id}'`),'t');
   assert.equal((await whoami(first.session_token)).status,401);assert.equal((await whoami(neighbor.session_token)).status,200);
+  assert.equal((await read()).status,'unauthenticated');assert.equal((await read(lane.scope,{...tuple,sessionId:neighbor.session.id})).status,'active');
+  assert.equal((await liveCall()).status,'unauthenticated');assert.equal((await liveCall({...tuple,sessionId:neighbor.session.id})).status,'active');
+  sql('REVOKE SELECT (authentication_methods) ON sessions FROM mapi_live_reader');assert.equal((await liveCall({...tuple,sessionId:neighbor.session.id})).status,'unavailable');
+  await runtime.dispose();runtime=undefined;sql('DROP OWNED BY mapi_live_reader; DROP ROLE mapi_live_reader');
   sql(cleanupSQL(stageIdentity.id,stageEmail,nid));
   assert.equal((await fetch(adminURL+'/identities/'+stageIdentity.id,{method:'DELETE'})).status,204);
   sql(`DROP TABLE mapi_identity_owner,mapi_identity_binding,mapi_identity_database; DROP OWNED BY ${lane.ownerRole}; DROP ROLE ${lane.ownerRole}`);

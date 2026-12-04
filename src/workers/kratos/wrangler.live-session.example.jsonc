@@ -1,0 +1,10 @@
+{
+  "name": "mapi-kratos-live-session-candidate",
+  "main": "live-session-service.mjs",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "hyperdrive": [{ "binding": "KRATOS_POSTGRES", "id": "00000000000000000000000000000000" }],
+  "vars": { "LIVE_ORGANIZATION": "replace-with-organization", "LIVE_DATABASE": "replace-with-database-id", "LIVE_PROJECT": "replace-with-project", "LIVE_ORIGIN": "replace-with-origin", "LIVE_OBJECT": "replace-with-object", "LIVE_NETWORK": "replace-with-network-uuid" }
+}
