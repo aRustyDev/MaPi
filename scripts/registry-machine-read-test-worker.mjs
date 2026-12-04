@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { ProjectRegistry } from '../worker/registry.js';
+import { ProjectRegistry, machineRegistrySchemaQuery, machineRegistryTables } from '../worker/registry.js';
 const origin = 'https://machine.example';
 const objectId = 'a'.repeat(64);
 const configured = { MAPI_RECOVERY_TARGET_OBJECT: objectId, MAPI_RECOVERY_OBJECT_EPOCHS: JSON.stringify({ [objectId]: 'era-one' }) };
@@ -17,6 +17,33 @@ export class RegistryMachineReadTest extends DurableObject {
     try { new ProjectRegistry(this.ctx, { ...this.env, ...configured }).resolveMachine(origin); } catch { rejected = true; }
     check(rejected && this.snapshot() === before, 'fresh configured epoch did not fail closed without writes');
     return { ok: true };
+  }
+  partial() {
+    const sql = this.ctx.storage.sql;
+    sql.exec('CREATE TABLE IF NOT EXISTS mapi_partial (id INTEGER)');
+    const before = this.snapshot();
+    let rejected = false;
+    try { new ProjectRegistry(this.ctx, this.env).resolveMachine(origin); } catch { rejected = true; }
+    check(rejected && this.snapshot() === before, 'partial schema must reject without writes');
+    return { ok: true };
+  }
+  metadataCost() {
+    const sql = this.ctx.storage.sql;
+    new ProjectRegistry(this.ctx, this.env).resolve(origin);
+    const measure = () => {
+      const full = sql.exec("SELECT name FROM sqlite_schema WHERE type = 'table'");
+      full.toArray();
+      const targeted = sql.exec(machineRegistrySchemaQuery, ...machineRegistryTables);
+      targeted.toArray();
+      check(targeted.rowsRead < full.rowsRead, 'targeted metadata lookup did not reduce rows read');
+      return { full: full.rowsRead, targeted: targeted.rowsRead };
+    };
+    const normal = measure();
+    for (let i = 0; i < 50; i++) sql.exec(`CREATE TABLE IF NOT EXISTS extra_${i} (id INTEGER)`);
+    const bloated = measure();
+    const before = this.snapshot();
+    check(new ProjectRegistry(this.ctx, this.env).resolveMachine(origin) === null && this.snapshot() === before, 'targeted read changed registry');
+    return { ok: true, normal, bloated };
   }
   legacy() {
     const sql = this.ctx.storage.sql;

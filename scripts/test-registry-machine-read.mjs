@@ -26,7 +26,7 @@ const server = spawn(process.execPath, [resolve("node_modules/wrangler/bin/wrang
 });
 try {
   const base = `http://127.0.0.1:${address}`;
-  for (const name of ['fresh', 'legacy', 'guarded']) {
+  for (const name of ['fresh', 'partial', 'metadataCost', 'legacy', 'guarded']) {
     let response;
     for (let attempt = 0; attempt < 100; attempt++) {
       if (server.exitCode !== null) throw new Error('Wrangler exited before readiness');
@@ -37,6 +37,7 @@ try {
     let result = await response.json();
     assert.equal(response.status, 200, result.error);
     assert.equal(result.ok, true);
+    if (name === 'metadataCost') console.log(`Registry metadata rows read: ${JSON.stringify({ normal: result.normal, bloated: result.bloated })}.`);
     {
       assert.equal((await fetch(`${base}/evict/${name}`)).status, 204);
       response = await fetch(`${base}/${name === 'legacy' ? 'coldActive' : name === 'guarded' ? 'coldGuarded' : name}/${name}`);
