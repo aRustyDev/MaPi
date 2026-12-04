@@ -90,6 +90,9 @@ This module is not mounted or connected to Hydra. The experimental Hydra build i
 
 Run the synthetic contract test with `node src/workers/kratos/release-authority.test.mjs`. The loopback-only `session-test.wrangler.jsonc` fixture also exercises this client against the actual SQLite-backed SessionAuthority with synthetic WhoAmI responses; it does not exercise a deployed service binding or real Kratos.
 
+The local courier PostgreSQL fixture also exercises the event-scoped `pg` transaction adapter. Install the pinned dependencies with `npm ci` in `src/workers/kratos/operator` before running it; that fixture tests the adapter in native Node.
+
+The local-only scheduled Queue fixture uses `courier-relay.test.wrangler.jsonc` and a disposable stock PostgreSQL database. After installing operator dependencies, run `bash src/workers/kratos/operator/courier-relay.test.sh <stock-kratos-binary> <wrangler-binary>`. See the [report](../../../docs/src/reports/kratos-courier-scan.md#local-scheduled-queue-relay) for scope and outstanding delivery gates.
 ## Opt-in timing observations
 
 Setting `KRATOS_TIMINGS` to `true` on the private ingress and engine enables request-local, numeric-only timing records. It is off by default. Records use the fixed event `mapi.kratos.timing.v1` with numeric boundary, supported, observed, count, failed, rejected, and cumulative duration in milliseconds. No request identifiers, route, credentials, SQL, database address, headers, or exception text enter these records. Failures count thrown operations or HTTP 5xx at ingress/engine; rejected counts HTTP 4xx there and password comparison 401 at the verifier boundary. Metrics represent wall time from `performance.now()`; deployment timer precision and overhead must be evaluated separately.

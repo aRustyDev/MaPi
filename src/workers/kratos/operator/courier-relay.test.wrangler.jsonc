@@ -1,0 +1,13 @@
+{
+  "name": "mapi-courier-local-fixture",
+  "main": "courier-relay.mjs",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "vars": { "KRATOS_NETWORK_ID": "00000000-0000-0000-0000-000000000001" },
+  "hyperdrive": [{ "binding": "KRATOS_POSTGRES", "id": "00000000000000000000000000000000" }],
+  "durable_objects": { "bindings": [{ "name": "COURIER_SWEEP", "class_name": "CourierSweep" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CourierSweep"] }],
+  "queues": { "producers": [{ "binding": "COURIER_QUEUE", "queue": "mapi-courier-fixture" }], "consumers": [{ "queue": "mapi-courier-fixture", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 3, "retry_delay": 30 }] },
+  "triggers": { "crons": ["* * * * *"] }
+}

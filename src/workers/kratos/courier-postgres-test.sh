@@ -16,3 +16,6 @@ MAPI_COURIER_PG_CONTAINER="$container" node "$(dirname "$0")/courier-postgres.te
 
 docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres < "$(dirname "$0")/courier-lease.sql"
 MAPI_COURIER_PG_CONTAINER="$container" node "$(dirname "$0")/courier-lease-postgres.test.mjs"
+
+docker exec "$container" psql -q -U postgres -c "DELETE FROM mapi_courier_leases; UPDATE courier_messages SET status=1 WHERE id='10000000-0000-0000-0000-000000000001'"
+MAPI_COURIER_FIXTURE_DSN="postgres://postgres:synthetic@127.0.0.1:$port/postgres?sslmode=disable" node "$(dirname "$0")/operator/courier-db.test.mjs"
