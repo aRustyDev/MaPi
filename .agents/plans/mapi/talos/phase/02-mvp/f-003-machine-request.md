@@ -31,7 +31,7 @@ The admission runner report describes the fixture interface and outstanding live
 
 The [private project-status candidate](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-machine-route.md) records the first route matrix and local synthetic-double checks; real service integration and hosted acceptance remain open.
 
-The [private staging profile preparation](../../../../../../docs/src/reports/talos-machine-staging-preparation.md) records its local checks and outstanding hosted dependencies.
+The [private staging profile preparation](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-machine-staging-preparation.md) records its local checks and outstanding hosted dependencies.
 
 ## Issues and blockers
 
