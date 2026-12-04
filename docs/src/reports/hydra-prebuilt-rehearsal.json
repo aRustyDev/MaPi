@@ -1,0 +1,36 @@
+{
+  "format": "mapi-hydra-prebuilt-dry-run-v1",
+  "candidateManifestSha256": "45e8ff97f91c86ee404c7bead90012ff6568f78b4ee2ea197befa215d7d089a4",
+  "testScriptSha256": "e8cf310ae024ea9309138367d86adb0907b0e67142d0f7f5b5a4091dc174fab4",
+  "configs": {
+    "issuer": "c6b66d47938aef5ba5441041160bfc0447d16ecd27af4fa51271fe946b2631bd",
+    "app": "07a2fdf5b9599389d3f43ec92cf08eb5de084c1a7c800f997d77e7b29dadfa18",
+    "app-bootstrap": "5a69371d3d4d67b75f5316e9ce7f670da7f7cf2d2fad53e395602ead0d250062"
+  },
+  "packages": {
+    "issuer": {
+      "reportedKiB": 56056.92,
+      "minimumHeadroomBytes": 269388,
+      "modules": {
+        "713e8945b7d057a62103507986a401ce0e9ea87e-issuer.wasm": "eb027e757685928b278bfc786b9f14e126fb5ecc09f7b7807a2f224cbc9ae289",
+        "worker.js": "1d72ae6276f41eb446458f773a0151f3103715a7379b945928f42a81704c15cb"
+      }
+    },
+    "app": {
+      "reportedKiB": 52681.77,
+      "minimumHeadroomBytes": 3725542,
+      "modules": {
+        "app.js": "84207aeff2297ad0cfa8539e66c4f31025b8d3fe3d8034e4c41e1bb3fc129beb",
+        "c692b996d46842a5353a959d0aaf827d3ab79024-nextgen.wasm": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07"
+      }
+    },
+    "app-bootstrap": {
+      "reportedKiB": 52681.77,
+      "minimumHeadroomBytes": 3725542,
+      "modules": {
+        "app.js": "84207aeff2297ad0cfa8539e66c4f31025b8d3fe3d8034e4c41e1bb3fc129beb",
+        "c692b996d46842a5353a959d0aaf827d3ab79024-nextgen.wasm": "95f4507b90c203fa601e569357a8df0718bf4328548c0089f69af803f9ae8c07"
+      }
+    }
+  }
+}
