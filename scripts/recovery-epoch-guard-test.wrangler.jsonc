@@ -8,8 +8,9 @@
     { "name": "NEXTGEN_APPLICATION", "class_name": "RecoveryEpochOwner" },
     { "name": "PROJECT_REGISTRY", "class_name": "RecoveryRegistry" },
     { "name": "BAD_OWNER", "class_name": "BadRecoveryEpochOwner" },
-    { "name": "PRODUCTION_OWNER", "class_name": "ProductionBlockedRecoveryOwner" }
+    { "name": "PRODUCTION_OWNER", "class_name": "ProductionBlockedRecoveryOwner" },
+    { "name": "RECOVERY_HYDRA_FENCES", "class_name": "RecoveryHydraFence" }
   ] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RecoveryEpochOwner", "BadRecoveryEpochOwner", "RecoveryRegistry", "ProductionBlockedRecoveryOwner"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RecoveryEpochOwner", "BadRecoveryEpochOwner", "RecoveryRegistry", "ProductionBlockedRecoveryOwner", "RecoveryHydraFence"] }],
   "vars": { "MAPI_LOCAL_TEST": "1", "MAPI_RELOCATION_ENABLED": "1", "MAPI_RELOCATION_CONTROL_TOKEN": "secret", "MAPI_FENCE_WRITERS_DRAINED": "1", "MAPI_RECOVERY_STAGING_ENABLED": "1", "MAPI_RECOVERY_INVALIDATION_ENABLED": "1" }
 }

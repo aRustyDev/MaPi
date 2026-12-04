@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -131,10 +132,18 @@ func run(host js.Value) (reply, error) {
 	case input.Method == http.MethodPost && path == "/oauth2/token":
 	case input.Method == http.MethodPost && path == "/phase0/fence":
 	case input.Method == http.MethodPost && path == "/phase0/code":
+	case input.Method == http.MethodPost && path == "/mapi/bind-code":
+	case input.Method == http.MethodPost && path == "/mapi/admin-session-next":
+	case input.Method == http.MethodPost && path == "/mapi/admin-session-page":
+	case input.Method == http.MethodPost && path == "/mapi/recovery-session-page":
+	case input.Method == http.MethodPost && (path == "/mapi/recovery-client-secret" || path == "/mapi/staging-client-create" || path == "/mapi/staging-client-revoke" || path == "/mapi/recovery-client-active" || path == "/mapi/recovery-client-revoked"):
 	case input.Method == http.MethodPost && path == "/phase0/access":
 	case (input.Method == http.MethodGet || input.Method == http.MethodPut) && strings.HasPrefix(path, "/admin/oauth2/auth/requests/"):
 	default:
 		return reply{Status: http.StatusNotFound, Body: "route outside Phase 0 probe"}, nil
+	}
+	if (path == "/mapi/recovery-client-secret" || path == "/mapi/staging-client-create" || path == "/mapi/staging-client-revoke" || path == "/mapi/recovery-client-active" || path == "/mapi/recovery-client-revoked") && (host.Get("recoveryStaging").Type() != js.TypeBoolean || !host.Get("recoveryStaging").Bool()) {
+		return reply{Status: http.StatusNotFound}, nil
 	}
 
 	dsn := host.Get("dsn").String()
@@ -215,6 +224,33 @@ func run(host js.Value) (reply, error) {
 	if path == "/phase0/code" {
 		return bindAuthorizationCode(ctx, registry, input.Body)
 	}
+	if path == "/mapi/bind-code" {
+		return bindVerifiedAuthorizationCode(ctx, registry, input.Body, issuer)
+	}
+	if path == "/mapi/admin-session-next" {
+		return adminSessionNext(ctx, registry, input.Body, issuer)
+	}
+	if path == "/mapi/admin-session-page" {
+		return adminSessionPage(ctx, registry, input.Body, issuer)
+	}
+	if path == "/mapi/recovery-session-page" {
+		return recoverySessionPage(ctx, registry, input.Body, issuer)
+	}
+	if path == "/mapi/recovery-client-secret" {
+		return reconcileClientSecret(ctx, registry, input.Body)
+	}
+	if path == "/mapi/recovery-client-active" {
+		return reconcileStagingClient(ctx, registry, input.Body)
+	}
+	if path == "/mapi/recovery-client-revoked" {
+		return reconcileRevokedClient(ctx, registry, input.Body)
+	}
+	if path == "/mapi/staging-client-create" {
+		return createStagingClient(ctx, registry, input.Body)
+	}
+	if path == "/mapi/staging-client-revoke" {
+		return revokeStagingClient(ctx, registry, input.Body)
+	}
 	if path == "/phase0/access" {
 		var accessInput struct {
 			Token string `json:"token"`
@@ -243,7 +279,13 @@ func run(host js.Value) (reply, error) {
 	} else if strings.HasPrefix(path, "/admin/oauth2/auth/requests/") {
 		router = consent.Phase0Admin(registry)
 	}
-	request := httptest.NewRequestWithContext(ctx, input.Method, issuer+input.Path, strings.NewReader(input.Body))
+	// The private mux owns root-relative handler paths even when the public
+	// issuer is mounted beneath a project-specific path.
+	issuerURL, err := url.Parse(issuer)
+	if err != nil || issuerURL.Host == "" {
+		return reply{}, errors.New("invalid issuer origin")
+	}
+	request := httptest.NewRequestWithContext(ctx, input.Method, issuerURL.Scheme+"://"+issuerURL.Host+input.Path, strings.NewReader(input.Body))
 	for name, values := range input.Headers {
 		for _, value := range values {
 			request.Header.Add(name, value)

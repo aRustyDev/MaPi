@@ -1,0 +1,13 @@
+{
+  "name": "mapi-recovery-coordinator-test",
+  "main": "recovery-coordinator-test-worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "durable_objects": {"bindings":[
+    {"name":"NEXTGEN_APPLICATION","class_name":"NextgenApplication"},
+    {"name":"PROJECT_REGISTRY","class_name":"ProjectRegistry"},
+    {"name":"RECOVERY_COORDINATOR","class_name":"CoordinatorFixture"}
+  ]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["NextgenApplication","ProjectRegistry","CoordinatorFixture"]}],
+  "vars":{"MAPI_LOCAL_TEST":"1","MAPI_RELOCATION_ENABLED":"1","MAPI_RELOCATION_CONTROL_TOKEN":"secret","MAPI_FENCE_WRITERS_DRAINED":"1","MAPI_RECOVERY_EXECUTOR_PREPARE_ENABLED":"1","MAPI_RECOVERY_RESTORE_STAGING_ENABLED":"1"}
+}

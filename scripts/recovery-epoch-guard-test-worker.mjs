@@ -4,6 +4,10 @@ import { ProjectRegistry } from '../worker/registry.js';
 import { assertRecoveryEnvelope, readAnchoredRecoveryScopes, readOwnerRecoveryScopes, validRecoveryStamp } from '../worker/recovery-scopes.js';
 import { recoveryEpochConfiguration } from '../worker/recovery-epochs.js';
 import { canonicalScopeVectors, noncanonicalScopeVectors } from './recovery-scope-vectors.mjs';
+import { SessionFence } from '../experiments/hydra-phase0/session-fence.mjs';
+import { hydraFenceName } from '../worker/hydra-fence-key.js';
+import { recoveryInventoryPayload, recoveryInventoryCommitment, recoveryReceiptPayload } from '../worker/recovery-rp-evidence.js';
+export class RecoveryHydraFence extends SessionFence {}
 
 export class RecoveryRegistry extends ProjectRegistry {
   constructor(ctx, env) {
@@ -15,6 +19,14 @@ export class RecoveryRegistry extends ProjectRegistry {
     super(ctx, omitted ? { ...env, MAPI_RECOVERY_TARGET_OBJECT: nextTarget, MAPI_RECOVERY_OBJECT_EPOCHS: JSON.stringify({ [nextTarget]: 'era-stuck' }) } : switched ? { ...env, MAPI_RECOVERY_TARGET_OBJECT: nextTarget, MAPI_RECOVERY_OBJECT_EPOCHS: JSON.stringify({ [target]: 'era-new', [nextTarget]: 'era-stuck' }) } : marker ? { ...env, MAPI_RECOVERY_TARGET_OBJECT: target, MAPI_RECOVERY_OBJECT_EPOCHS: JSON.stringify({ [target]: 'era-new' }) } : env);
   }
   evict() { this.ctx.abort('simulate registry restart'); }
+  configureRPEvidenceForTest(issuer, key) { this.env.HYDRA_ISSUER=issuer; this.env.MAPI_RECOVERY_RP_EVIDENCE_ENABLED='1'; this.env.MAPI_RECOVERY_RP_INVENTORY_KEY=JSON.stringify(key); }
+  securityContextForTest(projectId) { return this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_security_context WHERE project_id=?',projectId).one(); }
+  storedRPEvidenceForTest(projectId) { return this.ctx.storage.sql.exec('SELECT * FROM mapi_recovery_rp_evidence WHERE project_id=?',projectId).toArray()[0] ?? null; }
+  setRPEvidenceExpiryForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_rp_evidence SET valid_until=? WHERE project_id=?',value,projectId); }
+  setRPEvidenceDigestForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_rp_evidence SET inventory_digest=? WHERE project_id=?',value,projectId); }
+  setRouteGenerationForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE project_routes SET generation=? WHERE project_id=?',value,projectId); }
+  setRecoveryBackupForTest(projectId, value) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_backup_context SET backup_digest=? WHERE project_id=?',value,projectId); }
+  removeRecoveryBackupForTest(projectId) { this.ctx.storage.sql.exec('DELETE FROM mapi_recovery_backup_context WHERE project_id=?',projectId); }
   tamperScopeForTest(recoveryId, scope, stamp) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_scope_anchors SET stamp = ? WHERE recovery_id = ? AND scope = ?', stamp, recoveryId, scope); }
   tamperScopeKeyForTest(recoveryId, scope, nextScope) { this.ctx.storage.sql.exec('UPDATE mapi_recovery_scope_anchors SET scope = ? WHERE recovery_id = ? AND scope = ?', nextScope, recoveryId, scope); }
   inspectCorruptAnchorForTest(recoveryId, projectId, cursor = null) {
@@ -47,7 +59,8 @@ export class RecoveryRegistry extends ProjectRegistry {
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       sql.exec("INSERT INTO mapi_project_recoveries (project_id,recovery_id,origin,object_name,object_id,generation,epoch,phase,clock_highwater,clock_kind) VALUES (?, ?, ?, ?, ?, 1, ?, 'anchored', '9007199254740995', 'revision')", projectId, recoveryId, 'https://' + 'x'.repeat(size), 'o'.repeat(size), objectId, epoch);
-      sql.exec("INSERT INTO mapi_recovery_scope_progress VALUES (?, ?, NULL, 1, ?, 1)", projectId, recoveryId, 'a'.repeat(64));
+      const cursor = JSON.stringify({ v: 1, kind: 'project-create', args: null });
+      sql.exec("INSERT INTO mapi_recovery_scope_progress VALUES (?, ?, ?, 1, ?, 1)", projectId, recoveryId, cursor, 'a'.repeat(64));
     });
   }
 }
@@ -118,9 +131,21 @@ export class RecoveryEpochOwner extends NextgenApplication {
       for (let i = 0; i < 3; i++) this.ctx.storage.sql.exec('DELETE FROM mapi_revision_scopes WHERE scope=?', longScope(projectId, i));
       this.ctx.storage.sql.exec("INSERT INTO mapi_revision_scopes VALUES (?, CAST('8000000000000000000' AS INTEGER))", syntheticScope(projectId, 51));
       this.ctx.storage.sql.exec("UPDATE mapi_revision_clock SET stamp=CAST('8000000000000000000' AS INTEGER)");
+      if (this.ctx.id.toString() === this.env.OWNER.idFromName('primary').toString()) {
+        const session = this.ctx.storage.sql.exec('SELECT id FROM sessions WHERE project_id = ? ORDER BY id LIMIT 1', projectId).toArray()[0]?.id ?? 'sess_restored';
+        this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_job (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), job_id TEXT NOT NULL, project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, phase TEXT NOT NULL, cursor TEXT NOT NULL)");
+        this.ctx.storage.sql.exec("INSERT OR REPLACE INTO mapi_hydra_admin_job VALUES (1, '00000000-0000-4000-8000-000000000001', ?, 'session', ?, 'sessions', '')", projectId, session);
+        this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS mapi_hydra_admin_completion (project_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, epoch TEXT NOT NULL, PRIMARY KEY (project_id, kind, target, epoch))");
+        this.ctx.storage.sql.exec("INSERT OR IGNORE INTO mapi_hydra_admin_completion VALUES (?, 'session', 'sess_prior_completion', 'older-era')", projectId);
+      }
     });
     await this.ctx.storage.sync();
     this.ctx.abort('simulate restored owner restart');
+  }
+  hydraRestoreStateForTest() {
+    const job = this.ctx.storage.sql.exec('SELECT project_id, kind, phase FROM mapi_hydra_admin_job WHERE singleton = 1').one();
+    const completion = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM mapi_hydra_admin_completion').one().n;
+    return { job, completion };
   }
   readScopeForTest(index) { const id = this.ctx.storage.sql.exec('SELECT project_id FROM mapi_project').one().project_id; return this.ctx.storage.sql.exec("SELECT printf('%lld', stamp) AS value FROM mapi_revision_scopes WHERE scope=?", syntheticScope(id, index)).toArray()[0]?.value ?? null; }
   readLongScopeForTest(index) { const id = this.ctx.storage.sql.exec('SELECT project_id FROM mapi_project').one().project_id; return this.ctx.storage.sql.exec("SELECT printf('%lld', stamp) AS value FROM mapi_revision_scopes WHERE scope=?", longScope(id, index)).toArray()[0]?.value ?? null; }
@@ -176,6 +201,10 @@ export default {
       await other.addUser('other@example.test', 'Other-password-123!', otherRoute);
       const session = await primary.login('primary@example.test', 'Primary-password-123!', '127.0.0.1', route);
       if (session.status !== 200) throw Error('Recovery session fixture failed');
+      const sessionIdentity = (await primary.session(session.cookie, 'read', '', route)).data;
+      const primaryFence = env.RECOVERY_HYDRA_FENCES.getByName(hydraFenceName({ projectId, sessionId: sessionIdentity.session_id }));
+      const otherFence = env.RECOVERY_HYDRA_FENCES.getByName(hydraFenceName({ projectId: otherId, sessionId: sessionIdentity.session_id }));
+      await primaryFence.close(sessionIdentity.session_id);
       await primary.seedInvalidationForTest(projectId);
       await reject(() => primary.restore('bookmark'), 'Coordinated recovery is required');
       await reject(() => primary.recover(route), 'Coordinated recovery is required');
@@ -203,7 +232,7 @@ export default {
         if (new TextEncoder().encode(JSON.stringify(sourcePage)).length > 128 * 1024 || sourcePage.rows.length > 64) throw Error('Recovery scope page exceeded bounds');
         sourceCursor = sourcePage.cursor;
       } while (!sourcePage.done);
-      await reject(() => registry.recoveryScopeSnapshot('secret', projectId, 'recovery-1'), 'Recovery scope anchor is incomplete');
+      await reject(() => registry.recoveryScopeSnapshot('secret', projectId, 'recovery-1'), 'Invalid recovery scope checkpoint');
       await reject(() => registry.captureRecoveryScopes('wrong', projectId, 'recovery-1'), 'Relocation control denied');
       const firstCapture = await registry.captureRecoveryScopes('secret', projectId, 'recovery-1');
       if (firstCapture.done || firstCapture.count < 1 || firstCapture.count > 64) throw Error('Recovery capture was not bounded');
@@ -212,6 +241,58 @@ export default {
       let capture;
       do { capture = await registry.captureRecoveryScopes('secret', projectId, 'recovery-1'); } while (!capture.done);
       if (capture.count < 130 || !/^[a-f0-9]{64}$/.test(capture.digest)) throw Error('Recovery scopes were not captured');
+      await reject(() => registry.recordRecoveryRPEvidence('secret', projectId, 'recovery-1', {}), 'Recovery relying-party authority unavailable');
+      const rootKey=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+      const rpKey=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+      const publicKey=async key=>{const {kty,crv,x,y}=await crypto.subtle.exportKey('jwk',key);return {kty,crv,x,y}};
+      const sign=async(key,data)=>{const bytes=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(JSON.stringify(data))));return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');};
+      const security=await registry.securityContextForTest(projectId), now=Date.now(), issuer=`${origin}/oauth/${projectId}`;
+      const backupDigest='b'.repeat(64);
+      await registry.recordRecoveryBackup('secret',projectId,'recovery-1',backupDigest);
+      const context={projectId,recoveryId:'recovery-1',epoch:'era-new',objectId:security.object_id,generation:security.generation,issuer,closedAt:security.closed_at,backupDigest};
+      const inventory={version:1,lockedAt:security.closed_at-1,issuedAt:now,expiresAt:now+60000,consumers:[{id:'rp_a',key:await publicKey(rpKey.publicKey)}]};
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(recoveryInventoryCommitment(context,inventory)))));
+      const digest=Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');
+      const receipt={id:'rp_a',issuedAt:now,expiresAt:now+60000,oldCredentialsDenied:true,downstreamSessionsInvalidated:true,currentEpochEnforced:true};
+      receipt.signature=await sign(rpKey.privateKey,recoveryReceiptPayload(context,digest,receipt));
+      const evidence={inventory,signature:await sign(rootKey.privateKey,recoveryInventoryPayload(context,inventory)),receipts:[receipt]};
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rootKey.publicKey));
+      await reject(() => registry.recordRecoveryRPEvidence('wrong',projectId,'recovery-1',evidence), 'Relocation control denied');
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await reject(() => registry.recordRecoveryRPEvidence('secret',projectId,'recovery-1',{...evidence,receipts:[{...receipt,downstreamSessionsInvalidated:false}]}));
+      const accepted=await registry.recordRecoveryRPEvidence('secret',projectId,'recovery-1',evidence);
+      if (accepted.inventoryDigest!==digest || accepted.consumerCount!==1 || (await registry.resolve(origin)).state!=='recovering') throw Error('Relying-party evidence did not stay independently anchored');
+      if ((await registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1')).inventoryDigest!==digest) throw Error('Fresh relying-party evidence was not accepted');
+      const changedInventory={...inventory,consumers:[{id:'rp_b',key:await publicKey(rpKey.publicKey)}]};
+      const changedHash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(recoveryInventoryCommitment(context,changedInventory)))));
+      const changedDigest=Array.from(changedHash,b=>b.toString(16).padStart(2,'0')).join('');
+      const changedReceipt={...receipt,id:'rp_b'};
+      changedReceipt.signature=await sign(rpKey.privateKey,recoveryReceiptPayload(context,changedDigest,changedReceipt));
+      const changedEvidence={inventory:changedInventory,signature:await sign(rootKey.privateKey,recoveryInventoryPayload(context,changedInventory)),receipts:[changedReceipt]};
+      await reject(() => registry.recordRecoveryRPEvidence('secret',projectId,'recovery-1',changedEvidence), 'Recovery consumer inventory changed');
+      if ((await registry.storedRPEvidenceForTest(projectId)).inventory_digest!==digest) throw Error('Changed consumer inventory replaced the independent commitment');
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rpKey.publicKey));
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rootKey.publicKey));
+      await registry.setRPEvidenceExpiryForTest(projectId,now-1);
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRPEvidenceExpiryForTest(projectId,accepted.validUntil);
+      await registry.setRPEvidenceDigestForTest(projectId,'x'.repeat(100000));
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRPEvidenceDigestForTest(projectId,digest);
+      await registry.setRouteGenerationForTest(projectId,2);
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRouteGenerationForTest(projectId,1);
+      await registry.setRecoveryBackupForTest(projectId,'c'.repeat(64));
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.setRecoveryBackupForTest(projectId,backupDigest);
+      await registry.removeRecoveryBackupForTest(projectId);
+      await reject(() => registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1'), 'Recovery relying-party evidence is unavailable or expired');
+      await registry.recordRecoveryBackup('secret',projectId,'recovery-1',backupDigest);
+      await reject(() => registry.evict()); registry=env.PROJECT_REGISTRY.getByName('projects');
+      if ((await registry.storedRPEvidenceForTest(projectId)).inventory_digest!==digest || (await registry.resolve(origin)).state!=='recovering') throw Error('Relying-party evidence did not survive restart');
+      await registry.configureRPEvidenceForTest(issuer,await publicKey(rootKey.publicKey));
+      if ((await registry.assertRecoveryRPEvidence('secret',projectId,'recovery-1')).inventoryDigest!==digest) throw Error('Relying-party evidence was not usable after restart');
       if (JSON.stringify(await registry.captureRecoveryScopes('secret', projectId, 'recovery-1')) !== JSON.stringify(capture)) throw Error('Recovery scope capture retry changed result');
       let snapshotCursor = null, snapshot;
       do { snapshot = await registry.recoveryScopeSnapshot('secret', projectId, 'recovery-1', snapshotCursor); snapshotCursor = snapshot.page.cursor; } while (!snapshot.page.done);
@@ -252,6 +333,9 @@ export default {
       await reject(() => primary.login('primary@example.test', 'Primary-password-123!', '127.0.0.1', route), 'Project recovery is not reconciled');
       await reject(() => primary.simulateRestoredState());
       primary = env.OWNER.getByName('primary');
+      const restoredHydra = await primary.hydraRestoreStateForTest();
+      if (restoredHydra.job.project_id !== projectId || restoredHydra.job.kind !== 'session' || restoredHydra.job.phase !== 'sessions' || restoredHydra.completion !== 1 ||
+          !(await primaryFence.state()).closed || (await otherFence.state()).closed) throw Error('Restored administrative job or independent session fence was lost');
       await reject(() => primary.addUser('stale@example.test', 'Stale-password-123!', route), 'Project recovery is not reconciled');
       if (JSON.stringify(await primary.counts()) !== JSON.stringify(before)) throw Error('Stale route changed restored data');
       if ((await other.login('other@example.test', 'Other-password-123!', '127.0.0.1', otherRoute)).status !== 200) throw Error('Independent project was affected');
@@ -353,6 +437,7 @@ export default {
         if (step.done) { doneInvalidation = true; break; }
       }
       if (!doneInvalidation || !failedAudit || !evictedInvalidation || previousInvalidation.sessions || previousInvalidation.checks || previousInvalidation.tokens || previousInvalidation.pending || previousInvalidation.attempts || previousInvalidation.attemptChecks || previousInvalidation.recovery !== 1) throw Error('Recovery invalidation proof failed');
+      if ((await primary.hydraRestoreStateForTest()).job.phase !== 'sessions' || !(await primaryFence.state()).closed || (await otherFence.state()).closed) throw Error('Recovery invalidation bypassed a restored administrative fence');
       if (!(await primary.advanceRecoveryInvalidation('secret', projectId, 'recovery-1')).done || (await primary.invalidationStatsForTest(projectId)).recovery !== 1) throw Error('Recovery invalidation was not idempotent');
       await reject(() => primary.addUser('stale-after@example.test', 'Stale-password-123!', route), 'Project recovery is not reconciled');
       await reject(() => primary.addUser('current@example.test', 'Current-password-123!', { ...route, generation: 2 }), 'Project recovery is not reconciled');

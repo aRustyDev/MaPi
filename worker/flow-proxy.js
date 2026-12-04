@@ -5,7 +5,7 @@ const PREFIX = "/__nextgen";
 const LIMIT = 65_536;
 const noStore = { "cache-control": "no-store" };
 
-function allowed(method, pathname) {
+export function isFlowRoute(method, pathname) {
   return (method === "POST" && (pathname === "/api/v1/flows" || pathname === "/api/v1/sessions/exchange")) ||
     (method === "GET" && /^\/api\/v1\/flows\/flow_[A-Za-z0-9_-]+$/.test(pathname)) ||
     (method === "POST" && /^\/api\/v1\/flows\/flow_[A-Za-z0-9_-]+\/submit$/.test(pathname));
@@ -20,7 +20,7 @@ export async function handleFlowProxy(request, object, projectId, expectedOrigin
   if (!url.pathname.startsWith(`${PREFIX}/`)) return new Response(null, { status: 404, headers: noStore });
   let pathname = url.pathname.slice(PREFIX.length);
   if (!pathname.startsWith("/api/v1/")) pathname = `/api/v1${pathname}`;
-  if (!allowed(request.method, pathname)) return new Response(null, { status: 404, headers: noStore });
+  if (!isFlowRoute(request.method, pathname)) return new Response(null, { status: 404, headers: noStore });
 
   const origin = request.headers.get("origin");
   if (url.origin !== expectedOrigin || (request.method !== "GET" && origin !== expectedOrigin) || (origin && origin !== expectedOrigin)) {

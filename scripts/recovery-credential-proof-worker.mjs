@@ -48,14 +48,14 @@ export default { async fetch(request,env) {
   try {
     let owner=env.OWNER.getByName('one');
     const other=env.OWNER.getByName('other');
-    const otherProject=(await other.provision('Other project','https://other.example')).projectId;
+    const otherProject=(await other.testProvisionLegacy('Other project','https://other.example')).projectId;
     const otherUser=await other.addUser('other@example.test','Other-password-123!');
     const otherCredential=await other.testCredentialProof({Action:'mint',Kind:'project'});
     const otherLogin=await other.login('other@example.test','Other-password-123!','192.0.2.2');
     const otherHandoff=await other.testMintHandoff('other@example.test','Other-password-123!');
     const otherAttempt=await other.testPrepareVerifiedAttempt('other@example.test','Other-password-123!');
     check(otherLogin.status===200 && otherHandoff.status===200 && otherProject!==null,'other project fixture failed');
-    const projectId=(await owner.provision('Batch proof','https://one.example')).projectId;
+    const projectId=(await owner.testProvisionLegacy('Batch proof','https://one.example')).projectId;
     const user=await owner.addUser('one@example.test','Batch-password-123!');
     const pat=await owner.testCredentialProof({Action:'mint',Kind:'pat',UserID:user.userId});
     const projectToken=await owner.testCredentialProof({Action:'mint',Kind:'project'});
