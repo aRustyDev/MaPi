@@ -22,7 +22,8 @@ const asset = await readFile(join(dirname(pkg),'dist/standalone.mjs'));
 assert.equal(createHash('sha256').update(asset).digest('hex'),'4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36');
 const binary = process.env.MAPI_KRATOS_BINARY || '/private/tmp/mapi-kratos-release/kratos';
 const options = process.argv.slice(2);
-assert.ok(options.length === 0 || (options.length === 1 && options[0] === '--highest-available'));
+assert.ok(options.length === 0 || (options.length === 1 && ['--highest-available','--managed-postgres-18'].includes(options[0])));
+const managed = options.includes('--managed-postgres-18');
 const highestAvailable = options.length === 1;
 const requiredAal = highestAvailable ? 'highest_available' : 'aal1';
 const profile = highestAvailable
@@ -68,11 +69,18 @@ try {
   const configFile=join(temp,'kratos.json'); await writeFile(configFile,JSON.stringify(config));
   assert.equal(config.serve.public.host,'127.0.0.1'); assert.equal(config.serve.admin.host,'127.0.0.1');
   assert.equal(new URL(config.serve.public.base_url).origin,serviceURL);
-  container=execFileSync('docker',['run','-d','--rm','--tmpfs','/var/lib/postgresql/data:rw,size=512m','-e','POSTGRES_PASSWORD=synthetic','-p','127.0.0.1::5432','postgres:17-alpine'],{encoding:'utf8'}).trim();
+  const image=managed ? (process.env.MAPI_PG18_IMAGE || 'sha256:32ca0af8e77bfb8c6610c488e4691f83f972a3e9e64d3b02facf3ab111ad5500') : 'postgres:17-alpine';
+  if(managed) assert.match(image,/^sha256:[0-9a-f]{64}$/);
+  container=execFileSync('docker',['run','-d','--rm',...(managed?['--pull=never']:[]),'--tmpfs',managed?'/var/lib/postgresql:rw,size=512m':'/var/lib/postgresql/data:rw,size=512m','-e','POSTGRES_PASSWORD=synthetic','-p','127.0.0.1::5432',image],{encoding:'utf8'}).trim();
   for(let i=0;i<60;i++){try{execFileSync('docker',['exec',container,'pg_isready','-U','postgres'],{stdio:'ignore'});break;}catch{await new Promise(r=>setTimeout(r,1000));}}
   const pgPort=Number(execFileSync('docker',['port',container,'5432/tcp'],{encoding:'utf8'}).trim().split(':').at(-1));
-  const env={...minimalEnv,DSN:`postgres://postgres:synthetic@127.0.0.1:${pgPort}/postgres?sslmode=disable`,SECRETS_COOKIE:randomBytes(32).toString('hex'),SECRETS_CIPHER:randomBytes(16).toString('hex')};
-  const sql=(query)=>execFileSync('docker',['exec','-i',container,'psql','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8'}).trim();
+  const db=managed?'fixture':'postgres';
+  const adminSql=query=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8'}).trim();
+  if(managed){adminSql("CREATE ROLE provisioner LOGIN CREATEROLE; CREATE ROLE migration LOGIN PASSWORD 'synthetic-migration';");adminSql('CREATE DATABASE fixture OWNER migration');}
+  const env={...minimalEnv,DSN:`postgres://${managed?'migration:synthetic-migration':'postgres:synthetic'}@127.0.0.1:${pgPort}/${db}?sslmode=disable`,SECRETS_COOKIE:randomBytes(32).toString('hex'),SECRETS_CIPHER:randomBytes(16).toString('hex')};
+  const sql=(query)=>execFileSync('docker',['exec','-i',container,'psql','-qAt','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8'}).trim();
+  const asRole=(role,query)=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U',role,'-d',db,'-v','ON_ERROR_STOP=1'],{input:query,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
+  if(managed){assert.equal(sql("SELECT current_setting('server_version_num')::int / 10000"),'18');assert.equal(asRole('migration',"SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname=current_user"),'f');}
   execFileSync(binary,['migrate','sql','-c',configFile,'-e','--yes'],{env,stdio:'ignore',timeout:30000});
   kratos=spawn(binary,['serve','-c',configFile,'--dev'],{env,stdio:'ignore'});
   let ready=false; for(let i=0;i<100;i++){ if(kratos.exitCode!==null) throw Error('Kratos exited'); try {if((await fetch(publicURL+'/health/ready')).ok){ready=true;break;}}catch{} await new Promise(r=>setTimeout(r,100)); } assert.ok(ready);
@@ -80,12 +88,22 @@ try {
   const created=await fetch(adminURL+'/identities',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email:'member@example.invalid'},credentials:{password:{config:{password}}}})});
   assert.equal(created.status,201); const identity=await created.json();
   const network=sql(`SELECT nid::text FROM identities WHERE id='${identity.id}'`);assert.match(network,/^[0-9a-f-]{36}$/);
-  sql(`CREATE ROLE mapi_live_owner NOLOGIN; CREATE ROLE mapi_live_reader LOGIN PASSWORD 'synthetic-reader';
-  CREATE TABLE mapi_identity_database (singleton boolean PRIMARY KEY, organization text UNIQUE NOT NULL);
+  if(managed){asRole('provisioner',"CREATE ROLE mapi_live_owner NOLOGIN; CREATE ROLE mapi_live_reader LOGIN PASSWORD 'synthetic-reader'; GRANT mapi_live_owner TO migration WITH ADMIN FALSE, INHERIT FALSE, SET TRUE");}
+  else sql("CREATE ROLE mapi_live_owner NOLOGIN; CREATE ROLE mapi_live_reader LOGIN PASSWORD 'synthetic-reader'");
+  asRole(managed?'migration':'postgres',`CREATE TABLE mapi_identity_database (singleton boolean PRIMARY KEY, organization text UNIQUE NOT NULL);
   CREATE TABLE mapi_identity_binding (project text PRIMARY KEY, organization text NOT NULL REFERENCES mapi_identity_database(organization), generation bigint NOT NULL, schema_id text NOT NULL, schema_version bigint NOT NULL);
   CREATE TABLE mapi_identity_owner (identity_id uuid PRIMARY KEY REFERENCES identities(id));
   INSERT INTO mapi_identity_database VALUES (true,'org-fixture'); INSERT INTO mapi_identity_binding VALUES ('proj_fixture','org-fixture',1,'default',1); INSERT INTO mapi_identity_owner VALUES ('${identity.id}');`);
-  sql(liveSessionDigestSQL({database:'postgres',ownerRole:'mapi_live_owner',readerRole:'mapi_live_reader',network,project:'proj_fixture',organization:'org-fixture',schemaId:'default',generation:1,schemaVersion:1,requiredAal}));
+  const install=liveSessionDigestSQL({database:db,ownerRole:'mapi_live_owner',readerRole:'mapi_live_reader',network,project:'proj_fixture',organization:'org-fixture',schemaId:'default',generation:1,schemaVersion:1,requiredAal,...(managed?{managed:{databaseOwner:'migration',migrationRole:'migration',provisionerRole:'provisioner',grantorRole:'postgres'}}:{})});
+  asRole(managed?'migration':'postgres',install);
+  if(managed){
+    assert.equal(sql("SELECT count(*) FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.roleid JOIN pg_roles m ON m.oid=a.member WHERE r.rolname IN ('mapi_live_owner','mapi_live_reader') AND m.rolname='provisioner' AND a.admin_option AND NOT a.set_option AND NOT a.inherit_option"),'2');
+    const request="SELECT status FROM mapi_live_session.read_session_highest_available('22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',pg_catalog.sha256(pg_catalog.convert_to('synthetic','UTF8')))";
+    assert.equal(asRole('mapi_live_reader',request),'fallback');
+    for(const table of ['sessions','identities','identity_credentials','identity_credential_identifiers','mapi_identity_owner']) assert.throws(()=>asRole('mapi_live_reader',`SELECT * FROM ${table} LIMIT 1`));
+    asRole('provisioner','REVOKE mapi_live_owner FROM migration');
+    assert.equal(sql("SELECT pg_has_role('migration','mapi_live_owner','SET') OR pg_has_role('migration','mapi_live_owner','USAGE')"),'f');
+  }
   const observations=[],jars=new Map(); let whoamiCalls=0;
   const nativeBinding=async request=>{
     const original=new URL(request.url); if(original.pathname==='/sessions/whoami') whoamiCalls++; assert.equal(original.origin,serviceURL);
@@ -109,7 +127,7 @@ try {
   runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[
   {name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture',KRATOS_SESSION_READ_PROFILE:profile,KRATOS_SESSION_SCOPE:scope},serviceBindings:{IDENTITY_OWNERS:{name:'private-native-fixture',entrypoint:'NativeFixtureOwnerService'},KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}}),KRATOS_COOKIE_DIGEST:{name:'cookie',entrypoint:'KratosCookieDigest'},KRATOS_LIVE_SESSION_READER:{name:'reader',entrypoint:'KratosLiveSessionReader'}}},
   {name:'cookie',compatibilityDate:'2026-11-25',modules:cookieModules,bindings:{KRATOS_COOKIE_NAME:'ory_kratos_session',KRATOS_COOKIE_PROFILE:'stage-nonpersistent-v1',KRATOS_COOKIE_KEYS:JSON.stringify([env.SECRETS_COOKIE]),COOKIE_SCOPE:scope}},
-  {name:'reader',compatibilityDate:'2026-11-25',compatibilityFlags:['nodejs_compat'],modules:[{type:'ESModule',path:'worker.js',contents:readerModule}],bindings:{KRATOS_SESSION_SCOPE:scope,KRATOS_SESSION_REQUIRED_AAL:requiredAal},hyperdrives:{KRATOS_SESSION_POSTGRES:`postgres://mapi_live_reader:synthetic-reader@127.0.0.1:${pgPort}/postgres?sslmode=disable`}}
+  {name:'reader',compatibilityDate:'2026-11-25',compatibilityFlags:['nodejs_compat'],modules:[{type:'ESModule',path:'worker.js',contents:readerModule}],bindings:{KRATOS_SESSION_SCOPE:scope,KRATOS_SESSION_REQUIRED_AAL:requiredAal},hyperdrives:{KRATOS_SESSION_POSTGRES:`postgres://mapi_live_reader:synthetic-reader@127.0.0.1:${pgPort}/${db}?sslmode=disable`}}
   ]}));
   await runtime.ready;
   server=createServer({key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))},async(req,res)=>{try{if (!origin || req.headers.host !== new URL(origin).host || !/^\/(?!\/)[^\x00-\x20#\\]*$/.test(req.url)) {res.writeHead(400);res.end();return;} const url=new URL(req.url,origin); if(url.origin!==origin){res.writeHead(400);res.end();return;} const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);const response=await runtime.dispatchFetch(url.href,{method:req.method,headers,redirect:'manual',...(body.length?{body}: {})});const out=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)out['set-cookie']=cookies;res.writeHead(response.status,out);res.end(Buffer.from(await response.arrayBuffer()));}catch{console.error('synthetic private browser fixture failed');res.writeHead(500);res.end();}});
@@ -154,10 +172,13 @@ try {
     assert.equal((await authorize()).status(),200);
   }
   await first.context.close();await neighbor.context.close();
-  console.log(`PASS stock WhoAmI differential with private cookie Wasm and scoped PostgreSQL reader (${requiredAal})`);
+  console.log(`PASS stock WhoAmI differential with private cookie Wasm and scoped PostgreSQL reader (${requiredAal}${managed?', managed PostgreSQL 18':''})`);
 
 } finally {
   await browser?.close();await runtime?.dispose();
   if(kratos && kratos.exitCode===null && kratos.signalCode===null){const exited=new Promise(r=>kratos.once('exit',r));kratos.kill('SIGTERM');await exited;}
-  if(server)await new Promise(r=>server.close(r));if(container)try{execFileSync('docker',['rm','-f',container],{stdio:'ignore'});}catch{}await rm(temp,{recursive:true,force:true});
+  if(server)await new Promise(r=>server.close(r));
+  try {
+    if(container){execFileSync('docker',['rm','-f',container],{stdio:'ignore'});assert.throws(()=>execFileSync('docker',['inspect',container],{stdio:'ignore'}),'disposable database removed');}
+  } finally { await rm(temp,{recursive:true,force:true}); }
 }
