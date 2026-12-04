@@ -25,3 +25,23 @@ npx wrangler deploy --config src/experiments/keto-sqlite-do/machine-staging/wran
 The local harness uses a disposable workerd database and a separate local-only HTTP test proxy; never deploy `test-worker.js`. It checks named bindings, a write-free fresh deny, grant/allow, unauthorized actor and cross-scope denial, first denial after revoke, and persistence across restart. A dry run confirms packaging only. Deployment and hosted observations require separate authorization and recorded exact artifacts, account, fixture scope and versions. This is not an approved product authorization policy, #148 Admin integration, commit authority, #205 oracle qualification, or the broader #150 adoption decision.
 
 For the local retained-reactor candidate and its limitations, see [warm evaluator preparation](../../../../docs/src/reports/keto-machine-warm-local.md). It has not been deployed.
+
+## Reactor lifecycle diagnostics
+
+`MAPI_KETO_LIFECYCLE_DIAGNOSTICS=1` enables best-effort JSON log events for
+reactor preparation. It is absent by default. Each preparation emits a `start`
+and, when the attempt completes, exactly one `ready` or `failed` event with
+`event: "mapi.keto.reactor"` and `reason: "initial"`, `"quota"` (replacement
+after 256 completed checks), or `"retry"` (after a preparation or evaluation
+failure). Only `ready` includes the current `linearMemoryBytes`. After a check fails, the next preparation records a retry.
+Events have no request, actor, tenant, project, tuple, error, time or correlation
+fields. Diagnostics use the best-effort logging path. The memory number measures the
+linear buffer. Process termination can leave a start without its outcome, and
+log delivery can drop events. Report the observed counts.
+
+The local workerd test checks opt-in and default-off behavior, quota replacement,
+failed preparation, a SQLite read failure followed by retry, log fields,
+unchanged storage during checks, grant/revoke and restart. It uses a temporary
+local config and persistence. The invalid-policy alias and corrupt tuple controls
+belong to that test Worker. Hosted validation requires an independently
+reviewed private candidate.

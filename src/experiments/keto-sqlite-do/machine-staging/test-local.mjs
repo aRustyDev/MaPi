@@ -26,6 +26,7 @@ try {
     throw Error(logs);
   };
   const stop = async () => { if (child && child.exitCode === null && child.signalCode === null) { const done = once(child, 'exit'); child.kill('SIGTERM'); await done; } };
+  const events = () => [...logs.matchAll(/\{\"event\":\"mapi\.keto\.reactor\"[^}]*\}/g)].map(match => JSON.parse(match[0]));
   const call = async (path, body) => { const response = await fetch(`${base}/${path}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(20000) }); assert.equal(response.status, 200); return response.json(); };
   await start();
   const fresh = await call('snapshot', rows[0]);
@@ -41,6 +42,27 @@ try {
   assert.equal(await call('grant', { index: -1, grant: true }), 'unavailable');
   assert.equal(await call('grant', { index: 0, grant: true }), 'ok');
   assert.equal(await call('check', input(rows[0])), 'allow');
+  await stop();
+  assert.deepEqual(events(), [], 'diagnostics must be disabled by default');
+  workerConfig.vars.MAPI_KETO_LIFECYCLE_DIAGNOSTICS = '1';
+  const invalidPolicy = resolve(state, 'invalid-policy.js');
+  writeFileSync(invalidPolicy, "export default 'class File { invalid !!!';\n");
+  workerConfig.alias = { './policy.js': invalidPolicy };
+  writeFileSync(config, JSON.stringify(workerConfig));
+  await start();
+  const beforeInvalid = await call('snapshot', rows[0]);
+  assert.equal(await call('check', input(rows[0])), 'unavailable');
+  assert.equal(await call('check', input(rows[0])), 'unavailable');
+  assert.deepEqual(await call('snapshot', rows[0]), beforeInvalid);
+  await stop();
+  assert.deepEqual(events().map(({phase, reason}) => [phase, reason]), [
+    ['start', 'initial'], ['failed', 'initial'], ['start', 'retry'], ['failed', 'retry'],
+  ]);
+  logs = '';
+  delete workerConfig.alias;
+  writeFileSync(config, JSON.stringify(workerConfig));
+  await start();
+  assert.equal(await call('check', input(rows[0])), 'allow');
   const warmSnapshot = await call('snapshot', rows[0]);
   const boundary = {}; const durations = [];
   for (let i=0; i<260; i++) {
@@ -50,6 +72,12 @@ try {
   }
   durations.sort((a,b)=>a-b); console.log('Warm check duration ms:', JSON.stringify({n:durations.length,p50:durations[Math.ceil(durations.length*.5)-1],p95:durations[Math.ceil(durations.length*.95)-1],boundary}));
   assert.deepEqual(await call('snapshot', rows[0]), warmSnapshot);
+  assert.equal(await call('poison', rows[0]), 'ok');
+  const poisoned = await call('snapshot', rows[0]);
+  assert.equal(await call('check', input(rows[0])), 'unavailable');
+  assert.deepEqual(await call('snapshot', rows[0]), poisoned, 'failed check must not write');
+  assert.equal(await call('repair', rows[0]), 'ok');
+  assert.equal(await call('check', input(rows[0])), 'allow');
   assert.equal(await call('check', { ...input(rows[0]), principalId: 'bob' }), 'deny');
   assert.equal(await call('check', input(rows[1])), 'deny');
   assert.equal(await call('check', input(rows[2])), 'deny');
@@ -61,6 +89,17 @@ try {
   assert.equal(await call('grant', { index: 0, grant: true }), 'ok');
   assert.equal(await call('check', input(rows[0])), 'allow');
   await stop();
+  const recorded = events();
+  const phases = recorded.map(({phase, reason}) => [phase, reason]);
+  assert.deepEqual(phases.slice(0, 6), [
+    ['start', 'initial'], ['ready', 'initial'], ['start', 'quota'], ['ready', 'quota'],
+    ['start', 'retry'], ['ready', 'retry'],
+  ]);
+  for (const event of recorded) {
+    assert.deepEqual(Object.keys(event).sort(), event.phase === 'ready' ? ['event', 'linearMemoryBytes', 'phase', 'reason'] : ['event', 'phase', 'reason']);
+    if (event.phase === 'ready') assert.ok(Number.isSafeInteger(event.linearMemoryBytes) && event.linearMemoryBytes >= 0);
+    assert.doesNotMatch(JSON.stringify(event), /tenant-a|proj_a|alice|invalid-json/);
+  }
   console.log('Private named bindings, scoped OPL, revoke and restart passed locally.');
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) { const done = once(child, 'exit'); child.kill('SIGTERM'); await done; }
