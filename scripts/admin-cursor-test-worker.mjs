@@ -59,6 +59,11 @@ export class TestOwner extends NextgenApplication {
     });
   }
 
+  activeGrant(project, user) {
+    return this.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM authz_assignments
+      WHERE project_id = ? AND principal_id = ? AND relation = 'admin' AND revoked_at IS NULL`, project, user).one().n;
+  }
+
   pointProjection(route, userID) {
     const { sql } = this.ctx.storage;
     return projectSnapshot({ prepare: statement => ({ all: (...args) => sql.exec(statement, ...args).toArray() }) }, route, userID);
@@ -132,9 +137,36 @@ async function page(env, scoped, actor, previous, expected, cases) {
   return continuation;
 }
 
+async function checkViewerMutations(env, scoped) {
+  const { owner, route, reader, ungranted } = scoped;
+  const { projectId, origin } = route;
+  const proof = await owner.session(reader.cookie, 'csrf', '', route);
+  const csrf = proof.status === 200 && proof.data?.csrf_token;
+  assert(csrf, 'approved viewer fixture has a current CSRF token');
+  const result = [];
+  for (const [method, path] of [['POST', '/grants'], ['DELETE', `/grants/asgn_${memberIds.A}`]]) {
+    const response = await app.fetch(new Request(`${origin}/api/v1${path}?project_id=${projectId}`, {
+      method,
+      headers: {
+        cookie: reader.cookie, origin, 'sec-fetch-site': 'same-origin',
+        'x-zitadel-csrf': csrf, 'content-type': 'application/json',
+      },
+      body: method === 'POST' ? JSON.stringify({ relation: 'admin', user: { user_id: ungranted.userId } }) : undefined,
+    }), env);
+    const body = await response.json();
+    assert(response.status === 403 && body.code === 'grant.permission_denied',
+      `viewer ${method} expected grant permission denial, observed HTTP ${response.status}`);
+    expectDecision(await env.DECISIONS.getByName('c1').take(), scoped, reader, undefined);
+    result.push({ viewer: reader.alias, method, status: response.status, decision: body.code });
+  }
+  assert.equal(await owner.activeGrant(projectId, ungranted.userId), 0, 'viewer created a grant');
+  assert.equal(await owner.activeGrant(projectId, memberIds.A), 1, 'viewer revoked a grant');
+  return result;
+}
+
 export default {
   async fetch(_request, env) {
-    const cases = [], points = [];
+    const cases = [], points = [], writeDenials = [];
     try {
       const alpha = await provision(env, 'alpha', fixture.alpha.inserted);
       if (env.MAPI_TEST_EVALUATOR_FAILURE === '1') {
@@ -154,10 +186,11 @@ export default {
           }
         }
         await page(env, alpha, alpha.ungranted, null, { status: 404, members: [], next: false }, cases);
+        writeDenials.push(...await checkViewerMutations(env, alpha));
       }
-      return Response.json({ ok: true, cases, points });
+      return Response.json({ ok: true, cases, points, writeDenials });
     } catch (error) {
-      return Response.json({ ok: false, cases, points, error: String(error) }, { status: 500 });
+      return Response.json({ ok: false, cases, points, writeDenials, error: String(error) }, { status: 500 });
     }
   },
 };

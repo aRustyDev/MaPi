@@ -51,7 +51,7 @@ try {
   }
   if (!response) throw new Error('local workerd did not start');
   const result = await response.json();
-  console.log(JSON.stringify({ cases: result.cases, points: result.points }));
+  console.log(JSON.stringify({ cases: result.cases, points: result.points, writeDenials: result.writeDenials }));
   if (response.status !== 200) throw new Error(`C1 fixture returned HTTP ${response.status}: ${result.error}`);
   assert.equal(result.ok, true, result.error);
   console.log(failure ?
