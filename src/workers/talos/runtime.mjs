@@ -247,8 +247,14 @@ export class TalosProject extends DurableObject {
     let canonical;
     try { canonical = this.call('talos_issue_digest', request); }
     catch { return { status: 503, body: btoa('{"error":"admission unavailable"}') }; }
-    if (canonical.invalid && canonical.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) return { status: 409, body: btoa('{"error":"request conflict"}') };
-    if (canonical.invalid || canonical.decode_error) return this.call('talos_request', request);
+    if (canonical?.invalid && canonical.request_id && this.ctx.storage.sql.exec('SELECT 1 FROM mapi_issue_receipts WHERE project = ? AND request_id = ?', request.project, canonical.request_id).toArray().length) return { status: 409, body: btoa('{"error":"request conflict"}') };
+    // Never invoke the mutating handler outside the receipt/audit transaction,
+    // even when the digest decoder rejects the input.
+    if (canonical?.invalid === true || canonical?.decode_error === true) return { status: 400, body: btoa('{"error":"invalid request"}') };
+    if (!canonical || typeof canonical.request_id !== 'string' ||
+        typeof canonical.digest !== 'string' || !/^[a-f0-9]{64}$/.test(canonical.digest)) {
+      return { status: 503, body: btoa('{"error":"admission unavailable"}') };
+    }
     const conflict = { status: 409, body: btoa('{"error":"request conflict"}') };
     const sql = this.ctx.storage.sql;
     let response;
