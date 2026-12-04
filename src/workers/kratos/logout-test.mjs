@@ -16,4 +16,8 @@ await call('logout', a, {handle});
 assert.equal((await call('logout', a, {handle})).status, 'complete');
 assert.equal((await call('authenticate', a, {handle:neighbor})).status, 'active');
 assert.equal((await call('authenticate', b, {handle:foreign})).status, 'active');
+const race = await call('race', a);
+assert.equal(race.completed.status, 'complete');
+assert.equal(race.read.status, 'unauthenticated');
+assert.equal(race.pending.status, 'complete');
 console.log('workerd scoped logout: passed');

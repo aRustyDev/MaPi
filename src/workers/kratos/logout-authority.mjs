@@ -16,10 +16,14 @@ export class LogoutAuthority {
     if (!intent) return { status: 'unauthenticated' };
     if (intent.complete) return { status: 'complete' };
     try {
-      if (!await this.cleanup(scope, intent.cookie, intent.sessionId)) return { status: 'pending' };
+      if (!await this.cleanup(scope, intent.cookie, intent.sessionId)) return await this.status(store, key, hashed);
       await store.completeLogout(key, hashed);
       return { status: 'complete' };
-    } catch { return { status: 'pending' }; }
+    } catch { return await this.status(store, key, hashed); }
+  }
+  async status(store, key, hashed) {
+    try { return { status: await store.logoutComplete(key, hashed) ? 'complete' : 'pending' }; }
+    catch { return { status: 'unavailable' }; }
   }
 }
 
@@ -41,5 +45,6 @@ export class LogoutStore extends SessionStore {
       return { cookie: row.cookie, sessionId: row.session_id, complete: !!row.complete };
     });
   }
+  logoutComplete(scope, handle) { return this.sql.exec('SELECT complete FROM logout_intents WHERE scope = ? AND handle = ?', scope, handle).toArray()[0]?.complete === 1; }
   completeLogout(scope, handle) { this.sql.exec('UPDATE logout_intents SET complete = 1, cookie = NULL WHERE scope = ? AND handle = ?', scope, handle); }
 }
