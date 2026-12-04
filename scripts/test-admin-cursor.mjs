@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ async function port() {
 
 const failure = process.env.MAPI_TEST_EVALUATOR_FAILURE === '1';
 const config = failure ? 'scripts/admin-cursor-failure-test.wrangler.jsonc' : 'scripts/admin-cursor-test.wrangler.jsonc';
-const dir = await mkdtemp(resolve(tmpdir(), 'mapi-keto-c1-'));
+const dir = await mkdtemp(resolve(tmpdir(), 'mapi-keto-c2-'));
 const address = await port();
 const inspector = await port();
 const envFile = resolve(dir, 'worker.env');
@@ -28,7 +28,7 @@ const { privateKey } = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' },
 });
 const master = Buffer.from(JSON.stringify({ id: 'master-test', pem: privateKey })).toString('base64');
-await writeFile(envFile, `MAPI_MASTER_KEY=${master}\n`, { mode: 0o600 });
+await writeFile(envFile, `MAPI_MASTER_KEY=${master}\nMAPI_SCHEMA_CONTROL_TOKEN=${randomUUID()}\n`, { mode: 0o600 });
 
 const server = spawn(process.execPath, [
   resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', config, '--env-file', envFile,
@@ -52,11 +52,11 @@ try {
   if (!response) throw new Error('local workerd did not start');
   const result = await response.json();
   console.log(JSON.stringify({ cases: result.cases, points: result.points, writeDenials: result.writeDenials }));
-  if (response.status !== 200) throw new Error(`C1 fixture returned HTTP ${response.status}: ${result.error}`);
+  if (response.status !== 200) throw new Error(`Admin list fixture returned HTTP ${response.status}: ${result.error}`);
   assert.equal(result.ok, true, result.error);
   console.log(failure ?
     'Private Admin list fails closed when the evaluator is unavailable.' :
-    'Private Admin list per-page decisions, exact membership, empty success and scoped denial passed.');
+    'Private Admin per-page authorization and signed continuation checks passed.');
 } finally {
   if (server.exitCode === null && server.signalCode === null) {
     const stopped = once(server, 'exit');

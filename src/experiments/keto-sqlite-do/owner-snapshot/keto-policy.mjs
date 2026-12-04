@@ -10,6 +10,12 @@ class Project implements Namespace {
 const adminPolicy = policy('admin', 'admins');
 const listPolicy = policy('viewer', 'viewers');
 
+let listDigest;
+export function listPolicyDigest() {
+  listDigest ??= crypto.subtle.digest('SHA-256', new TextEncoder().encode(listPolicy))
+    .then(digest => new Uint8Array(digest).toHex());
+  return listDigest;
+}
 export function decisionPolicy(action) {
   return action === 'list' ? listPolicy : adminPolicy;
 }
