@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import proxy from "./soak-proxy.js";
+let calls = 0;
+const env = { KETO: { fetch: async (url, init) => { calls++; assert.equal(new URL(url).pathname, "/relation-tuples/check/openapi"); assert.equal(init.headers["x-keto-fixture-project"], `${"a".repeat(32)}-t0p1`); return new Response("ok"); } } };
+const path = "http://localhost/relation-tuples/check/openapi";
+const request = (project) => new Request(path, { method: "POST", headers: { "x-keto-fixture-project": project }, body: "{}" });
+assert.equal((await proxy.fetch(request("staging-smoke"), env)).status, 400);
+assert.equal((await proxy.fetch(new Request("http://localhost/other", { method: "POST" }), env)).status, 404);
+assert.equal((await proxy.fetch(request(`${"a".repeat(32)}-t0p1`), env)).status, 200);
+assert.equal(calls, 1);
+console.log("Soak proxy enforces fixture selectors and paths.");
