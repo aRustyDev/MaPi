@@ -21,3 +21,16 @@ experiments/hydra-phase0/probe-local-postgres.sh /tmp/mapi-hydra-native /tmp/map
 ```
 
 The probe asserts discovery and synthetic client-credentials issuance over the local Hyperdrive connection. The fence and workerd probes use Miniflare 5.20261118.0-beta. Install the repository dependencies before running them.
+
+`registration-owner.mjs` is a separate, unconnected recovery experiment. Its
+private owner stores a Kratos registration and arms an alarm before asking its
+trusted database service to create an intent. A matching committed observation
+is the only source of its grant ID; absence and unavailable lookups remain
+pending. Closure before or after observation schedules exact-grant cleanup.
+`node experiments/hydra-phase0/registration-owner.test.mjs` runs a disposable
+workerd fixture with a synthetic transactional database, including a lost
+commit acknowledgement, restart, cleanup outage and an adjacent grant. This
+fixture does not implement the PostgreSQL service, connect this owner to Hydra,
+or establish that the owner state itself is a Hydra grant link. Its service
+binding must enforce immutable registration, session and grant associations,
+and return success for cleanup only after the exact grant is durably revoked.
