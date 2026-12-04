@@ -1,0 +1,13 @@
+{
+  "name":"mapi-kratos-private-browser-staging", "main":"private-browser.mjs", "compatibility_date":"2026-11-25",
+  "workers_dev":false, "preview_urls":false,
+  "vars":{"KRATOS_DATABASE":"kratos-staging-synthetic-143"},
+  "services":[{"binding":"KRATOS","service":"mapi-kratos-staging-ingress"},{"binding":"IDENTITY_OWNERS","service":"mapi-kratos-identity-owner-candidate","entrypoint":"IdentityOwner"}],
+  "assets":{"directory":"../../../worker/assets","binding":"ASSETS","run_worker_first":true},
+  "durable_objects":{"bindings":[
+    {"name":"REGISTRY","class_name":"ProjectRegistry","script_name":"mapi-kratos-synthetic-scope-staging"},
+    {"name":"BINDINGS","class_name":"SyntheticScopeBindings","script_name":"mapi-kratos-synthetic-scope-staging"},
+    {"name":"SESSIONS","class_name":"SessionStore"},{"name":"BROWSER","class_name":"PrivateBrowser"}
+  ]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["SessionStore","PrivateBrowser"]}]
+}

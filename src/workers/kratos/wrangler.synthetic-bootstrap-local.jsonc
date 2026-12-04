@@ -1,0 +1,5 @@
+{
+  "name":"mapi-kratos-synthetic-bootstrap-local", "main":"synthetic-bootstrap-local-proxy.mjs", "compatibility_date":"2026-11-25",
+  "workers_dev":false, "preview_urls":false,
+  "services":[{"binding":"BOOTSTRAP","service":"mapi-kratos-synthetic-scope-staging","entrypoint":"SyntheticBootstrap","remote":true}]
+}

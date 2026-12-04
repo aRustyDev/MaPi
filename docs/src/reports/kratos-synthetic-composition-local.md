@@ -1,0 +1,118 @@
+# Private synthetic browser composition
+
+This local preparation targets #143. At the revision containing this report,
+the candidate uses three private Workers: the existing
+`mapi-kratos-staging-ingress`, `mapi-kratos-identity-owner-candidate`, and a
+new synthetic scope registry `mapi-kratos-synthetic-scope-staging`. The
+browser Worker has no routes, workers.dev or preview URL. The scope Worker
+has no HTTP management API: its private `SyntheticBootstrap` RPC requires a
+separately supplied token and can only create the fixed synthetic scope.
+`ProjectRegistry` verifies the synthetic project owner's attestation before
+activating the route. Scope initialization is idempotent and rejects conflicts.
+
+The fixed scope is `https://localhost:18476`, project
+`proj_mapi_synthetic_143`, organization `org-mapi-synthetic-143`, database ID
+`kratos-staging-synthetic-143`, schema `default` version 1, generation 1.
+The owner service must use the same organization and database ID, the actual
+stock Kratos network UUID, and a dedicated, cache-disabled Hyperdrive bound to
+the intended staging database. Its PostgreSQL project binding and synthetic
+identity ownership rows must already match this scope. The owner service's
+ASCII-only limitation and restricted database-role requirements remain in the
+[owner report](kratos-owner-binding-local.md). Hosted provisioning, secrets,
+identity lifecycle, remaining #143 journeys, and the #142 Hydra race have not
+been qualified by this preparation.
+
+From the repository root after `npm ci` and `npm run build:login-assets`, run
+these local-only checks:
+
+```sh
+node src/workers/kratos/synthetic-scope-staging.test.mjs
+node src/workers/kratos/synthetic-relay.test.mjs
+node src/workers/kratos/synthetic-proxy.test.mjs
+node src/workers/kratos/synthetic-bootstrap-client.test.mjs
+XDG_CONFIG_HOME=/tmp/mapi-wrangler npx wrangler deploy --config src/workers/kratos/wrangler.synthetic-scope-staging.jsonc --dry-run
+XDG_CONFIG_HOME=/tmp/mapi-wrangler npx wrangler deploy --config src/workers/kratos/wrangler.private-browser-staging.jsonc --dry-run
+node src/workers/kratos/prepare-synthetic-owner.mjs /absolute/path/to/new-private-directory HYPERDRIVE_ID NETWORK_UUID
+XDG_CONFIG_HOME=/tmp/mapi-wrangler npx wrangler deploy --config /absolute/path/to/new-private-directory/owner.json --dry-run
+```
+
+The owner generator creates the output directory exclusively and writes a
+route-free config; it does not contact Cloudflare. Use synthetic placeholder
+IDs for dry runs. A dry run checks packaging, not that the referenced services,
+permissions, database or cache settings exist. The local workerd test checks
+wrong-token denial, idempotent bootstrap, exact route, foreign-origin denial,
+and a browser flow through separately bound synthetic services. The relay test
+checks HTTPS loopback forwarding and rejects non-origin-form request targets.
+Neither test contacts the hosted engine or proves hosted behavior.
+
+After a separately approved provisioning plan, the operator can bind the
+a cryptographically random bootstrap token using 32–512 base64url characters (letters, digits, `_`, or `-`) as the scope Worker's `SYNTHETIC_BOOTSTRAP_TOKEN` secret, run
+`wrangler dev --config src/workers/kratos/wrangler.synthetic-bootstrap-local.jsonc --ip 127.0.0.1 --port 18789`, and pipe that token privately on stdin to
+`node src/workers/kratos/synthetic-bootstrap-client.mjs`. For the browser,
+run `wrangler dev --config src/workers/kratos/wrangler.synthetic-browser-local.jsonc --ip 127.0.0.1 --port 18788`, then run
+`node src/workers/kratos/synthetic-https-relay.mjs KEY_FILE CERT_FILE` and open
+`https://localhost:18476/login`. The two local Wrangler configs contain remote
+bindings and therefore reach hosted Workers when run. They must not be deployed
+or exposed beyond loopback. Provisioning and cleanup of synthetic database
+rows and session revocation need their own approved procedure.
+
+## Stage A guarded browser driver
+
+`stage-a-browser-driver.mjs` prepares and removes one randomly named synthetic
+identity and its exact MaPi owner row. It checks stock password-credential and
+network association before inserting fixed organization/project binding rows,
+grants only the owner lookup columns and required row-lock privileges to the
+pre-existing dedicated `mapi_kratos_owner_143` role, and refuses a privileged
+or inherited role or one that can read credential configuration. Table creation,
+fixed binding rows and role grants persist after the proof; the driver deletes
+only its exact owner row and synthetic identity. If creation or cleanup is
+interrupted, reconcile the `stage-a-…@example.invalid` identity and its owner
+row privately before another run. This procedure must only target a dedicated
+synthetic database and requires separate authorization before hosted changes.
+
+For an approved run, configure the independent expected values
+`MAPI_STAGE_A_SYNTHETIC=dedicated-kratos-stage-a-143`,
+`KRATOS_SYNTHETIC_DB_NAME`, `KRATOS_DB_NAME`, `KRATOS_DB_ORIGIN`,
+`KRATOS_MIGRATION_ROLE`, `KRATOS_RUNTIME_ROLE`,
+`KRATOS_OWNER_ROLE=mapi_kratos_owner_143`, and `KRATOS_NETWORK_ID`.
+The two database names must match. Supply `KRATOS_MIGRATION_DSN` privately;
+it must match the independent origin, database and migration role and use
+`sslmode=verify-full` with an absolute CA path. Supply `KRATOS_STOCK_DSN`
+privately for the separate restricted runtime role, and select the pinned stock
+binary in `KRATOS_BINARY`. The owner role must already exist as a distinct,
+non-administrative login with no role memberships. Do not use these commands
+against a shared or production database.
+
+The run uses only these fixed local listeners: `STAGE_A_PROVISION_URL=http://127.0.0.1:18791`,
+`STAGE_A_REVOKE_URL=http://127.0.0.1:18790`, stock public 18792, browser
+proxy 18788, bootstrap proxy 18789 and HTTPS browser origin 18476. Start
+`node src/workers/kratos/stage-a-stock-admin.mjs` and the explicitly bound
+`wrangler dev --config src/workers/kratos/wrangler.synthetic-admin-local.jsonc --ip 127.0.0.1 --port 18790`, alongside the bootstrap and browser proxies
+and HTTPS relay above. Once the private services and owner database binding
+are prepared, run `node src/workers/kratos/stage-a-browser-driver.mjs`. It
+checks two separate component sign-ins and reloads, identifies each session by
+private PostgreSQL readback, revokes the first through the engine's private
+Admin entry point, and checks immediate denial and an active neighboring
+session. It prints no identity, credential, session ID or DSN. Stop the local
+proxies and stock admin afterwards.
+
+Locally, `node src/workers/kratos/stage-a-synthetic.test.mjs` verifies the
+synthetic guard, SQL input restrictions and revoke-only proxy. The disposable
+stock PostgreSQL `identity-owner-native.test.mjs` also executes Stage A's
+setup, least-privilege check and cleanup against the migrated stock schema.
+The hosted driver has not been run; the existing local native Chromium and
+PostgreSQL owner tests exercise those parts separately.
+
+## Private Stage A deployment
+
+The Stage A composition was deployed in the Woven account using the existing dedicated primary Kratos database. The owner lookup connects through its own cache-disabled Hyperdrive binding with hostname-verified TLS. The new role passed a direct privilege check for database connection, with administrative privileges, schema creation and credential-configuration reads denied. The existing primary ingress and revoke-only Admin binding provide the Kratos paths for this fixture.
+
+| Private Worker | Version at 100 percent | Deployment |
+| --- | --- | --- |
+| Owner lookup | `c1efb715-a2fd-40cc-9d81-f5cf80d53da1` | `cfbbac59-0a99-4b52-876b-132babfe9e0a` |
+| Scope registry | `f61413f3-2039-4a73-8e53-8a82c271bfbb` | `afdef4bf-a179-47a4-911a-61ebe8393e41` |
+| Browser | `22d0ba99-ffb1-4ae3-af9b-1d1faee23f39` | `b7449c86-33b6-43b9-8df7-a522416407f0` |
+
+Cloudflare readback showed workers.dev and previews disabled and an empty custom-domain list for all three Workers. The browser asset was the retained ZITADEL standalone component 0.7.0, SHA-256 `4cd4ca98f561ef8d3d9fbc0aea0a8c617ba549291caadcabbd7f9cbfd5271a36`. The Stage A fixture source was `8b3bd6777cb9cdea063463660bdcdd9eafa1107c`.
+
+Before bootstrap, the hosted browser login returned 403. The private bootstrap proxy rejected an invalid synthetic credential with 403, and the next login attempt returned 403 again. The positive test must still check the fixed origin end to end and verify synthetic fixture cleanup. [Stage A acceptance #143](https://github.com/aRustyDev/MaPi/issues/143)

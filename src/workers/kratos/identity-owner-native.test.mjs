@@ -1,5 +1,6 @@
 // Disposable stock Kratos PostgreSQL and local workerd; no hosted resources.
 import assert from 'node:assert/strict';
+import {prepareSQL,cleanupSQL} from './stage-a-synthetic.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {createServer} from 'node:net';
@@ -29,6 +30,18 @@ try {
   ready=false;for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Kratos exited');try{if((await fetch(publicURL+'/health/ready')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(ready);
   const created=await fetch(adminURL+'/identities',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email:'member@example.invalid'},credentials:{password:{config:{password:'synthetic-password-72!'}}}})});assert.equal(created.status,201);const identity=await created.json();
   const nid=sql(`SELECT nid FROM identities WHERE id='${identity.id}'`);assert.match(nid,/^[0-9a-f-]{36}$/);
+  // Verify Stage A setup against the real migrated schema, before the owner
+  // fixture's independent tables are installed. All state is disposable.
+  const stageEmail='stage-a-0123456789abcdef0123456789abcdef@example.invalid';
+  const staged=await fetch(adminURL+'/identities',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email:stageEmail},credentials:{password:{config:{password:'synthetic-stage-a-72!'}}}})});assert.equal(staged.status,201);const stageIdentity=await staged.json();
+  sql("CREATE ROLE mapi_kratos_owner_143 LOGIN PASSWORD 'synthetic-stage-owner'");
+  sql(prepareSQL(stageIdentity.id,stageEmail,nid,'kratos'));
+  assert.equal(sql(`SELECT count(*) FROM mapi_identity_owner WHERE external_id='${stageEmail}' AND identity_id='${stageIdentity.id}'`),'1');
+  assert.equal(sql("SELECT has_column_privilege('mapi_kratos_owner_143','identity_credentials','config','SELECT')"),'f');
+  sql(cleanupSQL(stageIdentity.id,stageEmail,nid));
+  assert.equal((await fetch(adminURL+'/identities/'+stageIdentity.id,{method:'DELETE'})).status,204);
+  sql('DROP TABLE mapi_identity_owner,mapi_identity_binding,mapi_identity_database; DROP OWNED BY mapi_kratos_owner_143; DROP ROLE mapi_kratos_owner_143');
+
   sql(`CREATE TABLE mapi_identity_database (singleton BOOLEAN PRIMARY KEY CHECK(singleton), organization TEXT NOT NULL UNIQUE); CREATE TABLE mapi_identity_binding (project TEXT PRIMARY KEY, organization TEXT NOT NULL REFERENCES mapi_identity_database(organization), generation BIGINT NOT NULL, schema_id TEXT NOT NULL, schema_version BIGINT NOT NULL); CREATE TABLE mapi_identity_owner (external_id TEXT PRIMARY KEY, identity_id UUID NOT NULL UNIQUE REFERENCES identities(id)); INSERT INTO mapi_identity_database VALUES(TRUE,'org-a'); INSERT INTO mapi_identity_binding VALUES('proj-a','org-a',1,'default',1); INSERT INTO mapi_identity_owner VALUES('synthetic','${identity.id}');`);
   sql(`CREATE ROLE mapi_owner LOGIN PASSWORD 'synthetic-reader'; GRANT CONNECT ON DATABASE kratos TO mapi_owner; GRANT USAGE ON SCHEMA public TO mapi_owner; GRANT SELECT (id,nid,state,schema_id) ON identities TO mapi_owner; GRANT SELECT (identity_id) ON mapi_identity_owner TO mapi_owner; GRANT SELECT (project,organization,generation,schema_id,schema_version) ON mapi_identity_binding TO mapi_owner; GRANT SELECT (organization,singleton) ON mapi_identity_database TO mapi_owner; GRANT UPDATE (generation) ON mapi_identity_binding TO mapi_owner; GRANT UPDATE (organization) ON mapi_identity_database TO mapi_owner; GRANT SELECT (id,nid,identity_id,identity_credential_type_id) ON identity_credentials TO mapi_owner; GRANT SELECT (id,name) ON identity_credential_types TO mapi_owner; GRANT SELECT (nid,identity_credential_id,identity_credential_type_id,identifier) ON identity_credential_identifiers TO mapi_owner;`);
   assert.equal(sql(`SELECT has_column_privilege('mapi_owner','identity_credentials','config','SELECT')`),'f');
