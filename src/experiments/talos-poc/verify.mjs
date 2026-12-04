@@ -272,7 +272,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   await pages(`http://127.0.0.1:${nativePorts[0]}`, undefined, resolve(temp, 'native-0.db'));
   const page = await pages(workerBase, tokenA);
   assert.equal((await get(workerBase, issued + page.query + `&page_token=${encodeURIComponent(page.token)}`, tokenB)).status, 400);
-  assert.equal((await get(workerBase, issued + `?filter=${encodeURIComponent('actor_id="other"')}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
+  assert.equal((await get(workerBase, issued + `?filter=${encodeURIComponent('actor_id="other" AND status=KEY_STATUS_ACTIVE')}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
   const changedStatus = encodeURIComponent(`actor_id="${page.actor}" AND status=KEY_STATUS_REVOKED`);
   assert.equal((await get(workerBase, issued + `?filter=${changedStatus}`, tokenA)).status, 200);
   assert.equal((await get(workerBase, issued + `?filter=${changedStatus}&page_token=${encodeURIComponent(page.token)}`, tokenA)).status, 400);
