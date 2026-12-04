@@ -19,7 +19,7 @@
 - [W-008](../../docs/github-issues.md#w-008). Prove list membership and pagination with a same-timestamp case, identity with no sessions and a foreign tenant. Detail and credential redaction have separate checks.
   - **List identities with no session or credential child row**. Scoped pages contain the expected identities once, including the zero-session identity. Detail gives the exact permitted owner and safe projection. No foreign or credential material appears.
 
-The scope-bound authority and stock PostgreSQL paging passed locally. Hosted isolation and pagination through the private operator binding remain open. [Operator read evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-operator-reads.md)
+Both hosted scopes passed the exact inventory, pagination, detail, isolation, projection and physical cleanup checks through their private bindings. [Operator read evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/kratos-operator-reads.md)
 
 [Compatibility cases](../../docs/source-spec.md#compatibility-and-acceptance-cases)
 
