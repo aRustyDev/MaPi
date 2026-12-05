@@ -93,6 +93,7 @@ export function withReceiptLifecycle(Base) {
       if (action === 'restart' || action === 'restart-proof' || action === 'clear-restart') {
         const result = await storage.transaction(async txn => {
           check();
+          if (action === 'clear-restart') return { cleared: await txn.delete(restartKey) };
           const dataset = sql.exec(`SELECT CAST(created_at AS TEXT) AS creation,
             (SELECT epoch FROM mapi_recovery_epoch) AS recovery FROM projects WHERE id = ?`, scope.projectId).one();
           if (typeof dataset.creation !== 'string' || typeof dataset.recovery !== 'string') {
@@ -108,7 +109,6 @@ export function withReceiptLifecycle(Base) {
           }
           const matches = marker?.nonce === command.nonce && marker.generation === route.generation &&
             marker.creation === dataset.creation && marker.recovery === dataset.recovery;
-          if (action === 'clear-restart') return { cleared: matches ? await txn.delete(restartKey) : false };
           return { restarted: matches && marker.boot !== this.#receiptBoot, ownerGeneration: route.generation };
         });
         if (action !== 'restart') return result;

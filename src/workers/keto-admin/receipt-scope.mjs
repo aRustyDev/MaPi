@@ -3,8 +3,8 @@ const tokenPattern = /^[a-f0-9]{64}$/;
 const noncePattern = /^[a-f0-9]{32}$/;
 const grantPattern = /^asgn_[A-Za-z0-9_-]{1,128}$/;
 const cases = new Set(['primary', 'resolved', 'duplicate', 'unresolved', 'rollback']);
-const restartActions = new Set(['restart', 'restart-proof', 'clear-restart']);
-const controlActions = new Set(['observe', ...restartActions, 'arm-create', 'arm-delete', 'disarm']);
+const restartActions = new Set(['restart', 'restart-proof']);
+const controlActions = new Set(['observe', ...restartActions, 'clear-restart', 'arm-create', 'arm-delete', 'disarm']);
 
 export function tokenMatches(supplied, expected) {
   return typeof supplied === 'string' && supplied.length === 64 && tokenPattern.test(supplied) &&

@@ -32,7 +32,7 @@ export async function verifyReceiptLifecycle({ run, target, alternate, identifie
       assert.deepEqual(await observe(scenario), before, 'committed effects after restart');
       return proof;
     } finally {
-      const cleanup = await command({ action: 'clear-restart', nonce });
+      const cleanup = await command({ action: 'clear-restart' });
       if (proved) assert.deepEqual(cleanup, { cleared: true });
     }
   }
