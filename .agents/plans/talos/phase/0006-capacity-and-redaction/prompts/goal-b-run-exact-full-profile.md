@@ -6,7 +6,7 @@ W-006 / W-006-B · MVP · [#199](https://github.com/aRustyDev/MaPi/issues/199)
 
 **Evidence at the planning snapshot** The compact successor delivered 70.74 successful checks/s, 3.11 s client p95 and 56 Talos memory-limit events. The timing build has a private admission pass and awaits its own #199 run. No reduced release cohort has been accepted.
 
-**Dispatch** BLOCKED · approved window, reviewed in-load probe integration and launch-time preflight. [Review evidence](../../../refs/mvp-evidence.md)
+**Dispatch** BLOCKED · approved window, single writer and launch-time preflight. [Review evidence](../../../refs/mvp-evidence.md)
 
 ## Context
 
@@ -74,7 +74,7 @@ Send the outcome, including FAIL or HOLD, to [W-006-D](../../../phase/0006-capac
 Run stage W-006-B for the Talos conversion in a fresh authorized MaPi work context.
 Stage scope: Run full load and held-revocation probes. Lane: Private synthetic staging.
 Workstream: W-006 / GitHub #199. Planning snapshot: MaPi a96b87ca140c94911a764d72041d80c1b0745ff6. Use the reviewed run tooling revision from the launch manifest.
-Dispatch at review: BLOCKED · approved window, reviewed in-load probe integration and launch-time preflight.
+Dispatch at review: BLOCKED · approved window, single writer and launch-time preflight.
 Talos compatibility pin: OSS v26.2.0 at 7fd7c2131500c3ce09006672e2aef66f9a96d9c3.
 
 Context:
