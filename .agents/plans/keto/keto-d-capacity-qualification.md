@@ -47,6 +47,12 @@ product Admin ingress and target MaPi project owners. [Product Admin runbook](..
 
 ## Capacity handoff
 
+**D3 remains on hold.** The four-project #582 diagnostic stopped at 7m 28s
+when revoke 99 returned 503. Its grant audit confirmed zero revokes before
+and after restoration. The owner tail verified the canary, and the failure
+phase remains unresolved. Ordinary staging was restored and all 40 smoke
+checks passed. [Four-project revoke diagnostic](../../../docs/src/reports/keto-revoke-diagnostic-8a391de.md)
+
 D1 supplies real product adapters, reconciled counters and a partial-report
 recipe. D2 supplies the fixed local over-budget case and cold-control result.
 For D3, Sol owns abort and cleanup. Record the private destination and #378
