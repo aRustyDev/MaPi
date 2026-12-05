@@ -99,6 +99,16 @@ Worker versions, and migration revision. Link the evidence to #206 and the
 integrated functional gate in #148. Stop at the qualification report and keep
 any unsupported issue criterion open.
 
+## Receipt lifecycle fixture handoff
+
+Local fixture and restart evidence is ready at executable commit
+`ba29f8d19475580ff0d1dc85cea0cfe38e970b8d` on
+`codex/keto-b3-receipt-lifecycle-6bb93b5` in
+`/private/tmp/mapi-keto-release-098eece.rAxvnV/b3-receipt-lifecycle`.
+Hosted attribution, replay, receipt counts and rollback remain pending on
+the assembled, reviewed candidate.
+[Local results and staging handoff](../../../../docs/src/reports/keto-b3-receipt-lifecycle-6bb93b5.md)
+
 ## Related plans
 
 - [Workstream B](../keto-b-transactional-receipts.md)

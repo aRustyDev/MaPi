@@ -31,6 +31,7 @@
   - [Keto B1 create receipt qualification](reports/keto-b1-035a710.md)
   - [Keto B2 delete receipt qualification](reports/keto-b2-a6ab071.md)
   - [Keto B3 hosted receipt evidence](reports/keto-b3-497b933.md)
+  - [Keto B3 receipt lifecycle fixture](reports/keto-b3-receipt-lifecycle-6bb93b5.md)
   - [Keto C1 per-page administrator listing](reports/keto-c1-035a710.md)
   - [Keto C2 signed Admin continuation](reports/keto-c2-4668ea0.md)
   - [Keto C3 hosted list evidence](reports/keto-c3-497b933.md)
