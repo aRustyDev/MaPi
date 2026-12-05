@@ -1,4 +1,4 @@
-// Opt-in controls for the two declared synthetic owners.
+// Opt-in controls for the declared synthetic owners.
 import { assertOwnerFence } from '../../../worker/owner-fence.js';
 import { installListRevision, readListState } from '../../experiments/keto-sqlite-do/owner-snapshot/list-revision.mjs';
 import { decisionPolicy } from '../../experiments/keto-sqlite-do/owner-snapshot/keto-policy.mjs';
@@ -6,12 +6,20 @@ import { decisionPolicy } from '../../experiments/keto-sqlite-do/owner-snapshot/
 export const c3MemberIds = Object.freeze(['user_y_c1_b', 'user_z_c1_c']);
 export const c3UserId = /^user_[A-Za-z0-9_-]{1,128}$/;
 
+const scopeBindings = new Map([
+  ['alpha', ['a', 'MAPI_C3_FIXTURE_ORIGIN', 'MAPI_C3_FIXTURE_PROJECT']],
+  ['beta', ['b', 'MAPI_C3_BETA_ORIGIN', 'MAPI_C3_BETA_PROJECT']],
+  ['empty', ['b', 'MAPI_C3_EMPTY_ORIGIN', 'MAPI_C3_EMPTY_PROJECT']],
+]);
+
 export function c3Scope(env, lane) {
-  if (!['alpha', 'beta'].includes(lane) || env.MAPI_C3_FIXTURE_ENABLED !== '1' || env.MAPI_MAINTENANCE === '1') return null;
-  const origin = lane === 'alpha' ? env.MAPI_C3_FIXTURE_ORIGIN : env.MAPI_C3_BETA_ORIGIN;
-  const projectId = lane === 'alpha' ? env.MAPI_C3_FIXTURE_PROJECT : env.MAPI_C3_BETA_PROJECT;
+  const scope = scopeBindings.get(lane);
+  if (!scope || env.MAPI_C3_FIXTURE_ENABLED !== '1' || env.MAPI_MAINTENANCE === '1') return null;
+  const [prefix, originBinding, projectBinding] = scope;
+  const origin = env[originBinding];
+  const projectId = env[projectBinding];
   const match = /^https:\/\/([ab])-[a-f0-9]{32}\.keto-admin\.invalid$/.exec(origin ?? '');
-  if (!match || match[1] !== (lane === 'alpha' ? 'a' : 'b') ||
+  if (!match || match[1] !== prefix ||
       !/^proj_[A-Za-z0-9_-]{1,128}$/.test(projectId ?? '')) return null;
   return { origin, projectId };
 }
@@ -24,6 +32,7 @@ export function assertC3Scope(env, route, lane = 'alpha') {
 }
 
 export function seedC3Users(storage, env, route, lane) {
+  if (lane !== 'alpha' && lane !== 'beta') throw Error('C3 fixture seed scope denied');
   assertC3Scope(env, route, lane);
   return storage.transactionSync(() => {
     assertOwnerFence(storage, route);

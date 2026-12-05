@@ -184,8 +184,10 @@ older candidate and remains a separate record.
    Keep only messages with event `mapi.c3.evaluator.unavailable` and the intended
    proxy version plus their timestamps. Discard unrelated events. Resume the
    runner only after the tail and fresh relay are ready. The runner verifies
-   runtime version IDs and owner schema 2 before it seeds users. It requires a
-   signed first-page continuation before collecting the matrix. Accept the
+   the Alpha runtime version IDs and owner schema 2 before it seeds users. It requires a
+   signed first-page continuation before collecting the matrix. Before the
+   authorized-empty case it separately verifies and records runtime versions
+   and schema 2 from the Empty owner through the read-only C3 control. Accept the
    evaluator case only when the matching fault witness and both healthy control
    pages are present. Save the version IDs and product results together.
 4. The runner requires a full traversal, below-bound empty and denied results,

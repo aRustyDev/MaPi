@@ -3,7 +3,7 @@ import { readBoundedText } from '../../../worker/request-body.js';
 import { tokenMatches } from './receipt-scope.mjs';
 import { c3Scope } from './c3-fixture.mjs';
 
-const actions = new Set(['seed-alpha', 'seed-beta', 'earlier-policy', 'restore-policy', 'state', 'point-denied', 'point-outage']);
+const actions = new Set(['seed-alpha', 'seed-beta', 'earlier-policy', 'restore-policy', 'state', 'state-empty', 'point-denied', 'point-outage']);
 const headers = { 'cache-control': 'no-store' };
 const reply = status => new Response(null, { status, headers });
 
@@ -21,7 +21,7 @@ export default {
       action = body.action;
     } catch { return reply(400); }
 
-    const lane = action === 'seed-beta' ? 'beta' : 'alpha';
+    const lane = action === 'state-empty' ? 'empty' : action === 'seed-beta' ? 'beta' : 'alpha';
     const scope = c3Scope(env, lane);
     if (!scope) return reply(404);
     try {
@@ -43,7 +43,8 @@ export default {
           result = await owner.c3RestorePolicy(ownerToken, route);
           break;
         case 'state':
-          result = { ...await owner.c3State(ownerToken, route), controlVersion: env.CF_VERSION_METADATA?.id };
+        case 'state-empty':
+          result = { ...await owner.c3State(ownerToken, route, lane), controlVersion: env.CF_VERSION_METADATA?.id };
           break;
         default:
           result = await owner.c3Point(ownerToken, route, action);

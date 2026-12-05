@@ -117,6 +117,8 @@ async function provisionActors() {
     MAPI_C3_FIXTURE_PROJECT: alpha.id,
     MAPI_C3_BETA_ORIGIN: beta.origin,
     MAPI_C3_BETA_PROJECT: beta.id,
+    MAPI_C3_EMPTY_ORIGIN: empty.origin,
+    MAPI_C3_EMPTY_PROJECT: empty.id,
     MAPI_C3_OUTAGE_USER: alpha.outage.id,
     MAPI_C3_DENIED_USER: alpha.denied.id,
   }), { flag: 'wx', mode: 0o600 });
@@ -124,15 +126,15 @@ async function provisionActors() {
 
 function fixtureControl(token) {
   return async action => {
-    const response = await send('/c3-fixture', { method: 'POST', headers: auth(token), json: { action }, timeout: action === 'state' ? 3000 : 45_000 });
+    const response = await send('/c3-fixture', { method: 'POST', headers: auth(token), json: { action }, timeout: action.startsWith('state') ? 3000 : 45_000 });
     return JSON.parse(expect(response, 200).text);
   };
 }
 
-async function awaitCandidate(fixture, versions) {
+async function awaitCandidate(fixture, versions, action) {
   for (let i = 0; i < 60; i++) {
     try {
-      const actual = await fixture('state');
+      const actual = await fixture(action);
       if (actual.ownerVersion === versions.ownerVersion && actual.controlVersion === versions.controlVersion &&
           actual.proxyVersion === versions.proxyVersion && Number.isSafeInteger(actual.generation)) return actual;
     } catch {
@@ -190,10 +192,16 @@ async function main() {
   const token = (await readFile(join(state, 'operator-token'), 'utf8')).trim();
   assert.match(token, /^[a-f0-9]{64}$/);
   const fixture = fixtureControl(token);
-  const candidate = await awaitCandidate(fixture, versions);
-  assert.equal(candidate.schemaVersion, 2);
-  await checkpoint({ case: currentCase, schemaVersion: candidate.schemaVersion, ownerVersion: candidate.ownerVersion, controlVersion: candidate.controlVersion,
-    proxyVersion: candidate.proxyVersion, ownerGeneration: candidate.generation, verdict: 'pass' });
+  async function recordCandidate(action, label) {
+    currentCase = label;
+    const candidate = await awaitCandidate(fixture, versions, action);
+    assert.equal(candidate.schemaVersion, 2);
+    await checkpoint({ case: label, schemaVersion: candidate.schemaVersion, ownerVersion: candidate.ownerVersion,
+      controlVersion: candidate.controlVersion, proxyVersion: candidate.proxyVersion,
+      ownerGeneration: candidate.generation, verdict: 'pass' });
+    return candidate;
+  }
+  const candidate = await recordCandidate('state', currentCase);
 
   currentCase = 'Scoped roster setup';
   for (const [project, action] of [[alpha, 'seed-alpha'], [beta, 'seed-beta']]) {
@@ -219,6 +227,7 @@ async function main() {
   await next('Alpha page 2', before);
   await betaPage('Beta overlap');
   await page('Beta replay of Alpha cursor', beta, beta.reader, { status: 400, token: before });
+  await recordCandidate('state-empty', 'Empty candidate readiness');
   await page('Authorized empty', empty, empty.reader);
   for (const [action, decision] of [['point-denied', 'deny'], ['point-outage', 'allow']]) {
     currentCase = action;

@@ -28,8 +28,8 @@ export class NextgenApplication extends ProductOwner {
     return c3Revision(this.ctx.storage);
   }
 
-  async c3State(token, route) {
-    this.#authorize(token, route);
+  async c3State(token, route, lane = 'alpha') {
+    this.#authorize(token, route, lane);
     const response = await this.env.MAPI_KETO_EVALUATOR.fetch('https://keto-evaluator.internal/c3-ready');
     if (!response.ok) throw Error('C3 evaluator identity unavailable');
     return {

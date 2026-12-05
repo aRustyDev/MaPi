@@ -75,3 +75,38 @@ test('loopback relay reaches only fixed authenticated registry-scoped commands',
   row.project_id = 'proj_other';
   assert.equal((await send({ action: 'seed-alpha' })).status, 404);
 });
+
+test('Empty readiness reaches only the configured Empty owner', async () => {
+  const emptyOrigin = `https://b-${'2'.repeat(32)}.keto-admin.invalid`;
+  const emptyRoute = { origin: emptyOrigin, projectId: 'proj_c3_empty', objectName: 'empty', generation: 1 };
+  const row = { state: 'active', origin: emptyOrigin, project_id: emptyRoute.projectId, object_name: 'empty', generation: 1 };
+  const state = { ownerVersion: 'empty-owner', proxyVersion: 'proxy', schemaVersion: 2, generation: 1 };
+  const env = {
+    ...scoped, MAPI_C3_CONTROL_TOKEN: operatorToken, MAPI_C3_FIXTURE_TOKEN: ownerToken,
+    MAPI_C3_EMPTY_ORIGIN: emptyOrigin, MAPI_C3_EMPTY_PROJECT: emptyRoute.projectId,
+    CF_VERSION_METADATA: { id: 'control' },
+    PROJECT_REGISTRY: { getByName: () => ({ resolve: async actual => {
+      assert.equal(actual, emptyOrigin);
+      return row;
+    } }) },
+    NEXTGEN_APPLICATION: { getByName: name => {
+      assert.equal(name, emptyRoute.objectName);
+      return { c3State: async (token, actual, lane) => {
+        assert.equal(token, ownerToken);
+        assert.deepEqual(actual, emptyRoute);
+        assert.equal(lane, 'empty');
+        return state;
+      } };
+    } },
+  };
+  const send = (action, token = operatorToken) => control.fetch(new Request('https://c3-control.invalid/fixture', {
+    method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ action }),
+  }), env);
+  const response = await send('state-empty');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ...state, controlVersion: 'control' });
+  assert.equal((await send('state-empty', 'wrong')).status, 404);
+  assert.equal((await send('seed-empty')).status, 400);
+  row.project_id = project;
+  assert.equal((await send('state-empty')).status, 404);
+});

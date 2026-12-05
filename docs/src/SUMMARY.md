@@ -35,6 +35,7 @@
   - [Keto C1 per-page administrator listing](reports/keto-c1-035a710.md)
   - [Keto C2 signed Admin continuation](reports/keto-c2-4668ea0.md)
   - [Keto C3 hosted list evidence](reports/keto-c3-497b933.md)
+  - [Keto C3 local fixture controls](reports/keto-c3-fixture-controls-6bb93b5.md)
   - [Keto SQLite Prototype qualification](reports/keto-prototype-qualification.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
   - [Keto D1 local mixed runner](reports/keto-d1-c73b75d.md)
@@ -65,5 +66,3 @@
 - [Talos MVP stage dispatch](reports/talos-stage-dispatch.md)
 - [Talos machine project status candidate](reports/talos-machine-route.md)
 - [Talos machine staging preparation](reports/talos-machine-staging-preparation.md)
-
-  - [Keto C3 local fixture controls](reports/keto-c3-fixture-controls-6bb93b5.md)

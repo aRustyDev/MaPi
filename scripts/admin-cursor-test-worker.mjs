@@ -33,6 +33,8 @@ function fixtureScope(route) {
     MAPI_C3_FIXTURE_PROJECT: route.projectId,
     MAPI_C3_BETA_ORIGIN: route.origin,
     MAPI_C3_BETA_PROJECT: route.projectId,
+    MAPI_C3_EMPTY_ORIGIN: route.origin,
+    MAPI_C3_EMPTY_PROJECT: route.projectId,
   };
 }
 
@@ -122,7 +124,7 @@ export class TestOwner extends NextgenApplication {
 }
 
 async function provision(env, name, members, memberIds) {
-  const origin = `https://${name === 'beta' ? 'b' : 'a'}-${name === 'empty' ? '2' : name === 'beta' ? '1' : '0'}${'0'.repeat(31)}.keto-admin.invalid`;
+  const origin = `https://${name === 'alpha' ? 'a' : 'b'}-${name === 'empty' ? '2' : name === 'beta' ? '1' : '0'}${'0'.repeat(31)}.keto-admin.invalid`;
   const registry = env.PROJECT_REGISTRY.getByName('projects');
   const owner = env.NEXTGEN_APPLICATION.getByName(name);
   await registry.reserve(origin, name);
@@ -132,11 +134,22 @@ async function provision(env, name, members, memberIds) {
   await owner.arm(route);
   await assert.rejects(() => owner.c3SeedUsers('wrong-token', route), /C3 fixture denied/);
   await owner.configureFixture(route);
-  const seed = name === 'beta' ? 'seed-beta' : 'seed-alpha';
-  assert.equal((await fixtureControl(env, route, seed, 'wrong')).status, 404, 'wrong relay token');
-  const seeded = await fixtureControl(env, route, seed);
-  assert.equal(seeded.status, 200, 'relay and scoped owner seed');
-  assert.deepEqual((await seeded.json()).members, [memberIds.B, memberIds.C]);
+  if (name === 'empty') {
+    await assert.rejects(() => owner.c3SeedUsers(ownerToken, route, 'empty'), /C3 fixture seed scope denied/);
+    const ready = await fixtureControl(env, route, 'state-empty');
+    assert.equal(ready.status, 200, 'Empty readiness through the authenticated relay');
+    const state = await ready.json();
+    assert.equal(state.ownerVersion, localVersion.id);
+    assert.equal(state.proxyVersion, localVersion.id);
+    assert.equal(state.controlVersion, localVersion.id);
+    assert.equal(state.generation, route.generation);
+  } else {
+    const seed = name === 'beta' ? 'seed-beta' : 'seed-alpha';
+    assert.equal((await fixtureControl(env, route, seed, 'wrong')).status, 404, 'wrong relay token');
+    const seeded = await fixtureControl(env, route, seed);
+    assert.equal(seeded.status, 200, 'relay and scoped owner seed');
+    assert.deepEqual((await seeded.json()).members, [memberIds.B, memberIds.C]);
+  }
   const login = async alias => {
     const email = `${alias}@${name}.c1.invalid`;
     const password = 'Fixture-password-c1-123!';
