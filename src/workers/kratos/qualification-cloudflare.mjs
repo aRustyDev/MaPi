@@ -9,8 +9,9 @@ import { isDeepStrictEqual } from 'node:util';
 const id = /^[a-f0-9]{32}$/;
 const versionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const workerName = /^[a-z][a-z0-9-]{0,62}$/;
-const targetKinds = ['durable_object_namespace', 'hyperdrive', 'service'];
-const roles = ['engine', 'ingress', 'verifier', 'operator', 'browser', 'scope', 'owner', 'courier', 'authority'];
+const targetKinds = ['durable_object_namespace', 'hyperdrive', 'service', 'vpc_service'];
+const variableKinds = ['plain_text', 'json'];
+const roles = ['engine', 'ingress', 'verifier', 'operator', 'browser', 'scope', 'owner', 'courier', 'authority', 'transport', 'reader', 'cookie'];
 const digest = parts => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const number = value => Number.isFinite(value) && value >= 0;
 const requireCondition = (test, message) => { if (!test) throw new Error(message); };
@@ -29,6 +30,10 @@ function bindings(specs, name) {
       requireCondition(id.test(item.id ?? ''), 'Invalid Hyperdrive binding');
       return { ...base, id: item.id };
     }
+    if (item.type === 'vpc_service') {
+      requireCondition(versionId.test(item.service_id ?? ''), 'Invalid Workers VPC binding');
+      return { ...base, service_id: item.service_id };
+    }
     requireCondition(typeof item.class_name === 'string' && (id.test(item.namespace_id ?? '') || versionId.test(item.namespace_id ?? '')), 'Invalid Durable Object binding');
     return { ...base, class_name: item.class_name, namespace_id: item.namespace_id, script_name: item.script_name ?? name };
   });
@@ -36,15 +41,54 @@ function bindings(specs, name) {
   return items.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function versionProof(worker) {
+  requireCondition(worker && typeof worker.name === 'string' && workerName.test(worker.name) &&
+    typeof worker.version === 'string' && versionId.test(worker.version) && number(worker.startupMs), 'Invalid reviewed Worker version');
+  const proof = { name: worker.name, version: worker.version, startupMs: worker.startupMs, bindings: bindings(worker.bindings, worker.name) };
+  if (worker.vars !== undefined) {
+    requireCondition(worker.vars && Object.getPrototypeOf(worker.vars) === Object.prototype, 'Invalid reviewed Worker variables');
+    proof.vars = structuredClone(worker.vars);
+  }
+  return proof;
+}
+
+function verifyVersion(worker, version) {
+  const resources = version?.resources;
+  requireCondition(version?.id === worker.version &&
+    typeof resources?.script?.etag === 'string' && resources.script.etag.length > 0 &&
+    Array.isArray(resources.bindings) &&
+    (version.startup_time_ms === undefined || version.startup_time_ms === worker.startupMs),
+    'Unexpected Worker version details');
+  const observed = bindings(resources.bindings.filter(binding => targetKinds.includes(binding?.type)), worker.name);
+  requireCondition(isDeepStrictEqual(observed, worker.bindings), 'Unexpected Worker routing bindings');
+  if (worker.vars !== undefined) {
+    const names = resources.bindings.map(binding => binding?.name);
+    requireCondition(names.every(name => typeof name === 'string' && name.length > 0) &&
+      new Set(names).size === names.length, 'Unexpected Worker variables');
+    const rows = resources.bindings.filter(binding => variableKinds.includes(binding?.type));
+    const values = rows.map(binding => {
+      const expectedKind = typeof worker.vars[binding.name] === 'string' ? 'plain_text' : 'json';
+      const value = binding.type === 'plain_text' ? binding.text : binding.json;
+      requireCondition(Object.hasOwn(worker.vars, binding.name) && binding.type === expectedKind &&
+        value !== undefined, 'Unexpected Worker variables');
+      return [binding.name, value];
+    });
+    requireCondition(isDeepStrictEqual(Object.fromEntries(values), worker.vars), 'Unexpected Worker variables');
+  }
+  return digest([resources.script.etag, observed]);
+}
+
+// A version can be checked after upload and before it receives traffic.
+export function verifyQualificationWorkerVersion(worker, response) {
+  return verifyVersion(versionProof(worker), response);
+}
+
 function workerProof(worker) {
-  requireCondition(worker && workerName.test(worker.name ?? '') && roles.includes(worker.role) &&
-    versionId.test(worker.version ?? '') && versionId.test(worker.deployment ?? '') &&
-    Number.isSafeInteger(worker.uploadBytes) && worker.uploadBytes > 0 && number(worker.startupMs),
+  requireCondition(worker && roles.includes(worker.role) && versionId.test(worker.deployment ?? '') &&
+    Number.isSafeInteger(worker.uploadBytes) && worker.uploadBytes > 0,
     'Invalid reviewed Worker upload or deployment');
   return {
-    role: worker.role, name: worker.name, version: worker.version, deployment: worker.deployment, traffic: 100,
-    uploadBytes: worker.uploadBytes, startupMs: worker.startupMs,
-    bindings: bindings(worker.bindings, worker.name),
+    ...versionProof(worker), role: worker.role, deployment: worker.deployment, traffic: 100, uploadBytes: worker.uploadBytes,
   };
 }
 
@@ -110,15 +154,9 @@ export async function observeQualificationCloudflare({ account, workers, hyperdr
       'Unexpected active Worker deployment');
     requireCondition(hostname.enabled === false && hostname.previews_enabled === false &&
       Array.isArray(domains) && domains.length === 0, 'Unexpected Worker exposure');
-    const resources = version.resources;
-    requireCondition(typeof resources?.script?.etag === 'string' && resources.script.etag.length > 0 &&
-      Array.isArray(resources.bindings) &&
-      (version.startup_time_ms === undefined || version.startup_time_ms === worker.startupMs),
-      'Unexpected Worker version details');
-    const observed = bindings(resources.bindings.filter(binding => targetKinds.includes(binding?.type)), worker.name);
-    requireCondition(isDeepStrictEqual(observed, worker.bindings), 'Unexpected Worker routing bindings');
-    const { bindings: _, ...pin } = worker;
-    return { ...pin, topology: digest([resources.script.etag, observed]) };
+    const topology = verifyVersion(worker, version);
+    const { bindings: _, vars: _vars, ...pin } = worker;
+    return { ...pin, topology };
   }
 
   async function observeOrigin(expected) {

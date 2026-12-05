@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { observeQualificationCloudflare } from './qualification-cloudflare.mjs';
+import { observeQualificationCloudflare, verifyQualificationWorkerVersion } from './qualification-cloudflare.mjs';
 import { createQualificationObserver } from './qualification-fixture.mjs';
 
 const account = 'a'.repeat(32);
@@ -61,6 +61,58 @@ test('reads exact latest deployment, binding topology and redacted PostgreSQL de
   assert.match(value.workers[0].topology, /^[a-f0-9]{64}$/);
   assert.equal(value.hyperdrive[0].configuration, createHash('sha256').update(configId).digest('hex'));
   for (const secret of [configId, host, token, 'SECRET_BINDING', 'sensitive-value']) assert(!JSON.stringify(value).includes(secret));
+});
+
+test('checks staged browser variables before deployment and rechecks them when serving', async () => {
+  const scope = { generation: 1, database: 'a3_primary', orgId: 'synthetic-organization' };
+  const vars = { KRATOS_DATABASE: 'a3_primary', KRATOS_BROWSER_PARALLEL_FLOWS: 'true', KRATOS_SESSION_SCOPE: scope };
+  const worker = { ...pin.workers[0], vars };
+  const path = '/workers/scripts/private-fixture/versions/' + version;
+  const records = endpoints();
+  records[path].resources.bindings.push(
+    { type: 'plain_text', name: 'KRATOS_DATABASE', text: 'a3_primary' },
+    { type: 'plain_text', name: 'KRATOS_BROWSER_PARALLEL_FLOWS', text: 'true' },
+    { type: 'json', name: 'KRATOS_SESSION_SCOPE', json: { orgId: scope.orgId, database: scope.database, generation: 1 } },
+  );
+  const { deployment: _, ...staged } = worker;
+  const topology = verifyQualificationWorkerVersion(staged, records[path]);
+  const current = await observeQualificationCloudflare({ ...pin, workers: [worker] }, { token, fetcher: read(records) });
+  assert.equal(current.workers[0].topology, topology);
+  assert(!JSON.stringify(current).includes(scope.orgId));
+  assert(!JSON.stringify(current).includes('KRATOS_BROWSER_PARALLEL_FLOWS'));
+
+  for (const alter of [
+    rows => { rows.splice(-2, 1); },
+    rows => { rows.at(-2).text = 'false'; },
+    rows => { rows.at(-2).type = 'json'; rows.at(-2).json = true; },
+    rows => { rows.at(-2).type = 'json'; rows.at(-2).json = 'true'; },
+    rows => { rows.at(-1).json.database = 'a3_neighbor'; },
+    rows => { rows.push({ type: 'plain_text', name: 'UNREVIEWED', text: 'value' }); },
+    rows => { rows.push({ type: 'secret_text', name: 'KRATOS_DATABASE' }); },
+    rows => { rows.push({ type: 'secret_text', name: '' }); },
+  ]) {
+    const drift = structuredClone(records[path]);
+    alter(drift.resources.bindings);
+    assert.throws(() => verifyQualificationWorkerVersion(staged, drift), /Worker variables/);
+  }
+  await assert.rejects(observeQualificationCloudflare({ ...pin, workers: [{ ...worker, vars: {} }] },
+    { token, fetcher: read(records) }), /Worker variables/);
+  assert.doesNotThrow(() => verifyQualificationWorkerVersion(pin.workers[0], records[path]));
+});
+
+test('checks private VPC browser and revoke service IDs on a native transport version', async () => {
+  const browser = { type: 'vpc_service', name: 'KRATOS_BROWSER_VPC', service_id: '44444444-4444-4444-4444-444444444444' };
+  const revoke = { type: 'vpc_service', name: 'KRATOS_REVOKE_VPC', service_id: '55555555-5555-5555-5555-555555555555' };
+  const worker = { ...pin.workers[0], role: 'transport', bindings: [...bindings, browser, revoke] };
+  const path = '/workers/scripts/private-fixture/versions/' + version;
+  const records = endpoints();
+  records[path].resources.bindings.push(browser, revoke);
+  const result = await observeQualificationCloudflare({ ...pin, workers: [worker] }, { token, fetcher: read(records) });
+  assert.equal(result.workers[0].role, 'transport');
+  assert(!JSON.stringify(result).includes(browser.service_id));
+  const drift = structuredClone(records[path]);
+  drift.resources.bindings.at(-1).service_id = browser.service_id;
+  assert.throws(() => verifyQualificationWorkerVersion(worker, drift), /Worker routing bindings/);
 });
 
 test('composition joins live Cloudflare readback to independent ordered database observations', async () => {
