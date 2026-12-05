@@ -11,6 +11,7 @@ export function logOverload(error, component) {
 const adminOperations = new Map([['POST', 'create'], ['DELETE', 'delete'], ['GET', 'list']]);
 const adminUnavailableReasons = new Map([
   ['owner_ingress', new Set(['maintenance', 'route_unavailable', 'identity_mismatch', 'owner_unready', 'exception'])],
+  ['owner_preliminary', new Set(['reactor_initialization', 'request_execution'])],
   ['snapshot', new Set(['capture', 'prepare'])],
   ['evaluator_binding', new Set(['fetch', 'http_status', 'invalid_response'])],
   ['owner_replay', new Set(['exception', 'response'])],

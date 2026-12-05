@@ -294,6 +294,7 @@ their existing status and body.
 | Phase | Where the 503 originated |
 | --- | --- |
 | `owner_ingress` | Maintenance, route state, owner identity or readiness, or an exception during ingress or owner RPC |
+| `owner_preliminary` | Reactor initialization (`reactor_initialization`) or request execution (`request_execution`) before evaluation |
 | `snapshot` | Snapshot capture or preparation before the evaluator call |
 | `evaluator_binding` | The fetch rejected, returned a non-success status, or returned an invalid proof response |
 | `owner_replay` | The owner threw or returned 503 during replay after an accepted evaluator response |

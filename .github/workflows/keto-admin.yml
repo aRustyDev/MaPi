@@ -10,6 +10,7 @@ on:
       - 'worker/**'
       - 'scripts/**admin*'
       - 'scripts/**phase1*'
+      - 'scripts/test-owner-reactor-markers-native.mjs'
       - 'scripts/**relocation-nextgen*'
       - 'scripts/build*.mjs'
       - 'scripts/build.sh'
@@ -59,6 +60,7 @@ jobs:
           node src/experiments/keto-sqlite-do/build-reactor.mjs
           node src/experiments/keto-sqlite-do/owner-snapshot/test.mjs
           MAPI_ADMIN_OWNER_ENABLED=1 MAPI_KETO_OWNER_SPLIT_EXPERIMENT=1 npm run build:phase1-owner
+          node --experimental-vm-modules scripts/test-owner-reactor-markers-native.mjs --admin-preliminary
           node scripts/test-admin-grant-receipts.mjs --split
           node scripts/test-admin-receipt-lifecycle.mjs
           node --test src/workers/keto-admin/c3-fixture.test.mjs

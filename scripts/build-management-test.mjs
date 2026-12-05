@@ -255,19 +255,30 @@ ${identityAnchor}`);
       logAdminUnavailable(diagnostics, request.method, phase, reason);
       return { status: 503, headers: {}, body: null };
     };
-    const run = (check, replay = false) => this.#withRoute(route, () => {
-      if (admin && (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true)) return unavailable("owner_ingress", "owner_unready");
+    const run = (check, replay = false, captureFailed) => this.#withRoute(route, () => {
+      let initializationFailed = false;
+      const noteInitializationFailure = diagnostics && !replay ? () => { initializationFailed = true; } : undefined;
+      if (admin && (!this.#fenceArmed || !this.#admitRoute(route, noteInitializationFailure) ||
+          this.#status(true, undefined, noteInitializationFailure).adminAuthorityReady !== true)) {
+        return initializationFailed
+          ? unavailable("owner_preliminary", "reactor_initialization")
+          : unavailable("owner_ingress", "owner_unready");
+      }
       this.#ketoOwnerCheck = check;
       try {
-        const result = this.#handleRequest(request);
-        if (replay && result.status === 503) logAdminUnavailable(diagnostics, request.method, "owner_replay", "response");
+        const result = this.#handleRequest(request, noteInitializationFailure);
+        if (diagnostics && result.status === 503 && !captureFailed?.()) {
+          if (replay) logAdminUnavailable(diagnostics, request.method, "owner_replay", "response");
+          else logAdminUnavailable(diagnostics, request.method, "owner_preliminary",
+            initializationFailed ? "reactor_initialization" : "request_execution");
+        }
         return result;
       } finally { this.#ketoOwnerCheck = undefined; }
     });
     if (!admin) return run(undefined);
     const params = {sql:this.ctx.storage.sql,route,inTransaction:()=>this.#insideTransaction};
     let capture = createCapture(params);
-    let preliminary = await run(capture.check);
+    let preliminary = await run(capture.check, false, capture.failed);
     let proof = capture.result();
     if (!proof) return capture.failed() ? unavailable("snapshot", "capture") : preliminary;
     let phase = "snapshot", reason = "prepare";
@@ -285,7 +296,7 @@ ${identityAnchor}`);
       });
       if (changed) {
         capture = createCapture(params);
-        preliminary = await run(capture.check);
+        preliminary = await run(capture.check, false, capture.failed);
         proof = capture.result();
         if (!proof) return capture.failed() ? unavailable("snapshot", "capture") : preliminary;
       }
@@ -310,7 +321,7 @@ ${identityAnchor}`);
     const statusAnchor = '      fenceReady,\n      wasmMemoryBytes:';
     if (!app.includes(statusAnchor)) throw Error('Admin status anchor missing');
     app = app.replace(statusAnchor, `      fenceReady,
-      adminAuthorityReady: this.env.MAPI_ADMIN_OWNER_ENABLED === "1" && this.#fenceArmed && fenceReady && configurationReady && this.#admitRoute(this.#authority),
+      adminAuthorityReady: this.env.MAPI_ADMIN_OWNER_ENABLED === "1" && this.#fenceArmed && fenceReady && configurationReady && this.#admitRoute(this.#authority, onInitializationFailure),
       wasmMemoryBytes:`);
   }
   if (phase1) {
