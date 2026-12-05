@@ -51,3 +51,7 @@ Sol resumed from main at `6bb93b547bcef1bc8e2d2ef72c63a3b896a49b21` on the isola
 ## December 5 post-merge gate recheck
 
 At merged main `229292fa8f250453b5fcb8e6aeb306fa565f37b4`, the retained artifact inventory and checker fingerprint matched #563. The H10 inventory, protected H11 access check, and #133/#134 issue reads yielded no gate-clearing evidence. The local source trees match the retained manifest and the source inventory identifies files absent or changed on main. H12 and H16 remain blocked. [Owner-ready decision and evidence requests](../../../docs/src/reports/hydra-h12-h16-owner-requests.md)
+
+## December 5 owner reply review
+
+At main `6eff8a0eb2ca89385b350108defd316b6452b8f5`, Sol verified all three owner replies and their pinned evidence. #133 resolves winning rotation. #134 approves restricted bearer scope and the exact conformance allocation. #164 designates `aRustyDev` as H10 release owner. H12 remains held for the release disposition, staging designations, independent namespace decision and authorized window. H16 remains held for the completed versioned profile and reviewed immutable build source with matching H08 evidence. [Verified decisions and open gates](../../../docs/src/reports/hydra-owner-reply-review.md)
