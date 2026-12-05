@@ -49,7 +49,7 @@ The local Hyperdrive and SQLite DO captures matched each other. The Worker adds 
 
 ## Hosted status
 
-The build moves the Go Wasm's active constant-offset data segments into a gzip-compressed text module. The Worker restores the decoded initial memory before invoking Go and caches the read-only image per isolate. The build verifies the restored memory byte for byte against the original Wasm and records hashes in `memory-manifest.json`. The size check runs Wrangler dry runs for both configs and counts every upload module against the 55 MiB gate. The image adds first-request decompression work and isolate memory; concurrency and peak memory require further qualification.
+The build moves the Go Wasm's active constant-offset data segments into a gzip-compressed text module. The Worker caches the compressed bytes and restores the image in bounded chunks directly into each instance's linear memory before invoking Go. This reduces retained JavaScript memory and adds decompression work per invocation. The build verifies the streamed restoration byte for byte against the original Wasm and records hashes in `memory-manifest.json`. The size check runs Wrangler dry runs for both configs and counts every upload module against the 55 MiB gate. Measure hosted latency and isolate memory before accepting the workload.
 
 The copied Wrangler configs are packaging templates with a placeholder Hyperdrive ID and placeholder URLs. Hosted fixtures are isolated and gated. The original uncompressed-memory artifact exceeded MaPi's package gate; the packed artifact passes it.
 

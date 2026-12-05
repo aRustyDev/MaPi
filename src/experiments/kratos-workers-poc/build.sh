@@ -177,7 +177,7 @@ mv "$output/kratos.packed.wasm" "$output/kratos.wasm"
 CGO_ENABLED=0 "$go_command" -C "$source_dir" build -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos-verifier" ./cmd/mapi-verifier
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 "$go_command" -C "$source_dir" build -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos-verifier-linux" ./cmd/mapi-verifier
 install -m 0644 "$go_root/lib/wasm/wasm_exec.js" "$output/wasm_exec.js"
-cp "$experiment/worker.mjs" "$experiment/runtime.mjs" "$experiment/../../workers/kratos/telemetry.mjs" "$output/"
+cp "$experiment/worker.mjs" "$experiment/runtime.mjs" "$experiment/runtime-memory.mjs" "$experiment/../../workers/kratos/telemetry.mjs" "$output/"
 cp "$experiment/identity.schema.json" "$output/identity.schema.txt"
 cp "$experiment/../../../worker/sql.js" "$output/sql.js"
 cp "$experiment/verifier-worker.mjs" "$experiment/verifier-queue.mjs" "$experiment/Dockerfile.verifier" "$output/"

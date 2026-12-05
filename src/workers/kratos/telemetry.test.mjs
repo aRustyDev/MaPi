@@ -18,6 +18,7 @@ try {
   assert.equal(JSON.parse(seen[0]).failed,1);
   const raw=await readFile(new URL('../../experiments/kratos-workers-poc/runtime.mjs',import.meta.url),'utf8');
   await writeFile(join(tmp,'runtime.mjs'),raw.replace("import packedMemory from './kratos.memory.txt';", `const packedMemory = '${gzipSync(Buffer.alloc(16)).toString('base64')}';`));
+  await writeFile(join(tmp,'runtime-memory.mjs'),await readFile(new URL('../../experiments/kratos-workers-poc/runtime-memory.mjs',import.meta.url)));
   await copyFile(new URL('./telemetry.mjs',import.meta.url),join(tmp,'telemetry.mjs'));
   const { invokeKratos } = await import(`file://${tmp}/runtime.mjs`);
   WebAssembly.instantiate=async()=>({exports:{mem:{buffer:new ArrayBuffer(1024)}}});
