@@ -137,7 +137,10 @@ older candidate and remains a separate record.
    `wrangler.c3-evaluator.jsonc` with explicit Wrangler dry runs. Verify the
    private Woven account, Worker names, migrations, and bindings. Both temporary
    services have no public routes or previews.
-2. Confirm the exclusive slot and capture 100% ordinary version IDs with
+2. Confirm the dispatch slot and acquire the same lock used by the B3 window.
+   Run `mkdir -m 700 /private/tmp/mapi-keto-private-staging.lock` and stop if
+   it fails. Hold it across all terminals and through verified restoration.
+   Capture the 100% ordinary version IDs with
    `wrangler deployments status --config <config> --json`. Use the split owner,
    pinned evaluator, ordinary control and race evaluator configs from the A3
    report. Check that the two temporary C3 Worker names have no existing
@@ -201,5 +204,6 @@ secrets after verifying the owner no longer binds to them. Run the ordinary
 two-phase 40-assertion smoke with fresh synthetic owners, including stopping
 and relaunching the relay across the native-to-split switch. Confirm all four
 ordinary versions and bindings at 100% after the smoke, then stop the relay.
-Retain the slot if any restoration check is missing. Publish the redacted C3
+Run `rmdir /private/tmp/mapi-keto-private-staging.lock` after restoration and
+smoke pass. Retain the lock if any restoration check is missing. Publish the redacted C3
 report and link it from the dispatch entry and issues #207 and #148.
