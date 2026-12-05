@@ -23,7 +23,7 @@ A short test gives no #227 closure. Do not lower Argon2, enable authorization ca
 - Stage inputs · [0006](../0006-private-staging/PLAN.md), [0008](../0008-operator-reads/PLAN.md).
 - 0006 candidate, 0008 private management traffic, instrumented version pin, guarded two-lane seeding, private synthetic data scope and operator rollback. Both staging lanes use stock WhoAmI with highest_available. For a scoped-reader candidate, compare the exact policy, signed cookie and token digest with stock. Local stock PostgreSQL/Chromium passed both aal1 and highest_available (#485/#488), including stronger-assurance fallback and wrong-routine denial. Carry those tests forward. Before a hosted trial verify the serving policy, reviewed private reader package, named routine installation/permissions, exact schema, least-privilege role, cache-disabled binding and tested rollback. A tuple alone can survive token replacement.
 - Verify scope, evidence freshness and resource authority before execution. Record any superseded deployment and the identity of the exact selected candidate.
-- A separate synthetic origin needs independent qualification of the 0006 and 0008 evidence on the new pins. The [isolated PostgreSQL origin evaluation](../../../../../docs/src/reports/kratos-isolated-origin-evaluation.md) records the local tests and the hosted authority and verification still needed.
+- A separate synthetic origin needs independent qualification of the 0006 and 0008 evidence on the new pins. The [isolated PostgreSQL origin evaluation](../../../../../docs/src/reports/kratos-isolated-origin-evaluation.md) records the local tests, December 5 hosted isolation and lifecycle checks, and the failed readiness result on the dedicated pins.
 
 ## Context
 
