@@ -1,6 +1,6 @@
 # H15 · Freeze the bearer and conformance profile
 
-**Scope:** Product and test design. **Tracking:** F-001–F-005, C-004, W-002 · #133, #134, #191. **Dispatch:** Ready in parallel. Draft the versioned profile, strict-reuse decision and OIDF variants. Acceptance requires the named owners’ decisions.
+**Scope:** Product and test design. **Tracking:** F-001–F-005, C-004, W-002 · #133, #134, #191. **Dispatch:** Accepted. The #191 owner approved H15 v0.1.0 at the pinned document revision.
 
 ## Goal
 
@@ -48,7 +48,7 @@ Stop at the approved versioned profile or return a proposed matrix with named op
 
 ```text
 Execute only H15 — Freeze the bearer and conformance profile — from .agents/plans/hydra/phase/0600-bearer-mvp/prompts/goal-15-freeze-bearer-profile.md.
-Dispatch: Ready in parallel. Draft the versioned profile, strict-reuse decision and OIDF variants. Acceptance requires the named owners’ decisions.
+Dispatch: Accepted. The #191 owner approved H15 v0.1.0 at the pinned document revision.
 Scope: Product and test design. Define the supported OAuth/OIDC routes, client and grant types, audience and claims rules, refresh policy, and approved conformance target.
 Out of scope: Changing implementation, accepting permissive PKCE or claiming certification.
 Prerequisites: H00. Contract inputs: Canonical source spec and open #133/#134 decisions. The adoption go and published #133/#134 requirements are enough to start drafting. The strict-reuse and OIDF decisions are outputs. Use the JWT experiment, the RP limits and the W-002 fixture requirements as inputs.
