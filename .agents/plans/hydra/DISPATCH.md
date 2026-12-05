@@ -47,3 +47,7 @@ Sol resumed from main at `6bb93b547bcef1bc8e2d2ef72c63a3b896a49b21` on the isola
 - **H14** can now run its verifier controls from clean main. W-001 still needs the release caller, protected signer and trust configuration, and an enforcing CI run. Prototype acceptance waits for its existing predecessors and #133.
 - **H12** remains blocked on a release owner disposition for H10, protected provider provenance and independent H11 decision, and a named operator and authorized change window. Use the exact retained H09 and packaging receipts for their local scope.
 - **H16** remains blocked on dated #133 and #134 approval of H15 and matching H08 build and composition inputs. Published verifier files leave the missing issuer and SQLite build sources unresolved.
+
+## December 5 post-merge gate recheck
+
+At merged main `229292fa8f250453b5fcb8e6aeb306fa565f37b4`, the retained artifact inventory and checker fingerprint matched #563. The H10 inventory, protected H11 access check, and #133/#134 issue reads yielded no gate-clearing evidence. The local source trees match the retained manifest and the source inventory identifies files absent or changed on main. H12 and H16 remain blocked. [Owner-ready decision and evidence requests](../../../docs/src/reports/hydra-h12-h16-owner-requests.md)
