@@ -55,3 +55,11 @@ At merged main `229292fa8f250453b5fcb8e6aeb306fa565f37b4`, the retained artifact
 ## December 5 owner reply review
 
 At main `6eff8a0eb2ca89385b350108defd316b6452b8f5`, Sol verified all three owner replies and their pinned evidence. #133 resolves winning rotation. #134 approves restricted bearer scope and the exact conformance allocation. #164 designates `aRustyDev` as H10 release owner. H12 remains held for the release disposition, staging designations, independent namespace decision and authorized window. H16 remains held for the completed versioned profile and reviewed immutable build source with matching H08 evidence. [Verified decisions and open gates](../../../docs/src/reports/hydra-owner-reply-review.md)
+
+## December 5 H16 gate clearance
+
+The #191 owner reply freezes H15 v0.1.0 and accepts the exact H08 rerun. Sol verified the profile revision, protected archive and summary digests, all eight case receipts, and restored the matching source in the isolated local H16 worktree. H16 has started on `codex/hydra-h16-cd1aa189`. H12 remains blocked pending the H10 disposition and independent staging designations and evidence. [Gate verification and local dispatch](../../../docs/src/reports/hydra-h16-local-dispatch.md)
+
+## December 5 H16 local handoff
+
+Sol accepted the local H16 stop point on protected branch `codex/hydra-h16-cd1aa189` at `a94dd81dfbbddb70d0ec151de8e133eaf856ac02`. Exact manifest `fa5632980f557fbc3d732ffeae097498810c84f4e4cc5124b7d2d82a74a05941` passed the local bearer, key, settlement and lifecycle matrix. Sol matched all 15 receipt fingerprints, confirmed the manifest in nine exact runtime logs and replayed 33 focused tests. H12 awaits the H10 disposition, H11 decision and H12 designations and window. H17 and H18 await H14 acceptance and the verified hosted signed deployment. [H16 release matrix](../../../docs/src/reports/hydra-h16-signed-bearer-local.md) · [H12 requirements](../../../docs/src/reports/hydra-h16-local-dispatch.md#h12-remains-held)
