@@ -18,7 +18,7 @@ The 30-minute hosted component soak recorded 372 first post-revoke denials with 
 
 ## Exit gate
 
-**Private-staging MVP remains open.** Scoped A3 owner authority and the ordinary restoration smoke passed on the reviewed `497b933` release window. B3 immediate replay passed with missing authoritative receipt and restart evidence. C3 passed on `7cc2539` with exact overlap, authorized empty, isolated dependency failure and typed restart after graph and policy changes. The ordinary smoke passed after staging restoration. The integrated functional gate on one assembled deployment and capacity qualification remain pending. [C3 hosted qualification](../../../../../docs/src/reports/keto-c3-7cc2539.md) [Integrated evidence](../../../../../docs/src/reports/keto-integrated-admin-497b933.md) · [D3 closeout](../../../../../docs/src/reports/keto-d3-497b933.md)
+**Private-staging MVP remains open for capacity qualification.** A3, B3 and C3 passed their standalone stages. The same-deployment integrated functional matrix passed on `ae4ac16`. The four ordinary Workers were restored at 100% and the 40-assertion smoke passed. [Integrated hosted pass](../../../../../docs/src/reports/keto-integrated-admin-ae4ac16.md) · [D3 capacity #208](https://github.com/aRustyDev/MaPi/issues/208)
 
 Pass the two-tenant, two-project hosted matrix, including empty lists, ambiguous replay, a held commit racing acknowledged revoke, one product audit per committed mutation, and redacted capacity evidence. Verify #148 and the project-owner gate in #67 for the exact candidate.
 

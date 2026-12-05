@@ -64,4 +64,4 @@ linked issue criteria with the supporting evidence. [D3 closeout](stages/d3-run-
 
 [Integrated product functional gate disposition for `497b933`](../../../docs/src/reports/keto-integrated-admin-497b933.md).
 
-[Integrated fixture preflight and verified stage evidence](../../../docs/src/reports/keto-integrated-admin-preflight.md).
+[Integrated fixture preflight and verified stage evidence](../../../docs/src/reports/keto-integrated-admin-preflight.md). [Integrated hosted pass on `ae4ac16`](../../../docs/src/reports/keto-integrated-admin-ae4ac16.md).
