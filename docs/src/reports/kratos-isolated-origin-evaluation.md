@@ -79,3 +79,35 @@ The dedicated primary browser returned to stock version `546924ac-872d-4c75-8f74
 ### Dedicated fixture teardown
 
 Readback confirmed removal of 17 dedicated Workers, the verifier application, seven Hyperdrive configurations, the VPC Service, the private CA, and the Woven tunnel. The PostgreSQL, DNS and tunnel-connector containers and their labeled Docker bridge were removed. Sol released the dedicated A3 window after the stock restore, both lifecycle probes, independent database checks and resource inventory reconciliation.
+
+## December 5 hosted native retry
+
+The owner separately authorized pinned stock Kratos v26.2.0 on the Docker host and private Woven HTTPS browser and revoke services for both synthetic lanes. The native Worker adapter and transport were reviewed at signed commit `abbde066115d4b56aa0735a8fb89dc33db99aced`. The Linux ARM64 stock executable digest was `aa45cd7a77dc49c87fadd8bdd7ee75fea627d3e53cb5f84bf6544a079891de6d`. Both containers used the reviewed gateway at `cc853f010cb5fbe752b9b534cd8f7cce38fd9ba33f4f909a4bd9da1c9baf6d65` with a one-GiB memory limit per container. Its separate browser and revoke TLS listeners enforced distinct credentials and fixed routes. Cloudflare readback confirmed the dedicated private CA, `verify_full`, the four HTTPS VPC bindings, and route-free Workers. Both native daemon database connections were independently observed using TLS.
+
+The scoped reader passed the live role and foreign grant checks before binding. Both stock and scoped hosted lifecycle probes passed after the native engine was corrected to accept a zero-byte DELETE stream at the remote boundary. Separate Linux container controls and the 24-owned-identity, 20-password-credential inventories independently matched stock Argon2 parameters in both databases.
+
+| Role | Native retry version |
+| --- | --- |
+| Primary scoped browser | `ee89bfaa-4911-4890-8238-9beec0271282` |
+| Neighbor stock browser | `36e3e342-a662-43ee-921f-62d038c42c90` |
+| Primary engine | `97718571-5e8d-4c0f-a21b-2f57c29521f9` |
+| Neighbor engine | `1b5433b1-a1e6-4697-a235-d721f2ffc9c2` |
+| Primary transport | `be379dc8-734a-4328-85ce-6f4461a2e87f` |
+| Neighbor transport | `8ba4266a-2d36-434c-a887-931061fbef23` |
+| Scoped reader | `6823cae3-9e0c-4843-8ea3-7c92bf866fc7` |
+
+Sustained traffic started at 12:59:31.728 a.m. EST and stopped after 22.076 seconds. The password path reached 16 requests in flight before the stop. Its completed-journey p95 was 7.48 seconds against the 3.5-second gate. The 80 browser batch journeys were skipped.
+
+| Operation | Scheduled | Completed | Missed | Errors | p95 of completed calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Primary session read | 900 | 428 | 468 | 4 | 166.3 ms |
+| Primary password journey | 90 | 27 | 47 | 16 | 7,482.5 ms |
+| Neighbor session read | 45 | 22 | 22 | 1 | 184.4 ms |
+
+Both native containers stayed running with zero cgroup memory-limit or OOM events. The reported container memory peaks were 503,336,960 and 469,123,072 bytes since their respective starts. Available version-filtered Worker traces showed zero CPU, memory or overload outcomes. Script-scoped analytics coverage was incomplete and the post-teardown readback returned no Worker samples. Delayed Hyperdrive samples recorded zero cache hits and zero query errors for the primary reader and neighbor operator. Owner-pool analytics were unavailable. The 1,035 scheduled calls are accounted for by the runner.
+
+During sustained traffic, sampled successful primary browser flow creation and submission had p95 wall times of 2,518 ms (24 samples) and 2,565 ms (17 samples). Sampled engine password submission had p95 wall time of 111 ms (four samples). These are separate provider samples. They identify the browser path as the next place to measure queue delay. The per-project browser adapter currently serializes flows and shares admission state, which must remain bound to the correct identity and scope in any concurrency change.
+
+All browser contexts closed. The interrupted run could not verify browser-driven logout for every started request. Independent database cleanup found zero fixture identities, ownership rows and sessions with unchanged stock migration ledgers. The dedicated primary returned to stock browser version `aff432b8-edb8-404f-890e-7e4679136ff9` at 100% in deployment `3a0db7b4-f9a6-4c82-867d-bc0114ccb313`, preserving its namespaces. Both post-restore browser and operator probes passed. The existing Neon lanes were untouched. Stage 0010 remains incomplete and stage 0011 stays blocked.
+
+Independent resource inventory readback confirmed removal of 18 dedicated Workers, seven Hyperdrive configurations, five VPC Services, two private CAs, the Woven tunnel, five Docker containers and their dedicated bridge. Sol released the A3 window after the verified rollback and teardown.
