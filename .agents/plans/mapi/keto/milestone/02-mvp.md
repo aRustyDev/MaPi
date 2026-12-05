@@ -18,7 +18,7 @@ The 30-minute hosted component soak recorded 372 first post-revoke denials with 
 
 ## Exit gate
 
-**Private-staging MVP remains open.** Scoped A3 owner authority and the ordinary restoration smoke passed on the reviewed `497b933` release window. B3 immediate replay passed with missing authoritative receipt and restart evidence. C3 passed typed restart after graph changes with the refreshed relay. C3 also passed authorized-empty listing. Hosted overlapping-ID, dependency and policy controls remain open. The integrated functional gate and capacity qualification remain blocked. [Integrated evidence](../../../../../docs/src/reports/keto-integrated-admin-497b933.md) · [D3 closeout](../../../../../docs/src/reports/keto-d3-497b933.md)
+**Private-staging MVP remains open.** Scoped A3 owner authority and the ordinary restoration smoke passed on the reviewed `497b933` release window. B3 immediate replay passed with missing authoritative receipt and restart evidence. C3 passed on `7cc2539` with exact overlap, authorized empty, isolated dependency failure and typed restart after graph and policy changes. The ordinary smoke passed after staging restoration. The integrated functional gate on one assembled deployment and capacity qualification remain pending. [C3 hosted qualification](../../../../../docs/src/reports/keto-c3-7cc2539.md) [Integrated evidence](../../../../../docs/src/reports/keto-integrated-admin-497b933.md) · [D3 closeout](../../../../../docs/src/reports/keto-d3-497b933.md)
 
 Pass the two-tenant, two-project hosted matrix, including empty lists, ambiguous replay, a held commit racing acknowledged revoke, one product audit per committed mutation, and redacted capacity evidence. Verify #148 and the project-owner gate in #67 for the exact candidate.
 
