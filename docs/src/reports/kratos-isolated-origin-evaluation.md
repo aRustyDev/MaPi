@@ -111,3 +111,57 @@ During sustained traffic, sampled successful primary browser flow creation and s
 All browser contexts closed. The interrupted run could not verify browser-driven logout for every started request. Independent database cleanup found zero fixture identities, ownership rows and sessions with unchanged stock migration ledgers. The dedicated primary returned to stock browser version `aff432b8-edb8-404f-890e-7e4679136ff9` at 100% in deployment `3a0db7b4-f9a6-4c82-867d-bc0114ccb313`, preserving its namespaces. Both post-restore browser and operator probes passed. The existing Neon lanes were untouched. Stage 0010 remains incomplete and stage 0011 stays blocked.
 
 Independent resource inventory readback confirmed removal of 18 dedicated Workers, seven Hyperdrive configurations, five VPC Services, two private CAs, the Woven tunnel, five Docker containers and their dedicated bridge. Sol released the A3 window after the verified rollback and teardown.
+
+## December 5 local browser flow concurrency
+
+The later hosted native comparison stopped after 22.076 seconds with 477 of 1,035 scheduled operations completed. Password p95 was 7.48 seconds against a 3.5-second limit. The native stop receipt is in local commit `f350f159b78eff585b30586d6a63a70f1d82e7ba`. Sampled hosted timings put browser flow creation and submit near 2.5 seconds at p95. A controlled local replay held one submit and showed that it also delayed unrelated flows for the same project.
+
+The reviewed local browser commit `f93ce5f4979fb2a0f767d5c0e3db5e3aa1a01571` makes two concurrent flow operations per project opt-in via `KRATOS_BROWSER_PARALLEL_FLOWS`. The default uses one slot. The concurrency tests verified that a separate identity can finish sign-in while the first is held, that alternate paths share the same submit and exchange protection, and that a stale identity epoch, a scope change during owner recheck, or the wrong stock identity denies session issuance. The default and opt-in Workerd and Chromium fixtures passed. Wrangler 4.165.0 also built the existing private staging configuration in dry-run mode.
+
+```sh
+node --test src/workers/kratos/browser-adapter.test.mjs src/workers/kratos/browser-compatibility.test.mjs
+node src/workers/kratos/scoped-browser-test.mjs --parallel-flows
+node src/workers/kratos/private-browser-native.test.mjs --parallel-flows
+```
+
+The separate loopback workload combined this browser commit with native engine commit `abbde066115d4b56aa0735a8fb89dc33db99aced`. Both lanes used pinned Kratos v26.2.0 and 24 synthetic identities on disposable PostgreSQL 18. The exact reader gate passed after removing default foreign routine access in the synthetic neighbor. TLS hostname verification, direct table denials and foreign connection and object denials passed. The 20 password credentials in each lane matched stock Argon2id parameters, including 131072 KiB, one iteration and parallelism 36.
+
+| Operation | Completed / scheduled | p95 | Operator overlap |
+| --- | ---: | ---: | ---: |
+| Primary session read | 900 / 900 | 35.0 ms | |
+| Primary password journey | 90 / 90 | 246.5 ms | |
+| Neighbor session read | 45 / 45 | 7.5 ms | |
+| Primary browser journey | 20 / 20 | 645.2 ms | |
+| Neighbor browser journey | 20 / 20 | 563.8 ms | |
+| Primary browser journey with operator traffic | 20 / 20 | 807.4 ms | 20 / 20 |
+| Neighbor browser journey with operator traffic | 20 / 20 | 760.1 ms | 20 / 20 |
+
+There were zero missed operations or errors. All browser contexts closed. Independent SQL verified zero fixture identities, sessions and ownership rows and unchanged 338-row migration ledgers in both databases. The PostgreSQL container and labeled bridge were removed and temporary credentials were deleted.
+
+Peak sampled Kratos RSS in the host-native loopback run was 853.2 MiB primary and 850.9 MiB neighbor, compared with 472.4 MiB and 473.6 MiB in the previous serialized host-native run. The same candidate then repeated the entire workload with the pinned Linux arm64 release binary `aa45cd7a77dc49c87fadd8bdd7ee75fea627d3e53cb5f84bf6544a079891de6d` and the hosted runtime limits of 1 GiB and two CPUs per container. The first capped attempt stopped at the seed guard because the harness selected an ephemeral Admin port. The fresh rerun used the fixed loopback ports required by the guard.
+
+The capped rerun completed all 1,035 sustained operations and 80 journeys with zero missed operations or errors and all 40 mixed-mode journeys overlapped. Primary password p95 was 297.8 ms and the highest browser p95 was 1,050.1 ms. Linux cgroup peaks were 708.4 MiB and 675.5 MiB. Both cgroups reported zero memory-cap, OOM and OOM-kill events. The stock Argon2 checks, database cleanup and Docker removal passed again. The sanitized capped receipt has SHA-256 `255de151d14b4ad246a233078a5a44bee96bff3953ef510be9f178f1593867e5`.
+
+A fresh A3 window still needs serving-version and resource-limit evidence on the exact candidate, plus hosted parity, rollback and teardown. Stage 0010 remains incomplete and 0011 awaits the passing candidate.
+
+### Local package and two-lane stock restore
+
+The offline package combined the signed browser and native engine inputs named above. The checker verified 256 tracked files against their Git blob IDs and checked the installed Wrangler 4.165.0 version. Wrangler dry-run built 20 configurations for 18 Worker names, including the scoped reader and the two stock rollback targets. Every configuration disabled routes, workers.dev and preview URLs and used placeholder resource IDs. Each browser candidate matched its own stock target's JavaScript, Durable Object bindings, migrations and private engine and owner service targets. Both candidates enabled parallel flows. The primary also used the pinned `highest_available` scoped profile, cookie service and live reader. The neighbor retained stock WhoAmI. The offline package receipt has SHA-256 `55f5a21a01705e1c23f1e604ed3c5aec5d066bb9a0b3a2960f24c689e7f8e1d2`.
+
+With pinned Linux Kratos, disposable PostgreSQL 18, Workerd and Chromium, each candidate created three sessions. The rehearsal restored both stock browser profiles in the same local Workerd runtime with persistence intact. All six sessions remained active, and upstream observations showed each session used stock WhoAmI after the switch. In both lanes Admin 204 was followed by the target's first 401 and another session's 200. Expiry returned 401, logout returned 303 followed by 401, and operator list passed. Independent SQL verified zero fixture identities, sessions and ownership rows and unchanged 338-row ledgers in both databases. The local containers and labeled bridge were removed. The sanitized rollback receipt has SHA-256 `e03911ddcf02ba0c0c8c4d401fdf3c6c7db10802c5297f576db6e03d4f771901`.
+
+Hosted admission still requires the exact Woven tunnel, TLS and binding readbacks, version pins, 100% traffic verification for the restore targets, and provider telemetry on the selected candidate.
+
+### Worker resource telemetry readback
+
+A read-only follow-up queried Woven for the removed native retry's primary browser, primary engine and neighbor browser. The Workers invocation dataset reported enabled. Every request returned HTTP 200 with no GraphQL errors. Full CPU and memory and CPU-only queries returned zero rows for the exact 22.076-second workload. Minute-aligned windows and regrouping without a time dimension returned zero rows too. These checks establish that this historical query produced no usable Worker samples. The version-filtered Tail observations and native cgroup counters recorded during the prior run remain separate evidence. The sanitized exact-window and dataset-setting receipts have SHA-256 `e9d8cd0a28d033f4ea939d0071e139cdc905bde1834525f49bd51dd7f674f856` and `18a02f89ee648a27df63401834fcfaa8777798ac7447c5b3473032a0979fcb1e`. [Cloudflare dataset settings](https://developers.cloudflare.com/analytics/graphql-api/features/discovery/settings/)
+
+The live Tail reducer now keeps CPU and memory limit outcomes, stream overload and recovery, and truncated invocation counts as distinct fields. The previous outcome scan would miss an overload reported in the nested Tail control record. Synthetic tests verified pin and timestamp checks and that the receipt contains no raw request, log or control-message text. Before scheduling the fresh hosted workload, verify live observations on the serving versions during private warm-up. Keep the runner's complete request ledger, version-filtered observations and native cgroup counters with any adaptive metrics, and record their coverage separately. A resumed Tail stream can still have missed invocations. [Cloudflare real-time log coverage](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/)
+
+### Inactive version and serving readback
+
+Wrangler 4.165.0 passed local `versions upload --dry-run` for both browsers' stock and candidate configurations. The four configurations used the same placeholder bindings as the earlier offline package. The receipt has SHA-256 `4b6e0308105939ea5bc91bf32a73b100bb7cc5b3c97a4012f20f1d2c0fd33af0`.
+
+The version observer can verify uploaded candidates before traffic changes and recheck the versions once serving. Its synthetic responses exercised the two-flow setting, exact string and JSON binding types, the scoped session data, and both native browser and revoke VPC Service IDs. Missing variables, wrong types, a foreign scope, duplicate binding names and a retargeted VPC binding fail the readback. The receipt omits the variable values and service IDs. [Cloudflare Worker version API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/versions/methods/get/)
+
+In the authorized window, pin both stock versions before uploading the candidates. Read back both candidates and their Durable Object namespaces before changing traffic. Use immediate Durable Object code updates for the run, check each new serving deployment at 100%, and verify the private warm-up against those pins. On an activation failure, stop new traffic and read back both lanes. Restore any lane serving the reviewed candidate to its pinned stock version. Verify both serving versions and lifecycle independently before teardown. A deployment ID can change when the stock version is restored. [Deploying an uploaded version](https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/) · [Durable Object code updates](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/) · [Stock rollback behavior](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)

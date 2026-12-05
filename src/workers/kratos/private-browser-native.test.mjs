@@ -23,6 +23,9 @@ const minimalEnv = {PATH:process.env.PATH, HOME:process.env.HOME, TMPDIR:process
 const version = execFileSync(binary,['version'],{encoding:'utf8',env:minimalEnv});
 assert.match(version,/v26\.2\.0/); assert.match(version,/9d7085948039ffb8960160d4979f71527b5cf4d5/);
 const temp = await mkdtemp(join(tmpdir(),'mapi-private-native-'));
+const parallelFlows = process.argv.includes('--parallel-flows');
+let held, swappedCookie, otherIdentityId;
+const submissions = new Map();
 let kratos, runtime, browser, server;
 async function port() { const s=createSocketServer(); await new Promise(r=>s.listen(0,'127.0.0.1',r)); const p=s.address().port; await new Promise(r=>s.close(r)); return p; }
 try {
@@ -41,17 +44,39 @@ try {
   const password='synthetic-password-72!';
   const created=await fetch(adminURL+'/identities',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email:'member@example.invalid'},credentials:{password:{config:{password}}}})});
   assert.equal(created.status,201); const identity=await created.json();
+  if (parallelFlows) {
+    const other = await fetch(adminURL+'/identities',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email:'other@example.invalid'},credentials:{password:{config:{password}}}})});
+    assert.equal(other.status, 201);
+    otherIdentityId = (await other.json()).id;
+  }
   const observations=[];
   const nativeBinding=async request=>{
     const original=new URL(request.url); assert.equal(original.origin,serviceURL);
     assert.ok(['/self-service/login/browser','/self-service/login/flows','/self-service/login','/sessions/whoami','/self-service/logout/browser','/self-service/logout'].includes(original.pathname));
     const target=new URL(original.pathname+original.search,publicURL);
-    const response=await fetch(target,{method:request.method,headers:request.headers,redirect:'manual',...(request.method==='POST'?{body:await request.arrayBuffer()}: {})});
-    if(original.pathname==='/sessions/whoami' && response.ok){const session=await response.clone().json(); observations.push(session.id);}
+    const body = request.method === 'POST' ? await request.arrayBuffer() : undefined;
+    const identifier = original.pathname === '/self-service/login' && body ? JSON.parse(Buffer.from(body)).identifier : null;
+    if (identifier) {
+      submissions.set(identifier, (submissions.get(identifier) ?? 0) + 1);
+      if (held?.identifier === identifier) {
+        held.entered.resolve();
+        await held.release.promise;
+      }
+    }
+    const response=await fetch(target,{method:request.method,headers:request.headers,redirect:'manual',body});
+    if(original.pathname==='/sessions/whoami' && response.ok){
+      const session=await response.clone().json(); observations.push(session.id);
+      if (swappedCookie && request.headers.get('cookie')?.includes(swappedCookie)) {
+        return Response.json({...session, identity:{...session.identity, id:otherIdentityId}});
+      }
+    }
+    if (held?.swap && identifier === held.identifier && response.ok) {
+      swappedCookie = response.headers.getSetCookie().find(value=>value.startsWith('ory_kratos_session=')).split(';',1)[0];
+    }
     return response;
   };
   const bundle=await build({entryPoints:[new URL('./private-browser-native-fixture.mjs',import.meta.url).pathname],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers']});
-  runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[{name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture',KRATOS_TIMINGS:String(process.env.KRATOS_TIMINGS === 'true')},serviceBindings:{IDENTITY_OWNERS:{name:'private-native-fixture',entrypoint:'NativeFixtureOwnerService'},KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}})}}]}));
+  runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'state'),telemetry:{enabled:false},workers:[{name:'private-native-fixture',compatibilityDate:'2026-11-25',modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'NativeFixtureOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},bindings:{KRATOS_DATABASE:'db-fixture',KRATOS_TIMINGS:String(process.env.KRATOS_TIMINGS === 'true'),KRATOS_BROWSER_PARALLEL_FLOWS:String(parallelFlows)},serviceBindings:{IDENTITY_OWNERS:{name:'private-native-fixture',entrypoint:'NativeFixtureOwnerService'},KRATOS:nativeBinding,ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}})}}]}));
   await runtime.ready;
   let origin;
   server=createServer({key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))},async(req,res)=>{try{if (!origin || req.headers.host !== new URL(origin).host || !/^\/(?!\/)[^\x00-\x20#\\]*$/.test(req.url)) {res.writeHead(400);res.end();return;} const url=new URL(req.url,origin); if(url.origin!==origin){res.writeHead(400);res.end();return;} const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(v!==undefined)headers.set(k,Array.isArray(v)?v.join(', '):v);const response=await runtime.dispatchFetch(url.href,{method:req.method,headers,redirect:'manual',...(body.length?{body}: {})});const out=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)out['set-cookie']=cookies;res.writeHead(response.status,out);res.end(Buffer.from(await response.arrayBuffer()));}catch(e){console.error(e);res.writeHead(500);res.end();}});
@@ -59,7 +84,54 @@ try {
   const rejectedTarget = path => new Promise((resolve,reject)=>{const req=httpsRequest(origin,{path,method:'GET',rejectUnauthorized:false},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end();});
   assert.equal(await rejectedTarget('http://private-browser-fixture.test/seed'),400);
   assert.equal(await rejectedTarget('//private-browser-fixture.test/seed'),400);
-  const seed=await runtime.dispatchFetch('http://private-browser-fixture.test/seed',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({origin,identityId:identity.id})});assert.equal(seed.status,204);
+  const seed=await runtime.dispatchFetch('http://private-browser-fixture.test/seed',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({origin,identityId:identity.id,otherIdentityId})});assert.equal(seed.status,204);
+  if (parallelFlows) {
+    const project = 'proj_fixture';
+    const post = (path, body, cookie) => runtime.dispatchFetch(origin+path+'?project_id='+project, {
+      method:'POST', headers:{origin, 'content-type':'application/json', ...(cookie ? {cookie} : {})},
+      body:JSON.stringify(body), signal:AbortSignal.timeout(6000),
+    });
+    const start = async () => {
+      const response = await post('/api/v1/flows', {project_id:project, purpose:'login'});
+      assert.equal(response.status, 201);
+      return {id:(await response.json()).id, cookie:response.headers.get('set-cookie').split(';',1)[0]};
+    };
+    const submit = (flow, identifier, prefix = '/api/v1') => post(prefix+'/flows/'+flow.id+'/submit',
+      {action:'submit', fields:{identifier,password}}, flow.cookie);
+    const member = 'member@example.invalid';
+    const other = 'other@example.invalid';
+    const first = await start();
+    held = {identifier:member, entered:Promise.withResolvers(), release:Promise.withResolvers()};
+    const firstResult = submit(first, member);
+    try {
+      await Promise.race([held.entered.promise, firstResult.then(()=>assert.fail('first flow did not reach stock submit'))]);
+      const replay = submit(first, member, '/__nextgen/api/v1');
+      const second = await start();
+      const secondResult = await submit(second, other);
+      assert.equal(secondResult.status, 200);
+      const {handoff_token} = await secondResult.json();
+      const exchange = path => post(path, {handoff_token}, second.cookie);
+      const exchanges = await Promise.all([exchange('/api/v1/sessions/exchange'), exchange('/__nextgen/sessions/exchange')]);
+      assert.deepEqual(exchanges.map(response=>response.status).sort(), [200,403]);
+      held.release.resolve();
+      assert.equal((await firstResult).status, 200);
+      assert.equal((await replay).status, 403);
+      assert.equal(submissions.get(member), 1);
+      assert.equal(submissions.get(other), 1);
+    } finally {
+      held.release.resolve();
+      await firstResult.catch(()=>{});
+    }
+    const invalid = await start();
+    held = {identifier:member, entered:Promise.withResolvers(), release:Promise.withResolvers(), swap:true};
+    held.release.resolve();
+    const swapped = await submit(invalid, member);
+    assert.ok(swappedCookie);
+    assert.equal(swapped.status, 503);
+    assert.equal((await submit(await start(), other)).status, 200);
+    held = null;
+    console.log('PASS parallel private browser flows: second identity progresses, submit and exchange are single-use, wrong stock identity is denied, and the lane recovers');
+  }
   browser=await chromium.launch({headless:true});
   async function signIn(){const context=await browser.newContext({ignoreHTTPSErrors:true}), page=await context.newPage();page.setDefaultTimeout(10000);await page.goto(origin+'/login');await page.getByLabel('Email').fill('member@example.invalid');await page.getByTestId('zitadel-input-password').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL('**/app');assert.equal((await page.reload()).status(),200);assert.equal((await context.request.get(origin+'/app/session')).status(),200);const sessionId=observations.at(-1);assert.ok(sessionId);return {context,page,sessionId};}
   const missing=await browser.newContext({ignoreHTTPSErrors:true}); const missingPage=await missing.newPage(); assert.equal((await missingPage.goto(origin+'/app')).status(),401); await missing.close();
@@ -84,6 +156,7 @@ try {
   await first.context.close();await neighbor.context.close();
   console.log('PASS exact private browser entry: pinned component, two Chromium sign-ins and reloads, same-origin logout, local denial, exact stock revocation and live neighboring session');
 } finally {
+  held?.release.resolve();
   await browser?.close();await runtime?.dispose();
   if(kratos && kratos.exitCode===null && kratos.signalCode===null){const exited=new Promise(r=>kratos.once('exit',r));kratos.kill('SIGTERM');await exited;}
   if(server)await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true});

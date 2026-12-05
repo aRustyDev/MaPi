@@ -31,7 +31,9 @@ export class PrivateBrowser extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.dependencies = browserDependencies(env);
-    this.browser = new ScopedBrowser({storage:ctx.storage, ...this.dependencies});
+    this.browser = new ScopedBrowser({
+      storage:ctx.storage, ...this.dependencies, parallelFlows:env.KRATOS_BROWSER_PARALLEL_FLOWS === 'true',
+    });
     this.authority = new SessionAuthority(env.SESSIONS, this.dependencies.whoami, {
       timings:this.dependencies.timings, browserProof:browserSessionProof(env),
     });

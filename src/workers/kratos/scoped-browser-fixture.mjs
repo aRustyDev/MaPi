@@ -135,6 +135,7 @@ export default { async fetch(request,env) {
     const fence = new SessionAuthority(env.SESSIONS);
     const aScope = { projectId:'proj_a', orgId:'org-a', origin:a, generation:1 };
     try {
+      if (env.KRATOS_BROWSER_PARALLEL_FLOWS === 'true') await start(a);
       check(await fence.setIdentityEnabled(aScope, 'identity-a', false), 'browser identity disable committed');
       check(await fence.setIdentityEnabled(aScope, 'identity-a', true), 'browser identity re-enable committed');
     } finally { await backend.releaseWhoami(); }
@@ -144,10 +145,16 @@ export default { async fetch(request,env) {
     check((await browser.dispatch(submit(a, fresh.id, fresh.cookie, 'member@example.invalid'))).status === 200, 'fresh browser flow after re-enable');
     check(await env.SESSIONS.getByName('proj_a').count() === 1, 'fresh browser continuation missing');
     const racing=await start(a);
-    await owners.armRouteChange(a, 2);
-    check((await browser.dispatch(submit(a,racing.id,racing.cookie,'member@example.invalid'))).status===503,'route change during final owner lookup');
+    await backend.holdWhoami();
+    const racingSubmit = browser.dispatch(submit(a,racing.id,racing.cookie,'member@example.invalid'));
+    await Promise.race([backend.waitForWhoami(), racingSubmit.then(() => { throw new Error('route race never reached held WhoAmI'); })]);
+    try {
+      if (env.KRATOS_BROWSER_PARALLEL_FLOWS === 'true') await start(a);
+      await owners.armRouteChange(a, 1);
+    } finally { await backend.releaseWhoami(); }
+    check((await racingSubmit).status===503,'route change during final owner lookup');
     check((await registry.resolve(a)).generation===2,'route change was not injected');
     check(await env.SESSIONS.getByName('proj_a').count()===1,'route change issued continuation');
-    return Response.json({ok:true,cases:['exact entry landing and denial','held authorization scope change denied','entry-to-dispatch scope change denied','held browser admission denied after disable and re-enable','route change during final owner lookup','mismatched live identity denied continuation','owner denial','foreign route','missing route','stale route','no denied dispatch or session','allowed owner and live identity']});
+    return Response.json({ok:true,parallelFlows:env.KRATOS_BROWSER_PARALLEL_FLOWS === 'true',cases:['exact entry landing and denial','held authorization scope change denied','entry-to-dispatch scope change denied','held browser admission denied after disable and re-enable','route change during final owner lookup','mismatched live identity denied continuation','owner denial','foreign route','missing route','stale route','no denied dispatch or session','allowed owner and live identity']});
   } catch (error) { return Response.json({error:error.message},{status:500}); }
 }};

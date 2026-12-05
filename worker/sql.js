@@ -386,8 +386,16 @@ export function stringifySQLResponse(response) {
   });
 }
 
-export function sqliteError(error) {
+const sqliteErrorObservers = new WeakMap();
+
+export function setSQLiteErrorObserver(storage, observer) {
+  if (observer) sqliteErrorObservers.set(storage, observer);
+  else sqliteErrorObservers.delete(storage);
+}
+
+export function sqliteError(error, storage) {
   const message = error instanceof Error ? error.message : String(error);
+  sqliteErrorObservers.get(storage)?.(message);
   const codes = [
     [/UNIQUE constraint failed/, 2067], [/FOREIGN KEY constraint failed/, 787],
     [/NOT NULL constraint failed/, 1299], [/CHECK constraint failed/, 275],

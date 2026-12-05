@@ -1,9 +1,15 @@
-// Prototype seam: execute through a serialized per-scope Durable Object.
+// Run browser flows inside the private per-project Durable Object.
 const noStore = { 'cache-control': 'no-store' };
 const random = () => crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
 const scoped = s => JSON.stringify([s.projectId, s.orgId, s.generation, s.origin]);
 const error = (status = 400) => Response.json({ code: 'flow.unavailable', message: 'Sign-in could not be completed.' }, { status, headers: noStore });
 const ID = /^[A-Za-z0-9_-]{16,128}$/;
+const flowPath = /^\/api\/v1\/flows\/flow_([A-Za-z0-9_-]+)(\/submit)?$/;
+const exchangePath = '/api/v1/sessions/exchange';
+function browserPath(path) {
+  if (path.startsWith('/__nextgen/')) path = path.slice('/__nextgen'.length);
+  return path.startsWith('/api/v1/') ? path : '/api/v1' + path;
+}
 async function digest(value) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
 function cookie(request, name) {
   const values = (request.headers.get('cookie') || '').split(';').map(v => v.trim()).filter(v => v.startsWith(name + '='));
@@ -32,27 +38,48 @@ async function json(message) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 export class BrowserAdapter {
-  constructor({ storage, service, baseURL, authority, admit }) {
+  #flowLocks = new Map();
+  #waiting = [];
+  #available;
+
+  constructor({ storage, service, baseURL, authority, admit, parallelFlows = false }) {
     if (typeof admit !== 'function') throw new TypeError('A private identity admission callback is required');
-    Object.assign(this, { storage, service, baseURL, authority, admit }); this.queue = Promise.resolve();
+    Object.assign(this, { storage, service, baseURL, authority, admit, parallelFlows });
+    this.#available = parallelFlows ? 2 : 1;
   }
   backend(path, method, jar = '', data) {
     return this.service.fetch(new Request(new URL(path, this.baseURL), { method, redirect: 'manual', headers: { accept: path === '/self-service/login/browser' ? 'text/html' : 'application/json', ...(jar ? { cookie: jar } : {}), ...(data ? { 'content-type': 'application/json', origin: new URL(this.baseURL).origin, referer: new URL('/login', this.baseURL).href } : {}) }, ...(data ? { body: JSON.stringify(data) } : {}) }));
   }
   async fetch(request, scope) {
-    const work = this.queue.then(() => this.dispatch(request, scope));
-    this.queue = work.catch(() => {});
-    try { return await work; } catch { return error(503); }
-  }
-  async dispatch(request, scope) {
     const url = new URL(request.url);
+    const path = browserPath(url.pathname);
+    const match = flowPath.exec(path);
+    const key = this.parallelFlows ? (path === exchangePath ? exchangePath : match?.[1]) : undefined;
+    const previous = key && this.#flowLocks.get(key);
+    const lock = key && Promise.withResolvers();
+    if (lock) this.#flowLocks.set(key, lock.promise);
+    // A replay must wait for its own flow without taking a slot from a different flow.
+    if (previous) await previous;
+    if (this.#available > 0) this.#available--;
+    else await new Promise(resolve => this.#waiting.push(resolve));
+    try {
+      return await this.dispatch(request, scope, url, path, match);
+    } catch {
+      return error(503);
+    } finally {
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#available++;
+      if (lock) {
+        if (this.#flowLocks.get(key) === lock.promise) this.#flowLocks.delete(key);
+        lock.resolve();
+      }
+    }
+  }
+  async dispatch(request, scope, url, path, match) {
     if (!scope?.projectId || !scope.orgId || (!Number.isSafeInteger(scope.generation) || scope.generation < 1) || url.origin !== scope.origin || new URL(scope.origin).protocol !== 'https:') return error(403);
-    let path = url.pathname;
-    if (path.startsWith('/__nextgen/')) path = path.slice('/__nextgen'.length);
-    if (!path.startsWith('/api/v1/')) path = '/api/v1' + path;
-    const match = /^\/api\/v1\/flows\/flow_([A-Za-z0-9_-]+)(\/submit)?$/.exec(path);
     const start = path === '/api/v1/flows';
-    const exchange = path === '/api/v1/sessions/exchange';
+    const exchange = path === exchangePath;
     if (!start && !exchange && !match) return error(404);
     const allowed = match && !match[2] ? 'GET' : 'POST';
     if (request.method !== allowed) return Response.json({ code: 'flow.unavailable', message: 'Sign-in could not be completed.' }, { status: 405, headers: { ...noStore, allow: allowed } });
@@ -98,7 +125,8 @@ export class BrowserAdapter {
     if (input?.action !== 'submit' || typeof fields?.identifier !== 'string' || typeof fields?.password !== 'string' || fields.identifier.length > 1024 || fields.password.length > 4096) return error();
     // Admission is private and must prove that this identifier belongs to the
     // trusted scope before Kratos can create a session. Never pass the password.
-    if (await this.admit({ scope, identifier: fields.identifier }) !== true) {
+    const decision = await this.admit({ scope, identifier: fields.identifier });
+    if (decision !== true && decision?.authorized !== true) {
       return Response.json(step('flow_' + id, true), { status: 400, headers: noStore });
     }
     state.phase = 'submitting'; await this.storage.put('flow:' + id, state);
@@ -110,7 +138,7 @@ export class BrowserAdapter {
     }
     if (!result.ok || !jar.includes('ory_kratos_session=')) return error(502);
     if ((await json(result))?.session?.active !== true) return error(502);
-    const handoff = await this.authority.issue(scope, jar);
+    const handoff = await this.authority.issue(scope, jar, decision === true ? undefined : decision);
     if (typeof handoff !== 'string' || handoff.length > 512) return error(502);
     await this.storage.put('handoff:' + await digest(handoff), { scope: state.scope, nonce: state.nonce, expires: state.expires });
     await this.storage.delete('flow:' + id);
