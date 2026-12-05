@@ -120,3 +120,86 @@ when finished, and stop the loopback caller. The hold Worker has no public route
 its scoped control is exposed only via the authenticated loopback relay. Do not
 interpret a timeout, an unavailable response, or a failed evidence query as a
 race pass.
+
+## C3 hosted list qualification
+
+Use the C3 slot from the [release dispatch](../../../.agents/plans/keto/release-dispatch-098eece.md).
+The [C3 stage](../../../.agents/plans/keto/stages/c3-qualify-hosted-list-contract.md) describes
+the acceptance criteria. The private runner covers the full matrix and writes
+alias-only records to `cases.jsonl`. The previous hosted report documents the
+older candidate and remains a separate record.
+
+### Prepare the slot
+
+1. Record the reviewed PR head, passing Keto Admin CI run, squash merge and
+   artifact digests. Build the split owner with the command above and package
+   `wrangler.c3-owner.jsonc`, `wrangler.c3-control.jsonc`, and
+   `wrangler.c3-evaluator.jsonc` with explicit Wrangler dry runs. Verify the
+   private Woven account, Worker names, migrations, and bindings. Both temporary
+   services have no public routes or previews.
+2. Confirm the exclusive slot and capture 100% ordinary version IDs with
+   `wrangler deployments status --config <config> --json`. Use the split owner,
+   pinned evaluator, ordinary control and race evaluator configs from the A3
+   report. Check that the two temporary C3 Worker names have no existing
+   deployment. Record the private native bootstrap version, its binding
+   compatibility and the ordinary rollback IDs before activating anything.
+3. Activate the recorded native bootstrap owner with the existing ordinary
+   secrets. Start the ordinary relay as above and run:
+
+   ```sh
+   c3_state=$(mktemp -d)
+   chmod 700 "$c3_state"
+   node scripts/admin-c3-hosted.mjs http://127.0.0.1:8787 "$c3_state" \
+     .mapi/keto-admin-private/owner.json .mapi/keto-admin-private/control.json
+   ```
+
+   The runner pauses after native bootstrap. It retains sessions in memory and
+   writes only the scoped deployment variables to `scope.json`. Keep the private
+   directory available in a second terminal.
+
+### Activate and verify
+
+1. Use the protected secret workflow to generate distinct random 32-byte
+   lowercase hex values for `MAPI_C3_FIXTURE_TOKEN` and
+   `MAPI_C3_CONTROL_TOKEN`. Save the control token verbatim in
+   `$c3_state/operator-token` at mode 0600. The owner secrets file for activation
+   combines the existing ordinary owner secrets with `MAPI_C3_FIXTURE_TOKEN`.
+   The C3 control secrets file contains both fixture tokens. Preserve the
+   ordinary files. Supply the scope variables from `scope.json` to the C3 owner
+   and C3 control configs. Supply the Alpha origin, project, outage viewer and
+   fixture enable variables to the C3 evaluator config along with
+   `MAPI_C3_FAILURE_ENABLED=1`. The evaluator needs no fixture secrets.
+2. Stop the bootstrap caller. Deploy the C3 evaluator proxy, control and owner,
+   in that order, using their explicit configs and recorded scope. Confirm the
+   expected versions at 100%. In `$c3_state/versions.json`, record those actual
+   IDs as `proxyVersion`, `controlVersion`, and `ownerVersion` and the pinned
+   current list `policyDigest`. Use the unchanged pinned evaluator binding.
+   Start the new relay with
+   `npx wrangler dev --config src/workers/keto-admin/wrangler.c3-smoke.jsonc --ip 127.0.0.1 --port 8787`.
+3. Before resuming the runner, start a JSON tail for the temporary evaluator
+   with `npx wrangler tail --config src/workers/keto-admin/wrangler.c3-evaluator.jsonc --format json`.
+   Keep only messages with event `mapi.c3.evaluator.unavailable` and the intended
+   proxy version plus their timestamps. Discard unrelated events. Resume the
+   runner only after the tail and fresh relay are ready. The runner verifies
+   runtime version IDs and owner schema 2 before it seeds users. It requires a
+   signed first-page continuation before collecting the matrix. Accept the
+   evaluator case only when the matching fault witness and both healthy control
+   pages are present. Save the version IDs and product results together.
+4. The runner requires a full traversal, below-bound empty and denied results,
+   and ordinary-client restart after a grant, its revert, and a policy pin
+   change. It attempts scoped policy and graph cleanup on error. If interrupted
+   after policy activation, use the authenticated loopback C3 control with
+   `{"action":"restore-policy"}` before withdrawing the controls. Verify the
+   current pin from `state`. Preserve completed case records and start any
+   interrupted traversal at page one with a fresh fixture.
+
+### Restore the ordinary slot
+
+Stop the fixture relay and tail. Restore the four ordinary IDs captured for
+this window. Withdraw the temporary evaluator and control services and fixture
+secrets after verifying the owner no longer binds to them. Run the ordinary
+two-phase 40-assertion smoke with fresh synthetic owners, including stopping
+and relaunching the relay across the native-to-split switch. Confirm all four
+ordinary versions and bindings at 100% after the smoke, then stop the relay.
+Retain the slot if any restoration check is missing. Publish the redacted C3
+report and link it from the dispatch entry and issues #207 and #148.

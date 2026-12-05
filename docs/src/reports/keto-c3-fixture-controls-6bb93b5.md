@@ -20,8 +20,29 @@ The separate failure regression `MAPI_TEST_EVALUATOR_FAILURE=1 node scripts/test
 
 `c3-fixture-owner.mjs` composes by extending the product owner and keeps product ingress; B3 can extend this class for its own bounded RPCs or compose the same helpers into a joint subclass. It exposes only seed-two-fixed-users and fixed-earlier-policy operations; each requires a 32-character-or-longer separate secret, enabled fixture, exact configured synthetic origin/project, and the owner fence. It cannot accept SQL, policy text, arbitrary IDs or grant roles. A seed collision fails atomically. Grant those users through normal authenticated Admin routes. The separate service-only `c3-fixture-control.mjs` checks its own secret and registry route before forwarding; `c3-evaluator.mjs` returns unavailable only for a matching synthetic origin, project and list action and forwards all other decisions to the ordinary evaluator. The three `wrangler.c3-*` configs have no route, workers.dev or preview URLs; the owner config retains the existing private owner name, migration tags and bindings. Operator-supplied scope and secrets are intentionally absent from the checked-in configs.
 
-For a future authorized serialized slot: prepare fresh synthetic Alpha/Beta projects and sessions; bind each scoped owner/control to its exact configured origin and project in turn, using separate fixture secrets, seed fixed B/C and grant them through ordinary Admin routes, then switch to the intended scope and run the declared roster. Enable evaluator failure only for Alpha while checking Beta. For policy, obtain an Alpha continuation before calling the fixed policy transition and then use the ordinary client to check the old token. Reset/redeploy to the ordinary owner and evaluator/control versions, stop the private relay, and run ordinary smoke before releasing the slot. Owner/control scope is one project per deployment, so this requires a coordinated scoped switch; the caller must wait for actual owner code activation, refresh the relay and require a signed first-page continuation rather than relying only on deployment percentage. Active Durable Objects may defer updates. These temporary controls are not evidence of D3 same-deployment behavior.
+The initial handoff proposed separate scopes for a future authorized serialized slot. It called for fresh synthetic Alpha/Beta projects and sessions; bind each scoped owner/control to its exact configured origin and project in turn, using separate fixture secrets, seed fixed B/C and grant them through ordinary Admin routes, then switch to the intended scope and run the declared roster. Enable evaluator failure only for Alpha while checking Beta. For policy, obtain an Alpha continuation before calling the fixed policy transition and then use the ordinary client to check the old token. Reset/redeploy to the ordinary owner and evaluator/control versions, stop the private relay, and run ordinary smoke before releasing the slot. Owner/control scope is one project per deployment, so this requires a coordinated scoped switch; the caller must wait for actual owner code activation, refresh the relay and require a signed first-page continuation rather than relying only on deployment percentage. Active Durable Objects may defer updates. These temporary controls are not evidence of D3 same-deployment behavior.
 
 **Remaining blockers:** no hosted traversal, evaluator-failure or policy-revision observation was attempted. The new service-bound control is unit-tested and its underlying owner RPCs and evaluator wrapper are exercised in local workerd, but no end-to-end remote relay/operator runner is checked in or tested. A hosted operator must wire the private control through an authenticated local relay and verify actual version activation before claiming these rows. Independent review, explicit slot scheduling and restoration are required by the existing release plan.
 
 Local build used Node 26.14.0, Go 1.26.9, Wrangler 4.165.0 and pinned Nextgen `b0b74cd4a198428ea9b82910c217259ffc62b65c`. The owner Wasm SHA-256 is `14ab6b0b220cdf27cab8e29a8d126f65eb248515e74d56a02b9de426e0db2cbd`, evaluator `236e1f8bd6451d4e0bfe242e31a7b64be6f7ae97bbdd495bf53ec28565f578e4`, synthetic empty baseline `2b5a4305f9d2971c3b3541a4b9ba33a6441451cd4e2a8384ba53d8a1a8182e0b`. The owner was rebuilt at this product base; the evaluator and baseline were reused from the earlier verified fixture. Wrangler dry runs packaged all three private configs; the owner bundle was 55,935.13 KiB uncompressed. No hosted actions were performed.
+
+
+## Hosted runner follow-up
+
+The successor fixture on main base `8dd57e7317211c73dac2f3f23b251b805c1911a8` includes the C3 loopback relay, fixed Alpha and
+Beta seed commands, the dedicated outage viewer, and runtime version and owner
+revision readback. The runner keeps password sessions and continuations in
+memory. It records the graph grant and revoke audits, policy transition, and
+ordinary client results in a redacted journal. [Serialized staging procedure](https://github.com/aRustyDev/MaPi/blob/main/src/workers/keto-admin/README.md#c3-hosted-list-qualification)
+
+The split owner rebuilt to Wasm SHA-256
+`14ab6b0b220cdf27cab8e29a8d126f65eb248515e74d56a02b9de426e0db2cbd`.
+Both local cursor profiles, the loopback and control unit checks, the B3
+receipt lifecycle regression, all three private package dry runs and the book
+link check passed. The normal workerd suite exercised the fixture relay,
+registry, private owner RPC, healthy evaluator point decisions and the scoped
+503 proxy alongside the ordinary list path.
+
+This is preparation for the next hosted window. Treat the prior product
+candidate and this fixture's local evidence as separate revisions until the
+new hosted window establishes its own verdict.

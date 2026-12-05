@@ -1,32 +1,61 @@
-// Opt-in private synthetic fixture helpers. Never expose these as HTTP routes.
+// Opt-in controls for the two declared synthetic owners.
 import { assertOwnerFence } from '../../../worker/owner-fence.js';
-import { installListRevision } from '../../experiments/keto-sqlite-do/owner-snapshot/list-revision.mjs';
+import { installListRevision, readListState } from '../../experiments/keto-sqlite-do/owner-snapshot/list-revision.mjs';
 import { decisionPolicy } from '../../experiments/keto-sqlite-do/owner-snapshot/keto-policy.mjs';
 
 export const c3MemberIds = Object.freeze(['user_y_c1_b', 'user_z_c1_c']);
-export function assertC3Scope(env, route) {
-  if (env.MAPI_C3_FIXTURE_ENABLED !== '1' || !route ||
-      !/^https:\/\/(?:a|b)-[a-f0-9]{32}\.keto-admin\.invalid$/.test(route.origin ?? '') ||
-      route.origin !== env.MAPI_C3_FIXTURE_ORIGIN || route.projectId !== env.MAPI_C3_FIXTURE_PROJECT ||
-      !/^proj_[A-Za-z0-9_-]{1,128}$/.test(route.projectId ?? '')) throw Error('C3 fixture scope denied');
+export const c3UserId = /^user_[A-Za-z0-9_-]{1,128}$/;
+
+export function c3Scope(env, lane) {
+  if (!['alpha', 'beta'].includes(lane) || env.MAPI_C3_FIXTURE_ENABLED !== '1' || env.MAPI_MAINTENANCE === '1') return null;
+  const origin = lane === 'alpha' ? env.MAPI_C3_FIXTURE_ORIGIN : env.MAPI_C3_BETA_ORIGIN;
+  const projectId = lane === 'alpha' ? env.MAPI_C3_FIXTURE_PROJECT : env.MAPI_C3_BETA_PROJECT;
+  const match = /^https:\/\/([ab])-[a-f0-9]{32}\.keto-admin\.invalid$/.exec(origin ?? '');
+  if (!match || match[1] !== (lane === 'alpha' ? 'a' : 'b') ||
+      !/^proj_[A-Za-z0-9_-]{1,128}$/.test(projectId ?? '')) return null;
+  return { origin, projectId };
 }
-export function seedC3Users(storage, env, route) {
-  assertC3Scope(env, route);
+
+export function assertC3Scope(env, route, lane = 'alpha') {
+  const scope = c3Scope(env, lane);
+  if (!scope || !route || route.origin !== scope.origin || route.projectId !== scope.projectId) {
+    throw Error('C3 fixture scope denied');
+  }
+}
+
+export function seedC3Users(storage, env, route, lane) {
+  assertC3Scope(env, route, lane);
   return storage.transactionSync(() => {
     assertOwnerFence(storage, route);
     const sql = storage.sql;
     const schema = sql.exec('SELECT schema_url FROM mapi_project WHERE project_id = ?', route.projectId).one().schema_url;
     for (const id of c3MemberIds) {
-      if (sql.exec('SELECT id FROM users WHERE project_id = ? AND id = ?', route.projectId, id).toArray().length) throw Error('C3 fixture member exists');
-      sql.exec("INSERT INTO users (project_id,id,schema_url,status,created_at,updated_at) VALUES (?,?,?,'active',1,1)", route.projectId,id,schema);
-      sql.exec("INSERT INTO resource_scope_index (resource_id,resource_kind,project_id,created_at,updated_at) VALUES (?,'user',?,1,1)", id,route.projectId);
+      if (sql.exec('SELECT id FROM users WHERE project_id = ? AND id = ?', route.projectId, id).toArray().length) {
+        throw Error('C3 fixture member exists');
+      }
+      sql.exec(`INSERT INTO users (project_id, id, schema_url, status, created_at, updated_at)
+        VALUES (?, ?, ?, 'active', 1, 1)`, route.projectId, id, schema);
+      sql.exec(`INSERT INTO resource_scope_index (resource_id, resource_kind, project_id, created_at, updated_at)
+        VALUES (?, 'user', ?, 1, 1)`, id, route.projectId);
     }
     return [...c3MemberIds];
   });
 }
+
+export function c3Revision(storage) {
+  const { sql } = storage;
+  if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'mapi_admin_list_revision'").toArray().length) return null;
+  const { revision, policy_digest: policyDigest } = readListState({
+    prepare: statement => ({ all: () => sql.exec(statement).toArray() }),
+  });
+  return { revision, policyDigest };
+}
+
 export async function activateC3EarlierPolicy(storage, env, route) {
   assertC3Scope(env, route);
+  if (!c3Revision(storage)) throw Error('C3 fixture requires an initialized list');
   const bytes = new TextEncoder().encode(decisionPolicy('list') + '\n// Earlier fixture policy artifact');
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toHex();
-  installListRevision(storage, route, digest);
+  if (!installListRevision(storage, route, digest)) throw Error('C3 policy was already active');
+  return c3Revision(storage);
 }

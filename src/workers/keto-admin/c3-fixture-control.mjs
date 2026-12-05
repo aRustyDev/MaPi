@@ -1,23 +1,54 @@
-// Internal service only: forwards two fixed fixture actions to one scoped owner.
+// Service-bound operator control. A request can select only a fixed action.
 import { readBoundedText } from '../../../worker/request-body.js';
-const encoder = new TextEncoder();
-function authorized(env, request) {
-  const a = encoder.encode(request.headers.get('authorization') ?? '');
-  const b = encoder.encode(env.MAPI_C3_CONTROL_TOKEN ? `Bearer ${env.MAPI_C3_CONTROL_TOKEN}` : '');
-  return typeof env.MAPI_C3_CONTROL_TOKEN === 'string' && env.MAPI_C3_CONTROL_TOKEN.length >= 32 && a.length === b.length && crypto.subtle.timingSafeEqual(a,b);
-}
-export default { async fetch(request, env) {
-  if (!authorized(env,request) || request.method !== 'POST' || new URL(request.url).pathname !== '/fixture') return new Response(null,{status:404});
-  try {
-    const body = JSON.parse(await readBoundedText(request, 1024));
-    if (!body || Object.keys(body).length !== 1 || !['seed-users','earlier-policy'].includes(body.action)) return new Response(null,{status:400});
-    const origin = env.MAPI_C3_FIXTURE_ORIGIN;
-    if (!/^https:\/\/(?:a|b)-[a-f0-9]{32}\.keto-admin\.invalid$/.test(origin ?? '')) return new Response(null,{status:404});
-    const row = await env.PROJECT_REGISTRY.getByName('projects').resolve(origin);
-    if (!row || row.state !== 'active' || row.project_id !== env.MAPI_C3_FIXTURE_PROJECT) return new Response(null,{status:404});
-    const route = {origin:row.origin,projectId:row.project_id,objectName:row.object_name,generation:row.generation};
-    const owner = env.NEXTGEN_APPLICATION.getByName(row.object_name);
-    const result = body.action === 'seed-users' ? await owner.c3SeedUsers(env.MAPI_C3_FIXTURE_TOKEN,route) : await owner.c3EarlierPolicy(env.MAPI_C3_FIXTURE_TOKEN,route);
-    return Response.json({ok:true, ...(body.action === 'seed-users' ? {members:result} : {})},{headers:{'cache-control':'no-store'}});
-  } catch { return new Response(null,{status:503}); }
-} };
+import { tokenMatches } from './receipt-scope.mjs';
+import { c3Scope } from './c3-fixture.mjs';
+
+const actions = new Set(['seed-alpha', 'seed-beta', 'earlier-policy', 'restore-policy', 'state', 'point-denied', 'point-outage']);
+const headers = { 'cache-control': 'no-store' };
+const reply = status => new Response(null, { status, headers });
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const token = request.headers.get('authorization');
+    if (request.method !== 'POST' || url.pathname !== '/fixture' || url.search ||
+        env.MAPI_C3_FIXTURE_TOKEN === env.MAPI_C3_CONTROL_TOKEN ||
+        !token?.startsWith('Bearer ') || !tokenMatches(token.slice(7), env.MAPI_C3_CONTROL_TOKEN)) return reply(404);
+    let action;
+    try {
+      const body = JSON.parse(await readBoundedText(request, 512));
+      if (!body || Object.keys(body).length !== 1 || !actions.has(body.action)) return reply(400);
+      action = body.action;
+    } catch { return reply(400); }
+
+    const lane = action === 'seed-beta' ? 'beta' : 'alpha';
+    const scope = c3Scope(env, lane);
+    if (!scope) return reply(404);
+    try {
+      const row = await env.PROJECT_REGISTRY.getByName('projects').resolve(scope.origin);
+      if (!row || row.state !== 'active' || row.origin !== scope.origin || row.project_id !== scope.projectId) return reply(404);
+      const route = { origin: row.origin, projectId: row.project_id, objectName: row.object_name, generation: row.generation };
+      const owner = env.NEXTGEN_APPLICATION.getByName(route.objectName);
+      const ownerToken = env.MAPI_C3_FIXTURE_TOKEN;
+      let result;
+      switch (action) {
+        case 'seed-alpha':
+        case 'seed-beta':
+          result = { members: await owner.c3SeedUsers(ownerToken, route, lane) };
+          break;
+        case 'earlier-policy':
+          result = await owner.c3EarlierPolicy(ownerToken, route);
+          break;
+        case 'restore-policy':
+          result = await owner.c3RestorePolicy(ownerToken, route);
+          break;
+        case 'state':
+          result = { ...await owner.c3State(ownerToken, route), controlVersion: env.CF_VERSION_METADATA?.id };
+          break;
+        default:
+          result = await owner.c3Point(ownerToken, route, action);
+      }
+      return Response.json(result, { headers });
+    } catch { return reply(503); }
+  },
+};
