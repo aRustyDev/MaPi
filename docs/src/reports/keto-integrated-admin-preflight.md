@@ -38,7 +38,5 @@ restart. The isolated storage and evaluator outcomes get separate rows.
 
 ## Hosted disposition
 
-Prepared for independent review and exact-head CI. Record the final tested
-merge, fixed Worker versions, artifact and policy digests, namespace and
-schema, case journal and restoration smoke in a revision-specific report when
-the integrated window runs. D3 is held pending that report.
+The integrated matrix and restoration passed on the independently approved
+fixture merge. [Hosted results for `ae4ac16`](keto-integrated-admin-ae4ac16.md)
