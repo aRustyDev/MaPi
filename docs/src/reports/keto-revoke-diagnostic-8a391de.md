@@ -73,6 +73,32 @@ window. These status aggregates cannot link a specific DELETE to a
 subrequest. The retained request-level Workers Observability query
 returned HTTP 403 for the available credentials.
 
+## Read-only retained-log follow-up
+
+The signed-in Woven dashboard could read historical Workers Logs. A
+query for any Worker script name returned 183 events from 17:38 to
+17:39 EST. The owner script name and exact owner version returned zero
+events or invocations from 17:28 to 17:41 EST, a window that contained
+the canary, the scored revoke and the ordinary smoke. The query was
+run without saving it or changing account permissions.
+[Cloudflare Query Builder](https://developers.cloudflare.com/workers/observability/query-builder/)
+
+The deployed fixture config did not opt into persisted observability.
+Read-only Cloudflare metadata calls verified the exact owner, wrapper and
+pinned evaluator versions. Their script settings returned no observability
+configuration, Logpush was off, and no tail consumers were reported.
+The live owner tail retained the canary and the redacted checkpoint
+counters. No matching request-level record was recovered.
+[Worker script settings](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/get/)
+
+The loopback relay forwards Admin requests to the remote owner binding
+and returns its response directly. It recorded two list 503s and the
+revoke 503 within the same second. The exact owner version reported
+three HTTP 503 responses with a successful runtime outcome in that
+second, while neither evaluator reported a 503. This places the
+response at the Admin owner boundary. The evidence cannot distinguish
+which internal owner path returned the revoke 503.
+
 ## Restoration and verdict
 
 The ordinary owner was restored before rechecking the failed grant audit.
