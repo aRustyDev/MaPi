@@ -19,6 +19,21 @@ The recipe builds an unmodified native oracle and an independent Wasm overlay, s
 
 The private receipt fixtures authenticate distinct synthetic admin credentials and bind each operation to a named project object. MaPi’s live admin session, resource authorization, and dispatch fence remain integration work. The maintenance fixture invokes the alarm handler deterministically. Hosted automatic alarm delivery, sustained load, and the separate adoption disposition remain open. [Talos adoption](https://github.com/aRustyDev/MaPi/issues/141) · [Hosted admission](https://github.com/aRustyDev/MaPi/issues/198) · [Hosted load](https://github.com/aRustyDev/MaPi/issues/199)
 
+## Pinned edition and license evidence
+
+The v26.2.0 tag resolves to `7fd7c2131500c3ce09006672e2aef66f9a96d9c3`. Its README specifies an embedded SQLite database for self-hosted OSS and places external PostgreSQL and multi-node support under the Ory Enterprise License. The tagged source tree has no root `LICENSE` file. Its contribution guide names Apache 2.0 for contributions. The immediate child `970dd92b369e8ec269aa55e820e26b5575737523` adds the root Apache 2.0 license as the sole tree change. Record those two revisions separately for distribution review. [Tagged release](https://github.com/ory/talos/releases/tag/v26.2.0) · [Pinned edition README](https://github.com/ory/talos/blob/7fd7c2131500c3ce09006672e2aef66f9a96d9c3/README.md#L105-L133) · [Contribution guide](https://github.com/ory/talos/blob/7fd7c2131500c3ce09006672e2aef66f9a96d9c3/CONTRIBUTING.md#L96-L98) · [License addition](https://github.com/ory/talos/commit/970dd92b369e8ec269aa55e820e26b5575737523)
+
+The native oracle builds from the pinned OSS source, with the generated SDK as its comparison client. MaPi builds the overlay separately for `wasip1/wasm` with CGO disabled and replaces the native SQLite database and transaction adapter with Durable Object storage. The local and staging Worker configurations use compatibility date `2026-11-18`. The Worker keeps imported keys, derived tokens, and distributed verification caching outside the tested issued-key profile. [Build](https://github.com/aRustyDev/MaPi/blob/main/src/experiments/talos-poc/build.mjs) · [Staging configuration](https://github.com/aRustyDev/MaPi/blob/main/src/workers/talos/wrangler.jsonc) · [Scoped contract](https://github.com/aRustyDev/MaPi/blob/main/.agents/plans/mapi/talos/docs/source-spec.md)
+
+OSS SQLite per project passed the pinned local lifecycle and restart checks and an earlier private two-project hosted lifecycle smoke. The owner approved this edition and storage layout for private synthetic staging. Hosted storage interruption and recovery remain qualification items under #139. Enterprise PostgreSQL remains untested on Workers and would require licensed build access and its own persistence and recovery evidence. [Hosted smoke](https://github.com/aRustyDev/MaPi/issues/139#issuecomment-7395972935) · [Private staging decision](https://github.com/aRustyDev/MaPi/issues/141#issuecomment-7402681084)
+
+Validate the upstream tree comparison in a Talos source checkout containing both revisions.
+
+```sh
+git ls-tree --name-only 7fd7c2131500c3ce09006672e2aef66f9a96d9c3
+git diff --name-status 7fd7c2131500c3ce09006672e2aef66f9a96d9c3 970dd92b369e8ec269aa55e820e26b5575737523
+```
+
 ## Local scoped-inventory follow-up
 
 On December 4, 2026, the local native and Worker matrix ran at MaPi revision

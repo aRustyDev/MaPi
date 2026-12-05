@@ -20,7 +20,7 @@ Provenance and local test-fixture reconciliation can begin while edition evidenc
 
 The pinned Go/Wasm prototype build passed all six generated SDK operations locally. The native and Worker tests captured canonical routes, wrong methods and slash variants. A separate earlier build passed the two-project smoke on private staging and exceeded the proposed 55 MiB project headroom target. [Combined provenance and contract](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-prototype.md) · [Hosted results](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-private-staging.md)
 
-The runtime and client contract evidence for W-001 is available. The separate edition qualification and adoption disposition remain open. [#139](https://github.com/aRustyDev/MaPi/issues/139) · [#141](https://github.com/aRustyDev/MaPi/issues/141)
+W-001 records the exact upstream tag, build and client contract, and the separate upstream commit that adds the OSS license file. The owner approved the pinned OSS SQLite profile for private synthetic staging. The edition qualification and broader adoption decision still track hosted storage recovery and release scope. [Edition and license evidence](https://github.com/aRustyDev/MaPi/blob/main/docs/src/reports/talos-prototype.md#pinned-edition-and-license-evidence) · [#139](https://github.com/aRustyDev/MaPi/issues/139) · [#141 staging decision](https://github.com/aRustyDev/MaPi/issues/141#issuecomment-7402681084)
 
 ## Phase plans
 
