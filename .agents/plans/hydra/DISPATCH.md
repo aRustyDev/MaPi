@@ -39,3 +39,11 @@ A second fetch advanced `origin/main` to `2c4b0bc040878ebfacafe78ecba458cc4adc80
 All six lanes reached their assigned stop points. The next available execution paths are H12 after the migration and namespace decisions and authorized change window, and H16 after the approved bearer profile and matching build and composition inputs. The W-001 gap requires its release owner's decision and an enforcing CI change.
 
 Sol repeated the H17 loopback fixture and H18 scorer tests, checked new relative links and all 22 stage dependencies, and verified the book with `just docs check`. Sol made no shared staging changes.
+
+## December 5 reconciliation
+
+Sol resumed from main at `6bb93b547bcef1bc8e2d2ef72c63a3b896a49b21` on the isolated `codex/hydra-reconcile-539-6bb93b5` branch. [#539](https://github.com/aRustyDev/MaPi/pull/539) restores the verifier and packaging inputs missing in the original handoffs. With retained manifest `cd1aa189…996b3`, 32 offline verification tests passed with zero skips, including the three previously skipped CLI cases. The comparator rejected all five isolated field changes. The local no-bundle, issuer secret, closed bootstrap and inert dry runs passed. [Current evidence and exact blocker list](../../../docs/src/reports/hydra-539-reconciliation.md)
+
+- **H14** can now run its verifier controls from clean main. W-001 still needs the release caller, protected signer and trust configuration, and an enforcing CI run. Prototype acceptance waits for its existing predecessors and #133.
+- **H12** remains blocked on a release owner disposition for H10, protected provider provenance and independent H11 decision, and a named operator and authorized change window. Use the exact retained H09 and packaging receipts for their local scope.
+- **H16** remains blocked on dated #133 and #134 approval of H15 and matching H08 build and composition inputs. Published verifier files leave the missing issuer and SQLite build sources unresolved.
