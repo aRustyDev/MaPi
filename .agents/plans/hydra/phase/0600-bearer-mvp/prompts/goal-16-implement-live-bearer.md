@@ -1,6 +1,6 @@
 # H16 · Implement and locally prove the selected signed bearer surface
 
-**Scope:** Local implementation and candidate rebuild. **Tracking:** F-003, F-004, F-005, C-003, C-004, W-002 · #133, #134, #191. **Dispatch:** Local work in progress. Use the verified H15 approval and matching H08 inputs recorded in phase memory.
+**Scope:** Local implementation and candidate rebuild. **Tracking:** F-003, F-004, F-005, C-003, C-004, W-002 · #133, #134, #191. **Dispatch:** Local verification complete. See phase memory for the signed manifest and release matrix.
 
 ## Goal
 
@@ -49,7 +49,7 @@ Stop with the new signed candidate manifest and local release matrix. Experiment
 
 ```text
 Execute only H16 — Implement and locally prove the selected signed bearer surface — from .agents/plans/hydra/phase/0600-bearer-mvp/prompts/goal-16-implement-live-bearer.md.
-Dispatch: Local work in progress. Use the verified H15 approval and matching H08 inputs recorded in phase memory.
+Dispatch: Local verification complete. See phase memory for the signed manifest and release matrix.
 Scope: Local implementation and candidate rebuild. Implement pinned Hydra JWT access tokens with issuer-owned audience policy, privacy-scoped userinfo and revocation that honors live receipts and Nextgen.
 Out of scope: Putting JWTs into discovery before tests, relying on unverified claims, or reusing prior manifests for changed bytes.
 Prerequisites: H08, H15. Bearer inputs: scripts/test-hydra-jwt-e2e.mjs, receipt checks and release build/size recipes. Inspect the JWT experiment's missing audience and key-read concerns. Require H08 and an approved H15 contract. Use a separate candidate and retained directory so bearer changes cannot alter the opaque Prototype under review.
