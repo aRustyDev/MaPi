@@ -1245,19 +1245,31 @@ export class NextgenApplication extends DurableObject {
 
   // The last key-generation check precedes the owner-fenced read.
   async machineProjectStatus(route, eligibility) {
+    let phase = 'input';
+    const unavailable = (reason) => {
+      if (this.env.MAPI_MACHINE_DIAGNOSTICS === '1') {
+        try {
+          console.warn(JSON.stringify({ event: 'mapi.machine.owner_unavailable', phase, reason, timestamp: Date.now() }));
+        } catch {}
+      }
+      return { decision: 'unavailable' };
+    };
     if (!route?.projectId || eligibility?.project !== route.projectId ||
         typeof eligibility.keyId !== "string" || !eligibility.keyId ||
-        typeof eligibility.generation !== "string" || !eligibility.generation || eligibility.generation.length > 64) return { decision: "unavailable" };
+        typeof eligibility.generation !== "string" || !eligibility.generation || eligibility.generation.length > 64) return unavailable('invalid_eligibility');
     try {
+      phase = 'fence';
       this.#detectFence();
       const fence = this.#fenceArmed ? this.ctx.storage.sql.exec("SELECT state, move_id FROM mapi_owner_fence WHERE singleton = 1").toArray()[0] : null;
       const checkedMove = fence?.state === 'active' && fence.move_id ? fence.move_id : null;
       if (checkedMove) {
+        phase = 'registry';
         const current = await this.env.PROJECT_REGISTRY.getByName('projects').resolveMachine(route.origin);
-        if (!current || current.state !== 'active' || current.project_id !== route.projectId || current.object_name !== route.objectName || current.generation !== route.generation) return { decision: "unavailable" };
+        if (!current || current.state !== 'active' || current.project_id !== route.projectId || current.object_name !== route.objectName || current.generation !== route.generation) return unavailable('route_changed');
       }
       // Keep the credential check as the last asynchronous call. Re-read the
       // local owner fence afterwards so a move during either RPC fails closed.
+      phase = 'credential';
       const timingStart = this.env.MAPI_MACHINE_TIMING === '1' ? Date.now() : null;
       let checked;
       try {
@@ -1268,23 +1280,27 @@ export class NextgenApplication extends DurableObject {
         }
       }
       if (checked?.decision === 'deny') return { decision: 'deny' };
-      if (checked?.decision !== 'allow') return { decision: 'unavailable' };
+      if (checked?.decision !== 'allow') return unavailable('generation_unavailable');
+      phase = 'fence';
       this.#detectFence();
       const currentFence = this.#fenceArmed ? this.ctx.storage.sql.exec("SELECT state, move_id FROM mapi_owner_fence WHERE singleton = 1").toArray()[0] : null;
-      if (currentFence?.state === 'active' && currentFence.move_id && currentFence.move_id !== checkedMove) return { decision: "unavailable" };
+      if (currentFence?.state === 'active' && currentFence.move_id && currentFence.move_id !== checkedMove) return unavailable('fence_changed');
+      phase = 'read';
       return this.#runWithRoute(route, () => {
         this.#assertRecoveryObjectEpoch();
         if (this.#fenceArmed) assertOwnerFence(this.ctx.storage, route);
-        if (!this.#admitRoute(route)) return { decision: "unavailable" };
+        if (!this.#admitRoute(route)) return unavailable('route_not_admitted');
         if (this.env.MAPI_MACHINE_EVIDENCE === "1") this.#machineHandlerStarts++;
         // Reuse only the identity just checked in this synchronous turn. A
         // custom TTL can initialize the reactor, so retain its fresh read.
         const checkedProjectId = this.#usesDefaultSessionTTL() ? route.projectId : undefined;
         const state = this.#status(false, checkedProjectId);
-        if (!state.fenceReady || !state.recoveryReady || state.maintenance) return { decision: "unavailable" };
+        if (!state.fenceReady) return unavailable('fence_not_ready');
+        if (!state.recoveryReady) return unavailable('recovery_not_ready');
+        if (state.maintenance) return unavailable('maintenance');
         return { decision: "allow", ready: state.ready };
       });
-    } catch { return { decision: "unavailable" }; }
+    } catch { return unavailable('exception'); }
   }
 
   machineEvidence(projectId, origin) {

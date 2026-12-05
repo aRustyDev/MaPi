@@ -123,10 +123,16 @@ export class ProjectRegistry extends DurableObject {
 
   constructor(ctx, env) {
     super(ctx, env);
+    // Retain construction time; emit only if this instance receives a machine lookup.
+    if (env.MAPI_MACHINE_DIAGNOSTICS === '1') {
+      try { this.#machineConstructionTime = Date.now(); } catch {}
+    }
   }
 
   #initialized = false;
   #machineEvidenceBoot;
+  #machineDiagnosticRecorded = false;
+  #machineConstructionTime;
 
   machineEvidence() {
     if (this.env.MAPI_MACHINE_EVIDENCE !== "1") throw new Error("Machine evidence is disabled");
@@ -198,6 +204,16 @@ export class ProjectRegistry extends DurableObject {
   // Cold machine lookups must neither migrate schema nor update recovery anchors.
   // Incomplete schemas and uncommitted epoch changes need ordinary initialization.
   resolveMachine(origin) {
+    if (this.env.MAPI_MACHINE_DIAGNOSTICS === '1' && !this.#machineDiagnosticRecorded) {
+      this.#machineDiagnosticRecorded = true;
+      try {
+        if (this.#machineConstructionTime !== undefined) {
+          console.warn(JSON.stringify({
+            event: 'mapi.machine.registry_generation_initialized', timestamp: this.#machineConstructionTime,
+          }));
+        }
+      } catch {}
+    }
     origin = canonicalOrigin(origin);
     const sql = this.ctx.storage.sql;
     const epochs = recoveryEpochConfiguration(this.env);

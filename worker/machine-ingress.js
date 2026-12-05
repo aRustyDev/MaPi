@@ -27,7 +27,7 @@ export async function handleMachineIngress(request, env, ctx) {
     record('pass');
     stage = next;
   };
-  const finish = (response) => {
+  const finish = (response, reason) => {
     const outcome = response.status === 200 ? 'allow' : response.status === 503 ? 'unavailable' : 'deny';
     elapsed();
     record(outcome);
@@ -36,7 +36,7 @@ export async function handleMachineIngress(request, env, ctx) {
     }
     if (outcome === 'unavailable' && env.MAPI_MACHINE_DIAGNOSTICS === '1') {
       try {
-        console.warn(JSON.stringify({ event: 'mapi.machine.unavailable', stage }));
+        console.warn(JSON.stringify({ event: 'mapi.machine.unavailable', stage, reason, timestamp: Date.now() }));
       } catch {
         // Observability never governs admission.
       }
@@ -51,23 +51,23 @@ export async function handleMachineIngress(request, env, ctx) {
   const match = /^Bearer ([^\s,]{1,4096})$/.exec(auth);
   if (!match) return finish(reply(400));
   advance('maintenance');
-  if (env.MAPI_MAINTENANCE === '1') return finish(reply(503));
+  if (env.MAPI_MAINTENANCE === '1') return finish(reply(503), 'maintenance');
   try {
     advance('registry');
     const route = await env.PROJECT_REGISTRY.getByName('projects').resolveMachine(url.origin);
     if (!isValidManagementRoute(route, url.origin)) return finish(reply(404));
-    if (isManagementRouteUnavailable(route)) return finish(reply(503));
+    if (isManagementRouteUnavailable(route)) return finish(reply(503), 'route_unavailable');
     if (route.state !== 'active') return finish(reply(404));
     advance('tenant');
     const tenant = await env.MAPI_MACHINE_TENANTS.resolve(route.project_id);
-    if (!tenant || tenant.projectId !== route.project_id || typeof tenant.tenantId !== 'string' || !tenant.tenantId) return finish(reply(503));
+    if (!tenant || tenant.projectId !== route.project_id || typeof tenant.tenantId !== 'string' || !tenant.tenantId) return finish(reply(503), 'tenant_invalid');
     advance('verification');
     const verified = await env.TALOS_MACHINE.verifyMachine({ project: route.project_id, credential: match[1] });
     if (verified?.decision === 'deny') return finish(reply(401));
     if (verified?.decision !== 'allow' || verified.project !== route.project_id ||
         typeof verified.actorId !== 'string' || !verified.actorId || typeof verified.keyId !== 'string' || !verified.keyId ||
         !Array.isArray(verified.scopes) || !verified.scopes.every((scope) => typeof scope === 'string') ||
-        typeof verified.generation !== 'string' || !verified.generation || verified.generation.length > 64) return finish(reply(503));
+        typeof verified.generation !== 'string' || !verified.generation || verified.generation.length > 64) return finish(reply(503), 'verification_unavailable');
     advance('scope');
     if (!verified.scopes.includes('project:read')) return finish(reply(403));
     advance('permission');
@@ -75,12 +75,12 @@ export async function handleMachineIngress(request, env, ctx) {
     const target = { tenantId: tenant.tenantId, projectId: route.project_id, action: 'project.read', resourceType: 'project', resourceId: route.project_id };
     const decision = await check({ tenantId: tenant.tenantId, projectId: route.project_id, principalId: verified.actorId }, target);
     if (decision === 'deny') return finish(reply(403));
-    if (decision !== 'allow') return finish(reply(503));
+    if (decision !== 'allow') return finish(reply(503), 'permission_unavailable');
     advance('owner_gate');
     const owner = env.NEXTGEN_APPLICATION.getByName(route.object_name);
     const result = await owner.machineProjectStatus({ projectId: route.project_id, origin: route.origin, objectName: route.object_name, generation: route.generation }, { project: route.project_id, keyId: verified.keyId, generation: verified.generation });
     if (result?.decision === 'deny') return finish(reply(401));
-    if (result?.decision !== 'allow' || typeof result.ready !== 'boolean') return finish(reply(503));
+    if (result?.decision !== 'allow' || typeof result.ready !== 'boolean') return finish(reply(503), 'owner_unavailable');
     return finish(Response.json({ ready: result.ready }, { headers }));
-  } catch { return finish(reply(503)); }
+  } catch { return finish(reply(503), 'exception'); }
 }
