@@ -29,4 +29,4 @@ against its own case. Send the hosted report to the
 
 [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [Real Admin CI #375](https://github.com/aRustyDev/MaPi/pull/375) · [Hosted synthetic Admin evidence](../../../docs/src/reports/keto-private-staging.md#hosted-synthetic-admin)
 
-[Hosted C3 page and stale-continuation observations for `497b933`](../../../docs/src/reports/keto-c3-497b933.md). [Local private fixture controls](../../../docs/src/reports/keto-c3-fixture-controls-6bb93b5.md).
+[Hosted C3 page and stale-continuation observations for `497b933`](../../../docs/src/reports/keto-c3-497b933.md). [Local private fixture controls](../../../docs/src/reports/keto-c3-fixture-controls-6bb93b5.md). [Hosted C3 pass on `7cc2539`](../../../docs/src/reports/keto-c3-7cc2539.md).
