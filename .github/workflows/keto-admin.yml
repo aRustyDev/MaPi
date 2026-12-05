@@ -69,6 +69,8 @@ jobs:
           node --check scripts/admin-c3-hosted.mjs
           node --check scripts/admin-integrated-cases.mjs
           node --test src/workers/keto-admin/test-race-proxy.mjs
+          node --test src/workers/keto-admin/admin-diagnostics-tail.test.mjs
+          npx wrangler deploy --config src/workers/keto-admin/wrangler.admin-diagnostics.jsonc --dry-run
           for role in owner control evaluator; do
             npx wrangler deploy --config "src/workers/keto-admin/wrangler.integrated-${role}.jsonc" --dry-run
           done
