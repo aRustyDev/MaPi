@@ -1,6 +1,6 @@
 # H06 · Qualify strict rotation and scoped revocation
 
-**Scope:** Local implementation. **Tracking:** F-002, F-004, C-003 · #133. **Dispatch:** Evidenced locally. Local tests cover both strict-reuse orderings and exact revocation among 128 grants. The owner still needs to reconcile the winning-rotation requirement.
+**Scope:** Local implementation. **Tracking:** F-002, F-004, C-003 · #133. **Dispatch:** Evidenced locally. Local tests cover both strict-reuse orderings and exact revocation among 128 grants. The #133 owner approved one durable winner with zero or one HTTP releases under the two ordered schedules. H16 repeated those schedules and the 128-grant case on the exact signed pair in local workerd.
 
 ## Goal
 
@@ -48,7 +48,7 @@ Stop with both ordered schedules, receipt counts and the 128-grant result. Recor
 
 ```text
 Execute only H06 — Qualify strict rotation and scoped revocation — from .agents/plans/hydra/phase/0300-issuer-coordination/prompts/goal-06-rotation-and-revocation.md.
-Dispatch: Evidenced locally. Local tests cover both strict-reuse orderings and exact revocation among 128 grants. The owner still needs to reconcile the winning-rotation requirement.
+Dispatch: Evidenced locally. Local tests cover both strict-reuse orderings and exact revocation among 128 grants. The #133 owner approved one durable winner with zero or one HTTP releases under the two ordered schedules. H16 repeated those schedules and the 128-grant case on the exact signed pair in local workerd.
 Scope: Local implementation. Prove zero-grace refresh reuse, authentic client revocation, managed logout and grant isolation over more than 100 grants.
 Out of scope: Guaranteeing exactly one response under every race unless the profile owner adopts that contract.
 Prerequisites: H05. Concurrency inputs: scripts/test-hydra-revocation.mjs, scripts/test-hydra-live-races.mjs; recipes test-cleanup, test-real-cleanup. Use independent grants in the same Nextgen session, a neighboring session and an uncontested refresh control. Collect both the HTTP result and durable attempt/receipt outcome.
