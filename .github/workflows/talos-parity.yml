@@ -52,6 +52,7 @@ jobs:
             src/workers/machine-held-app/hosted-held-probe.test.mjs \
             src/workers/machine-held-app/load-fixture.test.mjs \
             src/workers/machine-held-app/load-hold-journal.test.mjs \
+            src/workers/machine-held-app/reconcile-load.test.mjs \
             src/workers/talos/reactor-memory.test.mjs \
             src/workers/talos/issued-query.test.mjs \
             src/experiments/keto-sqlite-do/machine-staging/reactor-observation.test.js

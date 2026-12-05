@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, writeFile, chmod, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, chmod, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { reconcile } from './reconcile-load.mjs';
 
 const requestId = '11111111-1111-1111-1111-111111111111';
@@ -55,4 +57,52 @@ test('failed retirement never passes and preserves original', async t => {
   f.client.key = async () => ({ status: 403 });
   assert.equal(await reconcile(args, f.options), false);
   assert.equal(await readFile(join(f.directory, name), 'utf8'), f.raw);
+});
+
+test('torn prefix rejects blank or whitespace rows before preflight', async t => {
+  for (const whitespace of ['', '  ', '\t']) {
+    const f = await fixture(t, prefix + whitespace + '\n' + '{');
+    let preflightCalled = false;
+    f.options.preflight = async () => { preflightCalled = true; throw Error('unexpected'); };
+    await assert.rejects(reconcile(args, f.options));
+    assert.equal(preflightCalled, false);
+    assert.deepEqual(f.calls, []);
+  }
+});
+
+test('torn prefix rejects unrelated retirement and grant records before mutation', async t => {
+  for (const row of [
+    { event: 'revoked', fixture: 1, keyId },
+    { event: 'grant-set', fixture: 1 },
+    { event: 'grant-cleared', fixture: 1 },
+  ]) {
+    const f = await fixture(t, prefix + JSON.stringify(row) + '\n' + '{');
+    await assert.rejects(reconcile(args, f.options));
+    assert.deepEqual(f.calls, []);
+  }
+});
+
+
+test('symlinked CLI executes and rejects invalid arguments', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'mapi-cli-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const link = join(directory, 'reconcile.mjs');
+  await symlink(fileURLToPath(new URL('./reconcile-load.mjs', import.meta.url)), link);
+  const result = spawnSync(process.execPath, [link], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Private load recovery incomplete/);
+});
+
+test('torn prefix rejects coerced identifiers and hold receipts', async t => {
+  for (const row of [
+    { event: 'revoked', fixture: 0, keyId: [keyId] },
+    { event: 'issue-request', fixture: 0, kind: 'allowed', requestId: [requestId] },
+    { event: 'hold-intent', fixture: 0, keyId: [keyId] },
+    { event: 'hold-armed', fixture: 0, keyId, receipt: [requestId] },
+    { event: ['grant-cleared'], fixture: 0 },
+  ]) {
+    const f = await fixture(t, prefix + JSON.stringify(row) + '\n' + '{');
+    await assert.rejects(reconcile(args, f.options));
+    assert.deepEqual(f.calls, []);
+  }
 });
