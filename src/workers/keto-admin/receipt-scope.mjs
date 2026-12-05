@@ -4,7 +4,8 @@ const noncePattern = /^[a-f0-9]{32}$/;
 const grantPattern = /^asgn_[A-Za-z0-9_-]{1,128}$/;
 const cases = new Set(['primary', 'resolved', 'duplicate', 'unresolved', 'rollback']);
 const restartActions = new Set(['restart', 'restart-proof']);
-const controlActions = new Set(['observe', ...restartActions, 'clear-restart', 'arm-create', 'arm-delete', 'disarm']);
+const controlActions = new Set(['observe', 'grant-observe', 'active-grant-observe', ...restartActions,
+  'clear-restart', 'arm-create', 'arm-delete', 'fault-proof', 'disarm']);
 
 export function tokenMatches(supplied, expected) {
   return typeof supplied === 'string' && supplied.length === 64 && tokenPattern.test(supplied) &&
@@ -27,8 +28,8 @@ export function receiptScope(env) {
 export function receiptCommand(body) {
   if (!body || typeof body !== 'object' || !controlActions.has(body.action)) return null;
   const { action } = body;
-  const argument = action === 'observe' ? 'scenario'
-    : restartActions.has(action) ? 'nonce' : action === 'arm-delete' ? 'grantId' : null;
+  const grantActions = action === 'arm-delete' || action === 'grant-observe';
+  const argument = action === 'observe' ? 'scenario' : restartActions.has(action) ? 'nonce' : grantActions ? 'grantId' : null;
   if (Object.keys(body).length !== (argument ? 2 : 1)) return null;
   if (!argument) return { action };
   const value = body[argument];

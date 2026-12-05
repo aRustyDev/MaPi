@@ -55,6 +55,12 @@ Both explicit Wrangler dry runs passed. The owner package was 55,942.48 KiB unco
 
 The existing split receipt fixture also passed its 24 create and 19 delete cases and retained separate action outcomes. Redacted output is in `.mapi/b3-prior-split-receipts.log`. The documentation link check passed across 116 pages.
 
+## Review follow-up
+
+The revised fixture requires an owner witness for both rollback cases. A fresh marker is generated when each fault is armed. The owner observes that marker in exactly one SQLite receipt-insert error before accepting the unchanged grant, audit and receipt counts. Disarm removes the SQLite trigger and the in-memory witness.
+
+An exact grant readback now checks the grant ID, scoped target and authenticated human actor against the success audit. The resolved and duplicate identifier cases read the target's sole active grant because the wire responses are empty. Project-wide effect and audit deltas remain required for the unresolved identifier.
+
 ## Private staging handoff
 
 1. Obtain the separate review and passing checks on the assembled head, then reserve the exclusive staging slot. Record the ordinary owner, evaluator, control and any temporary evaluator version and bindings before the slot. Approve a fresh synthetic Alpha origin in the existing private staging namespace, a fresh authorized actor and a fresh ungranted target, and a second synthetic user for the changed-request control. Use the ordinary private bootstrap and keep session data in memory.

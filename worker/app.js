@@ -672,7 +672,7 @@ export class NextgenApplication extends DurableObject {
               }
             } catch (error) {
               if (this.env.MAPI_LOCAL_TEST === "1") console.error("SQLite bridge:", query.statement, String(error));
-              result = { error: sqliteError(error) };
+              result = { error: sqliteError(error, this.ctx.storage) };
             }
             output = encoder.encode(stringifySQLResponse(result));
             return output.length;

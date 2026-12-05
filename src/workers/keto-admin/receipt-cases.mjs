@@ -18,6 +18,20 @@ export async function verifyReceiptLifecycle({ run, target, alternate, identifie
     return command({ action: 'observe', scenario });
   }
 
+  async function observeGrant({ grantId, activeTarget = false }) {
+    if (grantId) return command({ action: 'grant-observe', grantId });
+    if (activeTarget) return command({ action: 'active-grant-observe' });
+    return null;
+  }
+
+  function assertGrant(observed, deleted) {
+    const revoked = Number(deleted);
+    assert.deepEqual(observed, {
+      active: 1 - revoked, revoked,
+      audit: { granted: 1, revoked, actorGranted: 1, actorRevoked: revoked },
+    }, 'exact grant and actor audit attribution');
+  }
+
   async function restart(before, scenario) {
     const nonce = randomUUID().replaceAll('-', '');
     assert.deepEqual(await command({ action: 'restart-proof', nonce }), {
@@ -79,13 +93,18 @@ export async function verifyReceiptLifecycle({ run, target, alternate, identifie
 
   async function withRestart(label, scenario, locator, status, delta) {
     const { before, initial, committed } = await observeCommit(scenario, locator, status, delta);
+    const grant = { grantId: initial?.id ?? locator.grantId, activeTarget: scenario === 'resolved' || scenario === 'duplicate' };
+    const committedGrant = await observeGrant(grant);
+    if (committedGrant) assertGrant(committedGrant, status === 204);
     const proof = await restart(committed, scenario);
+    assert.deepEqual(await observeGrant(grant), committedGrant, 'exact grant after restart');
     const replay = await attempt(scenario, locator, status);
     const afterReplay = await observe(scenario);
     assert.ok(replay?.digest === initial?.digest, 'replay body equivalence');
     assert.deepEqual(afterReplay, committed);
+    assert.deepEqual(await observeGrant(grant), committedGrant, 'exact grant after replay');
     await checkpoint({ label, initialStatus: status, replayStatus: status, bodyMatched: true, proof,
-      before, committed, afterReplay });
+      before, committed, afterReplay, committedGrant });
     return initial?.id;
   }
 
@@ -106,19 +125,30 @@ export async function verifyReceiptLifecycle({ run, target, alternate, identifie
 
   async function withRollback(label, fault, locator, successStatus, delta) {
     const before = await observe('rollback');
+    const beforeGrant = await observeGrant(locator);
+    if (beforeGrant) assertGrant(beforeGrant, false);
+    const action = fault.action === 'arm-create' ? 'create' : 'delete';
     let afterFailure;
+    let failureProof;
     try {
       assert.deepEqual(await command(fault), { armed: true });
+      assert.deepEqual(await command({ action: 'fault-proof' }), { action, hits: 0 });
       await attempt('rollback', locator, 500);
+      failureProof = await command({ action: 'fault-proof' });
+      assert.deepEqual(failureProof, { action, hits: 1 }, 'owner observed the armed receipt insert failure');
       afterFailure = await observe('rollback');
       assert.deepEqual(afterFailure, before);
+      assert.deepEqual(await observeGrant(locator), beforeGrant, 'exact grant after rollback');
     } finally {
       assert.deepEqual(await command({ action: 'disarm' }), { armed: false });
     }
     const retry = await attempt('rollback', locator, successStatus);
     const afterRetry = await observe('rollback');
     assert.deepEqual(afterRetry, expected(before, delta));
-    await checkpoint({ label, failureStatus: 500, retryStatus: successStatus, before, afterFailure, afterRetry });
+    const retryGrant = await observeGrant({ grantId: retry?.id ?? locator.grantId });
+    assertGrant(retryGrant, successStatus === 204);
+    await checkpoint({ label, failureStatus: 500, retryStatus: successStatus, before, afterFailure, afterRetry,
+      failureProof, beforeGrant, retryGrant });
     return retry?.id;
   }
 

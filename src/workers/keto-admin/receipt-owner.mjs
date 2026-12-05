@@ -1,4 +1,5 @@
 import { assertOwnerFence } from '../../../worker/owner-fence.js';
+import { setSQLiteErrorObserver } from '../../../worker/sql.js';
 import { receiptCommand, receiptFixtureKey, receiptScope, sha256, tokenMatches } from './receipt-scope.mjs';
 
 const restartKey = 'mapi.b3.receipt-restart';
@@ -34,6 +35,22 @@ function counts(sql, scope, generation, keyHash) {
   };
 }
 
+function grantCounts(sql, { projectId, target, actor }, grantId) {
+  const where = grantId ? 'AND id = ?' : 'AND revoked_at IS NULL';
+  const args = grantId ? [projectId, target, grantId] : [projectId, target];
+  const grants = sql.exec(`SELECT id, revoked_at IS NOT NULL AS revoked FROM authz_assignments
+    WHERE project_id = ? AND principal_type = 'user' AND principal_id = ? AND relation = 'admin' ${where}`, ...args).toArray();
+  if (grants.length !== 1) throw Error('Synthetic grant is not uniquely observable');
+  const { id, revoked } = grants[0];
+  const audit = sql.exec(`SELECT count(CASE WHEN event_type = 'authz.granted' THEN 1 END) AS granted,
+      count(CASE WHEN event_type = 'authz.revoked' THEN 1 END) AS revoked,
+      count(CASE WHEN actor_type = 'human' AND actor_id = ? AND event_type = 'authz.granted' THEN 1 END) AS actorGranted,
+      count(CASE WHEN actor_type = 'human' AND actor_id = ? AND event_type = 'authz.revoked' THEN 1 END) AS actorRevoked
+    FROM events WHERE project_id = ? AND entity_type = 'authz_assignment' AND entity_id = ?
+      AND event_type IN ('authz.granted', 'authz.revoked')`, actor, actor, projectId, id).one();
+  return { active: Number(!revoked), revoked, audit };
+}
+
 async function faultScope(scope, command) {
   const action = command.action === 'arm-create' ? 'create' : 'delete';
   // These are the fixed receipt payloads from maPiCreateGrantPayload and DeleteGrant.
@@ -49,7 +66,7 @@ async function faultScope(scope, command) {
 
 // Expiration stops an interrupted fixture from faulting future requests.
 // Disarm must still remove this schema object before any namespace handoff.
-function armRollback(sql, scope, generation, command, fault) {
+function armRollback(sql, scope, generation, command, fault, marker) {
   if (sql.exec("SELECT 1 FROM sqlite_schema WHERE name = ?", rollbackTrigger).toArray().length) throw Error('Fixture rollback already armed');
   if (fault.action === 'delete' && !sql.exec(`SELECT 1 FROM authz_assignments WHERE project_id = ?
       AND id = ? AND principal_type = 'user' AND principal_id = ? AND relation = 'admin' AND revoked_at IS NULL`,
@@ -64,7 +81,7 @@ function armRollback(sql, scope, generation, command, fault) {
       AND NEW.dataset_epoch = (SELECT created_at FROM projects WHERE id = NEW.project_id)
       AND NEW.key_hash = '${fault.key}' AND NEW.fingerprint = '${fault.fingerprint}'
       AND unixepoch('now') < ${expires}
-    BEGIN SELECT RAISE(ABORT, 'Synthetic receipt persistence failure'); END`);
+    BEGIN SELECT RAISE(ABORT, '${marker}'); END`);
   return { armed: true };
 }
 
@@ -73,6 +90,7 @@ function armRollback(sql, scope, generation, command, fault) {
 export function withReceiptLifecycle(Base) {
   return class extends Base {
     #receiptBoot = crypto.randomUUID();
+    #faultWitness;
 
     async receiptLifecycle(route, token, input, declaredScope) {
       const scope = receiptScope(this.env);
@@ -122,11 +140,25 @@ export function withReceiptLifecycle(Base) {
       return storage.transactionSync(() => {
         check();
         if (action === 'observe') return counts(sql, scope, route.generation, keyHash);
+        if (action === 'grant-observe' || action === 'active-grant-observe') return grantCounts(sql, scope, command.grantId);
+        if (action === 'fault-proof') {
+          const { action: faultAction = null, hits = 0 } = this.#faultWitness ?? {};
+          return { action: faultAction, hits };
+        }
         if (action === 'disarm') {
           sql.exec(`DROP TRIGGER IF EXISTS ${rollbackTrigger}`);
+          setSQLiteErrorObserver(storage, null);
+          this.#faultWitness = undefined;
           return { armed: false };
         }
-        return armRollback(sql, scope, route.generation, command, fault);
+        const marker = `Synthetic B3 receipt failure ${crypto.randomUUID()}`;
+        const result = armRollback(sql, scope, route.generation, command, fault, marker);
+        const witness = { action: fault.action, hits: 0 };
+        this.#faultWitness = witness;
+        setSQLiteErrorObserver(storage, message => {
+          if (message.includes(marker)) witness.hits++;
+        });
+        return result;
       });
     }
   };
