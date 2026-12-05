@@ -61,7 +61,12 @@ jobs:
           MAPI_ADMIN_OWNER_ENABLED=1 MAPI_KETO_OWNER_SPLIT_EXPERIMENT=1 npm run build:phase1-owner
           node scripts/test-admin-grant-receipts.mjs --split
           node scripts/test-admin-receipt-lifecycle.mjs
+          node --test src/workers/keto-admin/c3-fixture.test.mjs
           node scripts/test-admin-cursor.mjs
           MAPI_TEST_EVALUATOR_FAILURE=1 node scripts/test-admin-cursor.mjs
+          node --check scripts/admin-c3-hosted.mjs
+          for role in owner control evaluator; do
+            npx wrangler deploy --config "src/workers/keto-admin/wrangler.c3-${role}.jsonc" --dry-run
+          done
           npx wrangler deploy --config src/workers/keto-admin/wrangler.split-staging.jsonc --dry-run
           npx wrangler deploy --config src/experiments/keto-sqlite-do/owner-snapshot/wrangler.evaluator-staging.jsonc --dry-run

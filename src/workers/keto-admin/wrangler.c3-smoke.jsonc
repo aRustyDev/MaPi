@@ -1,0 +1,24 @@
+{
+  "name": "mapi-keto-admin-c3-smoke-local",
+  "main": "c3-smoke-proxy.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [
+    {
+      "binding": "ADMIN",
+      "service": "mapi-nextgen-keto-admin-private-staging",
+      "remote": true
+    },
+    {
+      "binding": "CONTROL",
+      "service": "mapi-nextgen-keto-admin-private-control",
+      "remote": true
+    },
+    {
+      "binding": "C3_CONTROL",
+      "service": "mapi-keto-c3-fixture-control",
+      "remote": true
+    }
+  ]
+}
