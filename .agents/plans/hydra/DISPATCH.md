@@ -63,3 +63,7 @@ The #191 owner reply freezes H15 v0.1.0 and accepts the exact H08 rerun. Sol ver
 ## December 5 H16 local handoff
 
 Sol accepted the local H16 stop point on protected branch `codex/hydra-h16-cd1aa189` at `a94dd81dfbbddb70d0ec151de8e133eaf856ac02`. Exact manifest `fa5632980f557fbc3d732ffeae097498810c84f4e4cc5124b7d2d82a74a05941` passed the local bearer, key, settlement and lifecycle matrix. Sol matched all 15 receipt fingerprints, confirmed the manifest in nine exact runtime logs and replayed 33 focused tests. H12 awaits the H10 disposition, H11 decision and H12 designations and window. H17 and H18 await H14 acceptance and the verified hosted signed deployment. [H16 release matrix](../../../docs/src/reports/hydra-h16-signed-bearer-local.md) · [H12 requirements](../../../docs/src/reports/hydra-h16-local-dispatch.md#h12-remains-held)
+
+## December 5 post-#575 gate recheck
+
+Sol verified the #575 handoff on main at `ae4ac16c20529141101d2f83daf95cf87d685dfe`. Both retained package inventories and the protected H08 handoff match. #164 still names `aRustyDev` as H10 release owner. H12 remains held for a candidate-specific H10 disposition, independent H11 first-creation or verified-drain decision, and named H12 operator and reviewer with an authorized runbook and window. Sol reconciled the local H06 status with the merged signed-pair results. No additional execution stage became eligible. [Recheck evidence and remaining decisions](../../../docs/src/reports/hydra-h16-local-dispatch.md#post-merge-recheck-after-575)
