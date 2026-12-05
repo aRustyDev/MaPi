@@ -26,7 +26,7 @@ const server = spawn(process.execPath, [resolve("node_modules/wrangler/bin/wrang
 });
 try {
   const base = `http://127.0.0.1:${address}`;
-  for (const name of ['fresh', 'partial', 'metadataCost', 'legacy', 'guarded']) {
+  for (const name of ['fresh', 'partial', 'metadataCost', 'legacy', 'guarded', 'diagnostic']) {
     let response;
     for (let attempt = 0; attempt < 100; attempt++) {
       if (server.exitCode !== null) throw new Error('Wrangler exited before readiness');

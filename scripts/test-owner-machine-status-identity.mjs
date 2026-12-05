@@ -39,10 +39,13 @@ const context = vm.createContext({ Request, Response, Headers, URL, URLSearchPar
 const app = new vm.SourceTextModule(source, { context, identifier: 'machine-status-owner.mjs' });
 await app.link(specifier => { const values = modules[specifier]; if (!values) throw Error(`Unexpected import ${specifier}`); return new vm.SyntheticModule(Object.keys(values), function () { for (const [name, value] of Object.entries(values)) this.setExport(name, value); }, { context, identifier: specifier }); });
 await app.evaluate();
-let initialized = false, decision = 'allow', epoch = '0';
+let initialized = false, decision = 'allow', epoch = '0', failQuery = '', fenceMode = false;
 const sql = { exec(query) {
   let rows = [];
-  if (initialized && query.includes('pragma_table_list')) rows = [{ name: 'mapi_schema_version' }];
+  if (failQuery && query.includes(failQuery)) throw Error('private sql failure');
+  if (fenceMode && query.includes('pragma_table_list')) rows = [{ name: 'mapi_schema_version' }, { name: 'mapi_owner_fence' }];
+  else if (fenceMode && query === 'SELECT state, move_id FROM mapi_owner_fence WHERE singleton = 1') rows = [{ state: 'active', move_id: 'private-move' }];
+  else if (initialized && query.includes('pragma_table_list')) rows = [{ name: 'mapi_schema_version' }];
   else if (initialized && query.includes("name = 'mapi_schema_version'")) rows = [{}];
   else if (initialized && query.includes("name = 'mapi_project'")) rows = [{}];
   else if (query === 'SELECT project_id FROM mapi_project') rows = [{ project_id: 'project' }];
@@ -79,3 +82,40 @@ const custom = create({ MAPI_SESSION_DEFAULT_TTL: '1h' });
 result = await custom.machineProjectStatus(route, eligibility);
 assert.equal(result.decision, 'allow'); assert.equal(result.ready, true); assert.equal(custom.calls, 3);
 console.log('Machine owner reuses checked identity only for default TTLs; denials, epoch and ordinary status preserved.');
+
+const warnings = [], originalWarn = console.warn;
+console.warn = value => warnings.push(JSON.parse(value));
+try {
+  const hidden = create(); decision = 'unavailable';
+  assert.equal((await hidden.machineProjectStatus(route, eligibility)).decision, 'unavailable');
+  assert.equal(warnings.length, 0);
+  const diagnostic = create({ MAPI_MACHINE_DIAGNOSTICS: '1' });
+  async function expect(phase, reason, operation) {
+    const before = Date.now(), count = warnings.length;
+    assert.equal((await operation()).decision, 'unavailable');
+    assert.equal(warnings.length, count + 1);
+    const event = warnings.at(-1);
+    assert.deepEqual({ ...event, timestamp: 0 }, { event: 'mapi.machine.owner_unavailable', phase, reason, timestamp: 0 });
+    assert.ok(Number.isSafeInteger(event.timestamp) && event.timestamp >= before && event.timestamp <= Date.now());
+  }
+  await expect('input', 'invalid_eligibility', () => diagnostic.machineProjectStatus(route, {}));
+  await expect('credential', 'generation_unavailable', () => diagnostic.machineProjectStatus(route, eligibility));
+  diagnostic.env.TALOS_MACHINE = { checkMachineGeneration: async () => { throw Error('private credential failure'); } };
+  await expect('credential', 'exception', () => diagnostic.machineProjectStatus(route, eligibility));
+  diagnostic.env.TALOS_MACHINE = { checkMachineGeneration: async () => ({ decision: 'allow' }) };
+  failQuery = 'pragma_table_list';
+  await expect('fence', 'exception', () => diagnostic.machineProjectStatus(route, eligibility));
+  failQuery = 'SELECT project_id FROM mapi_project';
+  await expect('read', 'exception', () => diagnostic.machineProjectStatus(route, eligibility));
+  failQuery = ''; epoch = 'mismatch';
+  await expect('read', 'route_not_admitted', () => diagnostic.machineProjectStatus(route, eligibility));
+  epoch = '0'; fenceMode = true;
+  diagnostic.env.PROJECT_REGISTRY = { getByName: () => ({ resolveMachine: async () => { throw Error('private registry failure'); } }) };
+  await expect('registry', 'exception', () => diagnostic.machineProjectStatus(route, eligibility));
+  diagnostic.env.PROJECT_REGISTRY = { getByName: () => ({ resolveMachine: async () => null }) };
+  await expect('registry', 'route_changed', () => diagnostic.machineProjectStatus(route, eligibility));
+  assert.doesNotMatch(JSON.stringify(warnings), /private|example\.test/);
+  console.warn = () => { throw Error('sink failure'); };
+  assert.equal((await diagnostic.machineProjectStatus(route, {})).decision, 'unavailable');
+} finally { console.warn = originalWarn; failQuery = ''; fenceMode = false; epoch = '0'; decision = 'allow'; }
+console.log('Machine owner diagnostics preserve decisions and redact fixed failure phases.');

@@ -65,9 +65,10 @@ test('records only admission stages and outcomes and survives observer failure',
     'mapi.machine.tenant': 'pass',
     'mapi.machine.verification': 'unavailable',
   });
-  assert.deepEqual(warning.mock.calls.map(call => JSON.parse(call.arguments[0])), [
-    { event: 'mapi.machine.unavailable', stage: 'verification' },
-  ]);
+  const event = JSON.parse(warning.mock.calls[0].arguments[0]);
+  assert.deepEqual({ ...event, timestamp: 0 }, { event: 'mapi.machine.unavailable', stage: 'verification', reason: 'exception', timestamp: 0 });
+  assert.ok(Number.isSafeInteger(event.timestamp) && Math.abs(Date.now() - event.timestamp) < 5000);
+  assert.doesNotMatch(JSON.stringify(event), /synthetic-presented-key|private upstream error|project\.example|proj_a/);
   warning.mock.mockImplementation(() => { throw Error('log sink unavailable'); });
   ctx.tracing.getActiveSpan = () => { throw Error('trace sink unavailable'); };
   assert.equal((await handleMachineIngress(request(), env, ctx)).status, 503);
@@ -86,7 +87,33 @@ test('opt-in timing reports bounded stages without request or authority data', a
   assert.equal(event.outcome, 'allow');
   assert.deepEqual(Object.keys(event.ms), ['credentials', 'maintenance', 'registry', 'tenant', 'verification', 'scope', 'permission', 'owner_gate']);
   assert.ok(Object.values(event.ms).every(ms => Number.isInteger(ms) && ms >= 0 && ms <= 3600000));
-  assert.doesNotMatch(JSON.stringify(event), /good|project\.example|proj_a|tenant-a|actor-a|key-a|gen-4/);
+  assert.doesNotMatch(JSON.stringify(event), /good|project\.example|proj_a|tenant-a|actor-a|key-a|gen-4|private registry failure/);
   log.mock.mockImplementation(() => { throw Error('unavailable sink'); });
   assert.equal((await handleMachineIngress(request(), env)).status, 200);
+});
+
+test('availability diagnostics distinguish fixed sources and remain disabled by default', async (t) => {
+  const warning = t.mock.method(console, 'warn', () => {});
+  const { env, state } = fixture();
+  state.policy = 'unavailable';
+  assert.equal((await handleMachineIngress(request(), env)).status, 503);
+  assert.equal(warning.mock.callCount(), 0);
+  env.MAPI_MACHINE_DIAGNOSTICS = '1';
+  const cases = [
+    ['maintenance', 'maintenance', () => { env.MAPI_MAINTENANCE = '1'; }],
+    ['registry', 'route_unavailable', () => { delete env.MAPI_MAINTENANCE; env.PROJECT_REGISTRY.getByName = () => ({ resolveMachine: async () => ({ ...route, state: 'moving' }) }); }],
+    ['registry', 'exception', () => { env.PROJECT_REGISTRY.getByName = () => ({ resolveMachine: async () => { throw Error('private registry failure'); } }); }],
+    ['tenant', 'tenant_invalid', () => { env.PROJECT_REGISTRY.getByName = () => ({ resolveMachine: async () => route }); env.MAPI_MACHINE_TENANTS.resolve = async () => null; }],
+    ['verification', 'verification_unavailable', () => { env.MAPI_MACHINE_TENANTS.resolve = async projectId => ({ projectId, tenantId: 'tenant-a' }); state.verify = 'unavailable'; }],
+    ['permission', 'permission_unavailable', () => { state.verify = 'allow'; }],
+    ['owner_gate', 'owner_unavailable', () => { state.policy = 'allow'; env.NEXTGEN_APPLICATION.getByName = () => ({ machineProjectStatus: async () => ({ decision: 'unavailable' }) }); }],
+  ];
+  for (const [stage, reason, setup] of cases) {
+    setup(); const before = Date.now();
+    assert.equal((await handleMachineIngress(request(), env)).status, 503);
+    const event = JSON.parse(warning.mock.calls.at(-1).arguments[0]);
+    assert.deepEqual({ ...event, timestamp: 0 }, { event: 'mapi.machine.unavailable', stage, reason, timestamp: 0 });
+    assert.ok(event.timestamp >= before && event.timestamp <= Date.now());
+  }
+  assert.doesNotMatch(JSON.stringify(warning.mock.calls), /good|project\.example|proj_a|tenant-a|actor-a|key-a|gen-4|private registry failure/);
 });

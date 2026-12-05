@@ -100,6 +100,30 @@ export class RegistryMachineReadTest extends DurableObject {
     check(rejected && this.snapshot() === before, 'persisted epoch guard changed state');
     return { ok: true };
   }
+  async diagnostic() {
+    const events = [], original = console.warn, originalNow = Date.now;
+    console.warn = value => events.push(JSON.parse(value));
+    try {
+      const disabled = new ProjectRegistry(this.ctx, { ...this.env, MAPI_MACHINE_EVIDENCE: '1' });
+      disabled.resolveMachine(origin);
+      check(events.length === 0, 'disabled diagnostics emitted');
+      const env = { ...this.env, MAPI_MACHINE_EVIDENCE: '1', MAPI_MACHINE_DIAGNOSTICS: '1' };
+      Date.now = () => 1700000000000;
+      const first = new ProjectRegistry(this.ctx, env);
+      Date.now = () => 1700000000100;
+      const second = new ProjectRegistry(this.ctx, env);
+      Date.now = () => 1700000000200;
+      first.resolveMachine(origin); first.resolveMachine(origin);
+      second.resolveMachine(origin);
+      const a = await first.machineEvidence(), b = await second.machineEvidence();
+      check(a.bootId !== b.bootId, 'instances did not have distinct boot evidence');
+      check(events.length === 2, 'generation event was missing or repeated');
+      check(events.every(event => Object.keys(event).sort().join(',') === 'event,timestamp' && event.event === 'mapi.machine.registry_generation_initialized' && Number.isSafeInteger(event.timestamp) && [1700000000000, 1700000000100].includes(event.timestamp)), 'invalid diagnostic event');
+      check(events[0].timestamp === 1700000000000 && events[1].timestamp === 1700000000100, 'event did not retain construction time');
+      check(!JSON.stringify(events).includes(a.bootId) && !JSON.stringify(events).includes(b.bootId) && !JSON.stringify(events).includes(origin), 'diagnostic exposed identifiers');
+      return { ok: true };
+    } finally { console.warn = original; Date.now = originalNow; }
+  }
   evict() { this.ctx.abort('cold restart'); }
 }
 export default {
