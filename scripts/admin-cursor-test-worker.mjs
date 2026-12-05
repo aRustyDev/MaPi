@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import app, { NextgenApplication, ProjectRegistry } from '../worker/phase1-owner.js';
+import app, { ProjectRegistry } from '../worker/phase1-owner.js';
+import { NextgenApplication } from '../src/workers/keto-admin/c3-fixture-owner.mjs';
 import { initializeOwnerFence } from '../worker/owner-fence.js';
 import evaluator from '../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs';
 import { projectSnapshot } from '../src/experiments/keto-sqlite-do/owner-snapshot/projection.mjs';
-import { installListRevision } from '../src/experiments/keto-sqlite-do/owner-snapshot/list-revision.mjs';
-import { decisionPolicy } from '../src/experiments/keto-sqlite-do/owner-snapshot/keto-policy.mjs';
 import { decodeProjectAdminList } from '../src/workers/keto-admin/list-client.mjs';
+import { c3Evaluate } from '../src/workers/keto-admin/c3-evaluator.mjs';
 import { classifyEvaluation } from '../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs';
 
 export { ProjectRegistry };
@@ -14,13 +14,15 @@ export { ProjectRegistry };
 
 const fixture = {
   alpha: { inserted: ['C', 'A', 'B'], pages: [['A', 'B'], ['C']] },
-  beta: { inserted: ['C', 'A'], pages: [['A', 'C']] },
+  beta: { inserted: ['C', 'B'], pages: [['B', 'C']] },
   empty: { inserted: [], pages: [[]] },
 };
 const pageSize = 2;
 
 export class EvaluationLog extends DurableObject {
   #decisions = [];
+  #failure = null;
+  failure(value) { if (value !== undefined) this.#failure = value; return this.#failure; }
   record(decision) { this.#decisions.push(decision); }
   take() { return this.#decisions.splice(0); }
 }
@@ -28,9 +30,10 @@ export class EvaluationLog extends DurableObject {
 export class TestEvaluator extends WorkerEntrypoint {
   async fetch(request) {
     const { binding } = await request.clone().json();
+    const failure = await this.env.DECISIONS.getByName('c1').failure();
     const response = this.env.MAPI_TEST_EVALUATOR_FAILURE === '1'
       ? new Response(null, { status: 503 })
-      : await evaluator.fetch(request);
+      : await c3Evaluate(request, { EVALUATOR: evaluator, ...(failure ?? {}) });
     const result = response.ok ? await response.clone().json() : null;
     const decision = !result ? 'unavailable' : result.allowed ? 'allow' : 'deny';
     await this.env.DECISIONS.getByName('c1').record({
@@ -51,9 +54,8 @@ export class TestOwner extends NextgenApplication {
   boot() { return this.#boot; }
 
   async activateEarlierPolicy(route) {
-    const bytes = new TextEncoder().encode(decisionPolicy('list') + '\n// Earlier fixture policy artifact');
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toHex();
-    installListRevision(this.ctx.storage, route, digest);
+    Object.assign(this.env, { MAPI_C3_FIXTURE_TOKEN:'local-fixture-token-0123456789abcdef', MAPI_C3_FIXTURE_ENABLED:'1', MAPI_C3_FIXTURE_ORIGIN:route.origin, MAPI_C3_FIXTURE_PROJECT:route.projectId });
+    await this.c3EarlierPolicy('local-fixture-token-0123456789abcdef', route);
   }
 
   arm(route) { initializeOwnerFence(this.ctx.storage, route); }
@@ -67,15 +69,20 @@ export class TestOwner extends NextgenApplication {
         VALUES (?, ?, 'cat_sys_1', 'user', ?, 'project', ?, 'project', 1, 1)`, `asgn_${id}`, project, id, role);
       for (const reader of readers) grant(reader, 'viewer');
       for (const id of members) {
-        if (id !== existingUser) {
+        if (id !== existingUser && !sql.exec('SELECT id FROM users WHERE project_id = ? AND id = ?', project, id).toArray().length) {
           sql.exec(`INSERT INTO users (project_id, id, schema_url, status, created_at, updated_at)
             VALUES (?, ?, ?, 'active', 1, 1)`, project, id, schema);
           sql.exec(`INSERT INTO resource_scope_index (resource_id, resource_kind, project_id, created_at, updated_at)
             VALUES (?, 'user', ?, 1, 1)`, id, project);
         }
-        grant(id, 'admin');
+        if (id !== 'user_y_c1_b' || !existingUser) grant(id, 'admin');
       }
     });
+  }
+
+  fixtureUsers(route) {
+    Object.assign(this.env, { MAPI_C3_FIXTURE_TOKEN:'local-fixture-token-0123456789abcdef', MAPI_C3_FIXTURE_ENABLED:'1', MAPI_C3_FIXTURE_ORIGIN:route.origin, MAPI_C3_FIXTURE_PROJECT:route.projectId });
+    return this.c3SeedUsers('local-fixture-token-0123456789abcdef', route);
   }
 
   activeGrant(project, user) {
@@ -90,7 +97,7 @@ export class TestOwner extends NextgenApplication {
 }
 
 async function provision(env, name, members, memberIds) {
-  const origin = `https://${name}.c1.invalid`;
+  const origin = `https://${name === 'beta' ? 'b' : 'a'}-${name === 'empty' ? '2' : name === 'beta' ? '1' : '0'}${'0'.repeat(31)}.keto-admin.invalid`;
   const registry = env.PROJECT_REGISTRY.getByName('projects');
   const owner = env.NEXTGEN_APPLICATION.getByName(name);
   await registry.reserve(origin, name);
@@ -98,6 +105,8 @@ async function provision(env, name, members, memberIds) {
   await registry.activate(origin, name, projectId);
   const route = { projectId, origin, objectName: name, generation: 1 };
   await owner.arm(route);
+  await assert.rejects(() => owner.c3SeedUsers('wrong-token', route), /C3 fixture denied/);
+  await owner.fixtureUsers(route);
   const login = async alias => {
     const email = `${alias}@${name}.c1.invalid`;
     const password = 'Fixture-password-c1-123!';
@@ -149,6 +158,7 @@ async function page(env, scoped, actor, previous, expected, cases) {
   const aliases = new Map(Object.entries(scoped.memberIds).map(([alias, id]) => [id, alias]));
   const ids = (body.admins ?? []).map(row => aliases.get(row.user.user_id) ?? 'unexpected');
   const continuation = list.nextPageToken ?? null;
+  if (expected.next) assert.match(continuation ?? '', /^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/, 'signed continuation shape');
   const decisions = await env.DECISIONS.getByName('c1').take();
   let decision = decisions[0]?.decision ?? 'no evaluator decision';
   if (decisions.length === 0 && response.status === 404) decision = 'native denial';
@@ -281,6 +291,19 @@ export default {
       if (env.MAPI_TEST_EVALUATOR_FAILURE === '1') {
         await page(env, alpha, alpha.reader, null, { status: 503, members: [], next: false, decision: 'unavailable' }, cases);
       } else {
+        // The fixed synthetic member is granted through the ordinary product route.
+        const csrf = await alpha.owner.session(alpha.writer.cookie, 'csrf', '', alpha.route);
+        const member = await app.fetch(new Request(`${alpha.route.origin}/api/v1/grants?project_id=${alpha.route.projectId}`, {
+          method:'POST', headers:{cookie:alpha.writer.cookie,origin:alpha.route.origin,'sec-fetch-site':'same-origin','x-zitadel-csrf':csrf.data.csrf_token,'content-type':'application/json'},
+          body:JSON.stringify({relation:'admin',user:{user_id:memberIds.B}}),
+        }), env);
+        assert.equal(member.status, 201, 'ordinary grant for fixture member');
+        const memberDecision = await env.DECISIONS.getByName('c1').take();
+        assert.equal(memberDecision.length,1);
+        assert.equal(memberDecision[0].action,'create');
+        assert.equal(memberDecision[0].decision,'allow');
+        assert.equal(memberDecision[0].project,alpha.route.projectId);
+        assert.equal(memberDecision[0].principal,alpha.writer.userId);
         const beta = await provision(env, 'beta', fixture.beta.inserted, memberIds);
         const empty = await provision(env, 'empty', fixture.empty.inserted, memberIds);
         points.push(await point(env, empty, empty.reader, 'allow'));
@@ -295,6 +318,10 @@ export default {
           }
         }
         await page(env, alpha, alpha.ungranted, null, { status: 404, members: [], next: false }, cases);
+        await env.DECISIONS.getByName('c1').failure({MAPI_C3_FAILURE_ENABLED:'1', MAPI_C3_FAILURE_PROJECT:alpha.route.projectId, MAPI_C3_FAILURE_ORIGIN:alpha.route.origin});
+        await page(env, alpha, alpha.reader, null, {label:'isolated evaluator failure',status:503,members:[],next:false,decision:'unavailable'},cases);
+        await page(env, beta, beta.reader, null, {label:'independent project healthy',status:200,members:fixture.beta.pages[0],next:false,decision:'allow'},cases);
+        await env.DECISIONS.getByName('c1').failure(null);
         writeDenials.push(...await checkViewerMutations(env, alpha));
         await checkContinuations(env, alpha, beta, cases);
       }

@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { timingSafeEqual } from 'node:crypto';
+crypto.subtle.timingSafeEqual ??= timingSafeEqual;
+import { assertC3Scope, c3MemberIds } from './c3-fixture.mjs';
+import { c3Evaluate } from './c3-evaluator.mjs';
+import control from './c3-fixture-control.mjs';
+const origin = `https://a-${'1'.repeat(32)}.keto-admin.invalid`;
+const project = 'proj_c3_fixture';
+const route = {origin, projectId:project, objectName:'c3',generation:1};
+const scoped = {MAPI_C3_FIXTURE_ENABLED:'1', MAPI_C3_FIXTURE_ORIGIN:origin, MAPI_C3_FIXTURE_PROJECT:project};
+const request = binding => new Request('https://keto-evaluator.internal/check',{method:'POST',body:JSON.stringify({binding})});
+test('owner fixture scope requires opt-in and exact synthetic project and origin', () => {
+  assert.doesNotThrow(() => assertC3Scope(scoped,route));
+  for (const env of [{...scoped,MAPI_C3_FIXTURE_ENABLED:'0'},{...scoped,MAPI_C3_FIXTURE_PROJECT:'proj_other'},{...scoped,MAPI_C3_FIXTURE_ORIGIN:'https://example.com'}]) assert.throws(() => assertC3Scope(env,route));
+  assert.throws(() => assertC3Scope(scoped,{...route,origin:'https://example.com'}));
+  assert.deepEqual(c3MemberIds,['user_y_c1_b','user_z_c1_c']);
+});
+test('failure proxy isolates selected origin, project and list action', async () => {
+  let forwarded=0;
+  const env = { MAPI_C3_FAILURE_ENABLED:'1', MAPI_C3_FAILURE_ORIGIN:origin, MAPI_C3_FAILURE_PROJECT:project, EVALUATOR:{fetch:async()=>{forwarded++;return new Response(null,{status:204});}} };
+  const binding={project,action:'list',route:{projectId:project,origin}};
+  assert.equal((await c3Evaluate(request(binding),env)).status,503);
+  assert.equal((await c3Evaluate(request({...binding,action:'create'}),env)).status,204);
+  assert.equal((await c3Evaluate(request({...binding,project:'proj_other',route:{projectId:'proj_other',origin}}),env)).status,204);
+  assert.equal((await c3Evaluate(request({...binding,route:{projectId:project,origin:'https://elsewhere.invalid'}}),env)).status,204);
+  assert.equal(forwarded,3);
+});
+test('private control only dispatches fixed actions in the configured registry scope', async () => {
+  let calls=0;
+  const row={state:'active',origin,project_id:project,object_name:'c3',generation:1};
+  const env={...scoped,MAPI_C3_CONTROL_TOKEN:'test-control-token-0123456789abcdef',MAPI_C3_FIXTURE_TOKEN:'test-owner-token-0123456789abcdef',PROJECT_REGISTRY:{getByName:()=>({resolve:async()=>row})},NEXTGEN_APPLICATION:{getByName:()=>({c3SeedUsers:async(token,actual)=>{assert.equal(token,'test-owner-token-0123456789abcdef');assert.deepEqual(actual,route);calls++;return c3MemberIds;},c3EarlierPolicy:async()=>{calls++;}})}};
+  const send=(body,token='test-control-token-0123456789abcdef')=>control.fetch(new Request('https://private.invalid/fixture',{method:'POST',headers:{authorization:`Bearer ${token}`},body:JSON.stringify(body)}),env);
+  assert.equal((await send({action:'seed-users'})).status,200);
+  assert.equal((await send({action:'earlier-policy'})).status,200);
+  assert.equal((await send({action:'seed-users',sql:'anything'})).status,400);
+  assert.equal((await send({action:'seed-users'},'wrong')).status,404);
+  row.project_id='proj_other'; assert.equal((await send({action:'seed-users'})).status,404);
+  assert.equal(calls,2);
+});

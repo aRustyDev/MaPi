@@ -65,3 +65,5 @@
 - [Talos MVP stage dispatch](reports/talos-stage-dispatch.md)
 - [Talos machine project status candidate](reports/talos-machine-route.md)
 - [Talos machine staging preparation](reports/talos-machine-staging-preparation.md)
+
+  - [Keto C3 local fixture controls](reports/keto-c3-fixture-controls-6bb93b5.md)
