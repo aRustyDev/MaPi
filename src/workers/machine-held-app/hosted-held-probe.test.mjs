@@ -4,13 +4,13 @@ import { createHostedHeldProbe } from './hosted-held-probe.mjs';
 
 const receipt = '00000000-0000-4000-8000-000000000000';
 
-function setup({ freshBytes = 0, staleBytes = 0, revoke = 204, hang = false, cutoff = null, lostRevoke = false } = {}) {
-  const events = []; let state = 'armed', finish, count = 0, machines = 0, open = true, revokes = 0;
+function setup({ freshBytes = 0, staleBytes = 0, revoke = 204, hang = false, cutoff = null, lostRevoke = false, delayedHeld = false } = {}) {
+  const events = []; let state = 'armed', finish, releaseObserved, count = 0, machines = 0, open = true, revokes = 0;
   const client = {
     async hold(op) {
       events.push(op);
       if (op === 'arm') return { status: 200, body: { state, receipt } };
-      if (op === 'release') { state = 'released'; finish({ status: 401, bytes: staleBytes }); state = 'done'; return { status: 200, body: { state: 'released' } }; }
+      if (op === 'release') { state = 'done'; if (!delayedHeld) finish({ status: 401, bytes: staleBytes }); releaseObserved?.(); return { status: 200, body: { state: 'released' } }; }
       if (state === 'done' && cutoff === 'done') open = false;
       return { status: 200, body: { state } };
     },
@@ -23,7 +23,10 @@ function setup({ freshBytes = 0, staleBytes = 0, revoke = 204, hang = false, cut
   };
   const probe = createHostedHeldProbe({ client, successCount: () => count++, offering: () => open,
     journalRetired: async () => { events.push('journal'); if (cutoff === 'journal') open = false; }, recordHold: async entry => events.push(entry.event), timeoutMs: 30, cleanupTimeoutMs: 30, pollMs: 1 });
-  return { probe, events };
+  return { probe, events,
+    released: new Promise(resolve => { releaseObserved = resolve; }),
+    completeHeld: result => finish(result),
+  };
 }
 const key = { keyId: 'private-key', secret: 'private-secret' };
 
@@ -103,4 +106,26 @@ test('blocks another probe in the same project', async () => {
   const first = probe(0, key);
   assert.equal((await probe(0, key)).failedAt, 'admission');
   await first;
+});
+
+
+test('cleanup waits for the actual held HTTP denial after coordinator completion', async () => {
+  const { probe, events, released, completeHeld } = setup({ lostRevoke: true, delayedHeld: true });
+  const outcome = probe(0, key);
+  await released;
+  // The coordinator is done while the final Talos RPC still runs.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(events.includes('hold-done'), false);
+  completeHeld({ status: 401, bytes: 0 });
+  assert.deepEqual(await outcome, { passed: false, failedAt: 'revoke', cleanup: true });
+  assert.equal(events.at(-1), 'hold-done');
+});
+
+test('cleanup leaves the hold unresolved when the held transport fails', async () => {
+  const { probe, events, released, completeHeld } = setup({ lostRevoke: true, delayedHeld: true });
+  const outcome = probe(0, key);
+  await released;
+  completeHeld(null);
+  assert.deepEqual(await outcome, { passed: false, failedAt: 'revoke', cleanup: false });
+  assert.equal(events.includes('hold-done'), false);
 });

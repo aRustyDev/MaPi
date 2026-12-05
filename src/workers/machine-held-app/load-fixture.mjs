@@ -93,7 +93,13 @@ export function createLoadFixture({ configuredKeyCount = 10000, qualificationPro
    const [inputs,fixtures,a,t,k]=await Promise.all([readQualificationInputs(qualificationProfile),protectedJson(resolve(directory,'fixtures.json')),token(resolve(directory,'relay.env'),'HELD_APP_LOOPBACK_TOKEN'),token(resolve(directory,'talos-loopback.env'),'TALOS_FIXTURE_LOOPBACK_TOKEN'),token(resolve(directory,'keto-loopback.env'),'KETO_FIXTURE_GATE')]);
    qualified=await authenticate(inputs,signal);qualificationInputs=inputs;qualificationSha256=qualificationDigest(inputs.raw);provenance=JSON.parse(inputs.provenanceRaw);app=a;ensure(process.env.CLOUDFLARE_API_TOKEN&&Array.isArray(fixtures)&&fixtures.length===2&&fixtures.every((x,i)=>x.projectId===qualified.deployment?.projects?.[i]));
    const live=await collectHeldDeployment({accountId:provenance.accountId,provenance,qualified,get:path=>api(path,signal)});
-   if (hostedHeldProbes) hold = await readHoldClient(directory, qualified.deployment.projects);
+   if (hostedHeldProbes) {
+    hold = await readHoldClient(directory, qualified.deployment.projects);
+    // The authenticated relay rejects this malformed receipt locally, before
+    // invoking the hosted coordinator. A missing relay fails before issuance.
+    const relay = await hold('observe', { fixture: 0, receipt: '' }, signal);
+    ensure(relay.status === 400 && relay.bytes === 0);
+   }
    const identity=await loopback(8788,'/identity',{'x-fixture-gate':app},undefined,signal);ensure(identity.status===200&&identity.body?.service==='mapi-machine-held-private-staging');
    const samples=await this.observe(signal);ensure(samples.registry&&samples.owners.length===2);
    lifecycleClient=captureLifecycleClient(t,k);
@@ -125,12 +131,12 @@ export function createLoadFixture({ configuredKeyCount = 10000, qualificationPro
   },
   async verify({project,keyIndex},signal){const secret=keys[project]?.[keyIndex];ensure(secret);const result=await machine(project,secret,signal);return {expected:'allow',decision:result.status===200?'allow':'unavailable',status:result.status,body:result.body};},
   ...(hostedHeldProbes ? {
-    async heldProbes({ successCount, offering }, signal) {
+    async heldProbes({ successCount, offering, progress }, signal) {
       ensure(probeKeys?.length === 2 && journal && hold && lifecycleClient);
       const probes = probeKeys;
       probeKeys = undefined;
       const probe = createHostedHeldProbe({
-        client: { hold, machine, key: lifecycleClient.key }, successCount, offering,
+        client: { hold, machine, key: lifecycleClient.key }, successCount, offering, progress,
         async recordHold(entry) {
           const slot = `${entry.fixture}:${entry.keyId}`;
           if (entry.event === 'hold-intent') openHolds.add(slot);
