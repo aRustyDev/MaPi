@@ -72,6 +72,10 @@ checkpoints passed. D3's functional prerequisite is complete for this
 recorded assembly. The qualifying soak is a separate stage.
 [Admin integration #148](https://github.com/aRustyDev/MaPi/issues/148) · [D3 capacity #208](https://github.com/aRustyDev/MaPi/issues/208)
 
+The operator later re-created the control from the same source, repeated the
+integrated gate with new Worker versions and collected a partial D3 run.
+[Requalification and D3 verdict](keto-d3-ae4ac16.md)
+
 ## Reproduction
 
 Use the [integrated Admin runbook](https://github.com/aRustyDev/MaPi/blob/ae4ac16c20529141101d2f83daf95cf87d685dfe/src/workers/keto-admin/README.md#integrated-admin-functional-gate)

@@ -65,3 +65,9 @@ linked issue criteria with the supporting evidence. [D3 closeout](stages/d3-run-
 [Integrated product functional gate disposition for `497b933`](../../../docs/src/reports/keto-integrated-admin-497b933.md).
 
 [Integrated fixture preflight and verified stage evidence](../../../docs/src/reports/keto-integrated-admin-preflight.md). [Integrated hosted pass on `ae4ac16`](../../../docs/src/reports/keto-integrated-admin-ae4ac16.md).
+
+The re-created `ae4ac16` assembly passed the integrated matrix. The D3 soak
+stopped after 8 minutes 27 seconds on an unexpected revoke 503, with observed
+throughput and latency misses. Ordinary staging was restored and smoke
+passed 40/40. Capacity sign-off remains open.
+[D3 partial soak and verdict](../../../docs/src/reports/keto-d3-ae4ac16.md).
