@@ -60,3 +60,39 @@ const raceEnv = { ...env,
 assert.equal((await send('/grants?project_id=proj_abc', { method: 'POST', body: '{}' }, raceEnv)).status, 503);
 assert.equal(reached, 0);
 console.log('Admin intake rejects an unready owner after route changes.');
+
+const diagnostics = [];
+const originalError = console.error;
+const revoke = '/api/v1/grants/asgn_abc?project_id=proj_abc';
+const revokeOptions = { method: 'DELETE', headers };
+const diagnosticEnv = { ...env, MAPI_ADMIN_FAILURE_DIAGNOSTICS: '1' };
+try {
+  console.error = message => diagnostics.push(JSON.parse(message));
+  readiness = false;
+  assert.equal((await send(revoke, revokeOptions)).status, 503);
+  assert.equal(diagnostics.length, 0, 'diagnostics require an explicit opt-in');
+  const unready = await send(revoke, revokeOptions, diagnosticEnv);
+  assert.equal(unready.status, 503);
+  assert.equal(await unready.text(), '');
+  assert.equal(unready.headers.get('cache-control'), 'no-store');
+  readiness = true;
+
+  const brokenRegistry = { getByName() { throw new Error('private synthetic request data'); } };
+  const unavailable = await send(revoke, revokeOptions, { ...diagnosticEnv, PROJECT_REGISTRY: brokenRegistry });
+  assert.equal(unavailable.status, 503);
+  assert.equal(await unavailable.text(), '');
+
+  reads = 0;
+  const afterRouteChange = await send(revoke, revokeOptions, {
+    ...raceEnv,
+    MAPI_ADMIN_FAILURE_DIAGNOSTICS: '1',
+    PROJECT_REGISTRY: { getByName: () => ({ async resolve() { return ++reads === 1 ? route : moved; } }) },
+  });
+  assert.equal(afterRouteChange.status, 503);
+} finally {
+  console.error = originalError;
+}
+assert.deepEqual(diagnostics, ['owner_unready', 'exception', 'owner_unready'].map(reason => ({
+  event: 'mapi.admin.unavailable', operation: 'delete', phase: 'owner_ingress', reason,
+})));
+console.log('Admin ingress diagnostics are opt-in, redacted, and preserve the empty 503.');

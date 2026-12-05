@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout } from 'node:timers/promises';
 
 async function port() {
@@ -34,9 +35,17 @@ const server = spawn(process.execPath, [
   resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', config, '--env-file', envFile,
   '--ip', '127.0.0.1', '--port', String(address), '--inspector-port', String(inspector), '--persist-to', dir,
 ], {
-  stdio: ['ignore', 'ignore', 'inherit'],
+  stdio: ['ignore', 'pipe', 'pipe'],
   env: { ...process.env, WRANGLER_LOG_PATH: resolve(dir, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' },
 });
+const diagnostics = [];
+for (const stream of [server.stdout, server.stderr]) {
+  createInterface({ input: stream }).on('line', line => {
+    const event = line.match(/\{"event":"mapi\.admin\.unavailable"[^}]*\}/)?.[0];
+    if (event) diagnostics.push(JSON.parse(event));
+    else if (stream === server.stderr) process.stderr.write(line + '\n');
+  });
+}
 try {
   let response;
   for (let i = 0; i < 100; i++) {
@@ -65,3 +74,11 @@ try {
   }
   await rm(dir, { recursive: true, force: true });
 }
+const expected = failure
+  ? [['list', 'evaluator_binding', 'http_status']]
+  : [['list', 'snapshot', 'capture'], ['create', 'snapshot', 'capture'], ['list', 'evaluator_binding', 'http_status']];
+for (const [operation, phase, reason] of expected) {
+  const event = diagnostics.find(row => row.operation === operation && row.phase === phase && row.reason === reason);
+  assert.deepEqual(event, { event: 'mapi.admin.unavailable', operation, phase, reason });
+}
+console.log('Redacted availability markers matched the local owner and evaluator failures.');

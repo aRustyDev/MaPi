@@ -1,4 +1,4 @@
-import { logOverload } from './runtime-diagnostics.js';
+import { logAdminUnavailable, logOverload } from './runtime-diagnostics.js';
 import { readBoundedBody } from './request-body.js';
 // Opt-in proxy for the experimental upstream user read/query adapter. It is
 // deliberately not mounted by app.js. Routing and credentials remain separate.
@@ -41,24 +41,28 @@ export function isManagementRouteUnavailable(route) {
  * The caller selects this function only when the management feature is enabled.
  * A fresh authoritative registry lookup precedes every request.
  */
-export async function handleManagementIngress(request, registry, namespace, { admin = false } = {}) {
+export async function handleManagementIngress(request, registry, namespace, { admin = false, diagnostics = false } = {}) {
   const url = new URL(request.url);
   const adminRoute = admin && isAdminManagementRoute(request.method, url.pathname);
   if (!adminRoute && !isManagementRoute(request.method, url.pathname)) return new Response(null, { status: 404, headers: noStore });
+  const unavailable = reason => {
+    logAdminUnavailable(adminRoute && diagnostics, request.method, 'owner_ingress', reason);
+    return new Response(null, { status: 503, headers: noStore });
+  };
   try {
     const route = await registry.resolve(url.origin);
     if (!isValidManagementRoute(route, url.origin)) {
       return new Response(null, { status: 404, headers: noStore });
     }
-    if (isManagementRouteUnavailable(route)) return new Response(null, { status: 503, headers: noStore });
+    if (isManagementRouteUnavailable(route)) return unavailable('route_unavailable');
     if (route.state !== 'active') return new Response(null, { status: 404, headers: noStore });
     const object = namespace.getByName(route.object_name);
-    if (await object.identity() !== route.project_id) return new Response(null, { status: 503, headers: noStore });
+    if (await object.identity() !== route.project_id) return unavailable('identity_mismatch');
     const authority = { projectId: route.project_id, origin: route.origin, objectName: route.object_name, generation: route.generation };
     if (adminRoute) {
       const status = await object.status(false, authority);
       if (status.adminAuthorityReady !== true || status.recoveryReady !== true ||
-          status.fenceReady !== true || status.maintenance !== false) return new Response(null, { status: 503, headers: noStore });
+          status.fenceReady !== true || status.maintenance !== false) return unavailable('owner_unready');
     }
     const origin = request.headers.get('origin');
     if ((origin && origin !== route.origin) ||
@@ -93,6 +97,6 @@ export async function handleManagementIngress(request, registry, namespace, { ad
   } catch (error) {
     logOverload(error, 'management');
     // Do not log requests, user data, credentials, or upstream exceptions.
-    return new Response(null, { status: 503, headers: noStore });
+    return unavailable('exception');
   }
 }
