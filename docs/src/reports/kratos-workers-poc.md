@@ -63,3 +63,44 @@ The opt-in local Worker profile uses the stock Kratos v26.2.0 code strategy and 
 The private native service generated the replacement Argon2id password hash using the stock implementation. The fixture compares the encoded costs, salt length, and key length with a stock-created credential. The optimized local bundle was **41,811,462 bytes**, below the 55 MiB gate. The Wasm SHA-256 was `c1b83317f9e3fb1eaf4573a12338d4e555a426925737d895613c2d55b07f2a45`. Build with pinned stock Kratos, Go 1.26.9 and Binaryen 133, then run `just -f .justfile test-email-flows <optimized-build>` from the experiment directory.
 
 This test disables the stock password breach lookup only in the synthetic fixture. The approved invite and reset journeys still require the hosted browser composition, a new pinned verifier image, project enablement, and durable courier delivery. [Verification and recovery #225](https://github.com/aRustyDev/MaPi/issues/225)
+
+## December 5 initialization memory comparison
+
+The packed A3 artifact at `1059334fd7f44721bdef08e4e4c68d6a241ffaf1a57b0816783e682138638e11` has 33,647,768 module bytes and 8,113,524 encoded image bytes. Node 26.14.0 on macOS arm64 instantiated the exact module with its matching Go shim and copied the retained, decompressed 35,169,401-byte image into each guest. The probe verified the module and image digests against the build manifest. Each guest started with 36,503,552 bytes of Wasm linear memory.
+
+| Simultaneous initialized guests | Linear memory | Linear memory and retained image |
+| ---: | ---: | ---: |
+| 1 | 36,503,552 B | 71,672,953 B |
+| 2 | 73,007,104 B | 108,176,505 B |
+| 3 | 109,510,656 B | 144,680,057 B |
+| 4 | 146,014,208 B | 181,183,609 B |
+
+The three-guest total is above the 128 MB Workers isolate limit before JavaScript allocations or Go heap growth. Even with no retained image, four guests' initial linear memories exceed it. The probe measures initialized bytes and cannot establish how many guest instances overlapped in the hosted invocation. The A3 trace independently observed a memory-limit outcome on stock WhoAmI. The scoped reader serves existing browser handles, while sign-in admission still calls stock WhoAmI to verify the newly issued cookie and the authoritative identity before releasing a browser handle. [Cloudflare Workers memory limits](https://developers.cloudflare.com/workers/platform/limits/#memory) · [A3 readiness result](kratos-isolated-origin-evaluation.md#december-5-hosted-readiness-result)
+
+Reproduce from the repository root with the exact packed build directory.
+
+```sh
+just -f src/experiments/kratos-workers-poc/.justfile measure-guest-memory /absolute/path/to/packed-build
+```
+
+## December 5 private native runtime comparison
+
+The native engine adapter in `src/workers/kratos/native-engine.mjs` keeps the fixed browser routes and the revoke-only admin route on separate named Worker bindings. It forwards stock redirects and cookies without caching. Both listeners in the local control used the checksum-pinned stock Kratos v26.2.0 daemon, whose memory is outside the Worker isolate. The primary retained the scoped reader and cookie verifier. The neighbor used stock WhoAmI.
+
+The local comparison ran the stage 0010 schedule with real Chromium, the pinned ZITADEL 0.7.0 component, local workerd, two synthetic PostgreSQL 18 databases, and the real PostgreSQL owner and operator services. Independent SQL verified 24 owned identities per lane and 20 stock Argon2id credentials per lane with version 19, memory 131072 KiB, one iteration, parallelism 36, a 16-byte salt and a 32-byte key.
+
+| Local workload | Completed | p95 |
+| --- | ---: | ---: |
+| Primary session reads | 900/900 | 40.8 ms |
+| Primary password journeys | 90/90 | 391.8 ms |
+| Neighbor session reads | 45/45 | 12.6 ms |
+| Primary browser with operator traffic | 20/20 | 874.4 ms |
+| Neighbor browser with operator traffic | 20/20 | 842.1 ms |
+
+The other two browser batches completed 20/20 each. Every mixed-mode sign-in overlapped operator reads, with 78 primary and 81 neighbor operator calls. No scheduled calls were missed and no requests errored. Across 53 one-second samples, the two native process RSS peaks were 495,353,856 and 496,648,192 bytes. A separate lifecycle probe on the same composition returned Admin 204, the targeted session's first 401, a separate session 200, sign-out 303 and 401 after sign-out in both lanes. Each run left zero synthetic identities, sessions and ownership rows and preserved the 338-row stock migration ledgers.
+
+The local Worker tests cover the native engine route boundary, the fixed HTTPS VPC transport, stock WhoAmI, cookie and redirect handling, and the real retained browser lifecycle. Hosted transport latency, provider coverage, exact bundle pins, capacity and rollback are separate stage 0010 checks.
+
+```sh
+node --test src/workers/kratos/native-engine.test.mjs src/workers/kratos/capacity-traffic-native.test.mjs
+```

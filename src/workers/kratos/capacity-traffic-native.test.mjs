@@ -44,12 +44,34 @@ try {
     const email=item(manifests[i],0).email;const created=await fetch(adminURL+'/identities',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schema_id:'default',traits:{email},credentials:{password:{config:{password:manifests[i].passwords[0]}}}})});assert.equal(created.status,201);return {publicURL,adminURL,identity:await created.json(),email};
   }
   const backends=[await stock(0),await stock(1)],bundle=await build({entryPoints:['src/workers/kratos/capacity-traffic-native-fixture.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers']});
-  let hold=null;
-  const workers=backends.map((backend,i)=>({name:'traffic-'+i,compatibilityDate:'2026-11-25',...(i===1?{routes:['kratos-secondary.localhost/*']}:{}),modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],bindings:{KRATOS_DATABASE:'db-'+i},durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'CapacityOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},serviceBindings:{IDENTITY_OWNERS:{name:'traffic-'+i,entrypoint:'CapacityOwnerService'},ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}}),KRATOS:async req=>{
-    const source=new URL(req.url);assert.equal(source.origin,'http://127.0.0.1:8788');
-    if(hold && hold.i===i && hold.path===source.pathname){const current=hold;hold=null;current.entered.resolve();await current.resume.promise;}
-    return fetch(new URL(source.pathname+source.search,backend.publicURL),{method:req.method,headers:req.headers,redirect:'manual',...(req.method==='POST'?{body:await req.arrayBuffer()}: {})});
-  }}}));
+  const engine = await build({
+    entryPoints: ['src/workers/kratos/native-engine.mjs'], bundle: true, write: false,
+    format: 'esm', platform: 'browser', external: ['cloudflare:workers'],
+  });
+  let hold = null;
+  const workers = backends.flatMap((backend, i) => [
+    {name:'traffic-'+i,compatibilityDate:'2026-11-25',...(i===1?{routes:['kratos-secondary.localhost/*']}:{}),modules:[{type:'ESModule',path:'fixture.mjs',contents:bundle.outputFiles[0].text}],bindings:{KRATOS_DATABASE:'db-'+i},durableObjects:{REGISTRY:{className:'FixtureRegistry',useSQLite:true},BINDINGS:{className:'FixtureBindings',useSQLite:true},NEXTGEN_APPLICATION:{className:'FixtureOwner',useSQLite:true},OWNERS:{className:'CapacityOwners',useSQLite:true},SESSIONS:{className:'SessionStore',useSQLite:true},BROWSER:{className:'PrivateBrowser',useSQLite:true}},serviceBindings:{IDENTITY_OWNERS:{name:'traffic-'+i,entrypoint:'CapacityOwnerService'},ASSETS:async()=>new Response(asset,{headers:{'content-type':'text/javascript'}}),KRATOS:{name:'native-engine-'+i,entrypoint:'KratosPublic'}}},
+    {
+      name: 'native-engine-' + i, compatibilityDate: '2026-11-25',
+      modules: [{type:'ESModule',path:'engine.mjs',contents:engine.outputFiles[0].text}],
+      serviceBindings: {
+        async KRATOS_NATIVE_PUBLIC(request) {
+          const url = new URL(request.url);
+          assert.equal(url.origin, 'http://127.0.0.1:8788');
+          if (hold && hold.i === i && hold.path === url.pathname) {
+            const current = hold;
+            hold = null;
+            current.entered.resolve();
+            await current.resume.promise;
+          }
+          return fetch(new URL(url.pathname + url.search, backend.publicURL), {
+            method: request.method, headers: request.headers, redirect: 'manual',
+            ...(request.body ? {body:await request.arrayBuffer()} : {}),
+          });
+        },
+      },
+    },
+  ]);
   runtime=new Miniflare(convertV4MiniflareOptions({host:'127.0.0.1',port:0,durableObjectsPersist:join(temp,'workerd'),telemetry:{enabled:false},workers}));await runtime.ready;
   const key=await readFile(join(temp,'key.pem')),cert=await readFile(join(temp,'cert.pem'));
   for(let i=0;i<2;i++){

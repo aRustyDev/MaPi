@@ -32,3 +32,6 @@ transaction-probe output:
 cancellation-probe output:
     GOOS=js GOARCH=wasm CGO_ENABLED=0 GOTOOLCHAIN=go1.26.9 GOCACHE='{{output}}/go-cache' go build -o '{{output}}/cancellation-probe.wasm' cancellation_probe.go
     node cancellation-probe.mjs '{{output}}/wasm_exec.js' '{{output}}/cancellation-probe.wasm'
+
+measure-guest-memory build:
+    node measure-guest-memory.mjs '{{build}}'
