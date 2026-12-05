@@ -788,12 +788,15 @@ export class NextgenApplication extends DurableObject {
     return this.#withRoute(route, () => this.#handleRequest(request));
   }
 
-  #handleRequest(request) {
+  #handleRequest(request, onInitializationFailure) {
+    let initialized = false;
     try {
       this.#initialize();
+      initialized = true;
       return this.#call("mapi_request", request);
     } catch (error) {
       this.#reactor = undefined;
+      if (!initialized) onInitializationFailure?.();
       if (this.env.MAPI_LOCAL_TEST === "1") console.error("Go reactor:", String(error));
       return { status: 503, headers: {}, body: null };
     }
@@ -803,18 +806,24 @@ export class NextgenApplication extends DurableObject {
     return this.env.MAPI_SESSION_DEFAULT_TTL === undefined && this.env.MAPI_SESSION_MAX_TTL === undefined;
   }
 
-  #configurationReady(verifyRuntime = false) {
+  #configurationReady(verifyRuntime = false, onInitializationFailure) {
     if (!verifyRuntime && this.#usesDefaultSessionTTL()) return true;
-    try { this.#initialize(); return true; } catch { return false; }
+    try {
+      this.#initialize();
+      return true;
+    } catch {
+      onInitializationFailure?.();
+      return false;
+    }
   }
 
   // Check registry routing and recovery state in the same synchronous owner
   // turn as the operation, so no state change can interleave after admission.
-  #admitRoute(route) {
+  #admitRoute(route, onInitializationFailure) {
     return Boolean(route?.projectId && route.origin && this.env.MAPI_MAINTENANCE !== "1" &&
       this.projectId() === route.projectId && this.projectOrigin() === route.origin &&
       this.ctx.storage.sql.exec("SELECT epoch FROM mapi_recovery_epoch").one().epoch === (this.env.MAPI_RECOVERY_EPOCH ?? "0") &&
-      this.#configurationReady());
+      this.#configurationReady(false, onInitializationFailure));
   }
 
   admitLogin(route) {
@@ -1322,7 +1331,7 @@ export class NextgenApplication extends DurableObject {
     return this.#withRoute(route, () => this.#status(verifyRuntime));
   }
 
-  #status(verifyRuntime, checkedProjectId) {
+  #status(verifyRuntime, checkedProjectId, onInitializationFailure) {
     const projectId = checkedProjectId ?? this.projectId();
     // Preserve the existing lazy startup for deployments with default TTLs.
     // An explicitly configured TTL must be validated by the Go reactor before
@@ -1331,7 +1340,7 @@ export class NextgenApplication extends DurableObject {
     if (this.#fenceArmed) {
       try { withOwnerFence(this.ctx.storage, this.#authority, () => {}); } catch { fenceReady = false; }
     }
-    const configurationReady = fenceReady && this.#configurationReady(verifyRuntime);
+    const configurationReady = fenceReady && this.#configurationReady(verifyRuntime, onInitializationFailure);
     return {
       schemaVersion: this.ctx.storage.sql.exec("SELECT version FROM mapi_schema_version").one().version,
       ready: Boolean(projectId) && configurationReady,
