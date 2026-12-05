@@ -209,3 +209,76 @@ ordinary versions and bindings at 100% after the smoke, then stop the relay.
 Run `rmdir /private/tmp/mapi-keto-private-staging.lock` after restoration and
 smoke pass. Retain the lock if any restoration check is missing. Publish the redacted C3
 report and link it from the dispatch entry and issues #207 and #148.
+
+## Integrated Admin functional gate
+
+The integrated fixture composes A3, B3 and C3 in one split owner. It keeps
+the same project and registry namespaces, migrations and schema target.
+Its evaluator uses the existing private race Worker name and the pinned
+evaluator binding. A separate service-bound control handles C3, B3 and
+scoped storage commands. The loopback relay exposes the usual Admin routes
+and the private fixture calls. The storage probe arms one authenticated
+Alpha writer's list or create snapshot read for 30 seconds. It fails once
+at the owner's snapshot boundary before external evaluation or Go replay.
+
+1. Match independent review and Keto Admin CI to the exact fixture PR head,
+   record the merge SHA, then build the clean merged artifact. Package
+   `wrangler.integrated-owner.jsonc`, `wrangler.integrated-control.jsonc` and
+   `wrangler.integrated-evaluator.jsonc` with dry runs. Save the owner Wasm,
+   pinned evaluator Wasm and current list and mutation policy digests. Start
+   the revision-specific integrated report before recording hosted cases.
+2. Acquire `/private/tmp/mapi-keto-private-staging.lock` as in C3. Verify and
+   save the existing owner, pinned evaluator, control and race evaluator
+   allocation and bindings, plus the private bootstrap version. Confirm
+   there is no deployment under `mapi-keto-integrated-private-control`.
+   Activate the captured native bootstrap owner. Start the ordinary
+   loopback relay, then run:
+
+   ```sh
+   integrated_state=$(mktemp -d)
+   chmod 700 "$integrated_state"
+   node scripts/admin-c3-hosted.mjs http://127.0.0.1:8787 "$integrated_state" \
+     .mapi/keto-admin-private/owner.json .mapi/keto-admin-private/control.json --integrated
+   ```
+
+   The runner pauses after native provisioning. Scope and credentials stay
+   in the private directory or process memory. The scored fixture uses
+   Alpha and Beta with shared B/C IDs and the auxiliary Empty owner.
+3. Use existing C3 and B3 protected secret workflows to prepare distinct
+   fresh 32-byte hex tokens for the C3 owner, C3 operator, B3 owner, B3
+   operator and race operator. Put the C3, B3 and race operator tokens in
+   private files named `operator-token`, `receipt-token` and
+   `race-token` in the runner directory. Give the integrated control the
+   C3/B3 owner and operator tokens. Give the integrated owner the two owner
+   tokens and its existing ordinary owner secrets. Give the loopback
+   relay the race token under `MAPI_ADMIN_RACE_TOKEN` via a protected env
+   file. Use mode 0600 for each credential file.
+4. Stop the bootstrap relay. Use the variables from `scope.json` for the
+   integrated owner and control. Enable `MAPI_B3_ROLLBACK_ENABLED=1` on the
+   owner only. Give the evaluator the `MAPI_ADMIN_RACE_PROJECT` and
+   `MAPI_ADMIN_RACE_PRINCIPAL` values and the C3 Alpha origin, project,
+   outage viewer and fixture enable variables. Set
+   `MAPI_C3_FAILURE_ENABLED=1` on the evaluator only. Deploy the integrated
+   evaluator first, then the dedicated control, then the integrated owner.
+   Preserve the ordinary control and pinned evaluator at their captured
+   versions. Confirm the merged candidate versions at 100%. Record exact
+   IDs in `versions.json` under `ownerVersion`, `controlVersion`, and
+   `proxyVersion`, and the pinned list digest under `policyDigest`.
+5. Start a JSON evaluator tail and preserve the single version-matched
+   `mapi.c3.evaluator.unavailable` witness. Start a fresh loopback relay with
+   `npx wrangler dev --config src/workers/keto-admin/wrangler.integrated-smoke.jsonc --ip 127.0.0.1 --port 8787 --env-file <protected-race-env>`.
+   Resume the runner. Require one fixed allocation from the signed-page
+   preflight through the final readiness proof. Record each redacted
+   checkpoint and the scoping manifest. Seeding and setup mutations use
+   ordinary product routes, except the fixed synthetic overlapping users.
+6. On success or interruption, clear the storage probe through
+   `POST /integrated-storage` with action `storage-clear`. Use the receipt
+   control's `disarm` and `clear-restart` actions. Check the C3 policy pin
+   and restore it when needed. The held decision expires after 30 seconds.
+   Stop the fixture relay and tail. Restore the ordinary owner and race
+   evaluator and verify all four ordinary versions at 100%. Withdraw
+   the integrated control and temporary credentials. Run the ordinary
+   two-phase smoke with a fresh relay across the native-to-split change.
+   Record all 40 passing assertions and recheck all four allocations before
+   releasing the lock. Keep D3 held until the report records every
+   integrated row passing on that single deployment.

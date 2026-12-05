@@ -16,6 +16,7 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "HOLD", "class_name": "AdminRaceHold" },
       {
         "name": "NEXTGEN_APPLICATION",
         "class_name": "TestOwner"
@@ -36,7 +37,8 @@
       "new_sqlite_classes": [
         "TestOwner",
         "ProjectRegistry",
-        "EvaluationLog"
+        "EvaluationLog",
+        "AdminRaceHold"
       ]
     }
   ],
