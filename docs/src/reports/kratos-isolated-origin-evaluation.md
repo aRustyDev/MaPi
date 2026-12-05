@@ -79,3 +79,35 @@ The dedicated primary browser returned to stock version `546924ac-872d-4c75-8f74
 ### Dedicated fixture teardown
 
 Readback confirmed removal of 17 dedicated Workers, the verifier application, seven Hyperdrive configurations, the VPC Service, the private CA, and the Woven tunnel. The PostgreSQL, DNS and tunnel-connector containers and their labeled Docker bridge were removed. Sol released the dedicated A3 window after the stock restore, both lifecycle probes, independent database checks and resource inventory reconciliation.
+
+## December 5 local browser flow concurrency
+
+The later hosted native comparison stopped after 22.076 seconds with 477 of 1,035 scheduled operations completed. Password p95 was 7.48 seconds against a 3.5-second limit. The native stop receipt is in local commit `f350f159b78eff585b30586d6a63a70f1d82e7ba`. Sampled hosted timings put browser flow creation and submit near 2.5 seconds at p95. A controlled local replay held one submit and showed that it also delayed unrelated flows for the same project.
+
+The reviewed local browser commit `f93ce5f4979fb2a0f767d5c0e3db5e3aa1a01571` makes two concurrent flow operations per project opt-in via `KRATOS_BROWSER_PARALLEL_FLOWS`. The default uses one slot. The concurrency tests verified that a separate identity can finish sign-in while the first is held, that alternate paths share the same submit and exchange protection, and that a stale identity epoch, a scope change during owner recheck, or the wrong stock identity denies session issuance. The default and opt-in Workerd and Chromium fixtures passed. Wrangler 4.165.0 also built the existing private staging configuration in dry-run mode.
+
+```sh
+node --test src/workers/kratos/browser-adapter.test.mjs src/workers/kratos/browser-compatibility.test.mjs
+node src/workers/kratos/scoped-browser-test.mjs --parallel-flows
+node src/workers/kratos/private-browser-native.test.mjs --parallel-flows
+```
+
+The separate loopback workload combined this browser commit with native engine commit `abbde066115d4b56aa0735a8fb89dc33db99aced`. Both lanes used pinned Kratos v26.2.0 and 24 synthetic identities on disposable PostgreSQL 18. The exact reader gate passed after removing default foreign routine access in the synthetic neighbor. TLS hostname verification, direct table denials and foreign connection and object denials passed. The 20 password credentials in each lane matched stock Argon2id parameters, including 131072 KiB, one iteration and parallelism 36.
+
+| Operation | Completed / scheduled | p95 | Operator overlap |
+| --- | ---: | ---: | ---: |
+| Primary session read | 900 / 900 | 35.0 ms | |
+| Primary password journey | 90 / 90 | 246.5 ms | |
+| Neighbor session read | 45 / 45 | 7.5 ms | |
+| Primary browser journey | 20 / 20 | 645.2 ms | |
+| Neighbor browser journey | 20 / 20 | 563.8 ms | |
+| Primary browser journey with operator traffic | 20 / 20 | 807.4 ms | 20 / 20 |
+| Neighbor browser journey with operator traffic | 20 / 20 | 760.1 ms | 20 / 20 |
+
+There were zero missed operations or errors. All browser contexts closed. Independent SQL verified zero fixture identities, sessions and ownership rows and unchanged 338-row migration ledgers in both databases. The PostgreSQL container and labeled bridge were removed and temporary credentials were deleted.
+
+Peak sampled Kratos RSS in the host-native loopback run was 853.2 MiB primary and 850.9 MiB neighbor, compared with 472.4 MiB and 473.6 MiB in the previous serialized host-native run. The same candidate then repeated the entire workload with the pinned Linux arm64 release binary `aa45cd7a77dc49c87fadd8bdd7ee75fea627d3e53cb5f84bf6544a079891de6d` and the hosted runtime limits of 1 GiB and two CPUs per container. The first capped attempt stopped at the seed guard because the harness selected an ephemeral Admin port. The fresh rerun used the fixed loopback ports required by the guard.
+
+The capped rerun completed all 1,035 sustained operations and 80 journeys with zero missed operations or errors and all 40 mixed-mode journeys overlapped. Primary password p95 was 297.8 ms and the highest browser p95 was 1,050.1 ms. Linux cgroup peaks were 708.4 MiB and 675.5 MiB. Both cgroups reported zero memory-cap, OOM and OOM-kill events. The stock Argon2 checks, database cleanup and Docker removal passed again. The sanitized capped receipt has SHA-256 `255de151d14b4ad246a233078a5a44bee96bff3953ef510be9f178f1593867e5`.
+
+A fresh A3 window still needs serving-version and resource-limit evidence on the exact candidate, plus hosted parity, rollback and teardown. Stage 0010 remains incomplete and 0011 awaits the passing candidate.
