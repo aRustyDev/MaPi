@@ -165,3 +165,37 @@ Wrangler 4.165.0 passed local `versions upload --dry-run` for both browsers' sto
 The version observer can verify uploaded candidates before traffic changes and recheck the versions once serving. Its synthetic responses exercised the two-flow setting, exact string and JSON binding types, the scoped session data, and both native browser and revoke VPC Service IDs. Missing variables, wrong types, a foreign scope, duplicate binding names and a retargeted VPC binding fail the readback. The receipt omits the variable values and service IDs. [Cloudflare Worker version API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/versions/methods/get/)
 
 In the authorized window, pin both stock versions before uploading the candidates. Read back both candidates and their Durable Object namespaces before changing traffic. Use immediate Durable Object code updates for the run, check each new serving deployment at 100%, and verify the private warm-up against those pins. On an activation failure, stop new traffic and read back both lanes. Restore any lane serving the reviewed candidate to its pinned stock version. Verify both serving versions and lifecycle independently before teardown. A deployment ID can change when the stock version is restored. [Deploying an uploaded version](https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/) · [Durable Object code updates](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/) · [Stock rollback behavior](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+
+## December 5 hosted two-flow preflight
+
+The owner approved a fresh window on the Docker host and the Woven staging account. The run used browser and instrumentation revision `ada77150cc1b456294a189cef4f21bdbe8487e1a` and native engine revision `abbde066115d4b56aa0735a8fb89dc33db99aced`. It used disposable PostgreSQL 18, two Linux Kratos v26.2.0 containers, a dedicated tunnel, private VPC services, and route-free Workers. The existing Neon lanes were untouched.
+
+Before creating any Hyperdrive binding, the reader passed hostname-verified TLS, direct read denials on eight protected tables, three foreign database connection denials and an independent audit reporting zero effective privileges on foreign relations, large objects or user routines. Both stock ledgers had 338 rows. The hosted reader returned unauthenticated for the absent-session probe and unavailable for the wrong routine. PostgreSQL observed TLS from the dedicated connector. All seven Hyperdrive bindings had caching disabled.
+
+Both stock smoke checks passed. The two independently verified inactive browser versions were then activated at 100% with immediate code updates and the same Durable Object namespaces. Both candidates passed retained-component sign-in, expiry, Admin 204 followed by first target 401 and an independent session 200, logout, exact operator list and detail, and denial with the other lane's operator credential. Version-filtered warm-up observations included both browsers, engines, transports, operators and the scoped reader. Independent SQL then checked the isolated 24-identity inventories and the 20 password credentials in each lane against the stock Argon2id parameters.
+
+| Role | Version | Deployment |
+| --- | --- | --- |
+| Primary scoped browser | `e0920e58-c003-4353-9ec1-8769fb22bc5d` | `ba0ad5c2-01b1-4813-82d0-6a80bd132f18` |
+| Neighbor stock reader with parallel browser flows | `dae474d8-7e9d-41bc-a673-98612bdafe73` | `f40842e5-7764-4969-a8fb-9a23c010a7f4` |
+| Primary native engine | `6217b3b3-0283-43b5-b4b6-4ed673beaf0e` | `2f2ace30-4612-4581-8750-127dc52852ae` |
+| Neighbor native engine | `6f725f88-32a2-4d9c-87d9-3b1c94b04c88` | `36deea9b-db9b-4291-82c7-902e25e363e6` |
+| Primary scoped reader | `398f9c79-1992-4df7-a01c-f2f0c1d3b0cd` | `460701d7-7517-4d4d-8f09-292fdbdc9b92` |
+
+Sustained traffic started at 1:40:18 a.m. EST and stopped after 13.078 seconds. The runner accounted for all 1,035 scheduled operations, including work skipped after the stop.
+
+| Operation | Scheduled | Completed | Missed | Errors | p95 of completed calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Primary session read | 900 | 238 | 658 | 4 | 294.2 ms |
+| Primary password journey | 90 | 15 | 64 | 11 | 4,982.5 ms |
+| Neighbor session read | 45 | 12 | 31 | 2 | 269.7 ms |
+
+Stage 0010 failed on missed work and password p95 above 3,500 ms. The browser batches did not start, so the run produced no 80-journey or mixed-mode result. Diagnostic labels recorded canceled requests after the abort and did not establish its first trigger. The available version-filtered Tail observations recorded no CPU or memory limit outcomes, stream overloads or truncation. Adaptive Worker analytics returned no usable samples. Hyperdrive supplied estimates for the primary reader and neighbor operator with zero sampled cache hits and query errors. Owner-pool samples were unavailable. Both native containers stayed running with zero memory-cap or OOM events and peaks of 499,798,016 and 466,632,704 bytes.
+
+Sampled successful primary browser requests had p95 of 825 ms for flow creation (7 samples), 1,533 ms for submit (11), and 950 ms for handoff exchange (6). The primary engine's stock submit p95 was 244 ms (4). These unpaired samples motivate measuring the browser stages separately. In a controlled local replay of the reviewed adapter, two held submits occupied both slots and delayed an independent flow start and an already-issued handoff exchange. Hosted timings alone do not attribute the delay to that queue.
+
+### Stock restore
+
+All browser contexts closed. Browser-driven cleanup did not complete for every interrupted callback. Guarded Admin cleanup and independent SQL verified zero fixture identities, sessions and ownership rows and unchanged ledgers in both databases. Cloudflare readback initially lagged the neighbor rollback response. A separate readback then confirmed both stock targets at 100%, preserving their namespaces. The primary stock version `d5caff22-8a1f-4306-95d5-00b950324140` served in deployment `7e680a24-627e-4293-805b-a9c69252411d`. The neighbor stock version `faafe611-2138-4fa7-856f-4d74b635f94a` served in deployment `065e42fe-c5ba-4d24-94d1-31d9a868ffa6`. Both post-rollback lifecycle and private operator smokes passed.
+
+Independent readbacks confirmed removal of 18 dedicated Workers, seven Hyperdrive configurations, five VPC services, two private CAs, the tunnel, five containers and the Docker bridge. Runtime credentials and raw captures were removed after preserving the redacted evidence. The dedicated window was released. Stage 0011 stays blocked pending a passing 0010 preflight.
