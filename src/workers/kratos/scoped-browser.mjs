@@ -5,33 +5,31 @@ import { resolvePrototypeScope } from './prototype-scope.mjs';
 export const sameScope = (a, b) => ['projectId', 'orgId', 'generation', 'origin', 'objectName', 'schemaId', 'schemaVersion', 'database'].every(k => a[k] === b[k]);
 const unavailable = () => Response.json({ code: 'flow.unavailable', message: 'Sign-in could not be completed.' }, { status: 403, headers: {'cache-control':'no-store'} });
 
-// One instance belongs to one serialized BrowserAdapter/DO. The lookup must be
-// private and authoritative for the selected org database, using the
-// identifier normalization from Kratos. Keep this adapter and its scope private.
+// Keep the lookup private and authoritative for the selected org database.
+// It uses Kratos's identifier normalization.
 export class ScopedBrowser {
-  constructor({ storage, service, baseURL, registry, bindings, owners, sessions, whoami }) {
-    Object.assign(this, { registry, bindings, owners });
-    this.admitted = null;
-    const gatedWhoami = async (scope, cookie) => {
-      const response = await whoami(scope, cookie);
-      if (!response.ok) return response;
-      const session = await response.clone().json();
-      if (!this.admitted || !sameScope(scope, this.admitted.scope) || session.identity?.id !== this.admitted.identityId) return new Response(null, {status:403});
-      try {
-        const current = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
-        const owner = await owners.lookup(scope, this.admitted.identifier);
-        const afterOwner = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
-        if (!sameScope(scope, current) || !sameScope(scope, afterOwner) || !owner || owner.orgId !== scope.orgId || owner.database !== scope.database || owner.identityId !== this.admitted.identityId) return new Response(null, {status:403});
-      } catch { return new Response(null, {status:503}); }
-      return response;
-    };
-    const authority = new SessionAuthority(sessions, gatedWhoami);
-    this.adapter = new BrowserAdapter({storage, service, baseURL, authority: {
-      issue: (scope, cookie) => authority.issue(scope, cookie, this.admitted?.admission ?? null),
+  constructor({ storage, service, baseURL, registry, bindings, owners, sessions, whoami, parallelFlows }) {
+    Object.assign(this, { registry, bindings });
+    const authority = new SessionAuthority(sessions, whoami);
+    this.adapter = new BrowserAdapter({storage, service, baseURL, parallelFlows, authority: {
+      issue: (scope, cookie, decision) => {
+        if (!decision || !sameScope(scope, decision.scope)) throw new Error('session admission changed');
+        const granted = new SessionAuthority(sessions, async (scope, cookie) => {
+          const response = await whoami(scope, cookie);
+          if (!response.ok) return response;
+          const session = await response.clone().json();
+          if (session.identity?.id !== decision.admission.identityId) return new Response(null, {status:403});
+          const current = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
+          const owner = await owners.lookup(scope, decision.identifier);
+          const afterOwner = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
+          if (!sameScope(scope, current) || !sameScope(scope, afterOwner) || !owner || owner.orgId !== scope.orgId || owner.database !== scope.database || owner.identityId !== decision.admission.identityId) return new Response(null, {status:403});
+          return response;
+        });
+        return granted.issue(scope, cookie, decision.admission);
+      },
       consume: (scope, continuation) => authority.consume(scope, continuation),
     },
       admit: async ({scope, identifier}) => {
-        this.admitted = null;
         try {
           const before = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
           if (!sameScope(scope, before)) return false;
@@ -40,8 +38,7 @@ export class ScopedBrowser {
           const admission = await authority.admitIdentity(scope, owner.identityId);
           const after = await resolvePrototypeScope(new Request(scope.origin), registry, bindings);
           if (!admission || !sameScope(scope, after)) return false;
-          this.admitted = {scope, identifier, admission, identityId:owner.identityId};
-          return true;
+          return {authorized:true, scope, identifier, admission};
         } catch { return false; }
       },
     });

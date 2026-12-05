@@ -65,3 +65,32 @@ result = await adapter.fetch(req('/__nextgen/flows', 'POST', { project_id: scope
 assert.equal(result.status, 201); const freshCookie = result.headers.get('set-cookie').split(';', 1)[0], freshId = (await result.json()).id;
 assert.equal((await adapter.fetch(req('/__nextgen/flows/' + freshId, 'GET', null, { cookie: freshCookie }), scope)).status, 200);
 console.log('Browser adapter mock contract and interrupted-submit fence passed.');
+
+const admitted = Promise.withResolvers();
+const release = Promise.withResolvers();
+let admissions = 0;
+const parallel = new BrowserAdapter({storage, service, baseURL:'https://kratos.internal', authority, parallelFlows:true, async admit() {
+  if (++admissions === 1) {
+    admitted.resolve();
+    await release.promise;
+  }
+  return true;
+}});
+const startParallel = () => parallel.fetch(req('/flows', 'POST', {project_id:scope.projectId, purpose:'login'}), scope);
+const first = await startParallel();
+assert.equal(first.status, 201);
+const firstCookie = first.headers.get('set-cookie').split(';', 1)[0];
+const {id:firstId} = await first.json();
+const attempt = prefix => parallel.fetch(req(prefix+'/flows/'+firstId+'/submit', 'POST', candidate, {cookie:firstCookie}), scope);
+const firstSubmit = attempt('/api/v1');
+await admitted.promise;
+assert.equal(records.get('flow:'+firstId.slice(5)).phase, 'ready');
+const replay = attempt('/__nextgen');
+try {
+  assert.equal((await startParallel()).status, 201);
+} finally {
+  release.resolve();
+}
+assert.deepEqual((await Promise.all([firstSubmit, replay])).map(response=>response.status), [200,403]);
+assert.equal(admissions, 1, 'aliases must wait before admission or flow state mutation');
+console.log('Parallel flow lock protects admission while the stored flow is still ready.');
