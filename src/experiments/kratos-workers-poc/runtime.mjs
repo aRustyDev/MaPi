@@ -1,18 +1,9 @@
 import packedMemory from './kratos.memory.txt';
+import { decodePackedMemory, restorePackedMemory } from './runtime-memory.mjs';
 import { timing } from './telemetry.mjs';
 
 const requests = globalThis.mapiKratosRequests ??= new Map();
-let initialMemory;
-
-function memoryImage() {
-  return initialMemory ??= (async () => {
-    const binary = atob(packedMemory);
-    const compressed = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) compressed[i] = binary.charCodeAt(i);
-    const stream = new Response(compressed).body.pipeThrough(new DecompressionStream('gzip'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  })();
-}
+let compressedMemory;
 
 async function deadline(work, timeout, close) {
   let timer;
@@ -110,12 +101,12 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     };
     go.env = { MAPI_KRATOS_REQUEST: key };
     const instance = await observations.measure(12, async () => {
-      const image = await memoryImage();
       signal?.throwIfAborted();
       const instance = await WebAssembly.instantiate(module, go.importObject);
-      const memory = new Uint8Array(instance.exports.mem.buffer);
-      if (image.length > memory.length) throw new Error('Kratos memory image exceeds initial memory');
-      memory.set(image);
+      signal?.throwIfAborted();
+      compressedMemory ??= decodePackedMemory(packedMemory);
+      await restorePackedMemory(compressedMemory, new Uint8Array(instance.exports.mem.buffer), signal);
+      signal?.throwIfAborted();
       return instance;
     });
     await observations.measure(3, async () => {

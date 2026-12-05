@@ -115,7 +115,7 @@ async function run() {
     const dbPort = execFileSync('docker', [...composeArgs, 'port', 'postgres', '5432'], { env, encoding: 'utf8' }).trim().split(':').at(-1);
     const dsn = `postgres://kratos:${env.FIXTURE_DATABASE_PASSWORD}@127.0.0.1:${dbPort}/kratos?sslmode=disable`;
     const { Miniflare, convertV4MiniflareOptions } = await import('miniflare');
-    const modules = await Promise.all(['worker.mjs', 'runtime.mjs', 'telemetry.mjs', 'wasm_exec.js', 'sql.js'].map(async path => ({ type: 'ESModule', path, contents: await readFile(join(workerBuild, path), 'utf8') })));
+    const modules = await Promise.all(['worker.mjs', 'runtime.mjs', 'runtime-memory.mjs', 'telemetry.mjs', 'wasm_exec.js', 'sql.js'].map(async path => ({ type: 'ESModule', path, contents: await readFile(join(workerBuild, path), 'utf8') })));
     modules.push({ type: 'Text', path: 'identity.schema.txt', contents: await readFile(join(workerBuild, 'identity.schema.txt'), 'utf8') });
     modules.push({ type: 'Text', path: 'kratos.memory.txt', contents: await readFile(join(workerBuild, 'kratos.memory.txt'), 'utf8') });
     modules.push({ type: 'CompiledWasm', path: 'kratos.wasm', contents: await readFile(join(workerBuild, 'kratos.wasm')) });

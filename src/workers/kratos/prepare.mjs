@@ -17,7 +17,7 @@ if (verifierImage && (!verifierImage.startsWith(registry) || !/^[a-z0-9._/-]+@sh
 const build = resolve(buildArg), output = resolve(outputArg);
 if (build === output) throw new Error('output must differ from the build directory');
 await mkdir(output, { recursive: true, mode: 0o700 });
-for (const file of ['worker.mjs', 'runtime.mjs', 'telemetry.mjs', 'sql.js', 'wasm_exec.js', 'kratos.wasm', 'kratos.memory.txt', 'identity.schema.txt', 'verifier-worker.mjs', 'verifier-queue.mjs', 'Dockerfile.verifier', 'kratos-verifier-linux', 'memory-manifest.json']) await copyFile(join(build, file), join(output, file));
+for (const file of ['worker.mjs', 'runtime.mjs', 'runtime-memory.mjs', 'telemetry.mjs', 'sql.js', 'wasm_exec.js', 'kratos.wasm', 'kratos.memory.txt', 'identity.schema.txt', 'verifier-worker.mjs', 'verifier-queue.mjs', 'Dockerfile.verifier', 'kratos-verifier-linux', 'memory-manifest.json']) await copyFile(join(build, file), join(output, file));
 await copyFile(fileURLToPath(new URL('./ingress.mjs', import.meta.url)), join(output, 'ingress.mjs'));
 // Fail closed if the pinned adapter changes: errors may include connection details.
 const workerPath = join(output, 'worker.mjs');
@@ -35,7 +35,7 @@ const configs = {
   'ingress.json': { ...privateConfig, name: workers.ingress, main: './ingress.mjs', services: [{ binding: 'KRATOS', service: workers.engine }] },
 };
 for (const [name, config] of Object.entries(configs)) await writeFile(join(output, name), JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
-const artifactPaths = ['kratos.wasm', 'kratos.memory.txt', 'identity.schema.txt', 'kratos-verifier-linux', 'worker.mjs', 'runtime.mjs', 'telemetry.mjs', 'sql.js', 'wasm_exec.js', 'verifier-worker.mjs', 'verifier-queue.mjs', 'ingress.mjs', 'engine.json', 'verifier.json', 'ingress.json'];
+const artifactPaths = ['kratos.wasm', 'kratos.memory.txt', 'identity.schema.txt', 'kratos-verifier-linux', 'worker.mjs', 'runtime.mjs', 'runtime-memory.mjs', 'telemetry.mjs', 'sql.js', 'wasm_exec.js', 'verifier-worker.mjs', 'verifier-queue.mjs', 'ingress.mjs', 'engine.json', 'verifier.json', 'ingress.json'];
 const sha256 = {};
 for (const path of artifactPaths) {
   sha256[path] = createHash('sha256').update(await readFile(join(output, path))).digest('hex');
