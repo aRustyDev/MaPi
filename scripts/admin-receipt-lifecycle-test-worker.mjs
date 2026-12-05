@@ -1,6 +1,6 @@
 // Loopback preparation only. The product and receipt RPC handlers are imported
 // from their respective private candidate entry points.
-import product, { NextgenApplication as Application, ProjectRegistry } from '../src/workers/keto-admin/receipt-entry.mjs';
+import product, { NextgenApplication as Application, ProjectRegistry } from '../src/workers/keto-admin/integrated-owner.mjs';
 import receiptRelay from '../src/workers/keto-admin/receipt-smoke-proxy.mjs';
 
 export { ProjectRegistry };

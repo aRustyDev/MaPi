@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import app, { ProjectRegistry } from '../worker/phase1-owner.js';
-import { NextgenApplication } from '../src/workers/keto-admin/c3-fixture-owner.mjs';
+import { NextgenApplication } from '../src/workers/keto-admin/integrated-owner.mjs';
 import { initializeOwnerFence } from '../worker/owner-fence.js';
 import evaluator from '../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs';
 import { projectSnapshot } from '../src/experiments/keto-sqlite-do/owner-snapshot/projection.mjs';
@@ -9,9 +9,13 @@ import { decodeProjectAdminList } from '../src/workers/keto-admin/list-client.mj
 import { c3Evaluate } from '../src/workers/keto-admin/c3-evaluator.mjs';
 import c3Control from '../src/workers/keto-admin/c3-fixture-control.mjs';
 import c3Relay from '../src/workers/keto-admin/c3-smoke-proxy.mjs';
+import integratedControl from '../src/workers/keto-admin/integrated-control.mjs';
+import integratedRelay from '../src/workers/keto-admin/integrated-smoke-proxy.mjs';
 import { classifyEvaluation } from '../src/experiments/keto-sqlite-do/owner-snapshot/split-owner-host.mjs';
 
-export { ProjectRegistry };
+import integratedEvaluator, { AdminRaceHold } from '../src/workers/keto-admin/integrated-evaluator.mjs';
+
+export { ProjectRegistry, AdminRaceHold };
 
 
 const fixture = {
@@ -46,9 +50,22 @@ function fixtureControl(env, scope, action, token = operatorToken) {
   }) } });
 }
 
+function storageControl(env, route, action, token = operatorToken) {
+  return integratedRelay.fetch(new Request('http://127.0.0.1/integrated-storage', {
+    method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ action }),
+  }), {
+    C3_CONTROL: { fetch: request => integratedControl.fetch(request, {
+      ...env, ...fixtureScope(route), MAPI_C3_CONTROL_TOKEN: operatorToken,
+      MAPI_INTEGRATED_STORAGE_ENABLED: '1', CF_VERSION_METADATA: localVersion,
+    }) },
+  });
+}
+
 export class EvaluationLog extends DurableObject {
   #decisions = [];
   #failure = null;
+  #race = null;
+  race(value) { if (value !== undefined) this.#race = value; return this.#race; }
   failure(value) { if (value !== undefined) this.#failure = value; return this.#failure; }
   record(decision) { this.#decisions.push(decision); }
   take() { return this.#decisions.splice(0); }
@@ -58,10 +75,13 @@ export class TestEvaluator extends WorkerEntrypoint {
   async fetch(request) {
     if (new URL(request.url).pathname === '/c3-ready') return c3Evaluate(request, { CF_VERSION_METADATA: localVersion });
     const { binding } = await request.clone().json();
-    const failure = await this.env.DECISIONS.getByName('c1').failure();
+    const recorder = this.env.DECISIONS.getByName('c1');
+    const failure = await recorder.failure();
+    const race = await recorder.race();
     const response = this.env.MAPI_TEST_EVALUATOR_FAILURE === '1'
       ? new Response(null, { status: 503 })
-      : await c3Evaluate(request, { EVALUATOR: evaluator, ...(failure ?? {}) });
+      : race ? await integratedEvaluator.fetch(request, { ...this.env, ...race, EVALUATOR: evaluator })
+        : await c3Evaluate(request, { EVALUATOR: evaluator, ...(failure ?? {}) });
     const result = response.ok ? await response.clone().json() : null;
     const decision = !result ? 'unavailable' : result.allowed ? 'allow' : 'deny';
     await this.env.DECISIONS.getByName('c1').record({
@@ -110,6 +130,11 @@ export class TestOwner extends NextgenApplication {
       MAPI_C3_DENIED_USER: denied,
       MAPI_C3_OUTAGE_USER: outage,
     });
+  }
+
+  configureStorage(principal) {
+    this.env.MAPI_INTEGRATED_STORAGE_ENABLED = '1';
+    this.env.MAPI_INTEGRATED_STORAGE_ACTOR = principal;
   }
 
   activeGrant(project, user) {
@@ -161,11 +186,12 @@ async function provision(env, name, members, memberIds) {
   const reader = await login('reader');
   const ungranted = name === 'alpha' ? await login('ungranted') : undefined;
   const secondReader = name === 'alpha' ? await login('second-reader') : undefined;
+  const raceActor = name === 'alpha' ? await login('race-delegate') : undefined;
   const writer = name === 'alpha' ? await login('member-a') : undefined;
   if (writer) memberIds.A = writer.userId;
   await owner.seedAuthority(projectId, [reader.userId, ...(secondReader ? [secondReader.userId] : [])],
     members.map(alias => memberIds[alias]), writer?.userId);
-  return { owner, route, reader, ungranted, secondReader, writer, memberIds };
+  return { owner, route, reader, ungranted, secondReader, raceActor, writer, memberIds };
 }
 
 function expectDecision(decisions, scoped, actor, expected) {
@@ -224,6 +250,100 @@ async function page(env, scoped, actor, previous, expected, cases) {
   }
   expectDecision(decisions, scoped, actor, expected.decision);
   return continuation;
+}
+
+async function checkIntegratedRace(env, alpha, cases) {
+  const { writer, raceActor: delegate, ungranted: target, owner, route } = alpha;
+  async function request(actor, targetUser, grantId) {
+    const csrf = await owner.session(actor.cookie, 'csrf', '', route);
+    const base = new URL('/api/v1/grants', route.origin);
+    if (grantId) base.pathname += `/${grantId}`;
+    base.searchParams.set('project_id', route.projectId);
+    return app.fetch(new Request(base, {
+      method: grantId ? 'DELETE' : 'POST',
+      headers: { cookie: actor.cookie, origin: route.origin, 'sec-fetch-site': 'same-origin',
+        'x-zitadel-csrf': csrf.data.csrf_token, 'content-type': 'application/json' },
+      body: grantId ? undefined : JSON.stringify({ relation: 'admin', user: { user_id: targetUser } }),
+    }), env);
+  }
+
+  const granted = await request(writer, delegate.userId);
+  assert.equal(granted.status, 201);
+  const { id } = await granted.json();
+  const recorder = env.DECISIONS.getByName('c1');
+  await recorder.take();
+  await recorder.race({ MAPI_ADMIN_RACE_PROJECT: route.projectId, MAPI_ADMIN_RACE_PRINCIPAL: delegate.userId });
+  const gate = env.HOLD.getByName(route.projectId);
+  const { ticket } = await gate.arm();
+  const pending = request(delegate, target.userId);
+  pending.catch(() => {});
+  try {
+    let held = false;
+    for (let i = 0; i < 100; i++) {
+      if ((await gate.state(ticket)).phase === 'held') { held = true; break; }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert(held, 'integrated evaluator held a permitted decision');
+    assert.equal((await request(writer, null, id)).status, 204);
+    assert.equal((await gate.release(ticket)).phase, 'released');
+    assert.equal((await pending).status, 404, 'integrated held create is concealed after revoke');
+    assert.equal(await owner.activeGrant(route.projectId, target.userId), 0);
+    cases.push({ label: 'integrated held allow denied after revoke', status: 404, rows: 0 });
+  } finally {
+    if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
+    await pending.catch(() => {});
+    await recorder.race(null);
+    await recorder.take();
+  }
+}
+
+async function checkIsolatedStorage(env, alpha, beta, cases) {
+  const { writer, owner, route, ungranted } = alpha;
+  await owner.configureStorage(writer.userId);
+  async function command(action) {
+    const response = await storageControl(env, route, action);
+    assert.equal(response.status, 200, 'storage command status');
+    const { controlVersion, ...result } = await response.json();
+    assert.equal(controlVersion, localVersion.id);
+    return result;
+  }
+  assert.equal((await storageControl(env, route, 'fail-list', 'wrong')).status, 404);
+  try {
+    assert.deepEqual(await command('fail-list'), { armed: 'list' });
+    await page(env, beta, beta.reader, null, {
+      label: 'other owner during snapshot outage', status: 200, members: ['B', 'C'], next: false, decision: 'allow',
+    }, cases);
+    await page(env, alpha, alpha.reader, null, {
+      label: 'other viewer during snapshot outage', status: 200, members: ['A', 'B'], next: true, decision: 'allow',
+    }, cases);
+    await page(env, alpha, writer, null, {
+      label: 'scoped list snapshot outage', status: 503, members: [], next: false,
+    }, cases);
+    assert.deepEqual(await command('storage-proof'), { action: 'list', hits: 1, expired: false });
+  } finally {
+    assert.deepEqual(await command('storage-clear'), { cleared: true });
+  }
+
+  const csrf = await owner.session(writer.cookie, 'csrf', '', route);
+  try {
+    assert.deepEqual(await command('fail-create'), { armed: 'create' });
+    const response = await app.fetch(new Request(`${route.origin}/api/v1/grants?project_id=${route.projectId}`, {
+      method: 'POST',
+      headers: {
+        cookie: writer.cookie, origin: route.origin, 'sec-fetch-site': 'same-origin',
+        'x-zitadel-csrf': csrf.data.csrf_token, 'content-type': 'application/json',
+      },
+      body: JSON.stringify({ relation: 'admin', user: { user_id: ungranted.userId } }),
+    }), env);
+    assert.equal(response.status, 503, 'scoped create snapshot outage');
+    assert.equal(await response.text(), '', 'storage failure disclosed a response');
+    assert.deepEqual(await env.DECISIONS.getByName('c1').take(), []);
+    assert.deepEqual(await command('storage-proof'), { action: 'create', hits: 1, expired: false });
+    assert.equal(await owner.activeGrant(route.projectId, ungranted.userId), 0);
+    cases.push({ label: 'scoped create snapshot outage', status: 503, rows: 0, hits: 1 });
+  } finally {
+    assert.deepEqual(await command('storage-clear'), { cleared: true });
+  }
 }
 
 async function checkViewerMutations(env, scoped) {
@@ -387,6 +507,8 @@ export default {
         await page(env, alpha, alpha.reader, null, {label:'isolated evaluator failure',status:503,members:[],next:false,decision:'unavailable'},cases);
         await page(env, beta, beta.reader, null, {label:'independent project healthy',status:200,members:fixture.beta.pages[0],next:false,decision:'allow'},cases);
         await env.DECISIONS.getByName('c1').failure(null);
+        await checkIsolatedStorage(env, alpha, beta, cases);
+        await checkIntegratedRace(env, alpha, cases);
         writeDenials.push(...await checkViewerMutations(env, alpha));
         await checkContinuations(env, alpha, beta, cases);
       }

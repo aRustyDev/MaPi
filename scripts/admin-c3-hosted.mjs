@@ -5,9 +5,12 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { decodeProjectAdminList } from '../src/workers/keto-admin/list-client.mjs';
+import { verifyIntegratedAdmin } from './admin-integrated-cases.mjs';
 import { c3MemberIds, c3UserId } from '../src/workers/keto-admin/c3-fixture.mjs';
 
-const [address, state, ownerFile, controlFile] = process.argv.slice(2);
+const [address, state, ownerFile, controlFile, mode] = process.argv.slice(2);
+assert(mode === undefined || mode === '--integrated', 'unknown runner mode');
+const integrated = mode === '--integrated';
 assert(state && ownerFile && controlFile,
   'Usage: node scripts/admin-c3-hosted.mjs LOOPBACK_URL PRIVATE_STATE_DIR OWNER_JSON CONTROL_JSON');
 const loopback = new URL(address);
@@ -33,7 +36,7 @@ let currentCase = 'Bootstrap';
 let restorePolicy;
 let revokeGraphGrant;
 
-async function send(path, { method = 'GET', headers = {}, json, form, timeout = 45_000 } = {}) {
+async function request(path, { method = 'GET', headers = {}, json, form, timeout = 45_000 } = {}) {
   const init = { method, headers: new Headers(headers), redirect: 'manual', signal: AbortSignal.timeout(timeout) };
   if (json !== undefined) {
     init.headers.set('content-type', 'application/json');
@@ -41,7 +44,11 @@ async function send(path, { method = 'GET', headers = {}, json, form, timeout = 
   } else if (form) {
     init.body = new URLSearchParams(form);
   }
-  const response = await fetch(new URL(path, loopback), init);
+  return fetch(new URL(path, loopback), init);
+}
+
+async function send(path, options) {
+  const response = await request(path, options);
   return { status: response.status, headers: response.headers, text: await response.text() };
 }
 
@@ -77,7 +84,7 @@ async function user(project) {
   const app = expect(await send(`${project.prefix}/app`, { headers: { cookie } }), 200);
   const csrf = app.text.match(/name="csrf" value="([A-Za-z0-9_-]+)"/)?.[1];
   assert(csrf);
-  return { id: userId, headers: { cookie, origin: project.origin, 'sec-fetch-site': 'same-origin', 'x-zitadel-csrf': csrf } };
+  return { id: userId, email, headers: { cookie, origin: project.origin, 'sec-fetch-site': 'same-origin', 'x-zitadel-csrf': csrf } };
 }
 
 async function grant(project, id, headers, relation) {
@@ -111,6 +118,23 @@ async function provisionActors() {
   }
   alpha.outage = await user(alpha);
   alpha.denied = await user(alpha);
+  let integratedScope;
+  if (integrated) {
+    alpha.delegate = await user(alpha);
+    alpha.receiptTarget = await user(alpha);
+    alpha.alternate = await user(alpha);
+    integratedScope = {
+      MAPI_ADMIN_RACE_PROJECT: alpha.id,
+      MAPI_ADMIN_RACE_PRINCIPAL: alpha.delegate.id,
+      MAPI_B3_RECEIPT_LIFECYCLE: '1',
+      MAPI_B3_ORIGIN: alpha.origin,
+      MAPI_B3_PROJECT: alpha.id,
+      MAPI_B3_ACTOR: alpha.writer.id,
+      MAPI_B3_TARGET: alpha.receiptTarget.id,
+      MAPI_INTEGRATED_STORAGE_ENABLED: '1',
+      MAPI_INTEGRATED_STORAGE_ACTOR: alpha.writer.id,
+    };
+  }
   await writeFile(join(state, 'scope.json'), JSON.stringify({
     MAPI_C3_FIXTURE_ENABLED: '1',
     MAPI_C3_FIXTURE_ORIGIN: alpha.origin,
@@ -121,6 +145,7 @@ async function provisionActors() {
     MAPI_C3_EMPTY_PROJECT: empty.id,
     MAPI_C3_OUTAGE_USER: alpha.outage.id,
     MAPI_C3_DENIED_USER: alpha.denied.id,
+    ...integratedScope,
   }), { flag: 'wx', mode: 0o600 });
 }
 
@@ -274,7 +299,20 @@ async function main() {
   restorePolicy = undefined;
   await checkpoint({ case: currentCase, before: pin, earlier, after: after.list, verdict: 'pass' });
   await next('Policy restart page 2', await first('Policy restart page 1'));
-  await checkpoint({ case: 'Product matrix complete', verdict: 'pass' });
+  if (integrated) {
+    currentCase = 'Integrated operator credentials';
+    const [receipts, race] = await Promise.all(['receipt-token', 'race-token'].map(async name => {
+      const value = (await readFile(join(state, name), 'utf8')).trim();
+      assert.match(value, /^[a-f0-9]{64}$/);
+      return value;
+    }));
+    assert.equal(new Set([token, receipts, race]).size, 3, 'separate operator credentials');
+    await verifyIntegratedAdmin({ alpha, beta, run, request, page, grant, revoke, audit, auth, checkpoint,
+      currentCase: label => { currentCase = label; }, version: versions, tokens: { fixture: token, receipts, race } });
+    currentCase = 'Integrated candidate final readiness';
+    await recordCandidate('state', currentCase);
+  }
+  await checkpoint({ case: integrated ? 'Integrated product matrix complete' : 'Product matrix complete', verdict: 'pass' });
 }
 
 try {

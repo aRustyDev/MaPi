@@ -4,6 +4,13 @@ import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
 import { readListState, snapshotWithRevision } from './list-revision.mjs';
 const dec=new TextDecoder();
 const enc=new TextEncoder();
+const snapshotFailures = new WeakMap();
+
+// Only a private fixture owner registers a bounded fault for its own SQL handle.
+export function setSnapshotFailure(sql, fail) {
+  if (fail === undefined) snapshotFailures.delete(sql);
+  else snapshotFailures.set(sql, fail);
+}
 export function createCapture({sql, route, inTransaction}) {
   const db={prepare:statement=>({all:(...args)=>sql.exec(statement,...args).toArray()})};
   let saved=null, failed=false;
@@ -13,6 +20,7 @@ export function createCapture({sql, route, inTransaction}) {
       const x=JSON.parse(dec.decode(new Uint8Array(memory(),ptr,length)));
       if (Object.keys(x).length!==5 || x.phase!=='begin' || x.project!==route.projectId || x.principalType!=='user' || typeof x.principal!=='string' || !x.principal || !['create','delete','list'].includes(x.action)) return 0;
       failed=true;
+      snapshotFailures.get(sql)?.(route, x);
       const snapshot = x.action === 'list'
         ? snapshotWithRevision(db, route, x.principal, projectSnapshot)
         : projectSnapshot(db, route, x.principal);
