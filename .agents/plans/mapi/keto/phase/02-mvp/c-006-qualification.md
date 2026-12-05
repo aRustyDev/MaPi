@@ -26,7 +26,7 @@ See the [compatibility matrix](../../docs/source-spec.md#compatibility-and-accep
 
 - [W-007](../../docs/github-issues.md#w-007). After [W-005](../../docs/github-issues.md#w-005) · [W-006](../../docs/github-issues.md#w-006). Existing references [#130](../../docs/existing-work.md#issue-130) · [#140](../../docs/existing-work.md#issue-140) · [#148](../../docs/existing-work.md#issue-148).
 
-Open question. Hosted artifact identifiers and cost headroom. Hold the milestone gate for trace and provenance missing for real candidate. Estimated size L.
+The D3 attempt on `ae4ac16` recorded hosted versions and partial latency, CPU, memory and SQL metrics. A revoke 503 stopped the run. Hold the milestone gate until the failed response is attributed and a new qualifying workload passes. [D3 evidence](../../../../../../docs/src/reports/keto-d3-ae4ac16.md).
 
 ## Other milestones for this item
 
