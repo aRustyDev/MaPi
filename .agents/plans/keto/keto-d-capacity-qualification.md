@@ -69,5 +69,7 @@ linked issue criteria with the supporting evidence. [D3 closeout](stages/d3-run-
 The re-created `ae4ac16` assembly passed the integrated matrix. The D3 soak
 stopped after 8 minutes 27 seconds on an unexpected revoke 503, with observed
 throughput and latency misses. Ordinary staging was restored and smoke
-passed 40/40. Capacity sign-off remains open.
+passed 40/40. An exact owner audit verified that the failed revoke did not
+commit. Capacity sign-off remains open and the next soak is on hold until
+the 503 cause is understood.
 [D3 partial soak and verdict](../../../docs/src/reports/keto-d3-ae4ac16.md).

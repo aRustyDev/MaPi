@@ -77,8 +77,9 @@ instead of 204. This was the next revoke after 99 create and 98 revoke
 acknowledgements. The first fresh product read after an acknowledged revoke
 denied access, and the separate indexed graph revocation denied only the
 revoked scope. The fixture observed zero post-revoke allows. The abort
-canceled the final audit before the first sample could be verified. The
-effect of the last revoke is unverified. Synthetic sessions logged out.
+canceled the final audit before the first sample could be verified.
+Synthetic sessions logged out. The subsequent [owner audit](#revoke-503-follow-up)
+verified that the failed revoke did not commit.
 
 | Lane | Target/s | Offered | Attempted | Achieved | Failed | Skipped | Retried | Achieved/s |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -160,13 +161,50 @@ were checked at 100% before releasing the lock.
 | Ordinary race evaluator | `8278a6ea-39da-482d-aaea-a39664aea0dc` |
 
 The integrated functional pass stands for the re-created deployment.
-Capacity sign-off remains open. The failed revoke and the Admin list
-responses need scoped attribution before another run. The measured
-throughput and latency shortfalls have no acceptance waiver. A new
-qualifying run needs a fresh run ID, a continuous 30-minute window, one
-designated cold project, and post-run audit evidence. The separate bounded
-case still needs direct hosted row-invariance evidence.
+Capacity sign-off remains open. The next soak is on hold until the failed revoke is understood. The
+owner audit verified that the failed revoke did not commit. The cause of
+the owner-side 503 and the nearby Admin list failures still need
+attribution. A new qualifying run needs a fresh run ID, a continuous
+30-minute window, one designated cold project and post-run audit evidence.
+The separate bounded case still needs direct hosted row-invariance evidence.
 [Capacity #208](https://github.com/aRustyDev/MaPi/issues/208) · [Check latency #291](https://github.com/aRustyDev/MaPi/issues/291) · [Integrated Admin #148](https://github.com/aRustyDev/MaPi/issues/148)
+
+## Revoke 503 follow-up
+
+The retained private relay log identified one DELETE 503 in the hot scope,
+after 98 acknowledged DELETEs in the same scope. The relay recorded the
+503 in 139 ms. At 14:03:57 EST, the operator used the existing ordinary
+`/control` service binding with the read-only `grant-audit` action for
+that exact grant and two acknowledged controls from the same project.
+The ordinary owner and control versions in the restoration table were
+at 100% before and after readback.
+
+| Exact owner audit | Readback HTTP | Create events | Revoke events |
+| --- | --- | --- | --- |
+| Failed revoke target | 200 | 1 | 0 |
+| First acknowledged revoke target | 200 | 1 | 1 |
+| Last acknowledged revoke target | 200 | 1 | 1 |
+
+**The failed revoke did not commit.** The fenced owner audit filters by
+project and assignment. The owner SQLite transaction commits the revoke,
+`authz.revoked` audit and terminal receipt together. No revoke was
+replayed and no hosted configuration was changed for the readback.
+[Owner audit query](https://github.com/aRustyDev/MaPi/blob/ae4ac16c20529141101d2f83daf95cf87d685dfe/scripts/build-management-test.mjs#L323-L327) · [Grant transaction](https://github.com/aRustyDev/MaPi/blob/ae4ac16c20529141101d2f83daf95cf87d685dfe/upstream/overlay/apps/api/internal/api/mapi_grant_receipts_wasip1.go#L162-L206)
+
+Version-filtered Cloudflare Analytics recorded one HTTP 503 from the
+integrated Admin owner at 13:19:54 EST and two at 13:19:55 EST. The runtime
+classified all three invocations as successful executions. In the
+18.5-second query window, the evaluator wrapper and pinned evaluator each
+recorded 19 responses, all HTTP 200. The last evaluator invocations and
+completed owner subrequests appeared at 13:19:53 EST, before the 503
+buckets. These sampled aggregates narrow the investigation to the owner
+ingress, snapshot or evaluator binding before a completed invocation.
+Request-level correlation is unavailable through the operator credential,
+which received 403 from the Workers Observability query API. The code maps
+multiple owner and binding failures to the same 503. The deliberate C3
+outage applies to an Alpha list request only, and the A3 hold applies
+only to the scoped create. The exact 503 branch remains open.
+[Admin ingress](https://github.com/aRustyDev/MaPi/blob/ae4ac16c20529141101d2f83daf95cf87d685dfe/worker/management-proxy.js#L44-L95) · [Split owner mapping](https://github.com/aRustyDev/MaPi/blob/ae4ac16c20529141101d2f83daf95cf87d685dfe/scripts/build-management-test.mjs#L255-L288) · [Cloudflare query reference](https://developers.cloudflare.com/api/resources/workers/subresources/observability/subresources/telemetry/methods/query/)
 
 ## Reproduction and evidence
 
