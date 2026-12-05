@@ -8,7 +8,7 @@ Reconciled December 4, 2026 from MaPi `c49ebe31891b5550dd2c16eaaea7436367e1c6b1`
 | --- | --- | --- |
 | [W-005-D](0005-hosted-admission/prompts/goal-d-authorize-owner-commitment.md) | PASS. The canonical OWNER comment, protected selector and fresh inventory verified. | Recheck the exact pin at launch. [OWNER commitment](https://github.com/aRustyDev/MaPi/issues/198#issuecomment-7427344216) |
 | [W-006-A](0006-capacity-and-redaction/prompts/goal-a-prepare-capacity-evidence.md) | Local load preparation, full-volume per-slot rehearsal and held-probe integration passed. | Measure writer overhead and the real held probes in the approved environment. |
-| [W-006-C](0006-capacity-and-redaction/prompts/goal-c-collect-redaction-and-runtime.md) | Offline observer preparation passed. Live capture HOLD. | A named read-only observer, an approved shared window and confirmation of current fixture retirement on the verified pin. |
+| [W-006-C](0006-capacity-and-redaction/prompts/goal-c-collect-redaction-and-runtime.md) | Offline observer preparation, archived same-pin audit and exact Talos module size verified. Live capture HOLD. | Named read-only observer, approved shared window and launch-time pin and fixture reconciliation. [Audit evidence](../../../../docs/src/reports/talos-stage-dispatch.md#same-pin-audit-and-module-size) |
 
 The staging queue owns the deployment pin. W-006-B has the single load writer and W-006-C observes the same approved interval. B returns the actual UTC interval, strict outcome, deployment continuity and cleanup to C after drain. W-006-D consumes both outcomes. [Candidate evidence](../refs/mvp-evidence.md)
 
