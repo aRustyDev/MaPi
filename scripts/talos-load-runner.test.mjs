@@ -428,3 +428,43 @@ test('destroyed writer stops offers before delayed error and waits for close', a
     assert.equal(closed, true); assert.ok(verifies < 10);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('held probes run during aggregate load and retain only validated control evidence', async () => {
+  const f = fixture(); let time = 0, observations = 0, calls = 0, offering;
+  const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+  const sample = {registry:{bootId:id,changes:0,schemaDigest:'a'.repeat(64)},owners:[0,1].map(()=>({bootId:id,changes:0,schemaDigest:'b'.repeat(64),handlerStarts:0,auditEvents:0}))};
+  f.observationMode = 'aggregate-read-only';
+  f.observe = async () => { const result = structuredClone(sample); if (observations++) { result.owners[0].handlerStarts = 7; result.owners[1].handlerStarts = 3; } return result; };
+  f.postflight = async () => structuredClone(deployment);
+  f.verify = async () => ({expected:'allow',decision:'allow',status:200,body:{ready:true}});
+  f.heldProbes = async (context, signal) => { calls++; offering = context.offering; assert.equal(offering(), true); assert.ok(context.successCount(0) > 0); assert.equal(signal.aborted, false);
+    for (const project of [0, 1]) {
+      for (const phase of ['held', 'overlap', 'revoked', 'fresh-denied', 'stale-denied']) context.progress(project, phase);
+    }
+    return [0,1].map(() => ({passed:true,cleanup:true,failedAt:null,secret:'private'})); };
+  const result = await run(f, {...opts, concurrency:256}, clock);
+  assert.equal(calls, 1); assert.equal(offering(), false); assert.equal(result.passed, true);
+  assert.deepEqual(result.heldProbes, [0,1].map(() => ({passed:true,cleanup:true,failedAt:null})));
+  assert.deepEqual(result.heldProbePhases.filter(row => row.project === 1).map(row => row.phase), ['held', 'overlap', 'revoked', 'fresh-denied', 'stale-denied']);
+});
+
+test('failed and malformed held probes stop new offers, preserve evidence and run postflight and cleanup', async () => {
+  for (const value of [[{passed:false,cleanup:true,failedAt:'fresh'},{passed:true,cleanup:true,failedAt:null}], [{passed:true,cleanup:true,failedAt:'secret'}], new Error('private-canary')]) {
+    const dir = await mkdtemp(join(tmpdir(), 'held-probe-'));
+    try {
+      const f = fixture(); let time = 0, observations = 0;
+      const starts = [0, 0];
+      const clock = { now: () => time, sleep: async ms => { time += ms; await Promise.resolve(); } };
+      const sample = {registry:{bootId:id,changes:0,schemaDigest:'a'.repeat(64)},owners:[0,1].map(()=>({bootId:id,changes:0,schemaDigest:'b'.repeat(64),handlerStarts:0,auditEvents:0}))};
+      f.observationMode = 'aggregate-read-only';
+      f.observe = async () => { const result = structuredClone(sample); if (observations++) result.owners.forEach((owner, i) => { owner.handlerStarts = starts[i]; }); return result; };
+      f.postflight = async () => { f.calls.push('postflight'); return structuredClone(deployment); };
+      f.verify = async ({ project }) => { starts[project]++; return {expected:'allow',decision:'allow',status:200,body:{ready:true}}; };
+      f.heldProbes = async () => { if (value instanceof Error) throw value; return value; };
+      const path = join(dir, 'schedule');
+      await assert.rejects(run(f, {...opts, concurrency:256, scheduleEvidencePath:path}, clock), error => { assert.match(formatLoadFailure(error), /held-probes-failed/); assert.doesNotMatch(formatLoadFailure(error), /private-canary/); return true; });
+      const evidence = JSON.parse(await readFile(path, 'utf8')); assert.ok(evidence.attempted < 10); assert.equal(evidence.scheduleComplete, false); assert.equal(evidence.qualified, false); assert.doesNotMatch(JSON.stringify(evidence), /secret|private/);
+      assert.deepEqual(f.calls.slice(-2), ['postflight', 'cleanup']);
+    } finally { await rm(dir, {recursive:true,force:true}); }
+  }
+});

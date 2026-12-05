@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
 import { createLoadFixture } from './load-fixture.mjs';
+import { inspectHolds } from './load-hold-journal.mjs';
 import { open } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -34,8 +35,12 @@ async function main() {
     const qualification = await createLoadFixture({qualificationProfile:profile}).preflight(AbortSignal.timeout(60_000));
     ensure(qualification.verified === true);
     if (matchRecoveryProfile(rows[0], profile, qualification, legacy)) rows.shift();
+    const holds = inspectHolds(rows);
     const pending = new Map(), known = new Map(), revoked = new Set(), grants = new Set();
     for (const row of rows) {
+      // Invalid hold records block reconciliation but must not prevent recovery
+      // of independently journaled grants and keys.
+      if (typeof row?.event === 'string' && row.event.startsWith('hold-')) continue;
       ensure([0, 1].includes(row.fixture));
       if (row.event === 'grant-pending') grants.add(row.fixture);
       if (row.event === 'grant-cleared') grants.delete(row.fixture);
@@ -79,8 +84,9 @@ async function main() {
         } catch { failed = true; }
       }
     }));
-    console.log(JSON.stringify({ issued: known.size, previouslyRetired: revoked.size, retired, reconciled: !failed && retired === work.length }));
-    if (failed) process.exitCode = 1;
+    const reconciled = !failed && retired === work.length && !holds.invalid && holds.unresolved === 0;
+    console.log(JSON.stringify({ issued: known.size, previouslyRetired: revoked.size, retired, unresolvedHolds: holds.unresolved, invalidHoldJournal: holds.invalid, reconciled }));
+    if (!reconciled) process.exitCode = 1;
   } finally { await journal.close(); }
 }
 try { await main(); } catch { console.error('Private load recovery incomplete; inspect the protected journal.'); process.exitCode = 1; }

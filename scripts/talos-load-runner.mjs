@@ -27,6 +27,16 @@ const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
 const percentile = (values, p) => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] : null;
 
 
+const heldPhases = ['held', 'overlap', 'revoked', 'fresh-denied', 'stale-denied'];
+const heldFailures = ['admission', 'intent', 'arm', 'record-arm', 'park', 'traffic', 'revoke', 'fresh', 'journal', 'release', 'stale', 'finish', 'cleanup'];
+
+function probeResults(rows) {
+  if (!Array.isArray(rows) || rows.length !== 2 || !rows.every(row => row &&
+    typeof row.passed === 'boolean' && typeof row.cleanup === 'boolean' && (row.failedAt === null || heldFailures.includes(row.failedAt)))) return null;
+  return rows.map(({ passed, cleanup, failedAt }) => ({ passed, cleanup, failedAt }));
+}
+
+
 function validateAggregate(value) {
   const hex = /^[a-f0-9]{64}$/i, uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
   const valid = (row, owner) => row && uuid.test(row.bootId ?? '') && hex.test(row.schemaDigest ?? '') && integer(row.changes,0,Number.MAX_SAFE_INTEGER) && (!owner || (integer(row.handlerStarts,0,Number.MAX_SAFE_INTEGER) && integer(row.auditEvents,0,Number.MAX_SAFE_INTEGER)));
@@ -59,6 +69,7 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   for (const name of ['preflight', 'prepare', 'verify', 'cleanup']) if (typeof fixture[name] !== 'function') fail(`Missing fixture operation: ${name}`);
   const aggregate = fixture.observationMode === 'aggregate-read-only';
   if (fixture.observationMode !== undefined && !aggregate) fail('Invalid observation mode');
+  if (fixture.heldProbes !== undefined && (!aggregate || typeof fixture.heldProbes !== 'function')) fail('Invalid held probes');
   if (aggregate && (typeof fixture.observe !== 'function' || typeof fixture.postflight !== 'function')) fail('Missing aggregate observation or deployment recheck');
   const call = async (name, ...args) => {
     const controller = new AbortController(); let timer;
@@ -85,7 +96,8 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
   const successes = [0, 0];
   const active = new Set();
   const startWall = new Date().toISOString();
-  let start;
+  let start, offering = false, probeTask, probeController, heldProbeFailed = false, heldProbes = null;
+  const heldProbePhases = [], heldPhaseCounts = [0, 0];
   // Reserve the path before preflight or any fixture mutation. Never block the scheduler on disk.
   let stream, closed, evidenceFailed = false;
   if (slotEvidencePath !== undefined) {
@@ -127,12 +139,44 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
       const loadStartedAt = new Date().toISOString();
       start = clock.now();
       previousScheduleCheck = start;
+      offering = true;
+      const stopped = () => sinkFailed() || heldProbeFailed;
+      const startProbes = () => {
+        probeController = new AbortController();
+        let abortTimer, deadlineTimer;
+        const task = Promise.resolve().then(() => fixture.heldProbes({
+          offering: () => offering && !stopped() && clock.now() < start + durationSeconds * 1000,
+          successCount: project => project === 0 || project === 1 ? successes[project] : undefined,
+          progress(project, phase) {
+            if (!offering || clock.now() >= start + durationSeconds * 1000 || ![0, 1].includes(project) ||
+              typeof phase !== 'string' || heldPhases[heldPhaseCounts[project]] !== phase) fail('Invalid held-probe phase');
+            heldPhaseCounts[project]++;
+            const entry = { project, phase, elapsedMs: clock.now() - start };
+            heldProbePhases.push(entry);
+            record({ type: 'held-probe-phase', ...entry });
+          },
+        }, probeController.signal));
+        probeTask = Promise.race([
+          task,
+          new Promise((_, reject) => {
+            abortTimer = setTimeout(() => probeController.abort(), 40000);
+            deadlineTimer = setTimeout(() => reject(Error('deadline')), 45000);
+          }),
+        ]).then(rows => {
+          heldProbes = probeResults(rows);
+          heldProbeFailed = !heldProbes || heldProbes.some(row => !row.passed || !row.cleanup || row.failedAt !== null) ||
+            heldPhaseCounts.some(count => count !== heldPhases.length);
+        }).catch(() => { heldProbeFailed = true; }).finally(() => {
+          clearTimeout(abortTimer); clearTimeout(deadlineTimer);
+        });
+      };
       for (let i = 0; i < total; i++) {
         const scheduled = start + i * 1000 / rate;
         const delay = scheduled - clock.now();
         if (delay > 0) await clock.sleep(delay);
-        if (sinkFailed()) break;
+        if (stopped()) break;
         const checkedAt = clock.now();
+        if (fixture.heldProbes && !probeTask && checkedAt >= start + durationSeconds * 250 && checkedAt < start + durationSeconds * 1000) startProbes();
         const lag = Math.max(0, checkedAt - scheduled);
         maxScheduleLagMs = Math.max(maxScheduleLagMs, lag);
         maxSchedulerGapMs = Math.max(maxSchedulerGapMs, checkedAt - previousScheduleCheck);
@@ -175,19 +219,34 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
         active.add(task); peakConcurrency = Math.max(peakConcurrency, active.size);
         task.finally(() => active.delete(task));
       }
-      while (!sinkFailed() && clock.now() < start + durationSeconds * 1000) {
+      while (!stopped() && clock.now() < start + durationSeconds * 1000) {
+        if (fixture.heldProbes && !probeTask) {
+          const probeAt = start + durationSeconds * 250;
+          if (clock.now() < probeAt) await clock.sleep(probeAt - clock.now());
+          if (!stopped() && clock.now() < start + durationSeconds * 1000) startProbes();
+        }
         await clock.sleep(start + durationSeconds * 1000 - clock.now());
       }
+      const offeredFullWindow = clock.now() >= start + durationSeconds * 1000;
+      offering = false;
       maxSchedulerGapMs = Math.max(maxSchedulerGapMs, clock.now() - previousScheduleCheck);
       await Promise.all(active);
-      if (!sinkFailed()) record({ type: 'schedule-complete', attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed });
       const elapsedMs = clock.now() - start;
       const loadEndedAt = new Date().toISOString();
+      if (probeTask) { probeController.abort(); await probeTask; }
+      if (fixture.heldProbes) {
+        if (!probeTask) heldProbeFailed = true;
+        record({ type: 'held-probes', results: heldProbes });
+      }
+      const scheduleComplete = offeredFullWindow && !sinkFailed() && attempted + missed === total;
+      if (scheduleComplete) record({ type: 'schedule-complete', attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed });
       const schedule = { target, fixtureRevision: revision, startedAt: startWall, loadStartedAt, loadEndedAt, keyCount, projectKeys, rate, durationSeconds, scheduled: total, attempted, completed, errors, falseAllows, missed, lateMissed, capacityMissed, maxScheduleLagMs, maxSchedulerGapMs, peakConcurrency, elapsedMs, completedPerSecond: completed * 1000 / elapsedMs, p95Ms: percentile(latencies, .95), p99Ms: percentile(latencies, .99), buckets };
+      if (fixture.heldProbes) Object.assign(schedule, { heldProbes, heldProbePhases });
       let runFailure = sinkFailed() ? loadFailure('slot-evidence-incomplete') : undefined;
+      if (heldProbeFailed) runFailure = loadFailure('held-probes-failed', runFailure);
       if (scheduleEvidencePath !== undefined) {
         try {
-          const metadata = stream ? { scheduleComplete: !sinkFailed(), observedSlots: attempted + missed } : {};
+          const metadata = stream || fixture.heldProbes ? { scheduleComplete: scheduleComplete && !sinkFailed(), observedSlots: attempted + missed } : {};
           await writeFile(scheduleEvidencePath, JSON.stringify({ qualified: false, ...schedule, ...metadata }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
         } catch (error) {
           // Preserve historical aggregate-only error behavior. In slot mode, finish checks first.
@@ -214,6 +273,8 @@ export async function run(fixture, { keyCount = 10000, rate = 100, durationSecon
       failure = error;
       throw error;
     } finally {
+      offering = false;
+      if (probeTask) { probeController.abort(); await probeTask; }
       await Promise.all(active);
       try { await call('cleanup'); }
       catch { throw loadFailure('cleanup-unverified', failure); }
