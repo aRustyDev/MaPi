@@ -137,7 +137,11 @@ export async function reconcile(args, { directoryOverride, preflight } = {}) {
   } finally { await journal.close(); }
 }
 function invokedDirectly() {
-  try { return !!process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href; }
+  if (typeof import.meta.main === 'boolean') return import.meta.main;
+  if (!process.argv[1]) return false;
+  const entry = resolve(process.argv[1]);
+  if (import.meta.url === pathToFileURL(entry).href) return true;
+  try { return import.meta.url === pathToFileURL(realpathSync(entry)).href; }
   catch { return false; }
 }
 

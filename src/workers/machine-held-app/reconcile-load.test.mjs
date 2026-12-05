@@ -86,11 +86,14 @@ test('torn prefix rejects unrelated retirement and grant records before mutation
 test('symlinked CLI executes and rejects invalid arguments', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'mapi-cli-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const link = join(directory, 'reconcile.mjs');
-  await symlink(fileURLToPath(new URL('./reconcile-load.mjs', import.meta.url)), link);
-  const result = spawnSync(process.execPath, [link], { encoding: 'utf8' });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Private load recovery incomplete/);
+  const link = join(directory, 'checkout');
+  await symlink(fileURLToPath(new URL('../../../', import.meta.url)), link, 'dir');
+  const entry = join(link, 'src', 'workers', 'machine-held-app', 'reconcile-load.mjs');
+  for (const flags of [[], ['--preserve-symlinks-main']]) {
+    const result = spawnSync(process.execPath, [...flags, entry], { encoding: 'utf8', env: {} });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Private load recovery incomplete/);
+  }
 });
 
 test('torn prefix rejects coerced identifiers and hold receipts', async t => {
