@@ -8,6 +8,24 @@ export function logOverload(error, component) {
   } catch { /* Keep the original request outcome. */ }
 }
 
+const adminOperations = new Map([['POST', 'create'], ['DELETE', 'delete'], ['GET', 'list']]);
+const adminUnavailableReasons = new Map([
+  ['owner_ingress', new Set(['maintenance', 'route_unavailable', 'identity_mismatch', 'owner_unready', 'exception'])],
+  ['snapshot', new Set(['capture', 'prepare'])],
+  ['evaluator_binding', new Set(['fetch', 'http_status', 'invalid_response'])],
+  ['owner_replay', new Set(['exception', 'response'])],
+]);
+
+// Keep the marker safe to retain on its own. Exceptions and request details
+// never cross this logging boundary.
+export function logAdminUnavailable(enabled, method, phase, reason) {
+  if (!enabled) return;
+  const operation = adminOperations.get(method);
+  if (!operation || !adminUnavailableReasons.get(phase)?.has(reason)) return;
+  try { console.error(JSON.stringify({ event: 'mapi.admin.unavailable', operation, phase, reason })); }
+  catch { /* Diagnostics cannot change the response. */ }
+}
+
 // Lifecycle markers are diagnostics only. Correlate repeated attempts in a
 // single owner instance without exposing inputs or exception messages. A log
 // sink failure must not change initialization or the application's response.

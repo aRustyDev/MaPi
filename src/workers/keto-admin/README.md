@@ -282,3 +282,36 @@ at the owner's snapshot boundary before external evaluation or Go replay.
    Record all 40 passing assertions and recheck all four allocations before
    releasing the lock. Keep D3 held until the report records every
    integrated row passing on that single deployment.
+
+### Admin 503 diagnostics
+
+The integrated owner enables `MAPI_ADMIN_FAILURE_DIAGNOSTICS`. Its
+`mapi.admin.unavailable` event has an operation, a phase and a fixed
+reason code. It excludes URLs, project and principal identifiers,
+credentials, request bodies and exception text. HTTP responses keep
+their existing status and body.
+
+| Phase | Where the 503 originated |
+| --- | --- |
+| `owner_ingress` | Maintenance, route state, owner identity or readiness, or an exception during ingress or owner RPC |
+| `snapshot` | Snapshot capture or preparation before the evaluator call |
+| `evaluator_binding` | The fetch rejected, returned a non-success status, or returned an invalid proof response |
+| `owner_replay` | The owner threw or returned 503 during replay after an accepted evaluator response |
+
+For an authorized private diagnostic window, verify the integrated owner
+version at 100%, set `integrated_owner_version` to that version ID and
+start the owner tail before issuing the scoped probe. Filter for the
+logged operation so owner RPC markers are included. Retain only the
+projected redacted event rows and stop the tail before releasing the slot.
+
+```sh
+npx wrangler tail --config src/workers/keto-admin/wrangler.integrated-owner.jsonc \
+  --format json --version-id "$integrated_owner_version" --search mapi.admin.unavailable |
+  jq --unbuffered -c '.logs[]? as $log | $log.message[]? | strings | fromjson? |
+    select(.event == "mapi.admin.unavailable" and .operation == "delete") |
+    {timestamp: $log.timestamp, event, operation, phase, reason}'
+```
+
+Keep capacity sign-off open and the qualifying soak on hold until the
+failed revoke can be attributed. Record the exact owner version and
+redacted event beside the corresponding scoped audit evidence.
