@@ -19,13 +19,14 @@ export class NativeFixtureOwnerService extends WorkerEntrypoint {
 export default { async fetch(request, env) {
   const url = new URL(request.url);
   if (url.origin === 'http://private-browser-fixture.test' && url.pathname === '/seed' && request.method === 'POST') {
-    const {origin, identityId} = await request.json();
+    const {origin, identityId, otherIdentityId} = await request.json();
     const registry = env.REGISTRY.getByName('projects');
     await registry.reserve(origin, 'fixture-owner');
     await env.NEXTGEN_APPLICATION.getByName('fixture-owner').prepare('proj_fixture');
     await registry.activate(origin, 'fixture-owner', 'proj_fixture');
     await env.BINDINGS.getByName('private').seed([['proj_fixture','org-fixture',origin,'fixture-owner',1]], [['org-fixture','db-fixture','default',1]]);
     await env.OWNERS.getByName('private').seed('org-fixture','db-fixture','member@example.invalid',identityId);
+    if (otherIdentityId) await env.OWNERS.getByName('private').seed('org-fixture','db-fixture','other@example.invalid',otherIdentityId);
     return new Response(null,{status:204});
   }
   return candidate.fetch(request, env);
