@@ -55,3 +55,7 @@ At merged main `229292fa8f250453b5fcb8e6aeb306fa565f37b4`, the retained artifact
 ## December 5 owner reply review
 
 At main `6eff8a0eb2ca89385b350108defd316b6452b8f5`, Sol verified all three owner replies and their pinned evidence. #133 resolves winning rotation. #134 approves restricted bearer scope and the exact conformance allocation. #164 designates `aRustyDev` as H10 release owner. H12 remains held for the release disposition, staging designations, independent namespace decision and authorized window. H16 remains held for the completed versioned profile and reviewed immutable build source with matching H08 evidence. [Verified decisions and open gates](../../../docs/src/reports/hydra-owner-reply-review.md)
+
+## December 5 H16 gate clearance
+
+The #191 owner reply freezes H15 v0.1.0 and accepts the exact H08 rerun. Sol verified the profile revision, protected archive and summary digests, all eight case receipts, and restored the matching source in the isolated local H16 worktree. H16 has started on `codex/hydra-h16-cd1aa189`. H12 remains blocked pending the H10 disposition and independent staging designations and evidence. [Gate verification and local dispatch](../../../docs/src/reports/hydra-h16-local-dispatch.md)
