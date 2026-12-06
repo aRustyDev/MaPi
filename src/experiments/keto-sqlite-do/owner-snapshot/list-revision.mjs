@@ -3,6 +3,7 @@
 // database-local generation in the same SQLite transaction as the change.
 import { assertOwnerFence } from '../../../../worker/owner-fence.js';
 import { adminListSchema } from '../../../../worker/admin-list-schema.js';
+import { toHex } from './hex.mjs';
 import { projectSnapshot } from './projection.mjs';
 
 const [revisionTable, ...triggers] = adminListSchema;
@@ -19,7 +20,8 @@ export function installListRevision(storage, route, policyDigest) {
     if (table.length === 0) {
       if (existing.length) throw Error('orphaned admin revision triggers');
       sql.exec(revisionTable.sql);
-      sql.exec('INSERT INTO mapi_admin_list_revision VALUES (1, 0, ?, ?)', crypto.getRandomValues(new Uint8Array(32)).toHex(), policyDigest);
+      const cursorKey = crypto.getRandomValues(new Uint8Array(32));
+      sql.exec('INSERT INTO mapi_admin_list_revision VALUES (1, 0, ?, ?)', toHex(cursorKey), policyDigest);
       for (const trigger of triggers) sql.exec(trigger.sql);
       table = [revisionTable];
     } else {
