@@ -47,6 +47,11 @@ product Admin ingress and target MaPi project owners. [Product Admin runbook](..
 
 ## Capacity handoff
 
+D3 remains on hold after the #584 diagnostic attributed revoke 99 to
+snapshot capture and verified zero revoke effects. The 101-row boundary
+reproduced locally. Capacity sign-off remains open. [D3 hold-lift plan](keto-d3-hold-lift.md) ·
+[Retained diagnostic report](../../../docs/src/reports/keto-revoke-diagnostic-451799f.md)
+
 D1 supplies real product adapters, reconciled counters and a partial-report
 recipe. D2 supplies the fixed local over-budget case and cold-control result.
 For D3, Sol owns abort and cleanup. Record the private destination and #378
