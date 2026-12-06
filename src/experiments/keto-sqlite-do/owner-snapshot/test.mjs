@@ -3,7 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { evaluateSnapshot } from './keto-profile.mjs';
 import { createOwnerKetoCheck } from './owner-host.mjs';
-import { createCapture, createReplay, classifyEvaluation } from './split-owner-host.mjs';
+import { createCapture, createReplay, classifyEvaluation, prepareEvaluation } from './split-owner-host.mjs';
+import { installListRevision } from './list-revision.mjs';
+import { listPolicyDigest } from './keto-policy.mjs';
 import { execFileSync } from 'node:child_process';
 import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
 const source=process.env.MAPI_NEXTGEN_SOURCE || '.mapi/nextgen';
@@ -33,15 +35,29 @@ assert.equal(hostCall('begin'),1);tx=true;assert.equal(hostCall('commit','create
 assert.equal(hostCall('begin'),1);db.exec("UPDATE mapi_owner_fence SET generation=2");tx=true;assert.equal(hostCall('commit'),0,'generation must match');tx=false;db.exec("UPDATE mapi_owner_fence SET generation=1");
 assert.equal(hostCall('begin'),1); tx=true;assert.equal(hostCall('commit'),1);assert.equal(hostCall('commit'),0,'one shot');tx=false;
 assert.equal(hostCall('begin'),1);db.exec("UPDATE authz_assignments SET revoked_at=5 WHERE id='direct'");tx=true;assert.equal(hostCall('commit'),0,'revocation invalidates admitted check');tx=false;db.exec("UPDATE authz_assignments SET revoked_at=NULL WHERE id='direct'");
-const params={sql:{exec:(statement,...args)=>({toArray:()=>db.prepare(statement).all(...args)})},route,inTransaction:()=>tx};
+const sql = { exec(statement, ...args) {
+  const result = db.prepare(statement).all(...args);
+  return { toArray: () => result };
+} };
+const params={sql,route,inTransaction:()=>tx};
 assert.equal(classifyEvaluation({digest:'d',allowed:true},'d'),'allow');assert.equal(classifyEvaluation({digest:'d',allowed:false},'d'),'deny');assert.equal(classifyEvaluation({digest:'x',allowed:true},'d'),'unavailable');assert.equal(classifyEvaluation({digest:'d',allowed:1},'d'),'unavailable');
-const capture=createCapture(params);
+let capture=createCapture(params);
 const call=(f,phase,action='create',principal='alice')=>{const b=new TextEncoder().encode(JSON.stringify({phase,project:'p',principalType:'user',principal,action}));return f(()=>b.buffer,0,b.length);};
 assert.equal(call(capture.check,'begin'),0,'preflight cannot write');
+const policy = await listPolicyDigest();
+await assert.rejects(prepareEvaluation(capture.result(), policy), /admin revision unavailable/);
+db.exec("CREATE TABLE mapi_recovery_epoch (epoch TEXT); INSERT INTO mapi_recovery_epoch VALUES ('0')");
+installListRevision({ sql: params.sql, transactionSync: callback => callback() }, route, policy);
+capture = createCapture(params);
+call(capture.check, 'begin');
 const proof=capture.result();assert.ok(proof);assert.equal(evaluateSnapshot(wasm,proof.snapshot),true);
 const replay=createReplay({...params,proof});assert.equal(call(replay,'begin'),1);tx=true;assert.equal(call(replay,'commit','delete'),0);tx=false;
 const replay2=createReplay({...params,proof});assert.equal(call(replay2,'begin'),1);db.exec("UPDATE authz_assignments SET revoked_at=5 WHERE id='direct'");tx=true;assert.equal(call(replay2,'commit'),0,'stale detached allow rejected');tx=false;db.exec("UPDATE authz_assignments SET revoked_at=NULL WHERE id='direct'");
-const replay3=createReplay({...params,proof});assert.equal(call(replay3,'begin'),1);tx=true;assert.equal(call(replay3,'commit'),1);assert.equal(call(replay3,'commit'),0);tx=false;
+const revertedReplay = createReplay({...params,proof});
+assert.equal(call(revertedReplay,'begin'),1); tx=true; assert.equal(call(revertedReplay,'commit'),0,'reverted change invalidates the old revision'); tx=false;
+const fresh = createCapture(params);
+call(fresh.check, 'begin');
+const replay3=createReplay({...params,proof:fresh.result()});assert.equal(call(replay3,'begin'),1);tx=true;assert.equal(call(replay3,'commit'),1);assert.equal(call(replay3,'commit'),0);tx=false;
 
 
 assert.equal(JSON.parse(snapshot).assignments.length,2);assert.equal(JSON.parse(snapshot).members.length,1);

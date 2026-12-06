@@ -62,6 +62,7 @@ jobs:
           MAPI_ADMIN_OWNER_ENABLED=1 MAPI_KETO_OWNER_SPLIT_EXPERIMENT=1 npm run build:phase1-owner
           node --experimental-vm-modules scripts/test-owner-reactor-markers-native.mjs --admin-preliminary
           node scripts/test-admin-grant-receipts.mjs --split
+          node scripts/test-admin-grant-receipts.mjs --split --churn
           node scripts/test-admin-receipt-lifecycle.mjs
           node --test src/workers/keto-admin/c3-fixture.test.mjs
           node scripts/test-admin-cursor.mjs

@@ -83,8 +83,16 @@ async function post(path, data) {
   return result;
 }
 
-try {
-  await start();
+async function verifyChurn() {
+  assert.ok(split, 'The churn diagnostic requires the split owner');
+  const churn = await post('/churn/start');
+  for (let cycle = 1; cycle <= 100; cycle++) {
+    const result = await post('/churn/cycle', { ...churn, cycle });
+    if (cycle >= 98) console.log(JSON.stringify(result));
+  }
+}
+
+async function verifyReceipts() {
   const fixture = await post('/run');
   const deleteFixture = await post('/run-delete');
   await stop();
@@ -96,6 +104,12 @@ try {
   console.log(JSON.stringify({ profile: split ? 'split' : 'native', create: [...fixture.cases, afterRestart],
     delete: [...deleteFixture.cases, ...deleteReplays.cases], distinctActions: deleteReplays.distinctActions }));
   console.log('Create and delete receipt replay, scoping, audit and receipt rollback, and owner restart passed.');
+}
+
+try {
+  await start();
+  if (process.argv.includes('--churn')) await verifyChurn();
+  else await verifyReceipts();
 } catch (error) {
   console.error(diagnostics);
   throw error;

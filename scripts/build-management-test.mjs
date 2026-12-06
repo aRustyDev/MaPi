@@ -285,8 +285,8 @@ ${identityAnchor}`);
     try {
       // Authenticate before installing revision tracking; then recapture the
       // snapshot so the external decision and transaction see the same era.
-      const policyDigest = proof.binding.action === "list" ? await listPolicyDigest() : undefined;
-      const changed = policyDigest && await this.#withRoute(route, () => {
+      const policyDigest = await listPolicyDigest();
+      const changed = await this.#withRoute(route, () => {
         if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) {
           phase = "owner_ingress";
           reason = "owner_unready";
@@ -294,7 +294,7 @@ ${identityAnchor}`);
         }
         return installListRevision(this.ctx.storage, route, policyDigest);
       });
-      if (changed) {
+      if (changed || proof.snapshot === null) {
         capture = createCapture(params);
         preliminary = await run(capture.check, false, capture.failed);
         proof = capture.result();
