@@ -316,3 +316,49 @@ npx wrangler tail --config src/workers/keto-admin/wrangler.integrated-owner.json
 Keep capacity sign-off open and the qualifying soak on hold until the
 failed revoke can be attributed. Record the exact owner version and
 redacted event beside the corresponding scoped audit evidence.
+
+#### Retained diagnostic canary
+
+Use the reviewed merge and hold the exclusive private-staging slot from
+deployment through restoration. Record the ordinary owner and evaluator
+allocations and check that the owner has no attached tail consumer. Deploy
+`wrangler.admin-diagnostics.jsonc` before `wrangler.integrated-owner.jsonc`.
+The integrated owner sends events to this private Tail Worker, with owner
+log persistence disabled. The Tail Worker retains allowlisted Admin phase
+markers and a status-only record for grant DELETE 503 responses. It uses
+the exact producer version carried by Cloudflare and drops request URLs,
+identifiers, headers, arbitrary console output and exception text. The
+Tail Worker has no public route. Its invocation logs and traces are off.
+
+Verify the integrated owner at 100% and the tail attachment in the owner
+script settings. Run the existing scoped evaluator-unavailable list canary
+on its own synthetic project and require an empty HTTP 503. In Woven
+Workers Observability, select Events, bound the time range to the canary,
+and run the following query with the confirmed owner version.
+
+```text
+$workers.scriptName = "mapi-keto-admin-diagnostics-private-staging"
+  AND ownerVersion = "<exact integrated owner version>"
+  AND event = "mapi.admin.unavailable"
+  AND operation = "list"
+  AND phase = "evaluator_binding"
+  AND reason = "http_status"
+```
+
+Require the retained row to match the canary timestamp and confirm that
+querying for the prior ordinary owner version returns no canary in the same
+window. Inspect the payload for the projected fields only and record the
+owner version, Tail Worker version, source SHA and redacted row. Start the
+four-project diagnostic only after this readback passes on the same owner
+deployment. If a revoke returns 503, query for `operation = "delete"` on
+that owner version and compare the source timestamps with the request and
+the exact grant audit. A status record alone leaves the owner phase open.
+
+Restore the ordinary versions and detach the Tail Worker before the ordinary
+40-check smoke. The ordinary split config declares an empty consumer list.
+Use that config when redeploying the pinned ordinary owner version with
+`wrangler versions deploy` so Wrangler syncs the script-level setting, even
+if the ordinary version is already serving. Verify the empty consumer list,
+the ordinary allocations and all 40 smoke assertions before releasing the
+slot. The detached Tail Worker preserves the retained diagnostic evidence.
+D3 remains on hold.

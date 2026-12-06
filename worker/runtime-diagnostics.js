@@ -9,6 +9,7 @@ export function logOverload(error, component) {
 }
 
 const adminOperations = new Map([['POST', 'create'], ['DELETE', 'delete'], ['GET', 'list']]);
+const adminOperationNames = new Set(adminOperations.values());
 const adminUnavailableReasons = new Map([
   ['owner_ingress', new Set(['maintenance', 'route_unavailable', 'identity_mismatch', 'owner_unready', 'exception'])],
   ['owner_preliminary', new Set(['reactor_initialization', 'request_execution'])],
@@ -19,11 +20,16 @@ const adminUnavailableReasons = new Map([
 
 // Keep the marker safe to retain on its own. Exceptions and request details
 // never cross this logging boundary.
+export function adminUnavailableMarker(operation, phase, reason) {
+  if (!adminOperationNames.has(operation) || !adminUnavailableReasons.get(phase)?.has(reason)) return;
+  return { event: 'mapi.admin.unavailable', operation, phase, reason };
+}
+
 export function logAdminUnavailable(enabled, method, phase, reason) {
   if (!enabled) return;
-  const operation = adminOperations.get(method);
-  if (!operation || !adminUnavailableReasons.get(phase)?.has(reason)) return;
-  try { console.error(JSON.stringify({ event: 'mapi.admin.unavailable', operation, phase, reason })); }
+  const marker = adminUnavailableMarker(adminOperations.get(method), phase, reason);
+  if (!marker) return;
+  try { console.error(JSON.stringify(marker)); }
   catch { /* Diagnostics cannot change the response. */ }
 }
 
