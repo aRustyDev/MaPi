@@ -71,3 +71,24 @@ test('a still-authorized actor requires the current projection inside the owner 
   const current = projectSnapshot(db, route, actor);
   assert.doesNotThrow(() => withOwnerFence(storage, route, () => assertSnapshotUnchanged(db, route, actor, current)));
 });
+
+test('the pinned active assignment index bounds projection reads and rejects a 101st live grant', context => {
+  const { db } = openOwnerFixture(context);
+  const traced = { prepare(statement) {
+    if (statement.includes('FROM authz_assignments')) {
+      const plan = db.prepare('EXPLAIN QUERY PLAN ' + statement).all('p').map(row => row.detail);
+      assert.equal(plan.length, 1, 'no temporary sort or additional scan');
+      assert.match(plan[0], /SEARCH authz_assignments USING INDEX idx_authz_assignments_principal_project/);
+    }
+    return db.prepare(statement);
+  } };
+  const insert = db.prepare(`INSERT INTO authz_assignments (id, project_id, catalog_id, principal_type,
+    principal_id, object_type, relation, scope_kind, created_at, updated_at)
+    VALUES (?, 'p', 'cat_sys_1', 'user', ?, 'project', 'admin', 'project', 1, 1)`);
+  for (let i = 1; i <= 98; i++) insert.run('live-' + i, 'user-' + i);
+  assert.equal(JSON.parse(projectSnapshot(traced, route, actor)).assignments.length, 100);
+  insert.run('overflow', 'another');
+  assert.throws(() => projectSnapshot(traced, route, actor), /snapshot limit exceeded/);
+  db.exec("UPDATE authz_assignments SET revoked_at = 2 WHERE id = 'overflow'");
+  assert.equal(JSON.parse(projectSnapshot(traced, route, actor)).assignments.length, 100);
+});

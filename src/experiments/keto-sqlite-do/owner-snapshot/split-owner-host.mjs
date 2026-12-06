@@ -1,6 +1,5 @@
 // Experimental private two-pass owner protocol. State is allocated per
 // invocation and is installed only around a synchronous authenticated call.
-import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
 import { readListState, snapshotWithRevision } from './list-revision.mjs';
 const dec=new TextDecoder();
 const enc=new TextEncoder();
@@ -21,9 +20,7 @@ export function createCapture({sql, route, inTransaction}) {
       if (Object.keys(x).length!==5 || x.phase!=='begin' || x.project!==route.projectId || x.principalType!=='user' || typeof x.principal!=='string' || !x.principal || !['create','delete','list'].includes(x.action)) return 0;
       failed=true;
       snapshotFailures.get(sql)?.(route, x);
-      const snapshot = x.action === 'list'
-        ? snapshotWithRevision(db, route, x.principal, projectSnapshot)
-        : projectSnapshot(db, route, x.principal);
+      const snapshot = snapshotWithRevision(db, route, x.principal, { preflight: true });
       failed=false;
       saved={binding:{project:x.project,principalType:x.principalType,principal:x.principal,action:x.action,route},snapshot};
     } catch { saved=null; }
@@ -33,12 +30,13 @@ export function createCapture({sql, route, inTransaction}) {
 }
 export async function prepareEvaluation(proof, policyDigest) {
   const { binding, snapshot } = proof;
-  if (binding.action !== 'list') return { binding, snapshot };
+  if (snapshot === null) throw Error('admin revision unavailable');
   const authority = JSON.parse(snapshot);
   const { route, adminRevision, datasetEpoch } = authority;
   if (adminRevision === undefined || !datasetEpoch || authority.policyDigest !== policyDigest) {
     throw Error('admin revision unavailable');
   }
+  if (binding.action !== 'list') return { binding, snapshot };
   const revision = new Uint8Array(await crypto.subtle.digest('SHA-256',
     enc.encode(JSON.stringify([route, datasetEpoch, adminRevision, policyDigest]))));
   return { binding: { ...binding, policyDigest }, snapshot, revision };
@@ -64,12 +62,8 @@ export function createReplay({sql,route,inTransaction,proof,revision}) {
       if ((x.phase==='begin' && inTransaction()) || (x.phase==='commit' && (!inTransaction() || !admitted))) return 0;
       if(x.phase==='begin') admitted=true;
       else {
-        if (x.action === 'list') {
-          if (snapshotWithRevision(db, route, x.principal, projectSnapshot) !== proof.snapshot) throw Error('snapshot changed');
-          accepted = true;
-        } else {
-          assertSnapshotUnchanged(db, route, x.principal, proof.snapshot);
-        }
+        if (snapshotWithRevision(db, route, x.principal) !== proof.snapshot) throw Error('snapshot changed');
+        accepted = x.action === 'list';
         consumed = true;
       }
       return 1;

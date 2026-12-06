@@ -1,8 +1,10 @@
-// Private owner experiment. Install before issuing any continuation. Every
+// Install before evaluating any split-owner request. Every
 // change in native authority, visibility or user-ref input advances one
 // database-local generation in the same SQLite transaction as the change.
 import { assertOwnerFence } from '../../../../worker/owner-fence.js';
 import { adminListSchema } from '../../../../worker/admin-list-schema.js';
+import { toHex } from './hex.mjs';
+import { projectSnapshot } from './projection.mjs';
 
 const [revisionTable, ...triggers] = adminListSchema;
 
@@ -18,7 +20,8 @@ export function installListRevision(storage, route, policyDigest) {
     if (table.length === 0) {
       if (existing.length) throw Error('orphaned admin revision triggers');
       sql.exec(revisionTable.sql);
-      sql.exec('INSERT INTO mapi_admin_list_revision VALUES (1, 0, ?, ?)', crypto.getRandomValues(new Uint8Array(32)).toHex(), policyDigest);
+      const cursorKey = crypto.getRandomValues(new Uint8Array(32));
+      sql.exec('INSERT INTO mapi_admin_list_revision VALUES (1, 0, ?, ?)', toHex(cursorKey), policyDigest);
       for (const trigger of triggers) sql.exec(trigger.sql);
       table = [revisionTable];
     } else {
@@ -35,19 +38,18 @@ export function installListRevision(storage, route, policyDigest) {
   });
 }
 
-export function snapshotWithRevision(db, route, principal, projectSnapshot) {
-  const snapshot = JSON.parse(projectSnapshot(db, route, principal));
-  const exists = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='mapi_admin_list_revision'").all();
-  if (exists.length) {
-    const state = readListState(db);
-    snapshot.adminRevision = state.revision;
-    snapshot.policyDigest = state.policy_digest;
-    const epochs = db.prepare(`SELECT CASE WHEN typeof(epoch) = 'text' AND length(CAST(epoch AS BLOB)) BETWEEN 1 AND 128
-      THEN epoch END AS epoch FROM mapi_recovery_epoch LIMIT 2`).all();
-    if (epochs.length !== 1 || typeof epochs[0].epoch !== 'string' || !epochs[0].epoch) throw Error('admin dataset epoch unavailable');
-    snapshot.datasetEpoch = epochs[0].epoch;
+export function snapshotWithRevision(db, route, principal, { preflight = false } = {}) {
+  // A new owner authenticates once before installing the revision triggers.
+  // Only this preliminary capture may see an uninitialized revision.
+  if (preflight && !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='mapi_admin_list_revision'").all().length) {
+    return null;
   }
-  return JSON.stringify(snapshot);
+  const state = readListState(db);
+  const epochs = db.prepare(`SELECT CASE WHEN typeof(epoch) = 'text' AND length(CAST(epoch AS BLOB)) BETWEEN 1 AND 128
+    THEN epoch END AS epoch FROM mapi_recovery_epoch LIMIT 2`).all();
+  if (epochs.length !== 1 || typeof epochs[0].epoch !== 'string' || !epochs[0].epoch) throw Error('admin dataset epoch unavailable');
+  const revision = { adminRevision: state.revision, policyDigest: state.policy_digest, datasetEpoch: epochs[0].epoch };
+  return projectSnapshot(db, route, principal, { revision });
 }
 
 export function readListState(db) {

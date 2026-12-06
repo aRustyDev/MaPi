@@ -1,3 +1,5 @@
+import { toHex } from './hex.mjs';
+
 function policy(permit, relation) {
   return `import { Namespace, SubjectSet, Context } from "@ory/keto-namespace-types"
 class User implements Namespace {}
@@ -13,7 +15,7 @@ const listPolicy = policy('viewer', 'viewers');
 let listDigest;
 export function listPolicyDigest() {
   listDigest ??= crypto.subtle.digest('SHA-256', new TextEncoder().encode(listPolicy))
-    .then(digest => new Uint8Array(digest).toHex());
+    .then(digest => toHex(new Uint8Array(digest)));
   return listDigest;
 }
 export function decisionPolicy(action) {

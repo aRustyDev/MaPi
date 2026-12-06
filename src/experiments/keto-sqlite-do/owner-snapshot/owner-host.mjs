@@ -3,6 +3,7 @@
 import { projectSnapshot, assertSnapshotUnchanged } from './projection.mjs';
 import { evaluateSnapshot } from './keto-profile.mjs';
 const decoder = new TextDecoder();
+const historical = { includeRevoked: true };
 export function createOwnerKetoCheck({sql, wasm, route, inTransaction}) {
   let pending = null;
   const db = { prepare: statement => ({ all: (...args) => sql.exec(statement, ...args).toArray() }) };
@@ -18,14 +19,14 @@ export function createOwnerKetoCheck({sql, wasm, route, inTransaction}) {
       if (phase === 'begin') {
         pending = null;
         if (inTransaction()) throw Error('unexpected transaction');
-        const snapshot = projectSnapshot(db,current,principal);
+        const snapshot = projectSnapshot(db,current,principal,historical);
         if (!evaluateSnapshot(wasm,snapshot)) return 0;
         pending = {binding,snapshot};
         return 1;
       }
       if (!inTransaction() || !pending || pending.binding !== binding) throw Error('missing decision');
       const proof = pending; pending = null;
-      assertSnapshotUnchanged(db,current,principal,proof.snapshot);
+      assertSnapshotUnchanged(db,current,principal,proof.snapshot,historical);
       return 1;
     } catch { pending = null; return 0; }
   };

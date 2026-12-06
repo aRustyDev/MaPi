@@ -5,6 +5,7 @@ import { NextgenApplication } from '../src/workers/keto-admin/integrated-owner.m
 import { initializeOwnerFence } from '../worker/owner-fence.js';
 import evaluator from '../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs';
 import { projectSnapshot } from '../src/experiments/keto-sqlite-do/owner-snapshot/projection.mjs';
+import { sha256 } from '../src/workers/keto-admin/receipt-scope.mjs';
 import { decodeProjectAdminList } from '../src/workers/keto-admin/list-client.mjs';
 import { c3Evaluate } from '../src/workers/keto-admin/c3-evaluator.mjs';
 import c3Control from '../src/workers/keto-admin/c3-fixture-control.mjs';
@@ -142,6 +143,17 @@ export class TestOwner extends NextgenApplication {
       WHERE project_id = ? AND principal_id = ? AND relation = 'admin' AND revoked_at IS NULL`, project, user).one().n;
   }
 
+  createEffects(project, target, actor, keyHash) {
+    const { sql } = this.ctx.storage;
+    const grants = sql.exec("SELECT count(*) AS n FROM authz_assignments WHERE project_id = ? AND principal_type = 'user' AND principal_id = ?", project, target).one().n;
+    const audits = sql.exec(`SELECT count(*) AS n FROM events WHERE project_id = ? AND event_type = 'authz.granted'
+      AND json_extract(payload, '$.principal_type') = 'user' AND json_extract(payload, '$.principal_id') = ?`, project, target).one().n;
+    const table = sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mapi_grant_receipts'").toArray();
+    const receipts = table.length ? sql.exec(`SELECT count(*) AS n FROM mapi_grant_receipts WHERE project_id = ?
+      AND action = 'create' AND actor_type = 'user' AND actor_id = ? AND key_hash = ?`, project, actor, keyHash).one().n : 0;
+    return { grants, audits, receipts };
+  }
+
   pointProjection(route, userID) {
     const { sql } = this.ctx.storage;
     return projectSnapshot({ prepare: statement => ({ all: (...args) => sql.exec(statement, ...args).toArray() }) }, route, userID);
@@ -252,9 +264,9 @@ async function page(env, scoped, actor, previous, expected, cases) {
   return continuation;
 }
 
-async function checkIntegratedRace(env, alpha, cases) {
+async function checkIntegratedRace(env, alpha, cases, { revertUnrelated = false } = {}) {
   const { writer, raceActor: delegate, ungranted: target, owner, route } = alpha;
-  async function request(actor, targetUser, grantId) {
+  async function request(actor, targetUser, grantId, key) {
     const csrf = await owner.session(actor.cookie, 'csrf', '', route);
     const base = new URL('/api/v1/grants', route.origin);
     if (grantId) base.pathname += `/${grantId}`;
@@ -262,7 +274,8 @@ async function checkIntegratedRace(env, alpha, cases) {
     return app.fetch(new Request(base, {
       method: grantId ? 'DELETE' : 'POST',
       headers: { cookie: actor.cookie, origin: route.origin, 'sec-fetch-site': 'same-origin',
-        'x-zitadel-csrf': csrf.data.csrf_token, 'content-type': 'application/json' },
+        'x-zitadel-csrf': csrf.data.csrf_token, 'content-type': 'application/json',
+        ...(key ? { 'idempotency-key': key } : {}) },
       body: grantId ? undefined : JSON.stringify({ relation: 'admin', user: { user_id: targetUser } }),
     }), env);
   }
@@ -275,7 +288,10 @@ async function checkIntegratedRace(env, alpha, cases) {
   await recorder.race({ MAPI_ADMIN_RACE_PROJECT: route.projectId, MAPI_ADMIN_RACE_PRINCIPAL: delegate.userId });
   const gate = env.HOLD.getByName(route.projectId);
   const { ticket } = await gate.arm();
-  const pending = request(delegate, target.userId);
+  const heldKey = 'held-stale-create';
+  const effects = async key => owner.createEffects(route.projectId, target.userId, delegate.userId, await sha256(key));
+  const active = async () => JSON.parse(await owner.pointProjection(route, delegate.userId)).assignments.filter(row => row[10] === null);
+  const pending = request(delegate, target.userId, undefined, heldKey);
   pending.catch(() => {});
   try {
     let held = false;
@@ -284,11 +300,29 @@ async function checkIntegratedRace(env, alpha, cases) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     assert(held, 'integrated evaluator held a permitted decision');
-    assert.equal((await request(writer, null, id)).status, 204);
+    if (revertUnrelated) {
+      const before = await active();
+      const change = await request(writer, alpha.secondReader.userId);
+      assert.equal(change.status, 201);
+      assert.equal((await request(writer, null, (await change.json()).id)).status, 204);
+      assert.deepEqual(await active(), before, 'active assignments restored while the create is held');
+    } else {
+      assert.equal((await request(writer, null, id)).status, 204);
+    }
     assert.equal((await gate.release(ticket)).phase, 'released');
-    assert.equal((await pending).status, 404, 'integrated held create is concealed after revoke');
-    assert.equal(await owner.activeGrant(route.projectId, target.userId), 0);
-    cases.push({ label: 'integrated held allow denied after revoke', status: 404, rows: 0 });
+    assert.equal((await pending).status, 404, 'stale held create rejected');
+    assert.deepEqual(await effects(heldKey), { grants: 0, audits: 0, receipts: 0 });
+    if (revertUnrelated) {
+      const freshKey = 'fresh-create-after-revert';
+      const fresh = await request(delegate, target.userId, undefined, freshKey);
+      assert.equal(fresh.status, 201);
+      assert.deepEqual(await effects(freshKey), { grants: 1, audits: 1, receipts: 1 });
+      assert.equal((await request(writer, null, (await fresh.json()).id)).status, 204);
+      assert.equal((await request(writer, null, id)).status, 204);
+      cases.push({ label: 'reverted unrelated grant', held: 404, fresh: 201, activeSetRestored: true });
+    } else {
+      cases.push({ label: 'integrated held allow denied after revoke', status: 404, rows: 0 });
+    }
   } finally {
     if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
     await pending.catch(() => {});
@@ -509,6 +543,7 @@ export default {
         await env.DECISIONS.getByName('c1').failure(null);
         await checkIsolatedStorage(env, alpha, beta, cases);
         await checkIntegratedRace(env, alpha, cases);
+        await checkIntegratedRace(env, alpha, cases, { revertUnrelated: true });
         writeDenials.push(...await checkViewerMutations(env, alpha));
         await checkContinuations(env, alpha, beta, cases);
       }

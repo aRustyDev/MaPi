@@ -10,6 +10,19 @@ export class TestOwner extends NextgenApplication {
     this.ctx.storage.sql.exec("INSERT INTO authz_assignments (id,project_id,catalog_id,principal_type,principal_id,object_type,relation,scope_kind,created_at,updated_at) VALUES (?,?,'cat_sys_1','user',?,'project','admin','project',1800000000000000000,1800000000000000000)", id, project, user);
   }
 
+  churnSetup(project, actor) {
+    return this.ctx.storage.sql.exec(`SELECT count(*) AS total,
+      count(CASE WHEN revoked_at IS NULL AND principal_type = 'sk_proj' THEN 1 END) AS projectSecrets,
+      count(CASE WHEN revoked_at IS NULL AND principal_type = 'user' AND principal_id = ? THEN 1 END) AS actors
+      FROM authz_assignments WHERE project_id = ?`, actor, project).one();
+  }
+
+  exactAudit(project, grant) {
+    return this.ctx.storage.sql.exec(`SELECT count(CASE WHEN event_type = 'authz.granted' THEN 1 END) AS creates,
+      count(CASE WHEN event_type = 'authz.revoked' THEN 1 END) AS revokes FROM events
+      WHERE project_id = ? AND entity_type = 'authz_assignment' AND entity_id = ?`, project, grant).one();
+  }
+
   seedTeam(project, id, name) {
     this.ctx.storage.sql.exec("INSERT INTO teams (project_id,id,name,status,created_at,updated_at) VALUES (?,?,?,'active',1,1)", project, id, name);
   }
@@ -85,19 +98,22 @@ async function makeProject(env, name) {
   await registry.activate(origin, name, projectId);
   await owner.arm(route);
   const addUser = async email => (await owner.addUser(email, password, route)).userId;
-  const addAdmin = async label => {
-    const email = `${label}@example.test`;
-    const user = await addUser(email);
-    const fixtureGrant = `asgn_fixture_${label}`;
-    await owner.seedAdmin(projectId, user, fixtureGrant);
+  const sessionFor = async (email, user) => {
     const login = await owner.login(email, password, '192.0.2.1', route);
     must(login.status === 200 && login.cookie, 'fixture login');
     const cookie = login.cookie.split(';', 1)[0];
     const csrf = await owner.session(cookie, 'csrf', '', route);
     must(csrf.status === 200 && csrf.data?.csrf_token, 'fixture CSRF');
-    return { cookie, csrf: csrf.data.csrf_token, fixtureGrant, user };
+    return { cookie, csrf: csrf.data.csrf_token, user };
   };
-  return { owner, projectId, origin, addUser, addAdmin };
+  const addAdmin = async label => {
+    const email = `${label}@example.test`;
+    const user = await addUser(email);
+    const fixtureGrant = `asgn_fixture_${label}`;
+    await owner.seedAdmin(projectId, user, fixtureGrant);
+    return { ...await sessionFor(email, user), fixtureGrant };
+  };
+  return { owner, projectId, origin, addUser, addAdmin, sessionFor };
 }
 
 async function requestGrant(env, project, session, key, { user, identifier, teamName, grantId, csrf = true, legacy = false } = {}) {
@@ -110,6 +126,32 @@ async function requestGrant(env, project, session, key, { user, identifier, team
   const locator = teamName ? { team: { name: teamName } } : { user: user ? { user_id: user } : { identifier } };
   const body = grantId ? undefined : JSON.stringify({ relation: 'admin', ...locator });
   return handleManagementApp(new Request(url, { method, headers, body }), env, noRoute);
+}
+
+// A new owner has the project-secret setup grant and one synthetic actor grant.
+async function startChurn(env) {
+  const project = await makeProject(env, 'churn');
+  const actor = await project.addAdmin('writer');
+  const setup = await project.owner.churnSetup(project.projectId, actor.user);
+  must(setup.total === 2 && setup.projectSecrets === 1 && setup.actors === 1, 'two live bootstrap assignments required');
+  const email = 'delegate@example.test';
+  const delegate = await project.sessionFor(email, await project.addUser(email));
+  return { project: { projectId: project.projectId, origin: project.origin }, actor, delegate };
+}
+
+async function churnCycle(env, { project, actor, delegate, cycle }) {
+  const created = await requestGrant(env, project, actor, `grant-${cycle}`, { user: delegate.user });
+  must(created.status === 201, `create ${cycle}: HTTP ${created.status}`);
+  const { id } = await created.json();
+  const revoked = await requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id });
+  const audit = await env.NEXTGEN_APPLICATION.getByName('churn').exactAudit(project.projectId, id);
+  must(revoked.status === 204, `revoke ${cycle}: HTTP ${revoked.status}, creates ${audit.creates}, revokes ${audit.revokes}`);
+  must(audit.creates === 1 && audit.revokes === 1, `revoke ${cycle}: exact grant audit`);
+  const page = new Request(new URL(`/api/v1/projects/${project.projectId}/admins`, project.origin),
+    { headers: { cookie: delegate.cookie } });
+  const fresh = await handleManagementApp(page, env, noRoute);
+  must(fresh.status === 404, `revoke ${cycle}: fresh delegate list HTTP ${fresh.status}`);
+  return { cycle, create: created.status, revoke: revoked.status, audit, fresh: fresh.status };
 }
 
 async function responseDigest(response) {
@@ -337,6 +379,8 @@ export default {
     const { hostname, pathname } = new URL(req.url);
     if (env.MAPI_LOCAL_TEST !== '1' || hostname !== '127.0.0.1') return new Response(null, { status: 404 });
     try {
+      if (pathname === '/churn/start' && req.method === 'POST') return Response.json(await startChurn(env));
+      if (pathname === '/churn/cycle' && req.method === 'POST') return Response.json(await churnCycle(env, await req.json()));
       if (pathname === '/ready') return new Response(null, { status: 204 });
       if (pathname === '/run' && req.method === 'POST') return Response.json(await run(env), { headers: { 'cache-control': 'no-store' } });
       if (pathname === '/run-delete' && req.method === 'POST') return Response.json(await runDelete(env), { headers: { 'cache-control': 'no-store' } });

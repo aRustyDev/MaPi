@@ -37,6 +37,13 @@ restoration. In local SQLite, counting revoked assignments made the
 5. Obtain independent review and passing checks on the exact fix head.
    Record the reviewed head and resulting merge SHA.
 
+The local fix and regressions passed on `f5e788cc0f655d21978b49deeca30e083a91c96b`
+in worktree `mapi-keto-projection.TEmdhX/worktree`, branch
+`codex/keto-active-snapshot-revision`. The clean build passed revokes 99 and
+100, the A2 reverted-grant case and the C3 restart. Independent review and
+passing CI on the PR head precede merge and private staging. D3 remains on hold.
+[Local evidence and reproduction](../../../docs/src/reports/keto-snapshot-projection-f5e788c.md)
+
 ## 2. Verify the fix and the collectors in private staging
 
 Acquire the exclusive staging lock and record ordinary versions, bindings and

@@ -112,6 +112,9 @@ SQLite storage. Both relays bind to loopback and use local service bindings.
 The [D1 handoff](../../../docs/src/reports/keto-d1-c73b75d.md) has the fixture
 manifest, measured counters, evidence paths, and hosted telemetry sources.
 
+For split-owner assignment limits, held writes and cursor restarts, see the
+[local snapshot projection results](../../../docs/src/reports/keto-snapshot-projection-f5e788c.md).
+
 ### Local indexed read-cap fixture
 
 After building the reactor, use the isolated workerd recipe for the fixed
