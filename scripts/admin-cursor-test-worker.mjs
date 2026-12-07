@@ -66,6 +66,8 @@ export class EvaluationLog extends DurableObject {
   #decisions = [];
   #failure = null;
   #race = null;
+  #listHold = null;
+  listHold(value) { if (value !== undefined) this.#listHold = value; return this.#listHold; }
   race(value) { if (value !== undefined) this.#race = value; return this.#race; }
   failure(value) { if (value !== undefined) this.#failure = value; return this.#failure; }
   record(decision) { this.#decisions.push(decision); }
@@ -84,6 +86,19 @@ export class TestEvaluator extends WorkerEntrypoint {
       : race ? await integratedEvaluator.fetch(request, { ...this.env, ...race, EVALUATOR: evaluator })
         : await c3Evaluate(request, { EVALUATOR: evaluator, ...(failure ?? {}) });
     const result = response.ok ? await response.clone().json() : null;
+    const listHold = await recorder.listHold();
+    if (listHold && binding.action === 'list' && binding.project === listHold.project && binding.principal === listHold.principal && result?.allowed === true) {
+      const gate = this.env.HOLD.getByName(binding.project);
+      const ticket = await gate.claim();
+      if (ticket) {
+        for (let i = 0; i < 600; i++) {
+          const { phase } = await gate.consume(ticket);
+          if (phase === 'released') break;
+          if (phase !== 'held') throw Error('list hold expired');
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      }
+    }
     const decision = !result ? 'unavailable' : result.allowed ? 'allow' : 'deny';
     await this.env.DECISIONS.getByName('c1').record({
       project: binding.project, principal: binding.principal, action: binding.action, decision,
@@ -431,6 +446,100 @@ async function changeGrant(env, scoped, method, { id, expiresAt } = {}) {
   return method === 'POST' ? (await response.json()).id : undefined;
 }
 
+async function checkListContention(env, alpha, cases) {
+  const { reader, route } = alpha;
+  const recorder = env.DECISIONS.getByName('c1');
+  const gate = env.HOLD.getByName(route.projectId);
+  const send = token => {
+    const url = new URL(`/api/v1/projects/${route.projectId}/admins`, route.origin);
+    url.searchParams.set('limit', '2');
+    if (token) url.searchParams.set('page_token', token);
+    return app.fetch(new Request(url, {headers:{cookie:reader.cookie}}), env);
+  };
+  async function held(token, expected) {
+    await recorder.take();
+    await recorder.listHold({project:route.projectId,principal:reader.userId});
+    const {ticket} = await gate.arm();
+    const pending = send(token);
+    pending.catch(() => {});
+    try {
+      let observed = false;
+      for (let i=0; i<200; i++) {
+        if ((await gate.state(ticket)).phase === 'held') { observed = true; break; }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert(observed, 'authorized list decision was held');
+      const id = await changeGrant(env, alpha, 'POST');
+      await gate.release(ticket);
+      const response = await pending;
+      const text = await response.text();
+      const body = text ? JSON.parse(text) : {};
+      const client = decodeProjectAdminList(response.status,text);
+      assert.equal(response.status,expected);
+      if (expected === 200) {
+        assert.equal((body.admins ?? []).length,2);
+        assert.equal(client.type,'page');
+      } else {
+        assert.equal(body.code,'mapi.admin_list_restart');
+        assert.equal(client.type,'list_restart_required');
+        assert.equal((body.admins ?? []).length,0);
+      }
+      const decisions = await recorder.take();
+      assert.equal(decisions.filter(x => x.action === 'list' && x.principal === reader.userId && x.decision === 'allow').length, 2, 're-evaluated current authority');
+      cases.push({label:token ? 'contention old continuation' : 'contention first page',status:response.status,client:client.type,rows:(body.admins ?? []).length});
+      await changeGrant(env, alpha, 'DELETE', {id});
+    } finally {
+      if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
+      await pending.catch(() => {});
+      await recorder.listHold(null);
+      await recorder.take();
+    }
+  }
+  await held(null,200);
+  const initial = await send(null);
+  assert.equal(initial.status,200);
+  const token = (await initial.json()).next_page_token;
+  assert(token, 'first page issued continuation');
+  await recorder.take();
+  await held(token,409);
+  const actor = alpha.secondReader;
+  await recorder.listHold({project:route.projectId,principal:actor.userId});
+  const {ticket} = await gate.arm();
+  const url = new URL(`/api/v1/projects/${route.projectId}/admins`, route.origin);
+  const pending = app.fetch(new Request(url,{headers:{cookie:actor.cookie}}), env);
+  pending.catch(() => {});
+  try {
+    let observed=false;
+    for (let i=0;i<200;i++) {
+      if ((await gate.state(ticket)).phase === 'held') { observed=true; break; }
+      await new Promise(resolve => setTimeout(resolve,25));
+    }
+    assert(observed,'revoked viewer list allow held');
+    const csrf = await alpha.owner.session(alpha.writer.cookie,'csrf','',route);
+    const headers = {cookie:alpha.writer.cookie,origin:route.origin,'sec-fetch-site':'same-origin','x-zitadel-csrf':csrf.data.csrf_token,'content-type':'application/json'};
+    const grants = `${route.origin}/api/v1/grants`;
+    const removed = await app.fetch(new Request(`${grants}/asgn_${actor.userId}?project_id=${route.projectId}`,{method:'DELETE',headers}),env);
+    assert.equal(removed.status,204,'viewer revoke acknowledged');
+    await recorder.take();
+    await gate.release(ticket);
+    const denied = await pending;
+    assert.equal(denied.status,404,'revoked viewer remains denied');
+    const deniedBody = await denied.text();
+    const decoded = decodeProjectAdminList(denied.status,deniedBody);
+    assert.equal(decoded.type,'error');
+    assert.equal((JSON.parse(deniedBody).admins ?? []).length,0);
+    cases.push({label:'contention revoked viewer',status:denied.status,client:decoded.type,rows:0});
+    await recorder.take();
+    const restored = await app.fetch(new Request(`${grants}?project_id=${route.projectId}`,{method:'POST',headers,body:JSON.stringify({relation:'viewer',user:{user_id:actor.userId}})}),env);
+    assert.equal(restored.status,201,'restore synthetic viewer');
+  } finally {
+    if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
+    await pending.catch(()=>{});
+    await recorder.listHold(null);
+    await recorder.take();
+  }
+}
+
 async function checkContinuations(env, alpha, beta, cases) {
   const { reader, secondReader } = alpha;
   const first = label => page(env, alpha, reader, null, {
@@ -545,6 +654,7 @@ export default {
         await checkIntegratedRace(env, alpha, cases);
         await checkIntegratedRace(env, alpha, cases, { revertUnrelated: true });
         writeDenials.push(...await checkViewerMutations(env, alpha));
+        await checkListContention(env, alpha, cases);
         await checkContinuations(env, alpha, beta, cases);
       }
       return Response.json({ ok: true, cases, points, writeDenials });

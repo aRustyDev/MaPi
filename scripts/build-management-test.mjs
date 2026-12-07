@@ -277,6 +277,7 @@ ${identityAnchor}`);
     });
     if (!admin) return run(undefined);
     const params = {sql:this.ctx.storage.sql,route,inTransaction:()=>this.#insideTransaction};
+    for (let attempt = 0; attempt < 3; attempt++) {
     let capture = createCapture(params);
     let preliminary = await run(capture.check, false, capture.failed);
     let proof = capture.result();
@@ -315,8 +316,15 @@ ${identityAnchor}`);
       if (decision === "deny") return {status:404, headers:{}, body:null};
       phase = "owner_replay";
       reason = "exception";
-      return await run(createReplay({...params,proof,revision}), true);
-    } catch { return unavailable(phase, reason); }`);
+      const replay = createReplay({...params,proof,revision});
+      const replayResult = await run(replay, true);
+      if (binding.action !== "list" || !replay.stale()) return replayResult;
+      // A changed proof is not an authorization denial. Retry from a fresh
+      // authenticated snapshot; a continuation still checks its old digest.
+      if (attempt === 2) return unavailable("owner_replay", "contention");
+    } catch { return unavailable(phase, reason); }
+    }
+    return unavailable("owner_replay", "contention");`);
     }
     const statusAnchor = '      fenceReady,\n      wasmMemoryBytes:';
     if (!app.includes(statusAnchor)) throw Error('Admin status anchor missing');

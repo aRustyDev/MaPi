@@ -44,6 +44,8 @@ in worktree `mapi-keto-projection.TEmdhX/worktree`, branch
 passing CI on the PR head precede merge and private staging. D3 remains on hold.
 [Local evidence and reproduction](../../../docs/src/reports/keto-snapshot-projection-f5e788c.md)
 
+Local concurrent-list investigation and bounded retry: [C3 contention report](../../../docs/src/reports/keto-c3-contention-ceb5241.md). The hosted 404 source remains unverified.
+
 ## 2. Verify the fix and the collectors in private staging
 
 Acquire the exclusive staging lock and record ordinary versions, bindings and
