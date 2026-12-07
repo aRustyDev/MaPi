@@ -15,6 +15,22 @@ The owner captures a scoped authority snapshot, waits for the evaluator, then `c
 
 The fixture uses `scripts/admin-cursor-test.wrangler.jsonc`, no named environment, loopback-only local workerd, synthetic sessions, project owners and fresh temporary SQLite. Node 26.14.0, Go 1.26.9, Wrangler 4.165.0 and pinned Nextgen `b0b74cd4a198428ea9b82910c217259ffc62b65c`. The rebuilt owner Wasm is `14ab6b0b220cdf27cab8e29a8d126f65eb248515e74d56a02b9de426e0db2cbd`; changes are in the JS wrapper and host, not Wasm. Evaluator and baseline artifacts were reused from prior verified local fixtures. Local expected diagnostic errors include intentionally rejected fixture RPCs and object eviction.
 
+## December 7 local checkpoint
+
+Tested `abf3127bfbb20ff7975e1422622e16cd361c79ce` with pending source and fixture changes on `codex/keto-c3-list-contention`. The rebuilt owner manifest records the same Wasm digest as above. The replay callback records a snapshot change only when the commit-time comparison completes and finds a difference. After three such list attempts, the owner is configured to return an empty 503 and emit the redacted `list / owner_replay / contention` marker when diagnostics are enabled.
+
+- The loopback Admin suite passed 33 list and fixture cases. With an ordinary concurrent grant, the first page returned HTTP 200 with `[A, B]` and a signed continuation. An old continuation returned HTTP 409 `mapi.admin_list_restart`, mapped to `list_restart_required`, with zero rows. Both requests produced two scoped evaluator allows. A viewer revoked while its read was pending received HTTP 404 with zero rows. Redacted output is in `/private/tmp/mapi-keto-resume-586.cyxhLl/c3-local-contention-20261207.jsonl`.
+- The separate evaluator outage run returned HTTP 503 with zero rows. The transaction-state, C3 fixture and diagnostic-retention tests passed 9 of 9, and the split-owner SQLite contract passed. Redacted outage output is in `/private/tmp/mapi-keto-resume-586.cyxhLl/c3-local-outage-20261207.jsonl`.
+
+```sh
+MAPI_ADMIN_OWNER_ENABLED=1 MAPI_KETO_OWNER_SPLIT_EXPERIMENT=1 npm run build:phase1-owner
+node scripts/test-admin-cursor.mjs
+MAPI_TEST_EVALUATOR_FAILURE=1 node scripts/test-admin-cursor.mjs
+node --test src/experiments/keto-sqlite-do/owner-snapshot/transaction-state.test.mjs \
+  src/workers/keto-admin/admin-diagnostics-tail.test.mjs src/workers/keto-admin/c3-fixture.test.mjs
+node src/experiments/keto-sqlite-do/owner-snapshot/test.mjs
+```
+
 ## Remaining qualification
 
-The three-attempt exhaustion path and repeated sustained contention have not been separately exercised in this fixture. Each conflict may incur an additional evaluator call and latency; no performance, hosted or D3 conclusion is implied. Independent review and a same-assembly diagnostic are needed to establish the observed hosted branch and whether unexpected authorized 404s are eliminated. D3 stays on hold.
+Retry-exhaustion verification is on hold. The local case is available through `node scripts/test-admin-cursor.mjs --retry-exhaustion` once verification resumes. Independent exact-head review, Admin CI and the same-assembly staging diagnostic remain pending. The diagnostic needs to reconcile unexpected authorized list statuses and measure the latency impact under sustained contention. D3 stays on hold.

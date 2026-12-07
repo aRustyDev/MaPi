@@ -44,7 +44,10 @@ in worktree `mapi-keto-projection.TEmdhX/worktree`, branch
 passing CI on the PR head precede merge and private staging. D3 remains on hold.
 [Local evidence and reproduction](../../../docs/src/reports/keto-snapshot-projection-f5e788c.md)
 
-Local concurrent-list investigation and bounded retry: [C3 contention report](../../../docs/src/reports/keto-c3-contention-ceb5241.md). The hosted 404 source remains unverified.
+The local C3 retry passed the first-page, stale-cursor and revoked-viewer cases.
+Retry-exhaustion verification is on hold. Exact-head review, Admin CI and
+reconciliation of the unexpected hosted 404s remain pending.
+[C3 contention report and handoff](../../../docs/src/reports/keto-c3-contention-ceb5241.md)
 
 ## 2. Verify the fix and the collectors in private staging
 

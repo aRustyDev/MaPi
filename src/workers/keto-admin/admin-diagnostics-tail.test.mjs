@@ -6,6 +6,7 @@ const owner = 'mapi-nextgen-keto-admin-private-staging';
 const ownerVersion = 'c7e92c52-6ab6-4292-a854-9fcde1a04c35';
 const sourceTimestamp = 1796509800000;
 const canary = { event: 'mapi.admin.unavailable', operation: 'list', phase: 'evaluator_binding', reason: 'http_status' };
+const contention = { ...canary, phase: 'owner_replay', reason: 'contention' };
 
 test('retains only a validated diagnostic marker and its exact producer version', t => {
   const log = t.mock.method(console, 'log', () => {});
@@ -17,6 +18,7 @@ test('retains only a validated diagnostic marker and its exact producer version'
       timestamp: sourceTimestamp,
       message: [
         JSON.stringify({ ...canary, project: 'excluded-project', error: 'excluded-error' }),
+        JSON.stringify({ ...contention, project: 'excluded-project', error: 'excluded-error' }),
         JSON.stringify({ ...canary, reason: 'excluded-reason' }),
         JSON.stringify({ ...canary, operation: 'excluded-operation' }),
         'mapi.admin.unavailable excluded-console-text',
@@ -29,7 +31,10 @@ test('retains only a validated diagnostic marker and its exact producer version'
     { ...event, scriptVersion: undefined },
     { ...event, scriptVersion: { id: 'excluded-invalid-version' } },
   ]);
-  assert.deepEqual(log.mock.calls.map(call => call.arguments), [[{ ...canary, ownerVersion, sourceTimestamp }]]);
+  assert.deepEqual(log.mock.calls.map(call => call.arguments), [
+    [{ ...canary, ownerVersion, sourceTimestamp }],
+    [{ ...contention, ownerVersion, sourceTimestamp }],
+  ]);
 });
 
 test('retains a revoke 503 outcome without the request or exception', t => {

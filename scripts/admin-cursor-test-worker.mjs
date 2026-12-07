@@ -88,15 +88,17 @@ export class TestEvaluator extends WorkerEntrypoint {
     const result = response.ok ? await response.clone().json() : null;
     const listHold = await recorder.listHold();
     if (listHold && binding.action === 'list' && binding.project === listHold.project && binding.principal === listHold.principal && result?.allowed === true) {
-      const gate = this.env.HOLD.getByName(binding.project);
-      const ticket = await gate.claim();
-      if (ticket) {
+      for (const name of listHold.gates ?? [binding.project]) {
+        const gate = this.env.HOLD.getByName(name);
+        const ticket = await gate.claim();
+        if (!ticket) continue;
         for (let i = 0; i < 600; i++) {
           const { phase } = await gate.consume(ticket);
           if (phase === 'released') break;
           if (phase !== 'held') throw Error('list hold expired');
           await new Promise(resolve => setTimeout(resolve, 50));
         }
+        break;
       }
     }
     const decision = !result ? 'unavailable' : result.allowed ? 'allow' : 'deny';
@@ -446,7 +448,7 @@ async function changeGrant(env, scoped, method, { id, expiresAt } = {}) {
   return method === 'POST' ? (await response.json()).id : undefined;
 }
 
-async function checkListContention(env, alpha, cases) {
+async function checkListContention(env, alpha, cases, retryExhaustion) {
   const { reader, route } = alpha;
   const recorder = env.DECISIONS.getByName('c1');
   const gate = env.HOLD.getByName(route.projectId);
@@ -476,17 +478,25 @@ async function checkListContention(env, alpha, cases) {
       const body = text ? JSON.parse(text) : {};
       const client = decodeProjectAdminList(response.status,text);
       assert.equal(response.status,expected);
+      const aliases = new Map(Object.entries(alpha.memberIds).map(([alias, id]) => [id, alias]));
+      const members = (body.admins ?? []).map(row => aliases.get(row.user.user_id) ?? 'unexpected');
       if (expected === 200) {
-        assert.equal((body.admins ?? []).length,2);
-        assert.equal(client.type,'page');
+        assert.equal(client.type, 'page');
+        assert.deepEqual(members, fixture.alpha.pages[0], 'ordered first page after retry');
+        assert.match(client.nextPageToken ?? '', /^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/, 'signed continuation after retry');
       } else {
-        assert.equal(body.code,'mapi.admin_list_restart');
-        assert.equal(client.type,'list_restart_required');
-        assert.equal((body.admins ?? []).length,0);
+        assert.equal(body.code, 'mapi.admin_list_restart');
+        assert.equal(client.type, 'list_restart_required');
+        assert.deepEqual(members, []);
       }
       const decisions = await recorder.take();
-      assert.equal(decisions.filter(x => x.action === 'list' && x.principal === reader.userId && x.decision === 'allow').length, 2, 're-evaluated current authority');
-      cases.push({label:token ? 'contention old continuation' : 'contention first page',status:response.status,client:client.type,rows:(body.admins ?? []).length});
+      const allow = { project: route.projectId, principal: reader.userId, action: 'list', decision: 'allow' };
+      assert.deepEqual(decisions, [allow, allow], 're-evaluated current authority');
+      cases.push({
+        label: token ? 'contention old continuation' : 'contention first page',
+        status: response.status, wire: body.code ?? null, client: client.type,
+        rows: members.length, members, next: Boolean(client.nextPageToken), decisions: decisions.length,
+      });
       await changeGrant(env, alpha, 'DELETE', {id});
     } finally {
       if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
@@ -502,6 +512,7 @@ async function checkListContention(env, alpha, cases) {
   assert(token, 'first page issued continuation');
   await recorder.take();
   await held(token,409);
+
   const actor = alpha.secondReader;
   await recorder.listHold({project:route.projectId,principal:actor.userId});
   const {ticket} = await gate.arm();
@@ -537,6 +548,53 @@ async function checkListContention(env, alpha, cases) {
     await pending.catch(()=>{});
     await recorder.listHold(null);
     await recorder.take();
+  }
+  if (retryExhaustion) await checkListRetryExhaustion(env, alpha, () => send(null), cases);
+}
+
+async function checkListRetryExhaustion(env, alpha, send, cases) {
+  const { reader, route } = alpha;
+  const recorder = env.DECISIONS.getByName('c1');
+
+  // Arm each attempt before starting the list so retries cannot miss a gate.
+  const gateNames = [1, 2, 3].map(attempt => route.projectId + ':list:' + attempt);
+  const attempts = [];
+  for (const name of gateNames) {
+    const gate = env.HOLD.getByName(name);
+    const { ticket } = await gate.arm();
+    attempts.push({ gate, ticket });
+  }
+  await recorder.listHold({ project: route.projectId, principal: reader.userId, gates: gateNames });
+  const contended = send();
+  contended.catch(() => {});
+  let grant;
+  try {
+    const expectedAllow = { project: route.projectId, principal: reader.userId, action: 'list', decision: 'allow' };
+    for (const [index, { gate, ticket }] of attempts.entries()) {
+      let observed = false;
+      for (let poll = 0; poll < 200; poll++) {
+        if ((await gate.state(ticket)).phase === 'held') { observed = true; break; }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.ok(observed, 'authorized list decision held on attempt ' + (index + 1));
+      // The prior allow was recorded after its gate opened.
+      assert.deepEqual(await recorder.take(), index === 0 ? [] : [expectedAllow]);
+      grant = grant ? await changeGrant(env, alpha, 'DELETE', { id: grant }) : await changeGrant(env, alpha, 'POST');
+      await gate.release(ticket);
+    }
+    const response = await contended;
+    assert.equal(response.status, 503, 'list retry budget exhausted');
+    assert.equal(await response.text(), '', 'contended list disclosed data');
+    assert.deepEqual(await recorder.take(), [expectedAllow]);
+    cases.push({ label: 'contention exhausted', status: response.status, rows: 0, attempts: attempts.length });
+  } finally {
+    await recorder.listHold(null);
+    for (const { gate, ticket } of attempts) {
+      if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
+    }
+    await contended.catch(() => {});
+    await recorder.take();
+    if (grant) await changeGrant(env, alpha, 'DELETE', { id: grant });
   }
 }
 
@@ -603,7 +661,7 @@ async function checkContinuations(env, alpha, beta, cases) {
 }
 
 export default {
-  async fetch(_request, env) {
+  async fetch(request, env) {
     const cases = [], points = [], writeDenials = [];
     try {
       const memberIds = { B: 'user_y_c1_b', C: 'user_z_c1_c' };
@@ -654,7 +712,8 @@ export default {
         await checkIntegratedRace(env, alpha, cases);
         await checkIntegratedRace(env, alpha, cases, { revertUnrelated: true });
         writeDenials.push(...await checkViewerMutations(env, alpha));
-        await checkListContention(env, alpha, cases);
+        const retryExhaustion = new URL(request.url).searchParams.get('retry-exhaustion') === '1';
+        await checkListContention(env, alpha, cases, retryExhaustion);
         await checkContinuations(env, alpha, beta, cases);
       }
       return Response.json({ ok: true, cases, points, writeDenials });

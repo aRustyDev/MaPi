@@ -18,6 +18,7 @@ async function port() {
 }
 
 const failure = process.env.MAPI_TEST_EVALUATOR_FAILURE === '1';
+const retryExhaustion = process.argv.includes('--retry-exhaustion');
 const config = failure ? 'scripts/admin-cursor-failure-test.wrangler.jsonc' : 'scripts/admin-cursor-test.wrangler.jsonc';
 const dir = await mkdtemp(resolve(tmpdir(), 'mapi-keto-c2-'));
 const address = await port();
@@ -47,11 +48,13 @@ for (const stream of [server.stdout, server.stderr]) {
   });
 }
 try {
+  const url = new URL(`http://127.0.0.1:${address}/`);
+  if (retryExhaustion) url.searchParams.set('retry-exhaustion', '1');
   let response;
   for (let i = 0; i < 100; i++) {
     if (server.exitCode !== null) throw new Error('local workerd exited');
     try {
-      response = await fetch(`http://127.0.0.1:${address}/`, { signal: AbortSignal.timeout(120_000) });
+      response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
       break;
     } catch (error) {
       if (error.name === 'TimeoutError') throw error;
@@ -76,7 +79,11 @@ try {
 }
 const expected = failure
   ? [['list', 'evaluator_binding', 'http_status']]
-  : [['list', 'snapshot', 'capture'], ['create', 'snapshot', 'capture'], ['list', 'evaluator_binding', 'http_status']];
+  : [
+    ['list', 'snapshot', 'capture'], ['create', 'snapshot', 'capture'],
+    ['list', 'evaluator_binding', 'http_status'],
+  ];
+if (!failure && retryExhaustion) expected.push(['list', 'owner_replay', 'contention']);
 for (const [operation, phase, reason] of expected) {
   const event = diagnostics.find(row => row.operation === operation && row.phase === phase && row.reason === reason);
   assert.deepEqual(event, { event: 'mapi.admin.unavailable', operation, phase, reason });
