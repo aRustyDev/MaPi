@@ -67,3 +67,7 @@ Sol accepted the local H16 stop point on protected branch `codex/hydra-h16-cd1aa
 ## December 5 post-#575 gate recheck
 
 Sol verified the #575 handoff on main at `ae4ac16c20529141101d2f83daf95cf87d685dfe`. Both retained package inventories and the protected H08 handoff match. #164 still names `aRustyDev` as H10 release owner. H12 remains held for a candidate-specific H10 disposition, independent H11 first-creation or verified-drain decision, and named H12 operator and reviewer with an authorized runbook and window. Sol reconciled the local H06 status with the merged signed-pair results. No additional execution stage became eligible. [Recheck evidence and remaining decisions](../../../docs/src/reports/hydra-h16-local-dispatch.md#post-merge-recheck-after-575)
+
+## December 7 owner and staging evidence reconciliation
+
+At main `ceb52412873947287c7b277c17b144544fbc0b8e`, Sol verified the H10 first-release disposition, H11 read-only owner closure with risk accepted for the retained Prototype, and the H12 independent acceptance of the already-enabled pair. Protected checksum and module replays matched the selected candidate. #589 owns the deferred lineage and drain proof. H13 remains held after its bounded hosted refresh rerun exceeded the allowed HTTP 503 count. [Verified decisions and protected fingerprints](../../../docs/src/reports/hydra-staging-handoffs-20261207.md)

@@ -1,6 +1,6 @@
 # H10 · Resolve the real previous-release upgrade case
 
-**Scope:** Read-only provenance and local upgrade. **Tracking:** C-001, W-001 · #163, #190. **Dispatch:** Ready in parallel. Inventory authentic prior releases and draft the first-release decision. Running an upgrade or accepting an exception requires the corresponding evidence.
+**Scope:** Read-only provenance and local upgrade. **Tracking:** C-001, W-001 · #163, #190. **Dispatch:** First-release disposition approved. Use the owner decision and matching receipts recorded in phase memory.
 
 ## Goal
 
@@ -50,7 +50,7 @@ Stop at a passing old-to-new receipt, a owner-recorded first-release disposition
 
 ```text
 Execute only H10 — Resolve the real previous-release upgrade case — from .agents/plans/hydra/phase/0400-pair-and-lifecycle/prompts/goal-10-prior-release-disposition.md.
-Dispatch: Ready in parallel. Inventory authentic prior releases and draft the first-release decision. Running an upgrade or accepting an exception requires the corresponding evidence.
+Dispatch: First-release disposition approved. Use the owner decision and matching receipts recorded in phase memory.
 Scope: Read-only provenance and local upgrade. Obtain a provenance-verified prior SQLite release and prove migration, or obtain a recorded first-release disposition.
 Out of scope: Manufacturing an old release, using an emulated schema as evidence, or deleting unresolved history.
 Prerequisites: H09. Migration inputs: Release inventories and H09 results to start. Prior deployed build and config for the upgrade branch, or owner decision for the first-release branch. The recorded H09 lifecycle cases suffice to start the read-only release inventory. The upgrade branch additionally needs authentic earlier release bytes, config, recorded older schema and a disposable copy. The first-release branch needs release-owner review of the inventory.
