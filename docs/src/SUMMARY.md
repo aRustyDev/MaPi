@@ -59,6 +59,7 @@
 - [Wrangler config inventory](reports/wrangler-config-inventory.md)
 - [Hydra Cloudflare service seams](diagrams/hydra-cloudflare/production/index.md)
 - [Hydra Cloudflare feasibility](reports/hydra-cloudflare-feasibility.md)
+  - [Hydra H13 concurrent refresh local reproduction](reports/hydra-h13-local-reproduction-20261207.md)
 - [Oathkeeper on Cloudflare Workers](reports/oathkeeper-cloudflare-feasibility.md)
   - [Oathkeeper service seams](diagrams/oathkeeper-cloudflare/production/index.md)
 - [Ory Polis service seams](diagrams/polis-cloudflare/production/index.md)
