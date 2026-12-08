@@ -1,6 +1,6 @@
 # H13 · Exercise the hosted Prototype journey and failure cases
 
-**Scope:** Hosted synthetic functional qualification. **Tracking:** F-001, F-002, F-004, C-002, C-003 · #132, #133, #164. **Dispatch:** Hosted hold after the bounded concurrent refresh rerun exceeded its 503 limit. See phase memory for evidence and the next local investigation.
+**Scope:** Hosted synthetic functional qualification. **Tracking:** F-001, F-002, F-004, C-002, C-003 · #132, #133, #164. **Dispatch:** Hosted hold after the bounded concurrent refresh rerun exceeded its 503 limit. The local authority-failure fixture reproduced the outcome. See phase memory for the required correlation review and new authorization.
 
 ## Goal
 
@@ -56,7 +56,7 @@ Stop with a per-case pass/fail/blocked table. Record a missing durable witness, 
 
 ```text
 Execute only H13 — Exercise the hosted Prototype journey and failure cases — from .agents/plans/hydra/phase/0500-hosted-prototype/prompts/goal-13-hosted-prototype-cases.md.
-Dispatch: Hosted hold after the bounded concurrent refresh rerun exceeded its 503 limit. See phase memory for evidence and the next local investigation.
+Dispatch: Hosted hold after the bounded concurrent refresh rerun exceeded its 503 limit. The local authority-failure fixture reproduced the outcome. See phase memory for the required correlation review and new authorization.
 Scope: Hosted synthetic functional qualification. Verify the real Nextgen/Hydra hosted login, consent, S256, strict rotation, scoped revocation, managed logout and unavailable-authority behavior.
 Out of scope: Changing release flags, injecting faults on shared infrastructure, or running the full production profile.
 Prerequisites: H12. Hosted qualification inputs: scripts/test-hydra-hosted-rp.mjs and case coverage in the RP readiness report. The hosted runner needs protected staging operator/user inputs and may create persistent client state. Reuse the existing synthetic project and user. The bootstrap provisioning runner is for an uninitialized app. Require H12 receipts for the enabled pair, documented origin and callback, existing protected synthetic user, a persistent-client registration budget and approved mechanisms for receipt inspection, outage and replacement. Reconcile unknown registration outcomes by their original intent.

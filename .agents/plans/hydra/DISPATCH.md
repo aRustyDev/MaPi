@@ -71,3 +71,7 @@ Sol verified the #575 handoff on main at `ae4ac16c20529141101d2f83daf95cf87d685d
 ## December 7 owner and staging evidence reconciliation
 
 At main `ceb52412873947287c7b277c17b144544fbc0b8e`, Sol verified the H10 first-release disposition, H11 read-only owner closure with risk accepted for the retained Prototype, and the H12 independent acceptance of the already-enabled pair. Protected checksum and module replays matched the selected candidate. #589 owns the deferred lineage and drain proof. H13 remains held after its bounded hosted refresh rerun exceeded the allowed HTTP 503 count. [Verified decisions and protected fingerprints](../../../docs/src/reports/hydra-staging-handoffs-20261207.md)
+
+## December 7 H13 local reproduction after #590
+
+At main `e38e9842a046979021e267f037d9d4dce1926145`, the retained Prototype `cd1aa189…996b3` matched its manifest and the protected local workerd run. With a controlled unavailable result after commit and six unavailable inactive-credential checks, the fixture reproduced seven token-free 503s, one token-free 400, one denied and settled mutation, and zero releases. The original local control passed. The hosted result still exceeds the one-503 allowance and lacks per-request authority or issuer correlation. **H13 remains held.** The next step is independent review of the evidence and a correlation and authorization plan for any further hosted run. H14's Prototype decision continues to depend on H13. [Local evidence and review requirements](../../../docs/src/reports/hydra-h13-local-reproduction-20261207.md)
