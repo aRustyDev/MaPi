@@ -1,6 +1,6 @@
 # H11 · Establish staging and namespace provenance
 
-**Scope:** Read-only Cloudflare and local rehearsal. **Tracking:** C-001, C-003, W-001 · #163, #164, #190. **Dispatch:** Ready in parallel. Review issuer history and event exclusivity read-only. The bounded audit, hosted bootstrap and inert rehearsal leave the issuer decision open.
+**Scope:** Read-only Cloudflare and local rehearsal. **Tracking:** C-001, C-003, W-001 · #163, #164, #190. **Dispatch:** Closed with owner-accepted risk for the retained Prototype. See phase memory for the read-only findings and deferred #589 evidence.
 
 ## Goal
 
@@ -56,7 +56,7 @@ Stop read-only. If the required creation and exclusivity facts cannot be establi
 
 ```text
 Execute only H11 — Establish staging and namespace provenance — from .agents/plans/hydra/phase/0500-hosted-prototype/prompts/goal-11-staging-preflight.md.
-Dispatch: Ready in parallel. Review issuer history and event exclusivity read-only. The bounded audit, hosted bootstrap and inert rehearsal leave the issuer decision open.
+Dispatch: Closed with owner-accepted risk for the retained Prototype. See phase memory for the read-only findings and deferred #589 evidence.
 Scope: Read-only Cloudflare and local rehearsal. Produce a reviewable staging decision for the private issuer, isolated namespace, exact app bootstrap and intended synthetic cohort.
 Out of scope: Creating a namespace, adding an app binding, setting issuer flags or declaring old events drained.
 Prerequisites: H08. Provider inputs: scripts/check-hydra-bootstrap-provenance.mjs, scripts/check-hydra-audit-history.mjs, scripts/check-hydra-namespace-inventory.mjs; optionally scripts/test-hydra-inert-bootstrap.mjs for local review. Use H08 local receipts, bootstrap version and route, current namespace inventory, bounded audit coverage and the settlement contract. The existing synthetic app and user can be referenced without provisioning or contacting them. The hosted private probe on a real session observed unavailable at the current generation and inactive at a stale generation while Hydra was disabled.

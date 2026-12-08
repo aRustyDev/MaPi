@@ -1,6 +1,6 @@
 # H12 · Deploy and fingerprint the isolated staging pair
 
-**Scope:** Hosted synthetic write within reviewed runbook. **Tracking:** C-001, C-002, C-003, W-001 · #164, #190. **Dispatch:** Blocked. H12 needs H09 local receipts, H10 migration disposition, H11 namespace decision and an independently reviewed, authorized change window.
+**Scope:** Hosted synthetic write within reviewed runbook. **Tracking:** C-001, C-002, C-003, W-001 · #164, #190. **Dispatch:** Accepted for the observed enabled Prototype pair. See phase memory for the independent read-only disposition and approved window.
 
 ## Goal
 
@@ -52,7 +52,7 @@ On missing proof, stop before the next write. After any uncertain write, establi
 
 ```text
 Execute only H12 — Deploy and fingerprint the isolated staging pair — from .agents/plans/hydra/phase/0500-hosted-prototype/prompts/goal-12-stage-pair-deploy.md.
-Dispatch: Blocked. H12 needs H09 local receipts, H10 migration disposition, H11 namespace decision and an independently reviewed, authorized change window.
+Dispatch: Accepted for the observed enabled Prototype pair. See phase memory for the independent read-only disposition and approved window.
 Scope: Hosted synthetic write within reviewed runbook. Create or explicitly qualify the issuer namespace, then bind the verified pair to the already selected isolated staging origin.
 Out of scope: Production routing, unrelated Workers, blanket account changes, or hosted OAuth journeys.
 Prerequisites: H11, H09, H10. Deployment evidence inputs: scripts/check-hydra-live-deployments.mjs, scripts/check-hydra-version-modules.mjs, scripts/check-hydra-version-bindings.mjs, scripts/check-hydra-served-asset.mjs. Require H09 local lifecycle evidence, the H10 prior-release result or owner disposition, and the H11 namespace decision. Before issuer creation, the independent reviewer and operator must record the target, date, change window, exclusive writers, permitted load/fault scope, abort response and secret upload order. Match the existing app bootstrap and namespaces. Provision issuer secrets with the approved sequence to avoid creating an unintended earlier version.
