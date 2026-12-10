@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "plan",
+  "application_id": "app-hydra",
+  "environment": null,
+  "inputs": [],
+  "artifacts": [
+    "index.md",
+    "README.md",
+    "PLAN.md",
+    "ROADMAP.md",
+    "FEATURES.md",
+    "SPEC.md",
+    "PRD.md",
+    "delivery/index.md",
+    "phase/00-poc/plan.md",
+    "phase/00-poc/features.md",
+    "phase/00-poc/spec.md",
+    "phase/00-poc/tasks.md",
+    "phase/01-prototype/plan.md",
+    "phase/01-prototype/features.md",
+    "phase/01-prototype/spec.md",
+    "phase/01-prototype/tasks.md",
+    "phase/02-mvp/plan.md",
+    "phase/02-mvp/features.md",
+    "phase/02-mvp/spec.md",
+    "phase/02-mvp/tasks.md",
+    "phase/03-production/plan.md",
+    "phase/03-production/features.md",
+    "phase/03-production/spec.md",
+    "phase/03-production/tasks.md"
+  ]
+}

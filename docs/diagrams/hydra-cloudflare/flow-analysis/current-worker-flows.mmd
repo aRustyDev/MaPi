@@ -1,0 +1,683 @@
+flowchart TD
+  subgraph FR["Request admission and dispatch · Observed candidate"]
+    R01(["R01 Browser or RP · Send HTTPS request"])
+    R02{"R02 App · Public SDK asset?"}
+    R03(["R03 App · Serve build asset"])
+    R04{"R04 App and Registry DO · Resolve origin and project"}
+    R05{"R05 App · Admit configured route?"}
+    R06{"R06 App · Select operation"}
+    R07["R07 App · Forward allowlisted OAuth envelope"]
+    R08{"R08 Issuer Worker · Accept private request?"}
+    R09(["R09 Issuer Worker · Dispatch by route to issuer DO"])
+    R10(["R10 App · Dispatch browser and session routes"])
+    R11(["R11 App · Dispatch authenticated operator route"])
+    R12(["R12 App or Issuer Worker · Reject or report unavailable"])
+    R13(["R13 App · Serve status or API metadata"])
+    R01 --> R02
+    R02 -->|"SDK"| R03
+    R02 -->|"Other"| R04
+    R04 -->|"Route found or bootstrapped"| R05
+    R04 -->|"Missing route"| R12
+    R05 -->|"Admitted"| R06
+    R05 -->|"Closed or invalid scope"| R12
+    R06 -->|"OAuth protocol"| R07
+    R06 -->|"Browser session or challenge"| R10
+    R06 -->|"Operator command"| R11
+    R06 -->|"Allowed status or metadata"| R13
+    R06 -->|"Unsupported"| R12
+    R07 --> R08
+    R08 -->|"Valid"| R09
+    R08 -->|"Rejected"| R12
+  end
+  subgraph FL["Nextgen login and session reads · Observed candidate"]
+    L01["L01 Browser and App · Open approved login surface"]
+    L02{"L02 App and Nextgen DO · Owner and request admitted?"}
+    L03{"L03 Nextgen DO · Throttle admits submission?"}
+    L04["L04 Nextgen DO · Start or progress identifier and password challenge"]
+    L05{"L05 Nextgen DO · Proof accepted and handoff issued?"}
+    L06["L06 Nextgen DO · Exchange handoff for session"]
+    L07(["L07 App · Return cookie and continue"])
+    L08{"L08 Browser and Nextgen DO · Read session or CSRF"}
+    L09(["L09 App · Render app or continuation"])
+    L10(["L10 App · Reject or return to login"])
+    L01 --> L02
+    L02 -->|"Login submission"| L03
+    L02 -->|"Existing session read"| L08
+    L02 -->|"Denied"| L10
+    L03 -->|"Allowed"| L04
+    L03 -->|"Limited"| L10
+    L04 --> L05
+    L05 -->|"Accepted"| L06
+    L05 -->|"Failed"| L10
+    L06 -->|"Committed"| L07
+    L06 -->|"Rejected"| L10
+    L07 -->|"Subsequent request"| L08
+    L08 -->|"Active"| L09
+    L08 -->|"Inactive or unavailable"| L10
+  end
+  subgraph FB["Hydra login and consent bridge · Observed candidate"]
+    B01{"B01 Browser and App · Enter approved challenge route?"}
+    B02["B02 App and Nextgen DO · Serve permitted login UI"]
+    B03{"B03 App and Nextgen DO · Current session and challenge valid?"}
+    B04{"B04 App and Issuer DO · Read challenge and check display scope"}
+    B05{"B05 App · Accept same-origin form with CSRF?"}
+    B06{"B06 App and Issuer DO · Select scoped private accept operation"}
+    B07["B07 Issuer DO · Commit login or consent acceptance"]
+    B08(["B08 App · Return approved same-origin Hydra redirect"])
+    B09(["B09 App or Issuer · Stop challenged flow"])
+    B01 -->|"Login page"| B02
+    B01 -->|"Continue or consent"| B03
+    B01 -->|"Invalid"| B09
+    B02 -->|"After login"| B03
+    B03 -->|"Valid"| B04
+    B03 -->|"Invalid"| B09
+    B04 -->|"User submits"| B05
+    B04 -->|"Invalid scope"| B09
+    B05 -->|"Accepted"| B06
+    B05 -->|"Rejected"| B09
+    B06 -->|"Valid"| B07
+    B06 -->|"Mismatch"| B09
+    B07 -->|"Committed"| B08
+    B07 -->|"Failed or ambiguous"| B09
+  end
+  subgraph FA["Authorization start, resume and code release · Observed candidate"]
+    A01["A01 App and Issuer Worker · Receive authorize request or resume"]
+    A02{"A02 Issuer DO and Nextgen · Optional trusted session active?"}
+    A03{"A03 Issuer DO · Hydra outcome after validation?"}
+    A04(["A04 Issuer DO · Return safe login, consent or protocol response"])
+    A05["A05 Issuer DO · Atomically commit code, binding and receipt"]
+    A06{"A06 Issuer DO and Nextgen · Matching receipt, grant and live session?"}
+    A07{"A07 Issuer DO · Atomic release succeeds?"}
+    A08(["A08 RP and Browser · Receive code at registered redirect"])
+    A09(["A09 Issuer DO · Deny or quarantine affected grant"])
+    A01 --> A02
+    A02 -->|"Active or no identity"| A03
+    A02 -->|"Inactive or unavailable"| A09
+    A03 -->|"Challenge or safe response"| A04
+    A03 -->|"Code-bearing result"| A05
+    A03 -->|"Failure or ambiguous result"| A09
+    A05 -->|"Commit"| A06
+    A05 -->|"Rollback or result lost"| A09
+    A06 -->|"Valid"| A07
+    A06 -->|"Failed"| A09
+    A07 -->|"Released"| A08
+    A07 -->|"Failed"| A09
+  end
+  subgraph FV["Private live session authority · Observed candidate"]
+    V01["V01 Issuer DO · Call named verifier"]
+    V02{"V02 App verifier · Identity and issuer envelope valid?"}
+    V03{"V03 App verifier and Registry DO · Current owner and generation match?"}
+    V04{"V04 Nextgen DO · Owner admitted and session live?"}
+    V05(["V05 App verifier · Return active"])
+    V06(["V06 App verifier · Return inactive"])
+    V07(["V07 App verifier or Issuer · Return unavailable"])
+    V01 --> V02
+    V02 -->|"Valid"| V03
+    V02 -->|"Invalid"| V06
+    V03 -->|"Current"| V04
+    V03 -->|"Missing or mismatch"| V06
+    V03 -->|"Moving or read failure"| V07
+    V04 -->|"Active"| V05
+    V04 -->|"Inactive"| V06
+    V04 -->|"Unavailable"| V07
+  end
+  subgraph FT["Code exchange and refresh rotation · Observed candidate"]
+    T01{"T01 RP and Issuer Worker · Which allowed token grant?"}
+    T02{"T02 Issuer DO · Preflight authenticates exact credential and client?"}
+    T03{"T03 Issuer DO · Matches live grant and current fence?"}
+    T04{"T04 Issuer DO and Nextgen · Live authority permits processing?"}
+    T05["T05 Issuer DO · Reserve, consume code or rotate refresh, mint and commit"]
+    T06{"T06 Issuer DO · Committed result matches original attempt?"}
+    T07{"T07 Issuer DO and Nextgen · Final live session active?"}
+    T08{"T08 Issuer DO · Receipt, active access row and fence still match?"}
+    T09(["T09 Issuer Worker and App · Return no-store OAuth token response"])
+    T10["T10 Issuer DO · Quarantine an authenticated replay or uncertain outcome"]
+    T11(["T11 Issuer Worker · Return credential-free failure"])
+    T01 -->|"Code plus verifier"| T02
+    T01 -->|"Refresh credential"| T02
+    T01 -->|"Unsupported"| T11
+    T02 -->|"Valid or authenticated inactive"| T03
+    T02 -->|"Invalid"| T11
+    T03 -->|"Matching binding"| T04
+    T03 -->|"Reuse without matching live binding"| T10
+    T03 -->|"Other mismatch"| T11
+    T04 -->|"Active and eligible"| T05
+    T04 -->|"Inactive or authenticated reuse"| T10
+    T04 -->|"Unavailable with no reuse"| T11
+    T05 -->|"Response returned"| T06
+    T05 -->|"Ambiguous invocation"| T10
+    T06 -->|"Exact committed result"| T07
+    T06 -->|"Mismatch or uncertain"| T10
+    T06 -->|"Known token-free failure"| T11
+    T07 -->|"Active"| T08
+    T07 -->|"Inactive or unavailable"| T10
+    T08 -->|"Released"| T09
+    T08 -->|"Closed or uncertain"| T10
+    T10 --> T11
+  end
+  subgraph FG["OAuth token revocation · Observed candidate"]
+    G01["G01 RP and Issuer Worker · Submit allowlisted revoke request"]
+    G02{"G02 Issuer DO · Verified client and identifiable credential?"}
+    G03{"G03 Issuer DO · Close exact grant under current barrier?"}
+    G04(["G04 Issuer Worker · Return success and arrange cleanup if due"])
+    G05(["G05 Issuer Worker · Return invalid request, invalid client or unavailable"])
+    G01 --> G02
+    G02 -->|"Known and valid"| G03
+    G02 -->|"Eligible unknown token"| G04
+    G02 -->|"Invalid or unavailable"| G05
+    G03 -->|"Commit succeeds"| G04
+    G03 -->|"Guard or transaction fails"| G05
+  end
+  subgraph FS["Managed Nextgen logout · Observed candidate"]
+    S01["S01 Browser and App · Request form or SDK logout"]
+    S02{"S02 App and Nextgen DO · Session and CSRF valid for project?"}
+    S03{"S03 App and Issuer DO · Close matching session fence?"}
+    S04["S04 Issuer DO · Schedule local cleanup from committed job"]
+    S05{"S05 App and Nextgen DO · Delete Nextgen session after close?"}
+    S06(["S06 App and Browser · Clear cookie and confirm logout"])
+    S07(["S07 App · Deny or report incomplete logout"])
+    S01 --> S02
+    S02 -->|"Valid"| S03
+    S02 -->|"Invalid"| S07
+    S03 -->|"Committed cleanup work"| S04
+    S03 -->|"Committed epoch returned"| S05
+    S03 -->|"No confirmed epoch"| S07
+    S05 -->|"Deleted"| S06
+    S05 -->|"Unavailable"| S07
+  end
+  subgraph FD["Discovery and public verification keys · Observed candidate"]
+    D01["D01 RP and App · Request canonical discovery or JWKS"]
+    D02{"D02 Issuer Worker and DO · Dispatch aligned metadata request?"}
+    D03{"D03 Issuer DO and Worker · Discovery document matches profile?"}
+    D04{"D04 Issuer DO and Worker · Valid public JWKS response?"}
+    D05(["D05 App and RP · Return public metadata with current cache policy"])
+    D06(["D06 Issuer Worker · Reject invalid projection or unavailable issuer"])
+    D01 --> D02
+    D02 -->|"Discovery"| D03
+    D02 -->|"JWKS"| D04
+    D02 -->|"Invalid"| D06
+    D03 -->|"Valid"| D05
+    D03 -->|"Invalid"| D06
+    D04 -->|"Valid"| D05
+    D04 -->|"Failed"| D06
+  end
+  subgraph FC["Confidential OAuth client registration · Observed candidate"]
+    C01{"C01 Operator and App · Authenticate request and active project?"}
+    C02{"C02 App · Validate exact client input and owner?"}
+    C03{"C03 Issuer Worker and DO · Create exact client under fixed profile?"}
+    C04{"C04 App · Post-write owner check still matches?"}
+    C05(["C05 Operator and App · Deliver one-time no-store credential"])
+    C06(["C06 App and Operator · Deny or reconcile unknown create"])
+    C01 -->|"Authorized"| C02
+    C01 -->|"Rejected"| C06
+    C02 -->|"Current and valid"| C03
+    C02 -->|"Invalid"| C06
+    C03 -->|"Created"| C04
+    C03 -->|"Conflict or result lost"| C06
+    C04 -->|"Match"| C05
+    C04 -->|"Owner changed or unknown"| C06
+  end
+  subgraph FP["Project bootstrap and user administration · Observed candidate"]
+    P01{"P01 Operator and App · Authorize operator operation?"}
+    P02{"P02 App and Registry DO · Existing reservation or new project?"}
+    P03["P03 Nextgen DO · Provision project and initial flow and policy"]
+    P04{"P04 Registry DO · Activate exact project and owner?"}
+    P05{"P05 Nextgen DO · Add user for active project?"}
+    P06(["P06 App · Return bounded status or operation result"])
+    P07(["P07 App · Reject or leave resumable pending state"])
+    P01 -->|"Project registration or init"| P02
+    P01 -->|"Authorized user creation"| P05
+    P01 -->|"Status read"| P06
+    P01 -->|"Unauthorized"| P07
+    P02 -->|"Stable owner"| P03
+    P02 -->|"Conflict"| P07
+    P03 -->|"Provisioned"| P04
+    P03 -->|"Failed or result lost"| P07
+    P04 -->|"Activated"| P06
+    P04 -->|"Failed"| P07
+    P05 -->|"Created"| P06
+    P05 -->|"Rejected"| P07
+  end
+  subgraph FH["Issuer startup, local cleanup and settlement · Observed candidate"]
+    H01{"H01 Issuer DO · Cold start, request initialization or alarm?"}
+    H02{"H02 Issuer DO · Existing schema supported?"}
+    H03["H03 Issuer DO · Capture startup and settlement boundary"]
+    H04["H04 Issuer DO · Advance bounded mint reconciliation"]
+    H05["H05 Issuer DO · Drain bounded closed-grant jobs when alarm runs"]
+    H06{"H06 Issuer DO · More eligible work or startup wakeup needed?"}
+    H07(["H07 Issuer DO · Ready or held per authority state"])
+    H08(["H08 Issuer DO · Refuse unsupported startup or operation"])
+    H09{"H09 Issuer DO · Initialize or migrate for exact issuer?"}
+    H10["H10 Issuer DO · Read current barrier on alarm"]
+    H01 -->|"Startup or init"| H02
+    H01 -->|"Alarm"| H10
+    H10 -->|"Barrier status loaded"| H04
+    H02 -->|"Supported cold start"| H03
+    H02 -->|"Supported request initialization"| H09
+    H09 -->|"Initialized"| H07
+    H09 -->|"Conflicting identity or schema"| H08
+    H02 -->|"Incompatible"| H08
+    H03 -->|"Barrier status known"| H04
+    H03 -->|"Invalid barrier state"| H08
+    H04 -->|"Alarm path"| H05
+    H04 -->|"Startup path"| H06
+    H05 --> H06
+    H06 -->|"Later alarm"| H10
+    H06 -->|"Ready or held"| H07
+  end
+  subgraph FN["Nextgen maintenance, bookmark and recovery · Observed candidate"]
+    N01{"N01 Operator and App · Authorize scoped maintenance or bookmark request?"}
+    N02(["N02 Nextgen DO · Read current bookmark"])
+    N03{"N03 App and Nextgen DO · Maintenance armed for current recovery epoch?"}
+    N04["N04 Nextgen DO · Request restore of validated bookmark"]
+    N05(["N05 Nextgen DO · Apply Nextgen recover action"])
+    N06(["N06 App · Reject or report unavailable"])
+    N01 -->|"Bookmark read"| N02
+    N01 -->|"Restore or recover"| N03
+    N01 -->|"Rejected"| N06
+    N03 -->|"Restore"| N04
+    N03 -->|"Recover"| N05
+    N03 -->|"Closed or invalid"| N06
+    N04 -->|"Subsequent authorized recovery call"| N01
+  end
+  subgraph FE["Public Edge request routing · ADR 0006"]
+    E01{"E01 Edge Worker · HTTPS operation on public allowlist?"}
+    E02{"E02 Edge and Session Worker · Resolve active canonical project?"}
+    E03{"E03 Edge Worker · Choose narrow private entrypoint"}
+    E04["E04 Issuer Worker · Process permitted OAuth operation"]
+    E05["E05 Session Worker · Process authorize or browser operation"]
+    E06(["E06 Edge Worker · Return scoped protocol or browser result"])
+    E07(["E07 Edge Worker · Reject direct admin calls or closed project"])
+    E08{"E08 Approved immutable SDK path?"}
+    E09{"E09 Evaluate Flagship once for the authorized cohort"}
+    E10{"E10 Named same-environment baseline qualified and writers admitted?"}
+    E01 -->|"SDK request"| E08
+    E08 -->|"Manifest digest found"| E06
+    E08 -->|"Unknown"| E07
+    E01 -->|"Approved application route"| E09
+    E09 -->|"Listed, qualified and admitted"| E02
+    E09 -->|"Unlisted or ineligible selection"| E07
+    E09 -->|"Evaluation failure"| E10
+    E10 -->|"Yes, use baseline"| E02
+    E10 -->|"No, hold affected traffic"| E07
+    E01 -->|"Unsupported or operator route"| E07
+    E02 -->|"Active and matching"| E03
+    E02 -->|"Missing moving or closed"| E07
+    E03 -->|"OAuth protocol"| E04
+    E03 -->|"Authorize or browser operation"| E05
+    E04 --> E06
+    E05 --> E06
+  end
+  subgraph FJ["Transactional outbox and queued cleanup · Proposed"]
+    J01["J01 Issuer DO · Commit closed fence and job together"]
+    J02{"J02 Issuer DO relay · Durable scan finds unpublished or stalled job?"}
+    J03{"J03 Issuer DO relay and Queue · Queue accepts message?"}
+    J04{"J04 Jobs Worker · Validate delivery and issuer job scope?"}
+    J05{"J05 Issuer DO · Persist bounded cleanup or known terminal outcome"}
+    J06{"J06 Jobs Worker · More eligible work remains?"}
+    J07(["J07 Jobs Worker and Queue · Acknowledge progress safely"])
+    J08{"J08 Jobs Worker and Queue · Retry eligible failure or exhaust attempts?"}
+    J09{"J09 Jobs Worker and Queue · Continuation accepted by broker?"}
+    J10(["J10 Operator and Queue · Inspect dead letter and reconcile original job"])
+    J01 --> J02
+    J02 -->|"Eligible work"| J03
+    J03 -->|"Delivery"| J04
+    J03 -->|"Send failed or ambiguous"| J02
+    J04 -->|"Valid command"| J05
+    J04 -->|"Malformed or unavailable"| J08
+    J05 -->|"Durable result"| J06
+    J05 -->|"Commit unknown or failed"| J08
+    J06 -->|"More remains"| J09
+    J09 -->|"Broker delivers continuation later"| J04
+    J06 -->|"Complete or verified stale"| J07
+    J09 -->|"Continuation accepted"| J07
+    J09 -->|"Continuation failed"| J08
+    J08 -->|"Retry"| J04
+    J08 -->|"Retry limit reached"| J10
+  end
+  subgraph FO["Private operations and issuer onboarding Workflow · Proposed"]
+    O01{"O01 Operator and Control Worker · Is operator authorized for command and scope?"}
+    O02{"O02 Control Worker · Choose synchronous command or lifecycle run"}
+    O03{"O03 Control and Authority Worker · Apply direct client or identity change?"}
+    O04["O04 Control Worker and Workflow runtime · Start onboarding with stable operation ID"]
+    O05{"O05 Workflow and Session Worker · Project owner reserved and provisioned?"}
+    O06{"O06 Workflow and Issuer Worker · Issuer schema, both signing purposes and signed profile provisioned where enabled?"}
+    O07{"O07 Workflow and both authorities · Readiness and activation conditions verified?"}
+    O08(["O08 Control Worker · Return or record applied outcome"])
+    O09(["O09 Control Worker and Workflow · Deny, retry exact command or keep held"])
+    O01 -->|"Authorized"| O02
+    O01 -->|"Denied"| O09
+    O02 -->|"Direct scoped command"| O03
+    O02 -->|"Issuer onboarding"| O04
+    O03 -->|"Applied"| O08
+    O03 -->|"Rejected or unknown"| O09
+    O04 --> O05
+    O05 -->|"Provisioned"| O06
+    O05 -->|"Missing or conflict"| O09
+    O06 -->|"Ready to check"| O07
+    O06 -->|"Incomplete"| O09
+    O07 -->|"Activated"| O08
+    O07 -->|"Hold"| O09
+  end
+  subgraph FK["Signing key rotation and public key publication · Proposed"]
+    K01{"K01 Operator and Control Worker · Authorize exact issuer, access or ID purpose and expected signer version?"}
+    K02["K02 Workflow and Issuer DO · Prepare distinct kid for selected purpose"]
+    K03{"K03 Issuer DO · Publish both purposes in one versioned JWKS?"}
+    K04{"K04 Workflow · Ready after at least 60 seconds of prepublication?"}
+    K05{"K05 Issuer DO · CAS selected purpose to prepared key?"}
+    K06(["K06 Workflow and Issuer DO · Retire previous kid after at least 330 seconds of overlap"])
+    K07(["K07 Control Worker · Hold and reconcile or use emergency procedure"])
+    K01 -->|"Approved"| K02
+    K01 -->|"Denied"| K07
+    K02 -->|"Prepared"| K03
+    K02 -->|"Failed"| K07
+    K03 -->|"Published"| K04
+    K03 -->|"Mismatch"| K07
+    K04 -->|"Ready"| K05
+    K04 -->|"Timeout or emergency"| K07
+    K05 -->|"Activated"| K06
+    K05 -->|"Guard or delivery fails"| K07
+    K08["K08 Hold affected issuance and disable exact compromised purpose and kid for online use"]
+    K09(["K09 Verify new signer, verifier caches and offline exposure before reopening"])
+    K07 -->|"Authorized emergency retirement"| K08 --> K09
+  end
+  subgraph FX["Fenced recovery with independent hold · Proposed"]
+    X01{"X01 Operator and Control Worker · Independent hold and approved restore intent?"}
+    X02{"X02 Workflow and Authority Workers · Admission closed and old writers drained?"}
+    X03["X03 Workflow and scoped owner · Restore authorized store under hold"]
+    X04{"X04 Workflow and Authority Workers · Replay or reconcile required outcomes?"}
+    X05{"X05 Independent approver and Control Worker · Separate reopen approval for verified current state?"}
+    X06(["X06 Authority Workers · Reopen exact generation and record result"])
+    X07(["X07 Control Worker and Workflow · Remain held and reconcile pending outcome"])
+    X01 -->|"Approved and held"| X02
+    X01 -->|"No approval or unavailable"| X07
+    X02 -->|"Proven drained"| X03
+    X02 -->|"Active or unknown writer"| X07
+    X03 -->|"Restore confirmed"| X04
+    X03 -->|"Failed or ambiguous"| X07
+    X04 -->|"Evidence complete"| X05
+    X04 -->|"Missing or invalid evidence"| X07
+    X05 -->|"Approved"| X06
+    X05 -->|"Rejected or uncertain"| X07
+  end
+  subgraph FM["Project owner relocation and writer generation change · Proposed"]
+    M01{"M01 Operator and Control Worker · Authorized project move request?"}
+    M02["M02 Session Worker and Registry DO · Mark project moving and stop new admissions"]
+    M03{"M03 Workflow and both authorities · In-flight provisioning and affected writers drained?"}
+    M04{"M04 Session Worker · Verify staged destination with correct state?"}
+    M05{"M05 Session and Issuer authorities · Advance ownership and issuer route expectation?"}
+    M06(["M06 Control Worker · Reopen and report moved project"])
+    M07(["M07 Control Worker · Hold or roll forward after reconciliation"])
+    M01 -->|"Authorized"| M02
+    M01 -->|"Denied"| M07
+    M02 -->|"Held"| M03
+    M03 -->|"Drained"| M04
+    M03 -->|"Uncertain"| M07
+    M04 -->|"Verified"| M05
+    M04 -->|"Failed"| M07
+    M05 -->|"Consistent and approved"| M06
+    M05 -->|"Partial or stale"| M07
+  end
+  subgraph FY["Independent revocation evidence before acknowledgment · Proposed production gate"]
+    Y01["Y01 Issuer DO · Commit local close and recovery evidence reference"]
+    Y02{"Y02 Issuer Worker and Control Worker · Independent journal accepted exact closure?"}
+    Y03(["Y03 Issuer Worker and Session Worker · Allow response under stronger acknowledgment class"])
+    Y04(["Y04 Issuer Worker · Keep revocation effective and report unconfirmed"])
+    Y05{"Y05 Authenticated client and scoped lookup after retry?"}
+    Y06(["Y06 Eligible unknown token under healthy admission"])
+    Y05 -->|"Original close pending or confirmed"| Y02
+    Y05 -->|"Live matching credential"| Y01
+    Y05 -->|"Truly unknown"| Y06
+    Y05 -->|"Coverage uncertain"| Y04
+    Y01 --> Y02
+    Y02 -->|"Receipt committed"| Y03
+    Y02 -->|"Unavailable or ambiguous"| Y04
+    Y04 -->|"Reconcile original close"| Y02
+  end
+  subgraph FSG["Signed grant and per-client resource audience · RC1"]
+    SG01["SG01 Control enrolls client, Issuer stores default for exact issuer and client"]
+    SG02{"SG02 Authorize or token request contains resource or audience?"}
+    SG03{"SG03 Authorize, code exchange or refresh?"}
+    SG04{"SG04 Eligible client default equals canonical UserInfo URI?"}
+    SG05["SG05 Issuer binds singleton audience and consented scopes to grant"]
+    SG06{"SG06 Stored singleton equals current eligible client default?"}
+    SG07{"SG07 Refresh scope omitted or equal to grant set?"}
+    SG08["SG08 Sign access for resource and ID token for client with distinct keys"]
+    SG09(["SG09 Commit receipt and release only through live and final local fences"])
+    SG10(["SG10 Reject selector with invalid_request"])
+    SG11(["SG11 Deny authorize with access_denied at trusted callback"])
+    SG12(["SG12 Deny exchange or refresh with invalid_grant"])
+    SG13(["SG13 Deny refresh with invalid_scope"])
+    SG01 -.-> SG02
+    SG02 -->|"Present"| SG10
+    SG02 -->|"Absent"| SG03
+    SG03 -->|"Authorize"| SG04
+    SG04 -->|"Eligible"| SG05
+    SG04 -->|"Missing or ineligible"| SG11
+    SG05 -.->|"Subsequent code request"| SG02
+    SG03 -->|"Code or refresh"| SG06
+    SG06 -->|"Mismatch or missing"| SG12
+    SG06 -->|"Exact code grant"| SG08
+    SG06 -->|"Exact refresh grant"| SG07
+    SG07 -->|"Yes"| SG08
+    SG07 -->|"No"| SG13
+    SG08 --> SG09
+  end
+  subgraph FU["GET userinfo and live bearer validation · RC1"]
+    U01{"U01 Edge classifies bearer presentation on the admitted route"}
+    U02{"U02 Issuer verifies access-purpose JWT and exact audience?"}
+    U03{"U03 Requester, released receipt, active grant, recorded scopes and epochs match?"}
+    U04{"U04 B05 Session status on the bound tuple?"}
+    U05{"U05 Final local admission, client policy, expiry, key, receipt, row and fences current?"}
+    U08{"U08 Verified granted scope includes openid?"}
+    U06(["U06 Return 200 JSON with exactly sub"])
+    U07(["U07 Return empty 401 invalid_token"])
+    U09(["U09 Return empty 503 without challenge"])
+    U10(["U10 Return empty 403 insufficient_scope"])
+    U11(["U11 Return empty 400 invalid_request"])
+    U12(["U12 Return empty 401 with bare Bearer challenge"])
+    U01 -->|"Malformed or ambiguous"| U11
+    U01 -->|"Absent or unsupported scheme"| U12
+    U01 -->|"One bearer"| U02
+    U02 -->|"Valid"| U03
+    U02 -->|"Invalid"| U07
+    U02 -->|"Unavailable"| U09
+    U03 -->|"Match"| U04
+    U03 -->|"Mismatch or missing"| U07
+    U03 -->|"Unavailable"| U09
+    U04 -->|"Active"| U05
+    U04 -->|"Inactive"| U07
+    U04 -->|"Unavailable"| U09
+    U05 -->|"Current"| U08
+    U05 -->|"Closed or invalid"| U07
+    U05 -->|"Unavailable"| U09
+    U08 -->|"Present"| U06
+    U08 -->|"Missing"| U10
+  end
+  subgraph FZ["Recoverable logout across Session and Issuer · Proposed"]
+    Z01{"Z01 Prove origin, scope, submitted cookie and CSRF"}
+    Z02["Z02 Current Session owner finds or commits original close intent"]
+    Z03{"Z03 Issuer confirms exact close ID, epoch and required receipt?"}
+    Z04{"Z04 Session owner generation still matches?"}
+    Z05["Z05 Commit session deletion and completion receipt together"]
+    Z06(["Z06 Send cookie clearing and form or SDK success"])
+    Z07(["Z07 Keep pending, return unavailable and reconcile original ID"])
+    Z08(["Z08 Return ordinary proof denial"])
+    Z01 -->|"Live session"| Z02
+    Z01 -->|"Exact completed retry proof"| Z06
+    Z01 -->|"Invalid"| Z08
+    Z02 --> Z03
+    Z03 -->|"Confirmed"| Z04
+    Z03 -->|"Unknown"| Z07
+    Z04 -->|"Yes"| Z05
+    Z04 -->|"Moved or held"| Z07
+    Z05 -->|"Committed"| Z06
+    Z05 -->|"Unknown"| Z07
+    Z07 -.->|"Authorized retry after reconciliation"| Z01
+  end
+  %% Dotted arrows link related flows. Each recipient's admission rules still apply.
+  subgraph FEN["Final enrollment check at token release · ADR 0018"]
+    EN01["Private client-policy command with operation ID and expected client version"]
+    EN02{"Issuer checks the receipt and client version"}
+    EN03["Return original result"]
+    EN04["Conflict without a write"]
+    EN05["Clear atomically retires the active generation"]
+    EN06["Re-enroll with a never-reused generation, even at the same URI"]
+    EN07["Fresh consent binds the new grant to that generation"]
+    EN08["Code or refresh preflight compares grant generation and current enrollment"]
+    EN09["Commit token attempt and receipt, buffer response, verify B05 Session"]
+    EN10{"Final Issuer release decision in one local turn: enrollment still matches and all fences pass?"}
+    EN11(["Record release decision, then deliver response"])
+    EN12(["Definitive enrollment denial: 400 invalid_grant"])
+    EN13(["Required authority unavailable: 503 temporarily_unavailable"])
+    EN01 --> EN02
+    EN02 -->|"Same ID and arguments"| EN03
+    EN02 -->|"Stale new write or conflicting replay"| EN04
+    EN02 -->|"Authorized clear"| EN05
+    EN02 -->|"Authorized enrollment"| EN06
+    EN05 -.->|"Later re-enrollment command"| EN01
+    EN06 -.->|"New authorization in the existing login session"| EN07
+    EN07 -.->|"Later exchange"| EN08
+    EN08 -->|"Eligible, other protocol checks pass"| EN09
+    EN08 -->|"Cleared, retired or unprovable"| EN12
+    EN08 -->|"Read unavailable"| EN13
+    EN09 -->|"Active"| EN10
+    EN09 -->|"Session unavailable"| EN13
+    EN09 -->|"Session inactive"| EN14(["Deny through the existing grant fence"])
+    EN10 -->|"Current"| EN11
+    EN10 -->|"Enrollment missing or changed"| EN12
+    EN10 -->|"Other fence closed"| EN14
+    EN10 -->|"Read unavailable"| EN13
+  end
+  subgraph FUI["Final enrollment check after B05 at UserInfo · ADR 0018"]
+    UI01["B05 returns active for the grant’s bound Session tuple"]
+    UI02{"Final Issuer read: grant generation matches active issuer/client enrollment and other U05 checks pass?"}
+    UI03{"Recorded scope includes openid?"}
+    UI04(["200, exactly sub"])
+    UI05(["Empty 401, Bearer invalid_token"])
+    UI06(["Empty 503, no challenge"])
+    UI07(["Empty 403, Bearer insufficient_scope"])
+    UI01 --> UI02
+    UI02 -->|"Cleared, retired, unprovable or otherwise invalid"| UI05
+    UI02 -->|"Required read unavailable"| UI06
+    UI02 -->|"All current"| UI03
+    UI03 -->|"Yes"| UI04
+    UI03 -->|"No"| UI07
+  end
+  subgraph FEG["Stage rehearsal and intermediate production authority · ADR 0006"]
+    EG01["Stage only: synthetic cohort, standalone Edge, existing Session and Issuer writers and namespaces"]
+    EG02["Switch and reverse on Stage: pin SDK, write once, verify state and live grant controls"]
+    EG03(["Record Stage result and both writer identities"])
+    EG04["Propose an exact intermediate production cohort"]
+    EG05{"Hydra release reviewer AND application owner approve its scope and gate before qualification?"}
+    EG06["Qualify exact candidate and fallback, H19/H20 authorities and deferred operations"]
+    EG07{"Writer or namespace changes?"}
+    EG08["Prove held H21 drain, transfer and reversal"]
+    EG09{"Release reviewer records pass or hold against the packet"}
+    EG10{"Application owner authorizes live movement or later reopening?"}
+    EG11(["Admit only the authorized cohort and binding set"])
+    EG12(["Hold affected production traffic"])
+    EG01 --> EG02
+    EG02 --> EG03
+    EG04 --> EG05
+    EG05 -->|"Yes"| EG06
+    EG05 -->|"No"| EG12
+    EG06 --> EG07
+    EG07 -->|"Yes"| EG08
+    EG08 -->|"Evidence complete"| EG09
+    EG08 -->|"Missing or failed"| EG12
+    EG07 -->|"No, writers pinned"| EG09
+    EG09 -->|"Pass"| EG10
+    EG09 -->|"Hold"| EG12
+    EG10 -->|"Yes"| EG11
+    EG10 -->|"Pending or declined"| EG12
+  end
+  subgraph FI11["I11 placement · 12 ENROLL-04 results in a separate fault window"]
+    I11Arms["Native A and variant B · six results per arm · intact transport"]
+    I11Arms -->|"8 token results · code and refresh, both orders on each arm"| I11Initial["T04 · Initial B05 Session check is active"]
+    I11Initial --> I11Commit["Issuer consumes code or rotates refresh once and commits the original receipt"]
+    I11Commit --> I11Final["T07 · Final B05 Session check is active"]
+    I11Final -->|"Clear and same-URI re-enrollment commit first"| I11TokenDeny["T08 · Issuer denies retired grant generation, zero releases"]
+    I11TokenDeny --> I11Token400["Caller verifies 400 invalid_grant"]
+    I11Final -->|"Issuer decides first"| I11TokenRelease["T08 · Current enrollment and fences pass, Issuer records one release"]
+    I11TokenRelease -->|"Hold delivery until clear and same-URI re-enrollment commit"| I11Token200["Caller verifies delayed token 200"]
+    I11Arms -->|"4 canonical GET UserInfo results · both orders on each arm"| I11Get["U04 · Single B05 Session check is active after bearer and receipt checks"]
+    I11Get -->|"Clear and same-URI re-enrollment commit first"| I11GetDeny["U05 · Issuer denies retired grant generation, zero authorization writes"]
+    I11GetDeny --> I11Get401["Caller verifies empty 401 with Bearer invalid_token challenge"]
+    I11Get -->|"Issuer decides first"| I11GetAllow["U05 · Issuer allows current grant with openid at U08, zero authorization writes"]
+    I11GetAllow -->|"Hold delivery until clear and same-URI re-enrollment commit"| I11Get200["Caller verifies delayed 200 containing only sub"]
+  end
+  subgraph FH18["H18 release · 97 scheduled caller observations on the selected signed pair"]
+    H18Window["Separate #135 window · one observation per scheduled request ID"]
+    H18Window -->|"85 discovery or JWKS requests"| H18Metadata["1 first discovery, 12 each sequential discovery and JWKS, 20 mixed at each concurrency 1, 2 and 4"]
+    H18Metadata --> H18MetadataWire["Caller records metadata response verdict or failure and elapsed time"]
+    H18Window -->|"12 healthy sequential refreshes"| H18Initial["T04 · Initial B05 Session check is active"]
+    H18Initial --> H18Rotation["Issuer commits original rotation and receipt"]
+    H18Rotation --> H18Final["T07 · Final B05 Session check is active"]
+    H18Final --> H18Release["T08 · Issuer verifies enrollment and fences, records one release"]
+    H18Release -->|"Complete reply"| H18Wire["Caller verifies status, headers and full RC1 body and records elapsed time"]
+    H18Release -->|"Reply lost"| H18Loss["Caller records failed delivery under the same ID"]
+    H18Loss --> H18Stop["Stop refresh chain and reconcile the original attempt"]
+  end
+  R09 -.->|"Authorize"| A01
+  R09 -.->|"Exchange or refresh"| T01
+  R09 -.->|"Token revocation"| G01
+  R09 -.->|"Discovery or JWKS"| D01
+  R10 -.->|"Nextgen login or session view"| L01
+  R10 -.->|"Challenge bridge"| B01
+  R10 -.->|"Managed logout"| S01
+  R11 -.->|"Client registration"| C01
+  R11 -.->|"Project or user operation"| P01
+  R11 -.->|"Nextgen maintenance"| N01
+  A02 -.->|"Pre-invocation live authority"| V01
+  A06 -.->|"Pre-release live authority"| V01
+  A04 -.->|"Login or consent challenge"| B01
+  B02 -.->|"Nextgen login"| L01
+  L07 -.->|"Continue a pending Hydra flow"| B03
+  B08 -.->|"Browser resumes authorization"| A01
+  A08 -.->|"One-time code"| T01
+  T09 -.->|"Later refresh grant"| T01
+  T04 -.->|"Initial live authority"| V01
+  T07 -.->|"Final live authority"| V01
+  U04 -.->|"UserInfo live authority"| V01
+  S04 -.->|"Current issuer alarm"| H10
+  G04 -.->|"Residual cleanup alarm"| H10
+  T10 -.->|"Scoped quarantine cleanup"| H10
+  A09 -.->|"Scoped quarantine cleanup"| H10
+  E05 -.->|"Authorize using Session-sourced identity"| A01
+  E04 -.->|"Exchange or refresh"| T01
+  E04 -.->|"Token revoke"| G01
+  E04 -.->|"Metadata"| D01
+  E04 -.->|"Userinfo"| U01
+  E04 -.->|"Journaled revoke or retry"| Y05
+  Z03 -.->|"Independent close receipt"| Y02
+  E05 -.->|"Login or session"| L01
+  E05 -.->|"Challenge"| B01
+  E05 -.->|"Logout"| Z01
+  S03 -.->|"Durable wakeup in target"| J01
+  G03 -.->|"Durable wakeup in target"| J01
+  A09 -.->|"After committed quarantine"| J01
+  T10 -.->|"After committed quarantine"| J01
+  O03 -.->|"Scoped client writer"| C03
+  O03 -.->|"Scoped user writer"| P05
+  O05 -.->|"Create owner under hold"| P02
+  O06 -.->|"Initialize supported schema"| H09
+  K03 -.->|"Public key version"| D04
+  X03 -.->|"Scoped Nextgen restore where selected"| N04
+  X04 -.->|"Reconcile original attempts"| H04
+  S03 -.->|"If stronger restore contract applies"| Y01
+  G03 -.->|"If stronger restore contract applies"| Y01
+  Y02 -.->|"Independent replay evidence"| X04
+  M02 -.->|"Moving route closes live session admission"| V07
+  O03 -.->|"Signed client enrollment"| SG01
+  E05 -.->|"Signed authorize"| SG02
+  E04 -.->|"Signed exchange or refresh"| SG02
+  SG01 -.->|"Private policy command detail"| EN01
+  SG06 -.->|"Grant generation preflight"| EN08
+  SG09 -.->|"Final release decision detail"| EN09
+  U05 -.->|"Final read detail after active B05"| UI02
+  T04 -.->|"Signed token placement trials"| I11Initial
+  U04 -.->|"Canonical GET placement trials"| I11Get
+  T04 -.->|"Scheduled release refreshes"| H18Initial
+  D01 -.->|"Scheduled release metadata reads"| H18Metadata
+  EG11 -.->|"Admitted production binding set"| E09

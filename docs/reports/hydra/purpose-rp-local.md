@@ -1,0 +1,33 @@
+# RC1 approval and purpose-aware relying parties
+
+**December 8, 2026.** The project decision-maker approved RC1 and the corrected OIDF 5.3.4 linux/arm64 suite image. The immutable parent input packet is `ba2794ee…`, the wire matrix is `29616749…`, the 17 case definitions are `9729769d…`, and the approved child manifest is `sha256:187c5575e297a2d8ceee01567e40e5f5742d89d580601073078e040a4ef06232`. The approval, full source pins and per-run receipts (local source: `docs/reports/hydra/purpose-rp-pins.json`) supplement the original frozen inputs (local source: `docs/reports/hydra/h16-inputs.json`).
+
+Both independent RP adapters passed the RC1 fixture journeys. Both correctly rejected the retained Hydra issuer after real consent. A successful journey with native RC1 tokens still needs a corrected issuer build.
+
+| Adapter | SHA-256 of complete source input set | Independent behavior |
+| --- | --- | --- |
+| JavaScript | `3c7b87ca6b0115206fa4f44842946cfb8e5f0597dc67b3f8c27b23cdd125887a` | Node HTTP and crypto, RS256 access/ID validation, Ed25519 inventory verification, grant continuity, UserInfo and revocation. JS verifier (local source: `src/experiments/hydra-purpose-rp/rp.mjs`) |
+| Go | `7bd24b57fc962caca4dc455298696d80511c3450bc808e3824c472ff5c11e46c` | Native Go discovery, HTTP Basic code/refresh, UserInfo and revocation. x/oauth2 supplies S256 and go-oidc verifies with the exact purpose-eligible public key. The Go code independently verifies the inventory and claims. Go verifier (local source: `src/experiments/hydra-purpose-rp/rp.go`) · Go HTTP client (local source: `src/experiments/hydra-purpose-rp/http.go`) |
+
+Each revision is the SHA-256 of sorted UTF-8 lines containing the file digest, two spaces, repository-relative path and LF. The pin file includes the exact files, test harness and binary digest. Both RPs use a private browser/callback handoff. A separately provisioned issuer inventory binds the kid, purpose and public-key thumbprint. The clients reject stale or conflicting revisions, a retired root, and an unresolved kid after one refresh. Scoring checks state, callback and S256, singleton audiences, nonce on code only, at_hash on both releases, fresh jtis, stable subject and auth_time, a rotated refresh token, exact UserInfo subject and online denial after revoke.
+
+## Executed checks
+
+| Environment | Observed result |
+| --- | --- |
+| RC1 fixtures, Node 24.22.3 and Go 1.26.9, macOS arm64 | **41 tests passed.** The JS and native Go network paths completed code exchange, two UserInfo reads, refresh, revoke and post-close denial against each of two independent TLS fixture issuers. The fixture controller simulates approval. Negative cases covered both directions of purpose confusion, foreign issuer/key/audience, changed or repeated callback parameters, stale or retired inventory, rollback, unknown-key retry limits, expiry, nonce and at_hash. |
+| Retained local workerd pair, signed manifest `fa563298…` | Two disposable HTTPS origins, each with separate JS and Go client registrations and callback paths. Four real browser consents completed with Nextgen login and Hydra’s Allow control. Each RP generated its own state, nonce and verifier and validated the real callback. Hydra returned 200 on all four code exchanges and all four rotations. Both RPs rejected the native artifacts on both origins. |
+| Exact historical wire observations | Normal scored discovery stopped on the predecessor profile. The local diagnostic used the registered issuer’s canonical endpoint aliases to inspect the real exchanges. The token response did not carry RC1’s exact `Bearer` spelling. Access JWTs carried `ext` and scope `openid offline_access`. ID tokens omitted `jti`, `auth_time` and `at_hash`; refresh ID tokens also carried `nonce`. The historical JWKS response used `public, max-age=60`. |
+| Custody and cleanup | For each retained origin the fixture publisher read kid/purpose mappings from disposable Issuer SQLite, joined public keys fetched over the pinned local TLS connection and signed the inventory with an ephemeral root. Browser and operator traffic used separate contexts. After strict code rejection the **test custodian** used its own synthetic credential to observe a native rotation and fed both JWTs to each adapter’s diagnostic verifier. It revoked the latest refresh credential. No authenticated RP session resulted from rejected tokens. |
+
+All 29 companion checks passed, including the frozen packet digests, the original H08 receipts and the retained-browser guard. Go vet also passed. The retained harness checked the measured Worker modules before local origin and secret overrides. It ran Wrangler 4.165.0, workerd 1.20261118.1 and Playwright 1.65.1. The evidence includes per-origin redacted observations, independent root fingerprints and log hashes. The four local consents provide predecessor diagnostics. The four RC1 TLS fixture passes establish adapter behavior. Stage RP scores and Config OP runs remain at zero. Reproduction and protected input format (local source: `src/experiments/hydra-purpose-rp/README.md`)
+
+## Enrollment needed from the owner
+
+| Input | Supply for Stage |
+| --- | --- |
+| Issuer A and issuer B | Two authorized, distinct HTTPS origins and exact issuer URLs including the project paths. Identify the isolated project/namespace or admission record and owner for each. The resource audience is the corresponding issuer URL plus `/userinfo`. |
+| Four client and callback registrations | For A/JS, A/Go, B/JS and B/Go, provide the client ID, exact registered redirect URI, callback controller/owner and protected reference to the client secret. Confirm confidential Basic, S256, openid and offline_access and the private per-client enrollment for that issuer’s UserInfo resource. |
+| Inventory trust for both issuers | Provide the independently authenticated publisher or delivery reference, public root/SPKI fingerprint, minimum trusted inventory revision, freshness/update method and root rotation/retirement procedure. The adapters consume Ed25519-signed inventory envelopes from a private controller/file. Supply any private TLS CA by protected reference. Keep client secrets and private signing keys in their existing stores. |
+
+**Engineering rerun.** H16 needs a signed pair that emits RC1 code and refresh responses, publishes the canonical discovery URLs and sends the approved cache headers. Repeat the native journeys, the 17 product cases and the package-size check on that exact manifest. H17 then uses the four enrolled cells and runs the approved Config OP plan independently on both admitted Stage issuers. The prior H08 composition evidence remains valid.

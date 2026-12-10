@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "kind": "seams",
+  "application_id": "app-hydra",
+  "environment": "production",
+  "inputs": [
+    "../production/index.md",
+    "../../../reports/hydra/service-pair-local.md",
+    "../../../reports/hydra/mvp-settlement.md"
+  ],
+  "artifacts": [
+    "index.md",
+    "deployment.html",
+    "boundaries.html",
+    "blocks.html",
+    "blueprint-exchange.html",
+    "blueprint-revoke.html"
+  ],
+  "local_source_inputs": [
+    "src/workers/hydra-issuer/worker.js",
+    "worker/hydra-session-authority.js"
+  ]
+}

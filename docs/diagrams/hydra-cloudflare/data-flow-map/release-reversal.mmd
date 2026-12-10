@@ -1,0 +1,15 @@
+flowchart TD
+    start["H21 release inventory and approved move intent"] --> hold["Control hold and owner-local barriers"]
+    hold --> drain["Drain old writers, alarms, messages and steps"]
+    drain --> settled{"Old authority excluded and effects settled?"}
+    settled -->|Yes| transfer["Transfer namespaces and rebind under hold"]
+    settled -->|Unresolved| withhold["Keep affected scope held"]
+    transfer --> prove{"Readback, compatibility and stale-writer tests pass?"}
+    prove -->|No or unknown| withhold
+    prove -->|Yes| ready["Retain independent release evidence and separate reopen approval"]
+    ready --> decision{"Application owner authorizes live movement or reopening?"}
+    decision -->|Pending or declined| withhold
+    decision -->|Yes| approve["Publish approved active generation and admit traffic"]
+    withhold --> reconcile["Reconcile original move or rehearse explicit reversal"]
+    reconcile --> drain
+    approve --> retire["Retire predecessor after retention and drain checks"]
