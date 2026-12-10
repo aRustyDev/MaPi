@@ -14,7 +14,7 @@
 
 ## Context
 
-The earlier PointCheck projection reused Product's credential-bearing check signature. The proposed dedicated binding scopes the first Talos machine route to a verified MaPi resource owner. Talos verifies the same-project key and MaPi sends Keto only verified machine identity and scoped permission inputs. The resource owner owns the final Talos key-generation and expiry check and its local policy fence before dispatch. The browser Admin contract has a separate native session path. [Keto PointCheck and dispatch contract](../../../../docs/src/keto/service-contracts.md#machine-pointcheck-and-dispatch-fence) · [Talos ADR 0006](https://github.com/aRustyDev/MaPi/blob/codex/talos-microservice-design/.agents/plans/talos/adrs/0006-machine-admission-and-final-fence.md) · [Talos W-005](../../talos/phase/0005-hosted-admission/spec.md)
+The earlier PointCheck projection reused Product's credential-bearing check signature. The proposed dedicated binding scopes the first Talos machine route to a verified MaPi resource owner. Talos verifies the same-project key and MaPi sends Keto only verified machine identity and scoped permission inputs. The resource owner owns the final Talos key-generation and expiry check and its local policy fence before dispatch. The browser Admin contract has a separate native session path. [Keto PointCheck and dispatch contract](../../../../docs/src/keto/service-contracts.md#machine-pointcheck-and-dispatch-fence) · [Talos ADR 0006](https://github.com/aRustyDev/MaPi/blob/codex/talos-microservice-design/.agents/plans/talos/adrs/0006-machine-admission-and-final-fence.md) · [Talos W-005](../../talos/phase/0005-hosted-admission/SPEC.md)
 
 ## Options
 
