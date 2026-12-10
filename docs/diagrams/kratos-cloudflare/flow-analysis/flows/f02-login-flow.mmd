@@ -1,0 +1,14 @@
+flowchart TD
+    %% F02 Initialize and resume password login
+    F02A["F02.A Start login or read a flow"]
+    F02B{"F02.B Start or resume?"}
+    F02C["F02.C Start stock browser flow"]
+    F02D["F02.D Bind an opaque flow alias"]
+    F02E["F02.E Read bound flow"]
+    F02X["F02.X Reject invalid or unavailable flow"]
+    F02A-->F02B
+    F02B-- start -->F02C
+    F02B-- resume -->F02E
+    F02C-- valid stock response -->F02D
+    F02C-- invalid or unavailable -->F02X
+    F02E-- invalid -->F02X

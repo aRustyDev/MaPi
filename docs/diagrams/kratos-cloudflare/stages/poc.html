@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kratos architecture · PoC</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600&amp;family=Geist+Mono:wght@400;600&amp;family=Instrument+Serif&amp;display=swap">
+<style>
+:root { color-scheme: light; --paper: #f5f5f5; --ink: #2d3142; --muted: #4f5d75; --rule: #bfc0c0; --link: #2e5aa8; --orange: #eb6c36; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Geist, system-ui, sans-serif; }
+main { max-width: 1290px; margin: auto; padding: 22px clamp(16px,4vw,48px) 56px; }
+nav, .sources { display: flex; gap: 7px 20px; align-items: baseline; flex-wrap: wrap; }
+nav { border-block: 1px solid var(--rule); padding: 10px 0; }
+a { color: var(--link); text-underline-offset: .19em; }
+nav [aria-current] { font-weight: 700; color: var(--ink); text-decoration-color: var(--orange); text-decoration-thickness: 3px; }
+h1 { font: 400 clamp(2.5rem,5vw,4.4rem)/1.03 "Instrument Serif", Georgia, serif; margin: 26px 0 12px; }
+h2 { font-size: 1.3rem; margin: 30px 0 8px; }
+p { max-width: 95ch; margin: 0 0 10px; }
+header p, figcaption, .key { color: var(--muted); }
+.scope { margin-top: 14px; border-left: 3px solid var(--orange); padding-left: 14px; }
+.scope p { margin: 4px 0; } .key, figcaption, .sources { font-size: .88rem; }
+figure { margin: 0; } .viewport { max-width: 100%; overflow-x: auto; background: #fff; border: 1px solid var(--rule); border-radius: 7px; }
+a:focus-visible, .viewport:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+svg { display: block; width: 100%; min-width: 940px; height: auto; }
+.box { fill: #fff; stroke: #8995a4; stroke-width: 1.2; }
+.store .box { fill: #e9edf6; } .worker .box { fill: #fff4ed; stroke: var(--orange); }
+.trial .box, .fixture .box { stroke-dasharray: 5 3; } .trial .box { fill: #fff4ed; }
+svg a:hover .box, svg a:focus .box { stroke: var(--link); stroke-width: 2; }
+.kind, .id { font: 600 11px "Geist Mono", ui-monospace, monospace; fill: var(--muted); }
+.name { font: 600 16px Geist,system-ui,sans-serif; fill: var(--ink); }
+.detail { font: 13px Geist,system-ui,sans-serif; fill: var(--muted); }
+.line { fill: none; stroke: var(--link); stroke-width: 1.65; }
+.async { stroke-dasharray: 5 4; } .id { fill: var(--link); paint-order: stroke; stroke: white; stroke-width: 4px; stroke-linejoin: round; }
+figcaption { margin: 7px 0 0; } .sources { margin-top: 8px; }
+ol { padding-left: 1.4em; max-width: 100ch; } li { margin-bottom: 6px; }
+footer { margin-top: 25px; border-top: 1px solid var(--rule); padding-top: 12px; }
+@media print { main { padding: 0; } .viewport { overflow: visible; } svg { min-width: 0; } figure, .handoff { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Kratos architecture stages">
+<a href="poc.html" aria-current="page">PoC</a>
+<a href="prototype.html">Prototype</a>
+<a href="mvp.html">Private MVP</a>
+<a href="production.html">Production</a>
+</nav>
+<header>
+<h1>PoC · runtime and storage</h1>
+<p><strong>Stages 0001–0002.</strong> Compare the same bounded password journey against pinned stock Kratos and two private workerd Engine profiles. Each Engine run selects exactly one authority store.</p>
+<div class="scope">
+  <p><strong>Public</strong> · None.</p>
+  <p><strong>Private Workers</strong> · Kratos Engine and Password Verifier run in the test composition.</p>
+  <p><strong>Fixture roles</strong> · The client exercises browser, session and routing behavior. Stock supplies the Courier job and WhoAmI oracle. The harness models Control receipts.</p>
+</div>
+</header>
+<p class="key">Arrows point from caller to dependency or from producer to consumer. Dashed arrows mark asynchronous delivery. Dashed boxes identify fixtures or optional Workers. Binding IDs refer to the <a href="../flow-analysis/data-and-security.md#bindings">binding inventory</a>. Redact local fixture traces and enable Worker observability from the first deployment.</p>
+<section aria-label="One Engine profile per run">
+  <h2>One Engine profile per run</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="One Engine profile per run diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 394" style="min-width:950px" role="img" aria-labelledby="poc-title poc-desc">
+        <title id="poc-title">One Engine profile per run</title>
+        <desc id="poc-desc">A synthetic client compares stock with an Engine running on either PostgreSQL or a SQLite Durable Object and uses the same private verifier in both runs.</desc>
+        <defs><marker id="poc-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M131 158V102" class="line" marker-end="url(#poc-arrow)"/>
+        <text x="139" y="134" text-anchor="start" class="id">stock</text>
+        <path d="M238 197H318" class="line" marker-end="url(#poc-arrow)"/>
+        <text x="278" y="188" text-anchor="middle" class="id">workerd</text>
+        <path d="M425 158V102" class="line" marker-end="url(#poc-arrow)"/>
+        <text x="433" y="134" text-anchor="start" class="id">Hyperdrive</text>
+        <path d="M425 236V292" class="line" marker-end="url(#poc-arrow)"/>
+        <text x="433" y="268" text-anchor="start" class="id">SQLite</text>
+        <path d="M532 197H612" class="line" marker-end="url(#poc-arrow)"/>
+        <text x="572" y="188" text-anchor="middle" class="id">B09</text>
+        <path d="M826 197H906" class="line" marker-end="url(#poc-arrow)"/>
+        <text x="866" y="188" text-anchor="middle" class="id">B10</text>
+        <g class="fixture">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">FIXTURE</text>
+          <text x="34" y="66" class="name">Pinned stock Kratos</text>
+          <text x="34" y="87" class="detail">WhoAmI and browser oracle</text>
+        </g>
+        <g class="fixture">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">FIXTURE STORE</text>
+          <text x="328" y="66" class="name">PostgreSQL fixture</text>
+          <text x="328" y="87" class="detail">Disposable authority</text>
+        </g>
+        <g class="service">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">TEST CLIENT</text>
+          <text x="34" y="200" class="name">Synthetic browser</text>
+          <text x="34" y="221" class="detail">Disposable cookie jar</text>
+        </g>
+        <a href="../../../src/kratos/workers/engine.md#poc" class="worker">
+          <rect x="318" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="200" class="name">Kratos Engine</text>
+          <text x="328" y="221" class="detail">PostgreSQL or SQLite build</text>
+        </a>
+        <a href="../../../src/kratos/workers/password-verifier.md#poc" class="worker">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="622" y="200" class="name">Password Verifier</text>
+          <text x="622" y="221" class="detail">Compare or generate in RAM</text>
+        </a>
+        <g class="store">
+          <rect x="906" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="176" class="kind">CONTAINER DO</text>
+          <text x="916" y="200" class="name">Native verifier</text>
+          <text x="916" y="221" class="detail">Pinned Argon2 image</text>
+        </g>
+        <g class="fixture">
+          <rect x="318" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="310" class="kind">FIXTURE STORE</text>
+          <text x="328" y="334" class="name">SQLite fixture DO</text>
+          <text x="328" y="355" class="detail">Disposable authority</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>The PostgreSQL profile binds KRATOS_POSTGRES via Hyperdrive. The SQLite profile binds KRATOS_SQLITE to the fixture DO. Each Engine binds KRATOS_VERIFIER (target B09). Only the Password Verifier binds VERIFIER_CONTAINER (B10) and passes the password and hash to the native runtime in memory.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Observe jobs and receipts in the fixtures">
+  <h2>Observe jobs and receipts in the fixtures</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Observe jobs and receipts in the fixtures diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 260" style="min-width:706px" role="img" aria-labelledby="stock-effects-title stock-effects-desc">
+        <title id="stock-effects-title">Observe jobs and receipts in the fixtures</title>
+        <desc id="stock-effects-desc">The stock and transaction fixtures supply comparison evidence before the Courier or Control Workers exist.</desc>
+        <defs><marker id="stock-effects-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M238 63H318" class="line" marker-end="url(#stock-effects-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">enqueue</text>
+        <path d="M612 63H532" class="line" marker-end="url(#stock-effects-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">read back</text>
+        <path d="M238 197H318" class="line" marker-end="url(#stock-effects-arrow)"/>
+        <text x="278" y="188" text-anchor="middle" class="id">retry</text>
+        <path d="M532 197H612" class="line" marker-end="url(#stock-effects-arrow)"/>
+        <text x="572" y="188" text-anchor="middle" class="id">commit</text>
+        <g class="fixture">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">FIXTURE</text>
+          <text x="34" y="66" class="name">Stock account flow</text>
+          <text x="34" y="87" class="detail">Synthetic recipient</text>
+        </g>
+        <g class="fixture">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">FIXTURE STORE</text>
+          <text x="328" y="66" class="name">Stock SQL</text>
+          <text x="328" y="87" class="detail">Identity and queued job</text>
+        </g>
+        <g class="fixture">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">FIXTURE</text>
+          <text x="622" y="66" class="name">Test harness</text>
+          <text x="622" y="87" class="detail">Capture sink and job readback</text>
+        </g>
+        <g class="fixture">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">FIXTURE</text>
+          <text x="34" y="200" class="name">Control receipt model</text>
+          <text x="34" y="221" class="detail">Retry after lost reply</text>
+        </g>
+        <a href="../../../src/kratos/workers/engine.md#poc" class="worker">
+          <rect x="318" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="200" class="name">Kratos Engine</text>
+          <text x="328" y="221" class="detail">Bounded transaction</text>
+        </a>
+        <g class="fixture">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">FIXTURE STORE</text>
+          <text x="622" y="200" class="name">Selected authority</text>
+          <text x="622" y="221" class="detail">Receipt and mutation</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Read the owed SQL job after an eligible commit and confirm a rolled-back operation leaves no eligible send. After a lost mutation reply, an identical retry must return the original scoped receipt. Retain the acknowledgment inventory for later recovery design.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Handoff to Prototype">
+  <h2>Handoff to Prototype</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Handoff to Prototype diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 126" style="min-width:706px" role="img" aria-labelledby="handoff-title handoff-desc">
+        <title id="handoff-title">Handoff to Prototype</title>
+        <desc id="handoff-desc">Read back both profiles before retiring stage resources, and preserve the evidence and state needed by their owners.</desc>
+        <defs><marker id="handoff-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M318 63H238" class="line" marker-end="url(#handoff-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">retire</text>
+        <path d="M532 63H612" class="line" marker-end="url(#handoff-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">retain</text>
+        <g class="service">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">RETIRE AFTER READBACK</text>
+          <text x="34" y="66" class="name">Drop disposable fixtures</text>
+          <text x="34" y="87" class="detail">DBs, DOs, jars and test keys</text>
+        </g>
+        <g class="service">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">WINDOW READBACK</text>
+          <text x="328" y="66" class="name">Read back both profiles</text>
+          <text x="328" y="87" class="detail">Parity, rollback and retry</text>
+        </g>
+        <g class="service">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">RETAIN</text>
+          <text x="622" y="66" class="name">Keep the stock baseline</text>
+          <text x="622" y="87" class="detail">Pins and redacted evidence</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Prototype introduces the private Browser &amp; Session adapter and local Courier relay.</figcaption>
+  </figure>
+</section>
+<div class="handoff">
+<p><strong>Compatibility and rollback</strong> · Re-run each pinned Engine fixture with B09/B10, then restart and read its receipt. Recreate disposable state from that fixture’s own pin. Carry response and hash expectations forward. <a href="../../../../.agents/plans/kratos/adrs/0011-versioned-contracts-and-stateful-release.md#compat-poc">ADR 0011 · PoC qualification</a>.</p>
+<p><strong>Promotion evidence</strong> · Pin the stock redirects, CSRF, cookies and errors. On each backend, cancel before commit, verify rollback leaves no usable session, then retry and restart. Compare password matches and mismatches, verify stock accepts a generated hash at the selected Argon2 cost, and record package, startup and remaining resource probes. <a href="../../../../.agents/plans/kratos/delivery/implementation-tasks.md#gate-poc">PoC compatibility gate</a>.</p>
+<p>Record WhoAmI for valid, expired, revoked and unavailable cases. The first read after direct revoke must deny while the neighboring session succeeds. The bounded 0002 result can support 0003 on its pinned artifact while outstanding probes stay open.</p>
+<ul><li>After each fixture window, expire jars and sessions and remove the sink, synthetic users, jobs, test actors, scratch receipts, secrets and disposable DBs, namespaces and Containers. Independently inspect the candidate’s bindings and package for lingering seed, reset or fault hooks.</li>
+<li>Carry the reproducible stock oracle, image and build pins, normalized responses, redacted receipts and backend comparisons into the two-project prototype.</li></ul>
+</div>
+<footer>
+<p class="key">Close each temporary-work window with independent cleanup evidence. For anything still held or parked, record its scope, owner, reason, retention dependency and next check. <a href="../../../../.agents/plans/kratos/delivery/transitional-work.md#cleanup-task-dependencies-and-evidence">Cleanup evidence by stage</a>.</p>
+<p class="key">Architecture decisions · <a href="../../../../.agents/plans/kratos/adrs/0002-project-lanes-and-sql-authority.md">Project SQL authority</a> · <a href="../../../../.agents/plans/kratos/adrs/0003-native-password-verifier.md">Native password verification</a></p>
+<div class="sources">
+<a href="../../../../.agents/plans/kratos/delivery/roadmap/phases.md#mil-poc-detail">PoC roadmap and gates</a>
+<a href="../../../../.agents/plans/kratos/delivery/tasks/poc.md#task-poc-retirement">Stage retirement criteria</a>
+<a href="../flow-analysis/deployment.html">Detailed production binding diagram</a>
+</div>
+</footer>
+</main>
+</body>
+</html>

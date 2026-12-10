@@ -1,0 +1,37 @@
+# F-002 Password and browser self-service in Kratos PoC
+
+[Inventory row](../../FEATURES.md#f-002) · [Milestone](../../milestone/00-poc.md)
+
+## Delivery
+
+- Record a Kratos version-differential contract fixture.
+- Qualify Kratos transaction and password-verifier seams.
+
+## Builds on
+
+[E-02](../../docs/assessment.md#e-02) · [E-03](../../docs/assessment.md#e-03). Pinned UI profile and approved #143 evidence.
+
+## Implementation steps
+
+1. Freeze the stock v1.3.1 observation and compare it with OSS v26.2.0 using clean synthetic identities and identical browser clients. Save exact server/client pins, enabled strategies, normalized route results and baseline differences for the feasibility report.
+2. Run the credential and session transaction through the Worker/Wasm host seam. Prove request-scoped PostgreSQL connection state, cancellation, rollback, and credential verifier concurrency before selecting the lean artifact. Compare on a pinned native Container control if the Wasm seam misses its gate.
+
+## Acceptance evidence
+
+- [W-001](../../docs/github-issues.md#w-001). Record a digest-backed fixture and replay instructions. The fixture distinguishes stock Kratos, the Wasm candidate and actual hosted evidence.
+  - **Compare stock and candidate normal calls**. Retain the redirect and JSON outcomes, flow types, Cookie and CSRF contract, and any version difference in the ledger.
+- [W-002](../../docs/github-issues.md#w-002). Capture cold build/startup provenance, transaction traces, expected rows and peak isolate memory. Apply the existing 55 MiB artifact and 750 ms startup budgets with unchanged Argon2 parameters. Verify no success or half-session when the transaction aborts and no committed session disappears on Worker reset.
+  - **Abort before durable commit**. The failed transaction has no usable session or credential mutation. A valid retry commits once and remains observable after Worker restart.
+
+[Compatibility cases](../../docs/source-spec.md#compatibility-and-acceptance-cases)
+
+## Issues and blockers
+
+- [W-001](../../docs/github-issues.md#w-001) · ready to start · Existing related work [#144](https://github.com/aRustyDev/mapi/issues/144).
+- [W-002](../../docs/github-issues.md#w-002) · after [W-001](../../docs/github-issues.md#w-001) · Existing related work [#144](https://github.com/aRustyDev/mapi/issues/144), [#138](https://github.com/aRustyDev/mapi/issues/138), [#49](https://github.com/aRustyDev/mapi/issues/49).
+
+Open question. Exact ZITADEL flow nodes and verifier capacity.
+
+## Other milestones for this item
+
+[Kratos Prototype](../01-prototype/f-002-password-browser.md) · [Kratos MVP](../02-mvp/f-002-password-browser.md)

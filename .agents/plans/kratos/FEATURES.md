@@ -1,0 +1,13 @@
+# Features
+
+Sizes and complexity estimates apply to the stated component scope. This table links active work and shows outstanding checks.
+
+| ID | Surface and evidence | Related IDs | Complexity / size | Uncertainty | Prerequisites and gates | Milestone plans |
+| --- | --- | --- | --- | --- | --- | --- |
+| <a id="f-001"></a>F-001 | Identity, schema and owner mapping · [E-04](docs/assessment.md#e-04) · [E-08](docs/assessment.md#e-08) | [C-001](CAPABILITIES.md#c-001) [C-003](CAPABILITIES.md#c-003) [C-006](CAPABILITIES.md#c-006) | High / XL | Existing identity namespace and hash import policy | Verified route-to-network ownership and one-writer handover | [Kratos Prototype](phase/01-prototype/f-001-identities.md) · [Kratos MVP](phase/02-mvp/f-001-identities.md) · [Kratos Production](phase/03-production/f-001-identities.md) |
+| <a id="f-002"></a>F-002 | Password and browser self-service · [E-02](docs/assessment.md#e-02) · [E-03](docs/assessment.md#e-03) | [C-001](CAPABILITIES.md#c-001) [C-002](CAPABILITIES.md#c-002) [C-003](CAPABILITIES.md#c-003) | High / L | Exact ZITADEL flow nodes and verifier capacity | Pinned UI profile and approved #143 evidence | [Kratos PoC](phase/00-poc/f-002-password-browser.md) · [Kratos Prototype](phase/01-prototype/f-002-password-browser.md) · [Kratos MVP](phase/02-mvp/f-002-password-browser.md) |
+| <a id="f-003"></a>F-003 | Session validity, logout and scoped lists · [E-05](docs/assessment.md#e-05) · [E-08](docs/assessment.md#e-08) | [C-002](CAPABILITIES.md#c-002) [C-003](CAPABILITIES.md#c-003) [C-006](CAPABILITIES.md#c-006) | High / XL | Live read on hosting failure and active list semantics | Authoritative Kratos read and existing #142 fence proof | [Kratos Prototype](phase/01-prototype/f-003-sessions.md) · [Kratos MVP](phase/02-mvp/f-003-sessions.md) · [Kratos Production](phase/03-production/f-003-sessions.md) |
+| <a id="f-004"></a>F-004 | Verification and account recovery · [E-06](docs/assessment.md#e-06) · [E-07](docs/assessment.md#e-07) | [C-002](CAPABILITIES.md#c-002) [C-004](CAPABILITIES.md#c-004) [C-006](CAPABILITIES.md#c-006) | High / L | Adopted code journey and mail deliverability | Approved #147 matrix, verified courier and Postgres | [Kratos MVP](phase/02-mvp/f-004-verification-recovery.md) |
+| <a id="f-005"></a>F-005 | Private operator identity inspection · [E-04](docs/assessment.md#e-04) · [E-05](docs/assessment.md#e-05) | [C-003](CAPABILITIES.md#c-003) [C-005](CAPABILITIES.md#c-005) | Medium / M | Supported filter and cursor shapes | Trusted private binding and two-project list fixtures | [Kratos MVP](phase/02-mvp/f-005-admin-inspection.md) |
+
+See [the source specification](docs/source-spec.md) for deferred strategies and unsupported routes.

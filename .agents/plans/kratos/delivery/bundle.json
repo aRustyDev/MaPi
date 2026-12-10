@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "kind": "plan",
+  "application_id": "app-kratos",
+  "environment": "production",
+  "inputs": [
+    "../../../../docs/diagrams/kratos-cloudflare/flow-analysis/index.md",
+    "../../../../docs/src/kratos/workers/edge.md",
+    "../../../../docs/src/kratos/workers/browser-session.md",
+    "../../../../docs/src/kratos/workers/engine.md",
+    "../../../../docs/src/kratos/workers/password-verifier.md",
+    "../../../../docs/src/kratos/workers/courier.md",
+    "../../../../docs/src/kratos/workers/control.md",
+    "../../../../docs/src/kratos/workers/live-session-reader.md",
+    "../ROADMAP.md",
+    "../refs/mvp-review.md",
+    "../../../../docs/reports/kratos/data-flow-map.md"
+  ],
+  "artifacts": [
+    "index.md",
+    "feature-tracks.md",
+    "implementation-tasks.md",
+    "wasm-qualification.md",
+    "transitional-work.md",
+    "tasks/poc.md",
+    "tasks/prototype.md",
+    "tasks/mvp.md",
+    "tasks/production.md"
+  ]
+}

@@ -1,0 +1,12 @@
+flowchart TD
+    %% F14 Database outage, restore and verified reopen
+    F14A["F14.A Detect loss or receive authorized recovery request"]
+    F14B["F14.B Close traffic and freeze old writers"]
+    F14C["F14.C Restore or promote one primary"]
+    F14D["F14.D Verify recovered security state"]
+    F14E["F14.E Publish and reopen after review"]
+    F14X["F14.X Keep affected lane fenced"]
+    F14A-->F14B-->F14C-->F14D
+    F14D-- verified and approved -->F14E
+    F14C-- uncertain -->F14X
+    F14D-- incomplete -->F14X

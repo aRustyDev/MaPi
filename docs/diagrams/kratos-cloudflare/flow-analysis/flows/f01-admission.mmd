@@ -1,0 +1,10 @@
+flowchart TD
+    %% F01 Request admission and project routing
+    F01A["F01.A Admit host, route, method and origin"]
+    F01B["F01.B Resolve active project and generation"]
+    F01C{"F01.C Scope current and journey enabled?"}
+    F01D["F01.D Reject or return unavailable"]
+    F01E["F01.E Dispatch permitted journey"]
+    F01A-->F01B-->F01C
+    F01C-- no -->F01D
+    F01C-- yes -->F01E

@@ -1,0 +1,13 @@
+flowchart TD
+    %% F04 Live authorization and session inventory
+    F04A["F04.A Authenticate or list sessions"]
+    F04B["F04.B Resolve managed handle or scoped candidates"]
+    F04C["F04.C Check each relevant session live"]
+    F04D["F04.D Recheck release fence and scope"]
+    F04E["F04.E Release status or safe page"]
+    F04X["F04.X Deny or return unavailable"]
+    F04A-->F04B-->F04C
+    F04C-- live or eligible page -->F04D
+    F04C-- deny or unavailable -->F04X
+    F04D-- current -->F04E
+    F04D-- changed -->F04X

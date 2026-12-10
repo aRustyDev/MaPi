@@ -1,0 +1,12 @@
+flowchart TD
+    %% F06 Hydra mint or refresh release
+    F06A["F06.A Stage Hydra response after mint"]
+    F06B["F06.B Verify exact associated Kratos session"]
+    F06C{"F06.C Fence still permits release?"}
+    F06D["F06.D Release by Hydra"]
+    F06E["F06.E Close and reconcile affected grant"]
+    F06F["F06.F Withhold tokens and reconcile original attempt"]
+    F06A-->F06B-->F06C
+    F06C-- active and current -->F06D
+    F06C-- confirmed denial with verified cleanup target -->F06E
+    F06C-- unavailable or unresolved -->F06F

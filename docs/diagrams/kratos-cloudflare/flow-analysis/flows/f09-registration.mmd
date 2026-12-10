@@ -1,0 +1,15 @@
+flowchart TD
+    %% F09 Invitation and registration
+    F09A["F09.A Open approved registration or invitation"]
+    F09B["F09.B Validate scoped identity and input"]
+    F09C["F09.C Activate existing identity and consume invitation"]
+    F09G["F09.G Create identity if separately adopted"]
+    F09D["F09.D Apply chosen activation policy"]
+    F09X["F09.X Reject or expire safely"]
+    F09A-- allowed -->F09B
+    F09B-- invitation -->F09C-->F09D
+    F09B-- separately adopted registration -->F09G-->F09D
+    F09A-- invalid -->F09X
+    F09B-- invalid -->F09X
+    F09C-- failed -->F09X
+    F09G-- failed -->F09X

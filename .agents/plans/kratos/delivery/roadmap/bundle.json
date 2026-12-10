@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "roadmap",
+  "application_id": "app-kratos",
+  "environment": null,
+  "inputs": [
+    "../index.md",
+    "../feature-tracks.md",
+    "../implementation-tasks.md",
+    "../wasm-qualification.md",
+    "../../ROADMAP.md",
+    "../../refs/mvp-review.md",
+    "../tasks/poc.md",
+    "../tasks/prototype.md",
+    "../tasks/mvp.md",
+    "../tasks/production.md",
+    "../../../../../docs/diagrams/kratos-cloudflare/flow-analysis/data-and-security.md"
+  ],
+  "artifacts": [
+    "index.md",
+    "production-requirements.md",
+    "phases.md",
+    "binding-matrix.md"
+  ]
+}

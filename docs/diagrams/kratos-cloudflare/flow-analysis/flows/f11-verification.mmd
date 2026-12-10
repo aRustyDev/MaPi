@@ -1,0 +1,13 @@
+flowchart TD
+    %% F11 Verify an email address with a code
+    F11A["F11.A Initialize or resume verification flow"]
+    F11B["F11.B Request delivery for eligible recipient"]
+    F11C["F11.C Validate submitted code"]
+    F11D["F11.D Consume code and verify address"]
+    F11X["F11.X Reject safely or show generic request result"]
+    F11A-- request -->F11B
+    F11A-- redeem -->F11C
+    F11B-- later code submission -->F11C
+    F11B-- ineligible -->F11X
+    F11C-- current -->F11D
+    F11C-- invalid -->F11X
