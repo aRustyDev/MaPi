@@ -16,7 +16,7 @@ Two named Workers with the private Issuer and real Nextgen authority plus owner-
 
 Run the frozen product cases, both independent relying parties on each of two origins, and Config OP discovery against both issuers. Verify live closure, ordinary key overlap and the H18 operating envelope on the same deployment. Record Basic OP as outside the selected MVP claim. [Accepted conformance decision](../../../../../docs/src/adrs/hydra/0005-conformance-and-h16-gate.md#official-suite-selection)
 
-For H16, use two isolated local issuers, four disposable registrations and issuer-specific trust. Attach the 17 frozen RC1 verdicts and the seven ADR 0018 verdicts to the same signed manifest. H17 consumes H14, accepted H16 and named Stage enrollment for the JS/Go journeys and full Config OP on both issuers. H18 joins runtime and incident evidence to those serving identities. [H16 case matrix](../0600-bearer-mvp/spec.md#h16-re-enrollment-supplement)
+For H16, use two isolated local issuers, four disposable registrations and issuer-specific trust. Attach the 17 frozen RC1 verdicts and the seven ADR 0018 verdicts to the same signed manifest. H17 consumes H14, accepted H16 and named Stage enrollment for the JS/Go journeys and full Config OP on both issuers. H18 joins runtime and incident evidence to those serving identities. [H16 case matrix](../0600-bearer-mvp/SPEC.md#h16-re-enrollment-supplement)
 
 ### Placement and release evidence
 

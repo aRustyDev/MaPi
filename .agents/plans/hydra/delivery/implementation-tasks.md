@@ -46,7 +46,7 @@ Sources · [H01–H14 order](../phase/INDEX.md#stage-dependencies) · [Exact can
 
 ## MVP
 
-Sources · [H15–H18 bearer stages](../phase/0600-bearer-mvp/spec.md) · [Source compatibility matrix](../docs/source-spec.md#compatibility-and-acceptance-matrix) · [Issuer signed issuance and live checks](../../../../docs/src/hydra/workers/issuer.md#signed-access-issuance) · [Edge public response](../../../../docs/src/hydra/workers/edge.md#public-response-contract).
+Sources · [H15–H18 bearer stages](../phase/0600-bearer-mvp/SPEC.md) · [Source compatibility matrix](../docs/source-spec.md#compatibility-and-acceptance-matrix) · [Issuer signed issuance and live checks](../../../../docs/src/hydra/workers/issuer.md#signed-access-issuance) · [Edge public response](../../../../docs/src/hydra/workers/edge.md#public-response-contract).
 
 | Task | Prerequisites | Owner | Deliverable and acceptance |
 | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ Attach candidate, config, harness and case-set digests, redacted wire verdicts, 
 
 ## Production
 
-Sources · [H19–H21 acceptance](../phase/0700-production-handoff/spec.md) · [Target Workflows and binding contracts](../../../../docs/src/hydra/service-contracts.md) · [Stateful release](../../../../docs/src/hydra/stateful-release.md) · [Recovery and retention](../docs/recovery.md#five-worker-recovery-evidence-and-retention).
+Sources · [H19–H21 acceptance](../phase/0700-production-handoff/SPEC.md) · [Target Workflows and binding contracts](../../../../docs/src/hydra/service-contracts.md) · [Stateful release](../../../../docs/src/hydra/stateful-release.md) · [Recovery and retention](../docs/recovery.md#five-worker-recovery-evidence-and-retention).
 
 | Task | Prerequisites | Owner | Deliverable and acceptance |
 | --- | --- | --- | --- |
