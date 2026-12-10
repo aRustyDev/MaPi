@@ -8,7 +8,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Engine
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0002-runtime-poc/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0002-runtime-poc/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
 - **Sequence and scope** · PoC. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Stock oracle (#212), pinned runtime and synthetic database fixtures. Linked prerequisites · [poc-password-verifier](poc.md#task-poc-password-verifier).
 - **Owner** · Engine capability owner.
@@ -19,7 +19,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Password Verifier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0002-runtime-poc/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0002-runtime-poc/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
 - **Sequence and scope** · PoC. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Stock password fixture (#212). See [cross-stage task index](../implementation-tasks.md#worker-stage-tasks) for linked prerequisites.
 - **Owner** · Password Verifier capability owner.
@@ -30,7 +30,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Edge
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0001-stock-contract/spec.md) · [Feature track](../feature-tracks.md#track-browser) · [#212](https://github.com/aRustyDev/MaPi/issues/212)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0001-stock-contract/SPEC.md) · [Feature track](../feature-tracks.md#track-browser) · [#212](https://github.com/aRustyDev/MaPi/issues/212)
 - **Sequence and scope** · PoC. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Pinned stock browser oracle. See [cross-stage task index](../implementation-tasks.md#worker-stage-tasks) for linked prerequisites.
 - **Owner** · Edge capability owner.
@@ -41,7 +41,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Browser Session
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0002-runtime-poc/spec.md) · [Feature track](../feature-tracks.md#track-session) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0002-runtime-poc/SPEC.md) · [Feature track](../feature-tracks.md#track-session) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
 - **Sequence and scope** · PoC. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Engine transaction fixture and stock WhoAmI oracle. Linked prerequisites · [poc-engine](poc.md#task-poc-engine).
 - **Owner** · Browser Session capability owner.
@@ -52,7 +52,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Control
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0002-runtime-poc/spec.md) · [Feature track](../feature-tracks.md#track-journal) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0002-runtime-poc/SPEC.md) · [Feature track](../feature-tracks.md#track-journal) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
 - **Sequence and scope** · PoC. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Engine transaction and receipt fixture. Linked prerequisites · [poc-engine](poc.md#task-poc-engine).
 - **Owner** · Control capability owner.
@@ -63,7 +63,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Courier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0001-stock-contract/spec.md) · [Feature track](../feature-tracks.md#track-courier) · [#212](https://github.com/aRustyDev/MaPi/issues/212)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0001-stock-contract/SPEC.md) · [Feature track](../feature-tracks.md#track-courier) · [#212](https://github.com/aRustyDev/MaPi/issues/212)
 - **Sequence and scope** · PoC. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Stock account-operation oracle. See [cross-stage task index](../implementation-tasks.md#worker-stage-tasks) for linked prerequisites.
 - **Owner** · Courier capability owner.
@@ -74,7 +74,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Live Session Reader
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0001-stock-contract/spec.md) · [Feature track](../feature-tracks.md#track-reader) · [#212](https://github.com/aRustyDev/MaPi/issues/212)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0001-stock-contract/SPEC.md) · [Feature track](../feature-tracks.md#track-reader) · [#212](https://github.com/aRustyDev/MaPi/issues/212)
 - **Sequence and scope** · PoC. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Stock WhoAmI oracle. See [cross-stage task index](../implementation-tasks.md#worker-stage-tasks) for linked prerequisites.
 - **Owner** · Live Session Reader capability owner.
@@ -85,8 +85,8 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Retire PoC temporary work
 
-- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0002-runtime-poc/spec.md) · [#213](https://github.com/aRustyDev/MaPi/issues/213) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
-- **Creating tasks and evidence windows** · [0001 stock oracle](../../phase/0001-stock-contract/spec.md), [Engine](#task-poc-engine) and [Verifier](#task-poc-password-verifier).
+- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0002-runtime-poc/SPEC.md) · [#213](https://github.com/aRustyDev/MaPi/issues/213) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
+- **Creating tasks and evidence windows** · [0001 stock oracle](../../phase/0001-stock-contract/SPEC.md), [Engine](#task-poc-engine) and [Verifier](#task-poc-password-verifier).
 - **Depends on** · Evidence capture and reconciliation for the affected window, with [operating controls](#task-poc-operations) for any deployed resources. **Owner** · Engine, verifier and fixture owners.
 - **Deliverable** · Before launch, record local PIDs/ports, container and image IDs, build/scratch paths, fixture DB/DO scope and temporary credentials. After each run or failure, stop the controls and drain verifier calls, expire synthetic sessions, and retire owned temporary resources once parity or failure evidence is captured.
 - **Acceptance** · Independently verify stopped processes, absent fixture resources or expired state, rollback readback and no privileged hooks in a promoted package. Retain checksums and reproducible nonprivileged inputs. Resolve unknown create/delete outcomes against the original scope before clearing the window.

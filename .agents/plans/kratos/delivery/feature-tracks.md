@@ -7,7 +7,7 @@ Read each row from left to right. Start with the smallest PoC and carry its prov
 <a id="track-runtime"></a>
 ## Runtime, storage and native password verification
 
-**First** · Establish the pinned stock oracle and the synchronous transactional boundary. Engine owns identity SQL. The native verifier owns compare and generation. [Engine](../../../../docs/src/kratos/workers/engine.md) · [Verifier](../../../../docs/src/kratos/workers/password-verifier.md) · [0002](../phase/0002-runtime-poc/spec.md)
+**First** · Establish the pinned stock oracle and the synchronous transactional boundary. Engine owns identity SQL. The native verifier owns compare and generation. [Engine](../../../../docs/src/kratos/workers/engine.md) · [Verifier](../../../../docs/src/kratos/workers/password-verifier.md) · [0002](../phase/0002-runtime-poc/SPEC.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Read each row from left to right. Start with the smallest PoC and carry its prov
 <a id="track-identity"></a>
 ## Identity, schema and operator ownership
 
-**First** · Project and organization scope is required before credential submission. [F-001](../FEATURES.md#f-001) · [F07–F08](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f07) · [0003](../phase/0003-identity-ownership/spec.md)
+**First** · Project and organization scope is required before credential submission. [F-001](../FEATURES.md#f-001) · [F07–F08](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f07) · [0003](../phase/0003-identity-ownership/SPEC.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Read each row from left to right. Start with the smallest PoC and carry its prov
 <a id="track-session"></a>
 ## Live sessions, logout and Hydra
 
-**First security boundary** · Depends on owner, browser and primary session commit. [F04–F06](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f04) · [0005](../phase/0005-live-session-contract/spec.md) · [0009](../phase/0009-hydra-grant-lifecycle/spec.md)
+**First security boundary** · Depends on owner, browser and primary session commit. [F04–F06](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f04) · [0005](../phase/0005-live-session-contract/SPEC.md) · [0009](../phase/0009-hydra-grant-lifecycle/SPEC.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ Read each row from left to right. Start with the smallest PoC and carry its prov
 <a id="track-courier"></a>
 ## Courier, Queue and provider settlement
 
-**Required for the adopted invitation journey** · Engine persists job before wakeup. Provider acceptance is a distinct outcome. [Courier](../../../../docs/src/kratos/workers/courier.md) · [F13](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f13) · [0013](../phase/0013-courier-delivery/spec.md)
+**Required for the adopted invitation journey** · Engine persists job before wakeup. Provider acceptance is a distinct outcome. [Courier](../../../../docs/src/kratos/workers/courier.md) · [F13](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f13) · [0013](../phase/0013-courier-delivery/SPEC.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |
@@ -62,7 +62,7 @@ Read each row from left to right. Start with the smallest PoC and carry its prov
 <a id="track-account"></a>
 ## Verification, recovery, registration and settings
 
-**Adopted invitation first, project-qualified reset next** · Real delivery requires an approved sender and qualified Courier. Recovery grants settings-only access. Public self-registration and extra settings require separate adoption. [F09–F12](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f09) · [0014](../phase/0014-account-recovery/spec.md)
+**Adopted invitation first, project-qualified reset next** · Real delivery requires an approved sender and qualified Courier. Recovery grants settings-only access. Public self-registration and extra settings require separate adoption. [F09–F12](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f09) · [0014](../phase/0014-account-recovery/SPEC.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ Read each row from left to right. Start with the smallest PoC and carry its prov
 <a id="track-recovery"></a>
 ## Outage, recovery and one-writer cutover
 
-**Production gate** · Runtime, session fences and journal continuity precede restore. [F14–F15](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f14) · [0016](../phase/0016-recovery-failover/spec.md) · [0017](../phase/0017-cohort-cutover/spec.md)
+**Production gate** · Runtime, session fences and journal continuity precede restore. [F14–F15](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f14) · [0016](../phase/0016-recovery-failover/SPEC.md) · [0017](../phase/0017-cohort-cutover/SPEC.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |
@@ -96,7 +96,7 @@ Read each row from left to right. Start with the smallest PoC and carry its prov
 <a id="track-operations"></a>
 ## Observability, cleanup and release
 
-**Every deployed variant** · Healthy and Ready are separate. [Worker specs](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/index.md#worker-specifications) · [0010](../phase/0010-capacity-readiness/spec.md) · [0011](../phase/0011-sustained-capacity/spec.md)
+**Every deployed variant** · Healthy and Ready are separate. [Worker specs](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/index.md#worker-specifications) · [0010](../phase/0010-capacity-readiness/SPEC.md) · [0011](../phase/0011-sustained-capacity/SPEC.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |

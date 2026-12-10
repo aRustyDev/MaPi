@@ -168,7 +168,7 @@ The proposed qualified primary-loss objective is zero lost acknowledged critical
 
 ## Delivery settlement and dead-letter handling
 
-Qualify the selected provider boundary for a pause before submission and a lost result after submission. Preserve the dispatch marker while either outcome is uncertain. Reconcile or park the original attempt before opening the job to a replacement sender. [Stage 0013 acceptance](../../../../.agents/plans/kratos/phase/0013-courier-delivery/spec.md#observable-behavior)
+Qualify the selected provider boundary for a pause before submission and a lost result after submission. Preserve the dispatch marker while either outcome is uncertain. Reconcile or park the original attempt before opening the job to a replacement sender. [Stage 0013 acceptance](../../../../.agents/plans/kratos/phase/0013-courier-delivery/SPEC.md#observable-behavior)
 
 The scheduler scans the authority lane in bounded pages and advances the sweep cursor only after all page wakeups are accepted. A crash can publish an ID again. Claim validates scope, job eligibility and current generation, then returns a lease, busy, or a confirmed settled receipt. Only the fresh `send` result from B13 `beginDispatch` allows the initial provider call. Losing that result makes an attempt ambiguous even if the consumer died before sending. The next holder reconciles the same dispatch reference. Recheck lease and policy before reading the recipient and sending. Provider acceptance, provider delivery, Engine disposition and broker acknowledgment are separate facts.
 

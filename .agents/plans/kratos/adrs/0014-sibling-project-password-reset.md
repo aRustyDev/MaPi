@@ -15,7 +15,7 @@ date: 2026-12-09
 
 ## Context
 
-ADR 0002 places an independent PostgreSQL authority lane in each pilot project. Stage 0014 requires a qualified reset to replace the password once, deny prior sessions in both sibling projects, require fresh sign-in and preserve a foreign organization with the same identifier. F12 describes an Engine commit and a local fence. ADR 0012 covers the code authorization and settlement boundary. The local code-flow tests supply the stock baseline. The hosted tests below must demonstrate cross-lane denial and recovery after partial completion. [Lane authority](0002-project-lanes-and-sql-authority.md#decision-outcome) · [Account-code ADR](0012-account-code-authorization.md) · [F12 ledger](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f12) · [0014 requirements](../phase/0014-account-recovery/spec.md#observable-behavior)
+ADR 0002 places an independent PostgreSQL authority lane in each pilot project. Stage 0014 requires a qualified reset to replace the password once, deny prior sessions in both sibling projects, require fresh sign-in and preserve a foreign organization with the same identifier. F12 describes an Engine commit and a local fence. ADR 0012 covers the code authorization and settlement boundary. The local code-flow tests supply the stock baseline. The hosted tests below must demonstrate cross-lane denial and recovery after partial completion. [Lane authority](0002-project-lanes-and-sql-authority.md#decision-outcome) · [Account-code ADR](0012-account-code-authorization.md) · [F12 ledger](../../../../docs/diagrams/kratos-cloudflare/flow-analysis/step-data.md#f12) · [0014 requirements](../phase/0014-account-recovery/SPEC.md#observable-behavior)
 
 <a id="decision-outcome"></a>
 
@@ -39,7 +39,7 @@ Option 2 would require a durable admission fence in every participating lane bef
 
 ### Qualification experiments
 
-Run on authorized synthetic accounts behind private ingress. Pin the frontend, approved sender and delivery receipt, both project databases, credential-owner binding, session/Reader policy and Worker versions. Observe owner and sibling receipts independently and keep passwords, codes, cookies, and token bodies out of the transcript. [Stage 0014 task](../phase/0014-account-recovery/plan.md#steps-and-tasks)
+Run on authorized synthetic accounts behind private ingress. Pin the frontend, approved sender and delivery receipt, both project databases, credential-owner binding, session/Reader policy and Worker versions. Observe owner and sibling receipts independently and keep passwords, codes, cookies, and token bodies out of the transcript. [Stage 0014 task](../phase/0014-account-recovery/PLAN.md#steps-and-tasks)
 
 | Experiment | Pass criteria |
 | --- | --- |

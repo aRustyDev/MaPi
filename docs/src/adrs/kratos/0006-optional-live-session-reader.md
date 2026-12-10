@@ -15,7 +15,7 @@ Instrument the stock candidate to distinguish session-read cost from password ve
 
 ## Context
 
-Two earlier 45-second hosted preflights hit memory limits and failed all 80 browser sign-ins. Neither established what share of the failure came from WhoAmI. Those results belong to their original builds. Stock preserves the current session policy and cookie-key custody while the team diagnoses the candidate. [Capacity evidence](../../../../.agents/plans/kratos/phase/0010-capacity-readiness/spec.md#contract)
+Two earlier 45-second hosted preflights hit memory limits and failed all 80 browser sign-ins. Neither established what share of the failure came from WhoAmI. Those results belong to their original builds. Stock preserves the current session policy and cookie-key custody while the team diagnoses the candidate. [Capacity evidence](../../../../.agents/plans/kratos/phase/0010-capacity-readiness/SPEC.md#contract)
 
 ## Alternatives and trade-offs
 
@@ -25,6 +25,6 @@ The Reader could reduce read cost but introduces a service with key custody, a d
 
 ## Consequences and qualification
 
-**Hosted capacity qualification remains open.** Pin and instrument the corrected stock candidate. Stage 0010 must pass the full 45-second two-lane preflight with complete accounting, unchanged stock Argon2, immediate scoped revocation and a healthy neighbor. A passing preflight unlocks the 30-minute stage 0011 workload on the same serving versions, assurance policy and read path. [0010 acceptance](../../../../.agents/plans/kratos/phase/0010-capacity-readiness/spec.md#observable-behavior) · [0011 acceptance](../../../../.agents/plans/kratos/phase/0011-sustained-capacity/spec.md#observable-behavior)
+**Hosted capacity qualification remains open.** Pin and instrument the corrected stock candidate. Stage 0010 must pass the full 45-second two-lane preflight with complete accounting, unchanged stock Argon2, immediate scoped revocation and a healthy neighbor. A passing preflight unlocks the 30-minute stage 0011 workload on the same serving versions, assurance policy and read path. [0010 acceptance](../../../../.agents/plans/kratos/phase/0010-capacity-readiness/SPEC.md#observable-behavior) · [0011 acceptance](../../../../.agents/plans/kratos/phase/0011-sustained-capacity/SPEC.md#observable-behavior)
 
 If a later decision selects the Reader, record the B29 deployment owner and key custodian, the private target and caller grant, lane-scoped key versions, rotation overlap, retirement conditions and compatible B23/B24 versions. Before that candidate’s preflight, prove stock parity on both lanes, denial when B29 is unavailable and rollback to stock with target denial and neighbor success. Repeat parity after restore, schema change or transfer. [B29 custody gate](../../../../.agents/plans/kratos/delivery/roadmap/binding-matrix.md#b29-gate) · [Reader task](../../../../.agents/plans/kratos/delivery/implementation-tasks.md#task-reader)

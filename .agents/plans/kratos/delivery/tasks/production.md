@@ -8,7 +8,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Engine
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0016-recovery-failover/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#229](https://github.com/aRustyDev/MaPi/issues/229)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0016-recovery-failover/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#229](https://github.com/aRustyDev/MaPi/issues/229)
 - **Sequence and scope** · Production. Evidence and deployment scope follow the cited stage.
 - **Depends on** · MVP-compatible Engine, qualified journal and W-009. Linked prerequisites · [mvp-engine](mvp.md#task-mvp-engine) · [mvp-control](mvp.md#task-mvp-control) · [mvp-courier](mvp.md#task-mvp-courier) · [mvp-browser-session](mvp.md#task-mvp-browser-session).
 - **Owner** · Engine capability owner.
@@ -19,7 +19,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Control
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0016-recovery-failover/spec.md) · [Feature track](../feature-tracks.md#track-journal) · [#229](https://github.com/aRustyDev/MaPi/issues/229)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0016-recovery-failover/SPEC.md) · [Feature track](../feature-tracks.md#track-journal) · [#229](https://github.com/aRustyDev/MaPi/issues/229)
 - **Sequence and scope** · Production. Evidence and deployment scope follow the cited stage.
 - **Depends on** · [Journal protocol foundation](../implementation-tasks.md#task-journal-foundation), W-009 and authorized loss topology. Full qualification also joins the production Courier integration; build and exercise the protocol before requiring that joint evidence. Linked prerequisites · [mvp-control](mvp.md#task-mvp-control) · [mvp-engine](mvp.md#task-mvp-engine) · [mvp-courier](mvp.md#task-mvp-courier) · [mvp-browser-session](mvp.md#task-mvp-browser-session).
 - **Owner** · Control capability owner.
@@ -30,7 +30,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Browser Session
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0017-cohort-cutover/spec.md) · [Feature track](../feature-tracks.md#track-session) · [#231](https://github.com/aRustyDev/MaPi/issues/231)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0017-cohort-cutover/SPEC.md) · [Feature track](../feature-tracks.md#track-session) · [#231](https://github.com/aRustyDev/MaPi/issues/231)
 - **Sequence and scope** · Production. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Qualified Engine/Control recovery and 0016 receipt. Linked prerequisites · [production-engine](production.md#task-production-engine) · [production-control](production.md#task-production-control).
 - **Owner** · Browser Session capability owner.
@@ -41,7 +41,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Courier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0016-recovery-failover/spec.md) · [Feature track](../feature-tracks.md#track-courier) · [#229](https://github.com/aRustyDev/MaPi/issues/229)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0016-recovery-failover/SPEC.md) · [Feature track](../feature-tracks.md#track-courier) · [#229](https://github.com/aRustyDev/MaPi/issues/229)
 - **Sequence and scope** · Production. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Working Engine/Control [journal protocol foundation](../implementation-tasks.md#task-journal-foundation), Engine job receipts and [MVP Courier settlement](mvp.md#task-mvp-courier).
 - **Owner** · Courier capability owner.
@@ -52,7 +52,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Password Verifier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0018-production-handoff/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#232](https://github.com/aRustyDev/MaPi/issues/232)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0018-production-handoff/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#232](https://github.com/aRustyDev/MaPi/issues/232)
 - **Sequence and scope** · Production. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Qualified candidate, hash compatibility and recovery rehearsal. Linked prerequisites · [mvp-password-verifier](mvp.md#task-mvp-password-verifier) · [production-engine](production.md#task-production-engine).
 - **Owner** · Password Verifier capability owner.
@@ -63,7 +63,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Edge
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0018-production-handoff/spec.md) · [Feature track](../feature-tracks.md#track-browser) · [#232](https://github.com/aRustyDev/MaPi/issues/232)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0018-production-handoff/SPEC.md) · [Feature track](../feature-tracks.md#track-browser) · [#232](https://github.com/aRustyDev/MaPi/issues/232)
 - **Sequence and scope** · Production. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Private pilot, compatible bindings, 0016/0017 receipts and public rollout decision. Linked prerequisites · [mvp-edge](mvp.md#task-mvp-edge) · [production-browser-session](production.md#task-production-browser-session) · [production-control](production.md#task-production-control).
 - **Owner** · Edge capability owner.
@@ -74,7 +74,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Live Session Reader
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0018-production-handoff/spec.md) · [Feature track](../feature-tracks.md#track-reader) · [#232](https://github.com/aRustyDev/MaPi/issues/232)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0018-production-handoff/SPEC.md) · [Feature track](../feature-tracks.md#track-reader) · [#232](https://github.com/aRustyDev/MaPi/issues/232)
 - **Sequence and scope** · Production. Conditional if the Reader is selected.
 - **Depends on** · Reader selected for the candidate, MVP parity and restored primary schema. Linked prerequisites · [mvp-live-session-reader](mvp.md#task-mvp-live-session-reader) · [production-engine](production.md#task-production-engine).
 - **Owner** · Live Session Reader capability owner.
@@ -85,7 +85,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Retire Production temporary work
 
-- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0017-cohort-cutover/spec.md) · [#231](https://github.com/aRustyDev/MaPi/issues/231) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
+- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0017-cohort-cutover/SPEC.md) · [#231](https://github.com/aRustyDev/MaPi/issues/231) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
 - **Creating tasks and evidence windows** · [Journal bootstrap](../implementation-tasks.md#task-journal), [0016 recovery](../implementation-tasks.md#task-recovery), [0017 reversal](../implementation-tasks.md#task-cutover) and the [0018 composition rehearsal](../implementation-tasks.md#gate-composition).
 - **Depends on** · Evidence capture and reconciliation for the affected window, with [operating controls](#task-production-operations) for any deployed resources. **Owner** · Recovery, release and independent evidence custodians.
 - **Deliverable** · Before exercising each window, record old/new primaries and generations, scope holds, backup and seal, Workflow IDs, candidate and rollback references, slot-only route/Flagship selections, archive and test-key custody. Drain or park in-flight work and verify exact references before removal. Keep compatible state and evidence after rollback.

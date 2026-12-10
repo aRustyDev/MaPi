@@ -8,7 +8,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Engine
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0003-identity-ownership/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#214](https://github.com/aRustyDev/MaPi/issues/214)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0003-identity-ownership/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#214](https://github.com/aRustyDev/MaPi/issues/214)
 - **Sequence and scope** · Prototype. Evidence and deployment scope follow the cited stage.
 - **Depends on** · PoC Engine and verifier bounded handoff, stock oracle. Linked prerequisites · [poc-engine](poc.md#task-poc-engine) · [poc-password-verifier](poc.md#task-poc-password-verifier).
 - **Owner** · Engine capability owner.
@@ -19,7 +19,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Password Verifier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0002-runtime-poc/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0002-runtime-poc/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#213](https://github.com/aRustyDev/MaPi/issues/213)
 - **Sequence and scope** · Prototype. Evidence and deployment scope follow the cited stage.
 - **Depends on** · PoC verifier comparison and scoped Engine contract. Linked prerequisites · [poc-password-verifier](poc.md#task-poc-password-verifier) · [prototype-engine](prototype.md#task-prototype-engine).
 - **Owner** · Password Verifier capability owner.
@@ -30,7 +30,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Edge
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0004-browser-contract/spec.md) · [Feature track](../feature-tracks.md#track-browser) · [#216](https://github.com/aRustyDev/MaPi/issues/216)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0004-browser-contract/SPEC.md) · [Feature track](../feature-tracks.md#track-browser) · [#216](https://github.com/aRustyDev/MaPi/issues/216)
 - **Sequence and scope** · Prototype. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Prototype Engine ownership and retained frontend. Linked prerequisites · [prototype-engine](prototype.md#task-prototype-engine) · [poc-edge](poc.md#task-poc-edge).
 - **Owner** · Edge capability owner.
@@ -41,7 +41,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Browser Session
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0005-live-session-contract/spec.md) · [Feature track](../feature-tracks.md#track-session) · [#219](https://github.com/aRustyDev/MaPi/issues/219)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0005-live-session-contract/SPEC.md) · [Feature track](../feature-tracks.md#track-session) · [#219](https://github.com/aRustyDev/MaPi/issues/219)
 - **Sequence and scope** · Prototype. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Prototype Engine ownership and private browser admission. Linked prerequisites · [prototype-engine](prototype.md#task-prototype-engine) · [prototype-edge](prototype.md#task-prototype-edge).
 - **Owner** · Browser Session capability owner.
@@ -52,7 +52,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Control
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0003-identity-ownership/spec.md) · [Feature track](../feature-tracks.md#track-journal) · [#214](https://github.com/aRustyDev/MaPi/issues/214)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0003-identity-ownership/SPEC.md) · [Feature track](../feature-tracks.md#track-journal) · [#214](https://github.com/aRustyDev/MaPi/issues/214)
 - **Sequence and scope** · Prototype. Evidence and deployment scope follow the cited stage.
 - **Depends on** · PoC receipt model and prototype Engine ownership. Linked prerequisites · [poc-control](poc.md#task-poc-control) · [prototype-engine](prototype.md#task-prototype-engine).
 - **Owner** · Control capability owner.
@@ -63,7 +63,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Courier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0013-courier-delivery/spec.md) · [Feature track](../feature-tracks.md#track-courier) · [#221](https://github.com/aRustyDev/MaPi/issues/221)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0013-courier-delivery/SPEC.md) · [Feature track](../feature-tracks.md#track-courier) · [#221](https://github.com/aRustyDev/MaPi/issues/221)
 - **Sequence and scope** · Prototype. Evidence and deployment scope follow the cited stage.
 - **Depends on** · 0003 ownership, 0004 browser contract and Engine committed job fixture. Linked prerequisites · [prototype-engine](prototype.md#task-prototype-engine) · [prototype-edge](prototype.md#task-prototype-edge) · [poc-courier](poc.md#task-poc-courier).
 - **Owner** · Courier capability owner.
@@ -74,7 +74,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Live Session Reader
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0010-capacity-readiness/spec.md) · [Feature track](../feature-tracks.md#track-reader) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0010-capacity-readiness/SPEC.md) · [Feature track](../feature-tracks.md#track-reader) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
 - **Sequence and scope** · Prototype. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Prototype browser/session contract and pinned primary schema. Linked prerequisites · [prototype-browser-session](prototype.md#task-prototype-browser-session) · [poc-live-session-reader](poc.md#task-poc-live-session-reader).
 - **Owner** · Live Session Reader capability owner.
@@ -85,7 +85,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Retire Prototype temporary work
 
-- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0005-live-session-contract/spec.md) · [#219](https://github.com/aRustyDev/MaPi/issues/219) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
+- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0005-live-session-contract/SPEC.md) · [#219](https://github.com/aRustyDev/MaPi/issues/219) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
 - **Creating tasks and evidence windows** · [Engine ownership](#task-prototype-engine), [Edge admission](#task-prototype-edge), [Browser & Session](#task-prototype-browser-session) and [Control](#task-prototype-control), plus [Courier](#task-prototype-courier) or [Reader](#task-prototype-live-session-reader) when exercised.
 - **Depends on** · Evidence capture and reconciliation for the affected window, with [operating controls](#task-prototype-operations) for any deployed resources. **Owner** · Identity, browser and affected binding owners.
 - **Deliverable** · At fixture creation record temporary grants, processes, test ingress, owner/object markers, synthetic keys, queue or Reader resources and exact close/commit IDs as applicable. Close each local evidence window by detaching test access, reconciling session/owner intents and retiring only its disposable assets.

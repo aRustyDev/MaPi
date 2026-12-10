@@ -8,7 +8,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Edge
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0007-hosted-browser/spec.md) · [Feature track](../feature-tracks.md#track-browser) · [#143](https://github.com/aRustyDev/MaPi/issues/143)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/edge.md) · [Stage SPEC](../../phase/0007-hosted-browser/SPEC.md) · [Feature track](../feature-tracks.md#track-browser) · [#143](https://github.com/aRustyDev/MaPi/issues/143)
 - **Sequence and scope** · Private MVP. Evidence and deployment scope follow the cited stage.
 - **Depends on** · 0006 private candidate and prototype admission. Linked prerequisites · [prototype-edge](prototype.md#task-prototype-edge) · [prototype-browser-session](prototype.md#task-prototype-browser-session).
 - **Owner** · Edge capability owner.
@@ -19,7 +19,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Browser Session
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0009-hydra-grant-lifecycle/spec.md) · [Feature track](../feature-tracks.md#track-session) · [#142](https://github.com/aRustyDev/MaPi/issues/142)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/browser-session.md) · [Stage SPEC](../../phase/0009-hydra-grant-lifecycle/SPEC.md) · [Feature track](../feature-tracks.md#track-session) · [#142](https://github.com/aRustyDev/MaPi/issues/142)
 - **Sequence and scope** · Private MVP. Evidence and deployment scope follow the cited stage.
 - **Depends on** · 0005 live fence, 0006 candidate, 0007 hosted baseline and Hydra #133. Linked prerequisites · [prototype-browser-session](prototype.md#task-prototype-browser-session) · [mvp-edge](mvp.md#task-mvp-edge).
 - **Owner** · Browser Session capability owner.
@@ -30,7 +30,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Engine
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0008-operator-reads/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#223](https://github.com/aRustyDev/MaPi/issues/223)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/engine.md) · [Stage SPEC](../../phase/0008-operator-reads/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#223](https://github.com/aRustyDev/MaPi/issues/223)
 - **Sequence and scope** · Private MVP. Evidence and deployment scope follow the cited stage.
 - **Depends on** · 0003 ownership, 0005 session contract and 0006 private candidate. Linked prerequisites · [prototype-engine](prototype.md#task-prototype-engine) · [prototype-browser-session](prototype.md#task-prototype-browser-session).
 - **Owner** · Engine capability owner.
@@ -41,7 +41,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Password Verifier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0011-sustained-capacity/spec.md) · [Feature track](../feature-tracks.md#track-runtime) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/password-verifier.md) · [Stage SPEC](../../phase/0011-sustained-capacity/SPEC.md) · [Feature track](../feature-tracks.md#track-runtime) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
 - **Sequence and scope** · Private MVP. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Exact candidate and passing 0010 preflight. Linked prerequisites · [prototype-password-verifier](prototype.md#task-prototype-password-verifier) · [mvp-engine](mvp.md#task-mvp-engine).
 - **Owner** · Password Verifier capability owner.
@@ -52,7 +52,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Courier
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0013-courier-delivery/spec.md) · [Feature track](../feature-tracks.md#track-courier) · [#221](https://github.com/aRustyDev/MaPi/issues/221)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/courier.md) · [Stage SPEC](../../phase/0013-courier-delivery/SPEC.md) · [Feature track](../feature-tracks.md#track-courier) · [#221](https://github.com/aRustyDev/MaPi/issues/221)
 - **Sequence and scope** · Private MVP. Evidence and deployment scope follow the cited stage.
 - **Depends on** · Prototype Courier fixture, 0006 and approved project, sender and recipient. Linked prerequisites · [prototype-courier](prototype.md#task-prototype-courier) · [mvp-engine](mvp.md#task-mvp-engine) · [mvp-edge](mvp.md#task-mvp-edge).
 - **Owner** · Courier capability owner.
@@ -63,7 +63,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Control
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0012-origin-outage/spec.md) · [Feature track](../feature-tracks.md#track-journal) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/control.md) · [Stage SPEC](../../phase/0012-origin-outage/SPEC.md) · [Feature track](../feature-tracks.md#track-journal) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
 - **Sequence and scope** · Private MVP. Evidence and deployment scope follow the cited stage.
 - **Depends on** · 0006 candidate, 0005 live authority, Hydra [#133](https://github.com/aRustyDev/MaPi/issues/133) and grant mapping for hosted reconciliation, and authorized isolated fault topology. Linked prerequisites · [prototype-control](prototype.md#task-prototype-control) · [mvp-engine](mvp.md#task-mvp-engine) · [prototype-browser-session](prototype.md#task-prototype-browser-session) · [Hydra qualification](../implementation-tasks.md#task-hydra).
 - **Owner** · Control capability owner.
@@ -74,7 +74,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Live Session Reader
 
-- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0010-capacity-readiness/spec.md) · [Feature track](../feature-tracks.md#track-reader) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
+- **Sources** · [Worker SPEC](../../../../../docs/src/kratos/workers/live-session-reader.md) · [Stage SPEC](../../phase/0010-capacity-readiness/SPEC.md) · [Feature track](../feature-tracks.md#track-reader) · [#227](https://github.com/aRustyDev/MaPi/issues/227)
 - **Sequence and scope** · Private MVP. Conditional if the Reader is selected.
 - **Depends on** · Prototype Reader parity, pinned schema, reviewed routine and 0006 candidate. Linked prerequisites · [prototype-live-session-reader](prototype.md#task-prototype-live-session-reader) · [mvp-engine](mvp.md#task-mvp-engine).
 - **Owner** · Live Session Reader capability owner.
@@ -85,7 +85,7 @@ These are implementation planning records. Stage acceptance uses exact source, b
 
 ## Retire Private MVP temporary work
 
-- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0015-mvp-handoff/spec.md) · [#227](https://github.com/aRustyDev/MaPi/issues/227) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
+- **Sources** · [Temporary work register](../transitional-work.md) · [Stage](../../phase/0015-mvp-handoff/SPEC.md) · [#227](https://github.com/aRustyDev/MaPi/issues/227) · [Cleanup inventory](../../../../../docs/reports/kratos/cleanup-awareness-review.md#resource-inventory-and-retirement-acceptance)
 - **Creating tasks and evidence windows** · [Private candidate](../implementation-tasks.md#task-private), [hosted browser](../implementation-tasks.md#task-hosted), [operator](../implementation-tasks.md#task-operator), [Hydra](../implementation-tasks.md#task-hydra), [capacity and outage](../implementation-tasks.md#task-operations), [Courier and account journeys](../implementation-tasks.md#gate-email) and the [Reader](#task-mvp-live-session-reader) if used.
 - **Depends on** · Evidence capture and reconciliation for the affected window, with [operating controls](#task-mvp-operations) for any deployed resources. **Owner** · Staging and each window's service and infrastructure owners.
 - **Deliverable** · Open a separate private manifest per hosted window before creation. Record the two-lane scope, serving and rollback targets, seed sentinels, temporary access, exact grants, fault resources, job/provider references and telemetry capture ownership. Close the window after success, failure or interruption using its specific retirement checks.

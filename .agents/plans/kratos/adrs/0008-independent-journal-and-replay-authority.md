@@ -8,4 +8,4 @@ The same rehearsal keeps generated key versions in a separate development key se
 
 ## Consequences and qualification
 
-Recovery qualification remains open. Verify both orderings on the pinned database and independently reconcile the journal before any reopen decision. [Stage 0016 fence criteria](../phase/0016-recovery-failover/spec.md#database-write-fence) · [Journal and replay design](../../../../docs/src/adrs/kratos/0008-independent-journal-and-replay-authority.md#journal-and-replay-design) · [Qualification gates](../../../../docs/src/adrs/kratos/0008-independent-journal-and-replay-authority.md#consequences-and-qualification)
+Recovery qualification remains open. Verify both orderings on the pinned database and independently reconcile the journal before any reopen decision. [Stage 0016 fence criteria](../phase/0016-recovery-failover/SPEC.md#database-write-fence) · [Journal and replay design](../../../../docs/src/adrs/kratos/0008-independent-journal-and-replay-authority.md#journal-and-replay-design) · [Qualification gates](../../../../docs/src/adrs/kratos/0008-independent-journal-and-replay-authority.md#consequences-and-qualification)

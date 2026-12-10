@@ -201,7 +201,7 @@ The maximum supported restore age is measured coverage from an independently ver
 
 ### Recovery qualification
 
-Record the independent restore or hold result for every acknowledgment class promised by the release. Stage 0016 names the required checks and the evidence used to establish the approved cutoff. [Recovery coverage](../../../../.agents/plans/kratos/phase/0016-recovery-failover/spec.md#acknowledgment-coverage)
+Record the independent restore or hold result for every acknowledgment class promised by the release. Stage 0016 names the required checks and the evidence used to establish the approved cutoff. [Recovery coverage](../../../../.agents/plans/kratos/phase/0016-recovery-failover/SPEC.md#acknowledgment-coverage)
 
 Take a pre-change backup and acknowledge synthetic create, import, profile/address, password replacement, disable/delete and revoke. Restore the backup, replay through the sealed mark and compare scoped receipts and primary state. Verify the new password works, the old password fails, revoked and disabled access stays denied, and a neighboring lane remains available. Repeat with a missing journal segment or key, duplicate and conflicting append, lost replies, post-commit crash, concurrent close and replay restart. Keep the affected scope held on each unresolved result. Record the measured recovery time and accepted RPO under the approved fault model.
 

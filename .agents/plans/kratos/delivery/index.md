@@ -34,7 +34,7 @@ The [delivery roadmap](roadmap/index.md#dependencies) orders the tracks and iden
 
 ## Evidence and open gates
 
-- The stage index records local stock, scoped owner and browser/session results plus narrow private hosted baselines. Both 0010 hosted preflights failed, and 0011 remains blocked until a candidate passes the complete preflight. [Stage index](../phase/INDEX.md) · [0010 specification](../phase/0010-capacity-readiness/spec.md)
+- The stage index records local stock, scoped owner and browser/session results plus narrow private hosted baselines. Both 0010 hosted preflights failed, and 0011 remains blocked until a candidate passes the complete preflight. [Stage index](../phase/INDEX.md) · [0010 specification](../phase/0010-capacity-readiness/SPEC.md)
 - Hosted Hydra release race, full capacity, outage and selected account journeys remain distinct acceptance gates. Courier scan and lease evidence does not establish real provider settlement. [MVP review](../refs/mvp-review.md)
 - Independent journal ordering, outage behavior, replay coverage, key custody and recovery age need proof on the production candidate. Production RPO/RTO are proposed targets until the supported loss model and rehearsal pass. The current pilot contract must not claim the later stronger profile without that evidence. [Recovery contract](../../../../docs/src/kratos/workers/control.md#recovery-journal-and-acknowledgment-matrix)
 - Local documentation and link checks do not establish hosted behavior. Revalidate candidate artifacts, identities and approvals before using historical evidence.

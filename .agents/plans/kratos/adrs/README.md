@@ -26,7 +26,7 @@ The owner approved the first Kratos-backed release’s journey matrix in #147. I
 
 On December 8, 2026, the project decision-maker approved reconcile-or-park and one active sender per lane for the private MVP. Stage 0013 still requires hosted provider and sender-handoff evidence. [Kratos ADR 0007](../../../../docs/src/adrs/kratos/0007-courier-leases-and-queue-settlement.md)
 
-On December 3, 2026, aRustyDev approved Kratos v26.2.0 for private synthetic staging with durable PostgreSQL, separated roles and stock native Argon2. The decision also scopes one-time activation to an admin-provisioned account and password reset to eligible projects. Its approval stops at the private staging boundary. [Approved private-staging ADR](../../../../docs/src/adrs/kratos/private-staging.md) · [Authority references](../AUTH.md) · [Account journey qualification](../phase/0014-account-recovery/spec.md)
+On December 3, 2026, aRustyDev approved Kratos v26.2.0 for private synthetic staging with durable PostgreSQL, separated roles and stock native Argon2. The decision also scopes one-time activation to an admin-provisioned account and password reset to eligible projects. Its approval stops at the private staging boundary. [Approved private-staging ADR](../../../../docs/src/adrs/kratos/private-staging.md) · [Authority references](../AUTH.md) · [Account journey qualification](../phase/0014-account-recovery/SPEC.md)
 
 Hydra owns release and grant closure. Its accepted refresh and revocation decision supplies the upstream contract. Kratos milestone 0009 still needs evidence for the hosted integration. [Hydra ADR 0004](https://github.com/aRustyDev/MaPi/blob/codex/hydra-microservice-design/docs/src/adrs/hydra/0004-refresh-rotation-and-revocation.md#decision-outcome)
 
