@@ -23,4 +23,4 @@ A heading marked evidence exists refers to the cited artifact. It does not autom
 
 ## How to use
 
-Open the [index](INDEX.md), select a workstream, then open its first ready stage. The source repo and protected staging artifacts remain where their owners maintain them. The package contains links and sanitized context. Use the Markdown files individually or extract the archive from the MaPi repository root.
+Open the [index](index.md), select a workstream, then open its first ready stage. The source repo and protected staging artifacts remain where their owners maintain them. The package contains links and sanitized context. Use the Markdown files individually or extract the archive from the MaPi repository root.

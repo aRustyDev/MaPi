@@ -1,0 +1,353 @@
+%% Talos production projection. Local flow detail and field-level ledgers are in flows/.
+%% Solid cross-flow paths carry control. Dashed paths show a dependency or effect.
+flowchart LR
+  subgraph F01["F01 · Private Admin admission and intent settlement"]
+    direction TB
+  A1["A1 Operator through private MaPi Admin channel"]
+    A2["A2 Talos Admin: canonical operation, origin and body checks"]
+    A3["A3 MaPi owner: resolve route, read session, CSRF and grant"]
+    A4["A4 Keto: evaluate scoped policy and bind result to projection"]
+    A5{"A5 Authorized and current?"}
+    A6{"A6 Read or prepared command?"}
+    A7["A7 Owner rechecks inputs and persists intent before RPC"]
+    A8["A8 Dispatch approved operation to Talos Authority"]
+    A9{"A9 Terminal result known?"}
+    A10["A10 Owner settles intent; return approved wire response"]
+    A11["A11 Keep barrier; private reconciliation resolves or cancels nonce"]
+    A12["A12 Deny malformed/unauthorized; unavailable on uncertain dependency"]
+    A13["A13 Pass scoped read authorization to inventory"]
+    A1 --> A2 --> A3 --> A4 --> A5
+    A2 -->|invalid| A12
+    A3 -->|missing or unavailable| A12
+    A5 -->|no| A12
+    A5 -->|yes| A6
+    A6 -->|read| A13
+    A6 -->|command or receipt| A7
+    A7 -->|busy or inputs changed| A12
+    A7 --> A8 --> A9
+    A9 -->|yes| A10
+    A9 -->|unknown| A11
+    A11 -->|resolved| A10
+    A11 -->|still uncertain| A12
+  end
+  subgraph F02["F02 · Issue a credential and replay an issue request"]
+    direction TB
+  I1["I1 Authority validates prepared issue, project and request"]
+    I2["I2 Canonicalize input and read scoped request receipt"]
+    I3{"I3 Receipt outcome?"}
+    I4["I4 Return same sanitized metadata and Location"]
+    I5["I5 Conflict without disclosing the existing key"]
+    I6["I6 Load active project key epoch and check issuance policy"]
+    I7["I7 Reserve current project writer for a fresh command"]
+    I8["I8 Issue key in memory; atomically write row, receipt, audit and pending redo"]
+    I9["I9 Production: seal and finalize generation"]
+    I10["I10 Fresh 201 + Location + one-time secret"]
+    I11["I11 Reject or reconcile without replaying secret"]
+    I1 --> I2 --> I3
+    I1 -->|bad intent or request| I11
+    I3 -->|identical owner and digest, finalized| I4
+    I3 -->|different owner or digest| I5
+    I3 -->|unsettled| I11
+    I3 -->|new| I6 --> I7 --> I8 --> I9
+    I6 -->|invalid policy or missing epoch| I11
+    I7 -->|unavailable| I11
+    I8 -->|transaction error| I11
+    I9 -->|verified and current| I10
+    I9 -->|uncertain| I11
+  end
+  subgraph F03["F03 · Rotate a key and resolve its receipt"]
+    direction TB
+  R1["R1 Authority validates rotate or rotation-receipt intent"]
+    R2{"R2 Receipt lookup?"}
+    R3["R3 Read same-project, same-requester receipt"]
+    R4["R4 Return predecessor/successor IDs or absent"]
+    R5["R5 Read active predecessor, inherited fields and explicit overrides"]
+    R6["R6 Reserve writer; recheck predecessor and epoch"]
+    R7["R7 One transaction: insert successor and retire predecessor"]
+    R8["R8 Commit scoped receipt, audit, intent and pending redo in same transaction"]
+    R9["R9 Seal and finalize generation"]
+    R10["R10 Fresh 201 with successor secret and predecessor disposition"]
+    R11["R11 Conflict/deny or reconcile uncertain result"]
+    R1 --> R2
+    R1 -->|invalid| R11
+    R2 -->|yes| R3 --> R4
+    R2 -->|rotate| R5 --> R6 --> R7 --> R8 --> R9
+    R5 -->|missing, foreign or terminal| R11
+    R6 -->|changed or unavailable| R11
+    R7 -->|partial write failure: rollback| R11
+    R8 -->|journal or audit failure: rollback| R11
+    R9 -->|success| R10
+    R9 -->|uncertain| R11
+  end
+  subgraph F04["F04 · Revoke an issued credential"]
+    direction TB
+  V1["V1 Validate private revoke intent, key ID and bounded reason"]
+    V2["V2 Read same-project key and terminal replay state"]
+    V3{"V3 Active and eligible for revoke?"}
+    V4["V4 Reserve writer and recheck key inside local transaction"]
+    V5["V5 Write terminal state, audit, intent and pending redo"]
+    V6["V6 Seal, finalize and reopen eligible generation"]
+    V7["V7 Return 204; new and held predecessor checks deny"]
+    V8["V8 Missing/terminal response or unavailable awaiting reconciliation"]
+    V1 --> V2 --> V3
+    V1 -->|invalid| V8
+    V3 -->|no| V8
+    V3 -->|yes| V4 --> V5 --> V6 --> V7
+    V4 -->|stale or unavailable| V8
+    V5 -->|rollback| V8
+    V6 -->|ambiguous seal or activation| V8
+  end
+  subgraph F05["F05 · List and inspect issued-key metadata"]
+    direction TB
+  L1["L1 Resolve private inventory authorization"]
+    L2{"L2 List or detail?"}
+    L3["L3 Validate page size and actor/status filter; authenticate cursor scope"]
+    L4["L4 Read same-project rows in descending key-ID order"]
+    L5["L5 Project allowed fields; emit next cursor only if needed"]
+    L6["L6 Validate key ID and read same-project row"]
+    L7["L7 Project allowed fields or return absent"]
+    L8["L8 Return no-store result under current authority"]
+    L9["L9 Reject bad scope/cursor or return unavailable"]
+    L1 --> L2
+    L1 -->|not authorized| L9
+    L2 -->|list| L3 --> L4 --> L5 --> L8
+    L2 -->|detail| L6 --> L7 --> L8
+    L3 -->|invalid| L9
+    L4 -->|unavailable| L9
+    L6 -->|invalid or unavailable| L9
+    L8 -->|generation closed or mismatched| L9
+  end
+  subgraph F06["F06 · Verify an issued credential against current state"]
+    direction TB
+  C1["C1 Private caller supplies trusted project and presented credential"]
+    C2["C2 Select canonical project DO; bound and classify issued credential"]
+    C3["C3 Check MAC, prefix and trusted time using allowed epoch"]
+    C4["C4 Read current key row: status, expiry, actor, scopes and restrictions"]
+    C5{"C5 Eligible and authority current?"}
+    C6["C6 Machine result: principal, scopes and scoped generation"]
+    C7["C7 Private direct result: pinned verify envelope"]
+    C8["C8 Optional last-used observation in compatibility fixture"]
+    C9["C9 Typed deny or unavailable; no protected effects"]
+    C1 --> C2 --> C3 --> C4 --> C5
+    C2 -->|bad format or wrong owner| C9
+    C3 -->|bad proof, expired or unavailable| C9
+    C5 -->|machine allow| C6
+    C5 -->|private direct allow| C7
+    C5 -->|denied or unavailable| C9
+    C7 -.->|enabled| C8
+  end
+  subgraph F07["F07 · Admit a machine request at the resource owner"]
+    direction TB
+  M1["M1 MaPi ingress: exact route and one machine bearer"]
+    M2["M2 Current origin-to-project route and tenant mapping"]
+    M3["M3 Verify live credential in Talos Authority"]
+    M4{"M4 Verify allow and required key scope?"}
+    M5["M5 Keto evaluates scoped principal/action/resource tuple"]
+    M6{"M6 Resource policy allows?"}
+    M7["M7 MaPi resource owner checks route and local fence"]
+    M8["M8 Talos rereads key and validates live authority/expiry"]
+    M9{"M9 Current eligibility and local owner fence?"}
+    M10["M10 Resource handler returns project status"]
+    M11["M11 Documented 400/401/403/404 or fail-closed 503"]
+    M1 --> M2 --> M3 --> M4
+    M1 -->|wrong lane or route| M11
+    M2 -->|missing or fenced| M11
+    M4 -->|no| M11
+    M4 -->|yes| M5 --> M6
+    M6 -->|no or unavailable| M11
+    M6 -->|yes| M7 --> M8 --> M9
+    M9 -->|yes| M10
+    M9 -->|revoked, expired, moved or unavailable| M11
+  end
+  subgraph F08["F08 · Flush last-used metadata and handle expiry"]
+    direction TB
+  U1["U1 Compatibility direct verify emits minimal usage observation"]
+    U2["U2 DO debounces and bounds pending usage rows"]
+    U3["U3 Single DO alarm wakes bounded work"]
+    U4{"U4 Same owner and key version; active and unexpired?"}
+    U5["U5 Update last-used monotonically and delete pending row"]
+    U6["U6 Discard stale/terminal observation; defer fenced owner work"]
+    U7["U7 Online eligibility compares expiry using trusted clock"]
+    U8["U8 Optional local expiry projection or approved retention cleanup"]
+    U9["U9 Arm next wake for remaining work"]
+    U1 --> U2 --> U3 --> U4
+    U4 -->|yes| U5 --> U9
+    U4 -->|no| U6 --> U9
+    U3 -.->|optional bounded sweep| U8 --> U9
+    U7 -.->|expiry is independent| U8
+  end
+  subgraph F09["F09 · Seal lifecycle changes and reconcile uncertain replies"]
+    direction TB
+  D1["D1 Read open owner epoch, sequence and authenticated recovery head"]
+    D2["D2 Reserve operation/next sequence in Control DO; close project admission"]
+    D3["D3 Authority applies local transaction and persists unpublished state"]
+    D4{"D4 Known local outcome?"}
+    D5["D5 Recovery writes immutable encrypted redo and CASes ordered R2 head"]
+    D6{"D6 Is exact seal durable and replayable?"}
+    D7["D7 Authority verifies applied sequence; prepares activation"]
+    D8["D8 Control opens only matching owner/sequence; release success and outbox"]
+    D9["D9 Stay closed; reconcile operation ID, local journal and R2 head"]
+    D10["D10 Cancel only a proved no-effect reservation or resume same operation"]
+    D1 --> D2 --> D3 --> D4
+    D2 -->|reservation fails| D9
+    D4 -->|applied| D5 --> D6
+    D4 -->|uncertain or rejected| D9
+    D6 -->|yes| D7 --> D8
+    D6 -->|no or ambiguous| D9
+    D7 -->|not proven| D9
+    D8 -->|reply lost| D9
+    D9 --> D10
+    D10 -->|applied and unsealed| D5
+    D10 -->|exact sealed head| D7
+    D10 -->|proved no effect; same prior head| D1
+    D10 -->|unprovable| D9
+  end
+  subgraph F10["F10 · Publish and consume redacted audit events"]
+    direction TB
+  Q1["Q1 Authority transaction writes local audit and withheld event pointer"]
+    Q2["Q2 After activation, Authority alarm reads bounded eligible outbox"]
+    Q3["Q3 Send stable redacted event to audit Queue"]
+    Q4["Q4 Mark published after confirmed send"]
+    Q5["Q5 Private Jobs validates schema, scope and event ID"]
+    Q6["Q6 Create immutable event projection in separate audit R2"]
+    Q7["Q7 Ack after successful write or exact duplicate"]
+    Q8["Q8 Retry transient delivery failure"]
+    Q9["Q9 DLQ quarantines exhausted or invalid delivery"]
+    Q10["Q10 Authorized review and bounded re-drive"]
+    Q11["Q11 Republish same redacted ID to the original Queue"]
+    Q12["Q12 Audit operator compares retained outbox and sink bytes"]
+    Q13["Q13 Authority records signed sink confirmation"]
+    Q1 --> Q2 --> Q3
+    Q3 -->|confirmed| Q4
+    Q3 -->|unknown: retry same event ID| Q2
+    Q3 -.->|queue delivers| Q5
+    Q5 -->|valid| Q6 -->|created or same digest| Q7
+    Q5 -->|invalid: bounded retry policy| Q8
+    Q6 -->|transient| Q8 --> Q5
+    Q6 -->|digest mismatch: alert and bounded retry to DLQ| Q8
+    Q8 -->|attempts exhausted| Q9
+    Q9 --> Q10
+    Q10 --> Q11
+    Q11 -.->|approved re-drive| Q5
+    Q4 -.-> Q12
+    Q7 -.-> Q12
+    Q12 -->|absent after lag budget| Q11
+    Q12 -->|exact digest| Q13
+    Q12 -->|conflict: preserve evidence| Q10
+  end
+  subgraph F11["F11 · Provision a project and manage signing epochs"]
+    direction TB
+  K1["K1 MaPi project operator requests bootstrap or epoch change"]
+    K2["K2 Recovery verifies Registry assignment and scoped approval"]
+    K3["K3 Security custodian attests provisioned project key references"]
+    K4["K4 Authority prepares designated project schema and writer"]
+    K5["K5 Validate readable epochs, compatibility and backup prerequisites"]
+    K6["K6 Authority commits epoch references and Recovery seals"]
+    K7["K7 Issuance uses new epoch; verification accepts permitted retained epochs"]
+    K8{"K8 Retention and live/recovery dependencies clear?"}
+    K9["K9 Recovery checks references before approved retirement"]
+    K10["K10 Keep project or candidate epoch unavailable; reconcile"]
+    K1 --> K2 --> K3 --> K4 --> K5 --> K6 --> K7 --> K8
+    K2 -->|not authorized| K10
+    K5 -->|missing material or provenance| K10
+    K6 -->|uncertain| K10
+    K8 -->|yes| K9
+    K8 -->|no| K7
+  end
+  subgraph F12["F12 · Capture and authenticate a project checkpoint"]
+    direction TB
+  S1["S1 Private Recovery scheduled trigger or approved checkpoint request"]
+    S2["S2 Deduplicate workflow run by project and checkpoint request"]
+    S3["S3 Read active owner/sequence and acquire consistent snapshot boundary"]
+    S4["S4 Export bounded consistent chunks through Recovery-only RPC"]
+    S5["S5 Encrypt/authenticate snapshot and write immutable R2 objects"]
+    S6["S6 Verify completeness, digest and continuity to sealed head"]
+    S7["S7 Publish usable checkpoint catalog entry"]
+    S8["S8 Retry with same ID or hold suspect artifact"]
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7
+    S3 -->|fenced or inconsistent| S8
+    S4 -->|read interrupted| S8
+    S5 -->|ambiguous write| S8
+    S6 -->|validation failed| S8
+    S8 -->|retryable| S2
+  end
+  subgraph F13["F13 · Recover, cut over or roll back a project authority"]
+    direction TB
+  H1["H1 Private Recovery operator requests replacement, cutover or rollback"]
+    H2["H2 Control closes admission and bars old writer generation"]
+    H3["H3 Drain/reconcile reserved operation and pin sealed head"]
+    H4["H4 Workflow authenticates snapshot, ordered redo and epoch refs"]
+    H5["H5 Rebuild isolated candidate under recovery-only capability"]
+    H6["H6 Compare receipts, generations, old-key denials and neighbor scope"]
+    H7{"H7 Exact proof and approved owner handoff?"}
+    H8["H8 Bind new owner/epoch and open exact verified sequence"]
+    H9["H9 Require fresh requests; retire old writer identity"]
+    H10["H10 Keep project fenced; retry safe steps or escalate disposition"]
+    H1 --> H2 --> H3 --> H4 --> H5 --> H6 --> H7
+    H3 -->|unknown outcome/head| H10
+    H4 -->|missing delta, secret ref or broken chain| H10
+    H5 -->|interrupted| H10
+    H7 -->|no| H10
+    H7 -->|yes| H8 --> H9
+    H8 -->|uncertain| H10
+    H10 -.->|same recovery operation| H3
+  end
+  subgraph F14["F14 · Operate private controls and inspect qualification evidence"]
+    direction TB
+  E1["E1 Trusted operator or scoped qualification caller"]
+    E2{"E2 Which authorized control capability?"}
+    E3["E3 Fixture grants: verify protected scope and no pending intent"]
+    E4["E4 Update scoped fixture grant in MaPi Owner SQLite"]
+    E5["E5 Admin intent reconciliation reads pending owner state"]
+    E6["E6 Resolve/cancel exact Talos operation and settle owner"]
+    E7["E7 Fixture evidence: bind exact project, caller and permitted action"]
+    E8["E8 Return typed verify, status or redacted count only"]
+    E9["E9 Recovery-control request dispatches checkpoint or handoff"]
+    E10["E10 Reject wrong scope, purpose or unavailable control"]
+    E1 --> E2
+    E2 -->|fixture grant| E3 --> E4
+    E2 -->|resolve Admin intent| E5 --> E6
+    E2 -->|fixture evidence| E7 --> E8
+    E2 -->|recovery operator| E9
+    E2 -->|none| E10
+    E3 -->|busy or wrong scope| E10
+    E6 -->|uncertain| E10
+    E7 -->|invalid| E10
+  end
+  A8 -->|issue| I1
+  A8 -->|rotation or receipt| R1
+  A8 -->|revoke| V1
+  A13 --> L1
+  I4 --> A9
+  I5 --> A9
+  I10 --> A9
+  R4 --> A9
+  R10 --> A9
+  V7 --> A9
+  I7 -.->|shared reservation protocol| D1
+  R6 -.->|shared reservation protocol| D1
+  V4 -.->|shared reservation protocol| D1
+  I9 --> D5
+  R9 --> D5
+  V6 --> D5
+  D8 -.->|fresh response eligible| I10
+  D8 -.->|fresh response eligible| R10
+  D8 -.->|revoke acknowledgment eligible| V7
+  D8 -.->|release withheld audit events| Q2
+  D9 -.->|owner remains barred if uncertain| A11
+  M3 -->|machine verification| C1
+  C6 --> M4
+  C9 -.->|machine failure outcome| M11
+  C8 -.-> U1
+  C4 -.->|clock check| U7
+  V7 -.->|causes predecessor deny at next gate| M8
+  R10 -.->|causes predecessor deny at next gate| M8
+  K6 -.->|seal project or epoch state| D1
+  S7 -.->|verified checkpoint reference| H4
+  D5 -.->|sealed redo reference| H4
+  H2 -.->|close live eligibility| M8
+  H3 -.->|resolve reservation| D9
+  H8 -.->|fresh owner and epoch| M2
+  E6 -.-> A11
+  E9 -->|snapshot| S1
+  E9 -->|transfer or recovery| H1

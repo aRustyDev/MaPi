@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "roadmap",
+  "application_id": "app-talos",
+  "environment": "production",
+  "inputs": [
+    "../delivery/index.md",
+    "../delivery/authority-tasks.md",
+    "../delivery/admin-tasks.md",
+    "../delivery/recovery-tasks.md",
+    "../delivery/jobs-tasks.md",
+    "../delivery/implementation-tasks.md",
+    "../delivery/transitional-work.md",
+    "../delivery/reconciliation.md",
+    "../docs/github-issues.md",
+    "../ROADMAP.md",
+    "../delivery/adr-resolution.md",
+    "../data-flow-map/index.md",
+    "../data-flow-map/flow-traces.md"
+  ],
+  "artifacts": [
+    "index.md"
+  ]
+}
