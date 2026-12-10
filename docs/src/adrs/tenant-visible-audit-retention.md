@@ -1,0 +1,7 @@
+# Tenant-visible product audit retention
+
+**Status** · Owner-defined MaPi v1 product contract. aRustyDev set the retention policy in #100. Implementation acceptance remains open. [Owner’s scope and acceptance criteria](https://github.com/aRustyDev/MaPi/issues/100)
+
+Measure the rolling 90-day window from event commit. At exactly 90 days, omit the event from tenant audit lists and make detail reads unavailable, even if cleanup runs late. Enforcing expiry on reads keeps the tenant-visible window independent of alarm timing. Use internal Durable Object alarms for bounded, resumable cleanup and preserve tenant isolation and the order of retained events. The v1 public API excludes the legacy `/cron/events-retention` route. [Audit read contract](https://github.com/aRustyDev/MaPi/issues/99) · [Retention requirement](https://github.com/aRustyDev/MaPi/issues/100)
+
+Recovery and reconciliation evidence follows its own policy, including active holds. Keto’s private business archive, diagnostic retention and proposed 24-hour physical purge target require their own approvals. Product and Project Authority still need to verify reads just before and at expiry with cleanup delayed, and verify resumable cleanup while protected evidence survives. [Keto audit expiry acceptance](../../../.agents/plans/keto/delivery/cleanup-approval-packets.md#packet-tenant-audit) · [Private archive proposal](../../../.agents/plans/keto/adrs/0005-private-audit-archive-coverage.md)

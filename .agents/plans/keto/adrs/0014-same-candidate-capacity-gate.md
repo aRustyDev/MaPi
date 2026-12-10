@@ -1,0 +1,7 @@
+# ADR 0014 · Same-candidate capacity gate
+
+**Status** · Decided for private MVP qualification. Sol owns the decision to start D3 and the subsequent capacity verdict.
+
+Use one identified deployment for the final integrated Admin matrix, the hosted bounded-failure check and the qualifying D3 load run. Under the same staging lock, compare serving Worker versions, allocations, bindings and digests against the passing manifest immediately before launch. Recreating the temporary control changes the assembly even at the same source revision and requires fresh integrated and bounded results. [Recorded D3 hold and launch procedure](https://github.com/aRustyDev/MaPi/blob/f382595459cedc4b289d1512dd964b4c812aaeb4/.agents/plans/keto/keto-d3-hold-lift.md) · [MVP gate](../delivery/index.md#gate-functional)
+
+The earlier private functional pass and the later local churn fix cover different candidates. Sol’s hold requires hosted churn and list reconciliation, sampled diagnostics, a bounded 503 with zero protected effects, and a healthy cold project. Authorization to start the soak leaves its verdict open. A Production candidate must repeat capacity qualification with the selected durability mechanism enabled. [MVP exit criteria](../phase/02-mvp/plan.md#exit-criteria) · [Capacity workload proposal](../PLAN.md#candidate-capacity-gate) · [Production acceptance](../phase/03-production/spec.md#acceptance)

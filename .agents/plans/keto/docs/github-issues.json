@@ -1,0 +1,245 @@
+{
+  "schema_version": 2,
+  "slug": "mapi-keto",
+  "repository": "aRustyDev/mapi",
+  "issues": [
+    {
+      "id": "W-001",
+      "title": "Record the active MaPi Keto implementation baseline",
+      "body": "## Scope\n\nLink the in-progress ref, supported edition, build SHA, OPL policy digest, migration head, host ABI, role mode, environment class and current test evidence. Map completed and unverified outcomes to existing delivery trackers. Capture the approval disposition recorded in #150 as a separate review state.\n\nThis is a Keto component issue. Planning items cover C-001, C-006. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Candidate revision remains unverified.** MaPi's owner reports Keto development underway. The review covered MaPi's published branches and PRs, local refs and worktrees, Keto tracking issue history, and GitHub deployment and workflow records. Those sources supplied the comparison and supporting evidence below.\n\n- [MaPi main](https://github.com/aRustyDev/MaPi/tree/a02dceee98eae1d1d5a1036d2885776f91423f03) at `a02dceee98eae1d1d5a1036d2885776f91423f03` implements native ZITADEL/SQLite permission and list queries. [Native SQLite authorization resolver](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/upstream/overlay/apps/api/internal/storage/dialect/sqlite/authz_resolver.go#L40-L93)\n- The local owner fixture documents retry, audit atomicity and stale-route denial. The local management proof covers scoped user read and query. [Local owner-fencing proof](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/docs/team-ownership-proof.md#L3-L24) · [Local management-read proof](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/docs/management-read-proof.md#L3-L9)\n- Hydra's separately pinned MaPi branch `44ce9db10c756e8d78fa970d0576d28a60d8e78e` documents hosted PostgreSQL transactions, rollback and cancellation over the Hydra bridge. [Hydra-only hosted PostgreSQL proof](https://github.com/aRustyDev/MaPi/blob/44ce9db10c756e8d78fa970d0576d28a60d8e78e/docs/hydra-phase-0-evidence.md#L3-L24)\n- [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3) at `e4393662cd2e744deeb79de77669e07b6ccf51f3` is the component oracle.\n\n**Remaining** Obtain the active Keto branch, PR, SHA or build provenance. Record the exact Keto integration revision, upstream fork/edition, policy and schema digests, Worker version/config, reproducible artifact and available test results. Keep this issue open until the revision and evidence can be linked. The published comparison commits above establish the starting point.\n\n## Acceptance evidence\n\n- A reviewer can locate or reproduce the exact candidate from a redacted record. Each criterion states its evidence level. Missing artifacts have a named owner and an actionable retrieval or verification step.\n\n\n## Tracking\n\n**Milestone** Keto · PoC · Reconcile the implementation evidence.\n\n**Roadmap blockers** None.\n\n**Existing issue references** [#130](https://github.com/aRustyDev/MaPi/issues/130) · [#140](https://github.com/aRustyDev/MaPi/issues/140) · [#149](https://github.com/aRustyDev/MaPi/issues/149) · [#150](https://github.com/aRustyDev/MaPi/issues/150).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/00-poc/c-001-runtime-and-policy.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/00-poc/c-001-runtime-and-policy.md)\n- [`phase/00-poc/c-006-qualification.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/00-poc/c-006-qualification.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · PoC · Reconcile the implementation evidence",
+      "phase_plans": [
+        "phase/00-poc/c-001-runtime-and-policy.md",
+        "phase/00-poc/c-006-qualification.md"
+      ],
+      "blocked_by": [],
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-002",
+      "title": "Capture the pinned Keto REST contract oracle",
+      "body": "## Scope\n\nCreate a synthetic pinned Keto/Postgres fixture that drives the actual generated Go HTTP client and tests explicit method and path variants with redirects disabled. Capture canonical request and response shapes, booleans versus status errors, tuple writes, pagination, invalid inputs and bounds.\n\nThis is a Keto component issue. Planning items cover F-001, F-003, C-001, C-004. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Verified so far** Source inspection pinned the generated client and registered handler behavior to [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3) at `e4393662cd2e744deeb79de77669e07b6ccf51f3`.\n\n**Remaining** Capture reproducible native Keto/PostgreSQL golden responses for the cases below. This can start independently of [#202](https://github.com/aRustyDev/MaPi/issues/202).\n\n## Acceptance evidence\n\n- Record deterministic normalized goldens for the advertised contract. Include GET and POST status variants, an atomic patch fixture, no-matching tuples, cursor behavior and a reproducible invocation.\n- **Call all four Check routes**\n  - **Fixture** Grant one direct relationship and use another known object with no matching tuple.\n  - **Action** Use the generated Go client and raw HTTP for GET and POST at both canonical Check paths.\n  - **Expected result** Allow yields 200 with allowed true. Deny yields 403 with allowed false on the status-mirroring route and 200 with allowed false on the OpenAPI route.\n- **Test path variants without redirects**\n  - **Fixture** Use an authorized synthetic client and disable redirects.\n  - **Action** Call canonical paths, slash variants, unsupported methods and unmounted Admin listener paths.\n  - **Expected result** Record exact native statuses and redirects. The target private adapter accepts only declared routes and never redirects a write or exposes these paths at the public frontend.\n- **Canonical tuple mutation round trip**\n  - **Fixture** Use a scoped synthetic namespace and existing project-local tuple.\n  - **Action** Create using PUT, follow its scoped Location on the read listener, apply an insert/delete PATCH, then run filtered DELETE.\n  - **Expected result** PUT yields 201 plus a scoped locator and expected tuple. PATCH and DELETE return 204 after durable success. The final read shows exactly the committed changes.\n- **Check the upstream no-child listing**\n  - **Fixture** Seed a valid namespace with matching and nonmatching tuples and one object mapped only as a subject of another tuple.\n  - **Action** Call GetRelationships with filters and a limited page size, then list the no-child object and perform a direct check.\n  - **Expected result** Tuple list yields only matches and a continuation when appropriate. The no-child list has no rows and no next page. The separate check returns deny.\n\n## Tracking\n\n**Milestone** Keto · PoC · Reconcile the implementation evidence.\n\n**Roadmap blockers** None.\n\n**Existing issue references** [#146](https://github.com/aRustyDev/MaPi/issues/146) · [#149](https://github.com/aRustyDev/MaPi/issues/149).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/00-poc/f-001-permission-check.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/00-poc/f-001-permission-check.md)\n- [`phase/00-poc/f-003-administrator-list.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/00-poc/f-003-administrator-list.md)\n- [`phase/00-poc/c-001-runtime-and-policy.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/00-poc/c-001-runtime-and-policy.md)\n- [`phase/00-poc/c-004-wire-and-pagination.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/00-poc/c-004-wire-and-pagination.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · PoC · Reconcile the implementation evidence",
+      "phase_plans": [
+        "phase/00-poc/f-001-permission-check.md",
+        "phase/00-poc/f-003-administrator-list.md",
+        "phase/00-poc/c-001-runtime-and-policy.md",
+        "phase/00-poc/c-004-wire-and-pagination.md"
+      ],
+      "blocked_by": [],
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-003",
+      "title": "Verify Keto Postgres transaction and freshness boundaries",
+      "body": "## Scope\n\nExtend candidate failure tests around an asynchronous, transaction-pinned host interface over uncached Hyperdrive. Compare runtime and migration roles, abort/cancel handling, transaction rollback and confirmed SQL outcome across Worker restart. Verify the authority reads revision, policy and graph through one explicitly selected database snapshot or a validated equivalent.\n\nThis is a Keto component issue. Planning items cover F-002, C-001, C-003. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Evidence to reuse** The current main reactor has a synchronous host without WASI networking. The isolated Hydra candidate demonstrated hosted rollback, cancellation and lost-ack reconciliation with its own Go/Wasm and PostgreSQL bridge. [Synchronous MaPi reactor](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/worker/wasi.js#L1-L8) · [Hydra-only hosted PostgreSQL proof](https://github.com/aRustyDev/MaPi/blob/44ce9db10c756e8d78fa970d0576d28a60d8e78e/docs/hydra-phase-0-evidence.md#L3-L24)\n\n**Remaining** Identify the actual Keto bridge through [#202](https://github.com/aRustyDev/MaPi/issues/202) and run the same classes of fault injection on it. Confirm transaction and scope pinning, the authoritative uncached revocation read, and Keto-specific commit resolution.\n\n## Acceptance evidence\n\n- Inject mixed-result writes, lost commit response, timeout, cancellation, and read-after-revoke. Pool reuse leaves no tenant or transaction context behind. Known abort rolls back the entire mutation. Resolve an unknown outcome using the proof transaction marker. Public grant receipts are covered by the hosted mutation work.\n- **Abort a mixed change batch**\n  - **Fixture** Start with separate grant and revoke fixtures and record authoritative revision.\n  - **Action** Apply valid and malformed entries, hold a database transaction, abort a candidate call and retry an ambiguous commit.\n  - **Expected result** Known abort leaves an unchanged graph and never acknowledges success. Ambiguous commit resolves to one signed-off terminal outcome without state or connection bleed.\n- **Check again after committed revoke**\n  - **Fixture** Repeatedly read an allowed edge through the configured Hyperdrive and start a competing scope.\n  - **Action** Revoke, wait for ack and check from multiple Workers with concurrent traffic.\n  - **Expected result** Every fresh check denies the revoked authority. The adjacent policy remains intact and invalid or stale state cannot yield an allow.\n\n## Tracking\n\n**Milestone** Keto · Prototype · Prove policy and transaction parity.\n\n**Roadmap blockers** W-001, W-002.\n\n**Existing issue references** [#140](https://github.com/aRustyDev/MaPi/issues/140) · [#149](https://github.com/aRustyDev/MaPi/issues/149).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/01-prototype/f-002-grant-mutation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/01-prototype/f-002-grant-mutation.md)\n- [`phase/01-prototype/c-001-runtime-and-policy.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/01-prototype/c-001-runtime-and-policy.md)\n- [`phase/01-prototype/c-003-transactions-and-receipts.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/01-prototype/c-003-transactions-and-receipts.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · Prototype · Prove policy and transaction parity",
+      "phase_plans": [
+        "phase/01-prototype/f-002-grant-mutation.md",
+        "phase/01-prototype/c-001-runtime-and-policy.md",
+        "phase/01-prototype/c-003-transactions-and-receipts.md"
+      ],
+      "blocked_by": [
+        "W-001",
+        "W-002"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-004",
+      "title": "Qualify scoped OPL evaluation against the upstream graph oracle",
+      "body": "## Scope\n\nPin the immutable OPL policy artifact and pass the same input over the candidate private binding and upstream native oracle. Include direct subjects, inherited subject sets, union/intersection, representative cycles, limit behavior, unknown namespace and policy-version changes. Test claims-provided tenant and project scope before evaluation.\n\nThis is a Keto component issue. Planning items cover F-001, C-001, C-002. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Evidence to reuse** The release pins the upstream Keto evaluator and OPL test fixtures. MaPi main supplies a native SQLite permission comparison path. [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3) at `e4393662cd2e744deeb79de77669e07b6ccf51f3` · [Native SQLite authorization resolver](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/upstream/overlay/apps/api/internal/storage/dialect/sqlite/authz_resolver.go#L40-L93)\n\n**Remaining** Obtain the exact Keto candidate and policy artifact through [#202](https://github.com/aRustyDev/MaPi/issues/202). Execute the OPL, limit and project-isolation matrix over its actual private binding.\n\n## Acceptance evidence\n\n- Exact expected allow/deny results agree for supported fixtures. Budget exhaustion, malformed policy and unavailable storage stop authorization without an allow. Reused object IDs in a second project cannot collide with the first.\n- **Compare scoped OPL truth table**\n  - **Fixture** Use direct, nested, union, intersection and cyclic fixtures under the pinned policy.\n  - **Action** Run native and candidate decisions with the same effective scope and depth.\n  - **Expected result** Supported cases match expected outcomes. A cycle or budget breach terminates predictably. An unsupported or failed evaluation produces unavailable without allow.\n- **Reuse subject and object IDs across projects**\n  - **Fixture** Create identically named objects and different grants across two tenants and two projects.\n  - **Action** Use a real fixture credential with a conflicting request selector, then repeat through the actual private adapter.\n  - **Expected result** Trusted scope controls the graph and caller. Cross-scope requests cannot read, grant, revoke or infer foreign tuples.\n\n## Tracking\n\n**Milestone** Keto · Prototype · Prove policy and transaction parity.\n\n**Roadmap blockers** W-001, W-002.\n\n**Existing issue references** [#130](https://github.com/aRustyDev/MaPi/issues/130) · [#140](https://github.com/aRustyDev/MaPi/issues/140) · [#146](https://github.com/aRustyDev/MaPi/issues/146).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/01-prototype/f-001-permission-check.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/01-prototype/f-001-permission-check.md)\n- [`phase/01-prototype/c-001-runtime-and-policy.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/01-prototype/c-001-runtime-and-policy.md)\n- [`phase/01-prototype/c-002-private-permission-adapter.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/01-prototype/c-002-private-permission-adapter.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · Prototype · Prove policy and transaction parity",
+      "phase_plans": [
+        "phase/01-prototype/f-001-permission-check.md",
+        "phase/01-prototype/c-001-runtime-and-policy.md",
+        "phase/01-prototype/c-002-private-permission-adapter.md"
+      ],
+      "blocked_by": [
+        "W-001",
+        "W-002"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-005",
+      "title": "Resolve ambiguous delegated-grant writes with scoped receipts",
+      "body": "## Scope\n\nAdd or verify scoped mutation keys, terminal receipts and reconciliation for createGrant and deleteGrant. The authoritative project owner must fence each write at commit, and ambiguous retries must query or resume an existing operation. Protect product state and the audit effect across interruptions.\n\nThis is a Keto component issue. Planning items cover F-002, C-002, C-003, C-005. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Evidence to reuse** A local, synthetic MaPi owner harness demonstrates durable intents, audit atomicity, replay and stale-route denial. [Local owner-fencing proof](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/docs/team-ownership-proof.md#L3-L24)\n\n**Remaining** Integrate and qualify the real Admin and Keto write path. The lost-ack receipt, caller scope, commit-time revocation and one product audit must all hold for the pinned composed candidate.\n\n## Acceptance evidence\n\n- Lose an acknowledged reply, retry the same key, change the body, and reuse the key as an unrelated owner. Verify one terminal result, one grant or revoke and exactly one success audit when committed. Pause an admitted operation before the commit check and prove a later revoke prevents mutation and audit.\n- **Revoke during an admitted Admin write**\n  - **Fixture** Use a valid scoped session, an absent-CSRF variant and a deterministic hook before commit.\n  - **Action** Send without CSRF, then pause a valid write, acknowledge revocation and resume it.\n  - **Expected result** Absent CSRF rejects before mutation. The revoked operation has no committed product change and no success audit.\n- **Lose and retry a MaPi grant reply**\n  - **Fixture** Use two tenant owners with identical request-key strings and an authorized fixture.\n  - **Action** Lose the reply after commit. Replay same payload, replay a changed payload and use the other owner.\n  - **Expected result** Same-scope replay returns the original result and produces exactly one success audit. Changed payload conflicts. Other owner never receives the original result.\n\n## Tracking\n\n**Milestone** Keto · MVP · Qualify delegated Admin on hosted Keto.\n\n**Roadmap blockers** W-003, W-004.\n\n**Existing issue references** [#67](https://github.com/aRustyDev/MaPi/issues/67) · [#72](https://github.com/aRustyDev/MaPi/issues/72) · [#129](https://github.com/aRustyDev/MaPi/issues/129) · [#148](https://github.com/aRustyDev/MaPi/issues/148).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/02-mvp/f-002-grant-mutation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/f-002-grant-mutation.md)\n- [`phase/02-mvp/c-002-private-permission-adapter.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/c-002-private-permission-adapter.md)\n- [`phase/02-mvp/c-003-transactions-and-receipts.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/c-003-transactions-and-receipts.md)\n- [`phase/02-mvp/c-005-recovery-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/c-005-recovery-authority.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · MVP · Qualify delegated Admin on hosted Keto",
+      "phase_plans": [
+        "phase/02-mvp/f-002-grant-mutation.md",
+        "phase/02-mvp/c-002-private-permission-adapter.md",
+        "phase/02-mvp/c-003-transactions-and-receipts.md",
+        "phase/02-mvp/c-005-recovery-authority.md"
+      ],
+      "blocked_by": [
+        "W-003",
+        "W-004"
+      ],
+      "type": "Feature",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-006",
+      "title": "Verify scoped Admin list completeness, empties, and continuation",
+      "body": "## Scope\n\nAdd list-specific cases to the hosted Admin harness. Derive actual MaPi route mounts from the candidate and run its normal client. Use stable page boundaries and opaque continuation via the adapter. Include fixtures with no children, duplicate identities across projects and a grant revoked between page requests.\n\nThis is a Keto component issue. Planning items cover F-003, C-002, C-004. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Evidence to reuse** MaPi's local fixture covers scoped user list and point-read behaviors. The native resolver has scoped authorization list statements. [Local management-read proof](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/docs/management-read-proof.md#L3-L9) · [Native SQLite authorization resolver](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/upstream/overlay/apps/api/internal/storage/dialect/sqlite/authz_resolver.go#L40-L93)\n\n**Remaining** Exercise the actual Keto-backed `listProjectAdmins` route. Capture exact administrator membership, empty success, stable continuation and rejection after a changed scope or authority generation.\n\n## Acceptance evidence\n\n- Verify exact visible administrator IDs and bounds across pages, an empty success for an authorized empty project, and point denial for a separate known principal without a grant. Policy or grant revision mismatch forces a restart of the listing when a cursor cannot be honored safely.\n- **Walk all administrator pages**\n  - **Fixture** Seed duplicate sort keys, two projects and one tenant with overlapping ID strings.\n  - **Action** Read all pages normally, then replay a cursor with a changed filter, scope or graph generation.\n  - **Expected result** Exact scoped administrators appear once. Cross-scope or filter replay fails without data. Graph revision mismatch returns a typed restart signal if no immutable snapshot exists.\n- **List a project with no administrators**\n  - **Fixture** Create an existing authorized project with zero visible administrator relationships and one foreign project.\n  - **Action** List both projects through the client and separately check a known principal without a grant.\n  - **Expected result** Own empty project yields a successful empty list without continuation. Foreign access returns scoped denial. The point check denies the ungranted principal.\n\n## Tracking\n\n**Milestone** Keto · MVP · Qualify delegated Admin on hosted Keto.\n\n**Roadmap blockers** W-003, W-004.\n\n**Existing issue references** [#72](https://github.com/aRustyDev/MaPi/issues/72) · [#146](https://github.com/aRustyDev/MaPi/issues/146) · [#148](https://github.com/aRustyDev/MaPi/issues/148).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/02-mvp/f-003-administrator-list.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/f-003-administrator-list.md)\n- [`phase/02-mvp/c-002-private-permission-adapter.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/c-002-private-permission-adapter.md)\n- [`phase/02-mvp/c-004-wire-and-pagination.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/c-004-wire-and-pagination.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · MVP · Qualify delegated Admin on hosted Keto",
+      "phase_plans": [
+        "phase/02-mvp/f-003-administrator-list.md",
+        "phase/02-mvp/c-002-private-permission-adapter.md",
+        "phase/02-mvp/c-004-wire-and-pagination.md"
+      ],
+      "blocked_by": [
+        "W-003",
+        "W-004"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    },
+    {
+      "id": "W-007",
+      "title": "Measure hosted Keto isolation, contention, and telemetry",
+      "body": "## Scope\n\nRun a Keto-only staged soak with synthetic controls, restart, revocation under load, one overloaded/expensive graph, and one unaffected project. Bind admission, query, transaction and audit telemetry together. Publish usage, bundle, CPU, memory, and latency with candidate identifiers and the selected capacity budget.\n\nThis is a Keto component issue. Planning items cover F-001, F-003, C-001, C-006. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Evidence to reuse** The hosted Hydra spike documents a measurement method and its isolated runtime results. [Hydra-only hosted PostgreSQL proof](https://github.com/aRustyDev/MaPi/blob/44ce9db10c756e8d78fa970d0576d28a60d8e78e/docs/hydra-phase-0-evidence.md#L3-L24)\n\n**Remaining** Collect the Keto candidate's own hosted capacity, contention, redaction and safety results after integrated grant and Admin list acceptance.\n\n## Acceptance evidence\n\n- Store per-operation p50/p95/p99, errors, retries, SQL work, connection use, overhead and redaction evidence for the declared fixture. The proposed fixture has two tenants, four projects and 25,000 tuples per project. Run the hot project for 30 minutes at 15 checks/s, two lists/s and one grant mutation/s. Record same-region results against proposed check p95 ≤125 ms, write p95 ≤400 ms and at least 25% isolate memory headroom. Identify fail-closed overload behavior and obtain disposition for misses. No stale allow or data leak is acceptable.\n\n\n## Tracking\n\n**Milestone** Keto · MVP · Qualify delegated Admin on hosted Keto.\n\n**Roadmap blockers** W-005, W-006.\n\n**Existing issue references** [#130](https://github.com/aRustyDev/MaPi/issues/130) · [#140](https://github.com/aRustyDev/MaPi/issues/140) · [#148](https://github.com/aRustyDev/MaPi/issues/148).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/02-mvp/f-001-permission-check.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/f-001-permission-check.md)\n- [`phase/02-mvp/f-003-administrator-list.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/f-003-administrator-list.md)\n- [`phase/02-mvp/c-001-runtime-and-policy.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/c-001-runtime-and-policy.md)\n- [`phase/02-mvp/c-006-qualification.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/02-mvp/c-006-qualification.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · MVP · Qualify delegated Admin on hosted Keto",
+      "phase_plans": [
+        "phase/02-mvp/f-001-permission-check.md",
+        "phase/02-mvp/f-003-administrator-list.md",
+        "phase/02-mvp/c-001-runtime-and-policy.md",
+        "phase/02-mvp/c-006-qualification.md"
+      ],
+      "blocked_by": [
+        "W-005",
+        "W-006"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-008",
+      "title": "Rehearse Keto PostgreSQL primary-loss recovery and revocation safety",
+      "body": "## Scope\n\nQualify the chosen provider failover or independent redo mechanism against the declared recovery classes. Take a backup, acknowledge newer scoped grant and revoke operations, record receipts outside the failed system and replace the primary. Compare Policy, SQL, owner control, audit and replay state.\n\nThis is a Keto component issue. Planning items cover F-002, F-004, C-003, C-005. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Evidence to reuse** The local owner fixture exercises eviction and reconciliation with retained local state. [Local owner-fencing proof](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/docs/team-ownership-proof.md#L3-L24)\n\n**Remaining** Select the candidate's production recovery mechanism and execute the scoped PostgreSQL primary-loss drill, including an acknowledged post-backup revoke and independent receipts.\n\n## Acceptance evidence\n\n- Restore every acknowledged operation for the scoped failure case and prove current checks honor the revoke. Verify exact imported ownership and receipts, record recovery against the proposed 60-minute RTO and keep authority fenced if the required durable chain or newly acknowledged state cannot be proven.\n- **Restore a post-backup revoke and grant**\n  - **Fixture** Take a verified backup with an active delegated grant. Acknowledge a later revoke and an independent grant and capture receipts.\n  - **Action** Fence and replace the isolated primary, restore durable WAL or redo and reconcile the owner audit.\n  - **Expected result** Zero acknowledged changes lost within approved fault scope. The revoke still denies and the independent grant allows. Receipt and audit identifiers match and measured RTO meets the gate.\n\n## Tracking\n\n**Milestone** Keto · Production · Verify recovery and Keto handoff.\n\n**Roadmap blockers** W-003, W-007.\n\n**Existing issue references** [#140](https://github.com/aRustyDev/MaPi/issues/140) · [#148](https://github.com/aRustyDev/MaPi/issues/148) · [#188](https://github.com/aRustyDev/MaPi/issues/188).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/03-production/f-002-grant-mutation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/f-002-grant-mutation.md)\n- [`phase/03-production/f-004-recovery-and-handoff.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/f-004-recovery-and-handoff.md)\n- [`phase/03-production/c-003-transactions-and-receipts.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/c-003-transactions-and-receipts.md)\n- [`phase/03-production/c-005-recovery-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/c-005-recovery-authority.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · Production · Verify recovery and Keto handoff",
+      "phase_plans": [
+        "phase/03-production/f-002-grant-mutation.md",
+        "phase/03-production/f-004-recovery-and-handoff.md",
+        "phase/03-production/c-003-transactions-and-receipts.md",
+        "phase/03-production/c-005-recovery-authority.md"
+      ],
+      "blocked_by": [
+        "W-003",
+        "W-007"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-009",
+      "title": "Rehearse the Keto grant authority switch and reconciled rollback",
+      "body": "## Scope\n\nShadow only the reviewed Admin graph subset on the selected staging candidate. Backfill at a known generation, stop new writes, reconcile admitted intents, drain old writers and verify the active authority before promotion. Reapply later Keto changes to the selected rollback authority before reopening there.\n\nThis is a Keto component issue. Planning items cover F-002, F-004, C-003, C-005. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Evidence to reuse** The local owner fixture demonstrates stale-route denial and leaves stale intents behind a fence. [Local owner-fencing proof](https://github.com/aRustyDev/MaPi/blob/a02dceee98eae1d1d5a1036d2885776f91423f03/docs/team-ownership-proof.md#L3-L24)\n\n**Remaining** Rehearse the actual composed Keto authority handoff and rollback, including forward and reverse grant/audit reconciliation and current decisions after reopen.\n\n## Acceptance evidence\n\n- Compare graph and scoped decisions and test legacy/stale writers, retry ownership and a revoked grant before and after the switch. State and audit agree after both directions. Unresolved disagreements leave grants fenced.\n- **Pause and roll back a grant authority generation**\n  - **Fixture** Hold one admitted operation and one request awaiting admission with a committed revoke in the prior history.\n  - **Action** Pause, complete or tombstone admitted work, cut over and replay a stale generation, then rehearse reconciled rollback.\n  - **Expected result** New and waiting writes receive retryable failure. Admitted work has one terminal outcome. Stale generation rejects, no revoked credential resumes automatically, and the reconciled history remains available to authorized readers.\n\n## Tracking\n\n**Milestone** Keto · Production · Verify recovery and Keto handoff.\n\n**Roadmap blockers** W-007, W-008.\n\n**Existing issue references** [#67](https://github.com/aRustyDev/MaPi/issues/67) · [#130](https://github.com/aRustyDev/MaPi/issues/130) · [#188](https://github.com/aRustyDev/MaPi/issues/188) · [#189](https://github.com/aRustyDev/MaPi/issues/189).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/03-production/f-002-grant-mutation.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/f-002-grant-mutation.md)\n- [`phase/03-production/f-004-recovery-and-handoff.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/f-004-recovery-and-handoff.md)\n- [`phase/03-production/c-003-transactions-and-receipts.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/c-003-transactions-and-receipts.md)\n- [`phase/03-production/c-005-recovery-authority.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/c-005-recovery-authority.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · Production · Verify recovery and Keto handoff",
+      "phase_plans": [
+        "phase/03-production/f-002-grant-mutation.md",
+        "phase/03-production/f-004-recovery-and-handoff.md",
+        "phase/03-production/c-003-transactions-and-receipts.md",
+        "phase/03-production/c-005-recovery-authority.md"
+      ],
+      "blocked_by": [
+        "W-007",
+        "W-008"
+      ],
+      "type": "Task",
+      "labels": [
+        "enhancement"
+      ],
+      "fields": {
+        "Priority": "High",
+        "Uncertainty": "High",
+        "Complexity": "High"
+      }
+    },
+    {
+      "id": "W-010",
+      "title": "Publish the Keto component release evidence and handoff",
+      "body": "## Scope\n\nPackage the selected ref, edition, policy and schema digests, compatibility matrix, test identities and artifacts, recovery result, upgrade/patch owner and measured capacity. Record remaining compatibility gaps and link the existing assembled application trackers as consumers.\n\nThis is a Keto component issue. Planning items cover F-004, C-006. The oracle pin is [Ory Keto Community v26.2.0](https://github.com/ory/keto/tree/e4393662cd2e744deeb79de77669e07b6ccf51f3).\n\n## Evidence and remaining work\n\n**Verified so far** The component has a pinned upstream comparison revision, native MaPi authorization evidence and a separate hosted Hydra bridge proof.\n\n**Remaining** Assemble the exact Keto build, compatibility, hosted performance, recovery and authority-switch results into the handoff. Candidate provenance is open in [#202](https://github.com/aRustyDev/MaPi/issues/202).\n\n## Acceptance evidence\n\n- The component package is reproducible, names evidence and reviewers, and lists any held gates. It identifies the precise supported delegation profile and the boundary for the future application roadmap.\n\n\n## Tracking\n\n**Milestone** Keto · Production · Verify recovery and Keto handoff.\n\n**Roadmap blockers** W-008, W-009.\n\n**Existing issue references** [#130](https://github.com/aRustyDev/MaPi/issues/130) · [#150](https://github.com/aRustyDev/MaPi/issues/150) · [#185](https://github.com/aRustyDev/MaPi/issues/185) · [#187](https://github.com/aRustyDev/MaPi/issues/187) · [#188](https://github.com/aRustyDev/MaPi/issues/188) · [#189](https://github.com/aRustyDev/MaPi/issues/189).\n\nPhase plans are relative to `.agents/plans/mapi/keto/`.\n\n<!-- cloudflare-native-phase-links:begin -->\n- [`phase/03-production/f-004-recovery-and-handoff.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/f-004-recovery-and-handoff.md)\n- [`phase/03-production/c-006-qualification.md`](https://github.com/arustydev/mapi/blob/main/.agents/plans/keto/phase/03-production/c-006-qualification.md)\n<!-- cloudflare-native-phase-links:end -->",
+      "milestone": "Keto · Production · Verify recovery and Keto handoff",
+      "phase_plans": [
+        "phase/03-production/f-004-recovery-and-handoff.md",
+        "phase/03-production/c-006-qualification.md"
+      ],
+      "blocked_by": [
+        "W-008",
+        "W-009"
+      ],
+      "type": "Task",
+      "labels": [
+        "documentation"
+      ],
+      "fields": {
+        "Priority": "Medium",
+        "Uncertainty": "Medium",
+        "Complexity": "Medium"
+      }
+    }
+  ],
+  "roadmap_branch": "main"
+}

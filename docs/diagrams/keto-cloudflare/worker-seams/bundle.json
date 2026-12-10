@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "seams",
+  "application_id": "app-keto",
+  "environment": "production",
+  "inputs": [
+    "../production/index.md",
+    "../../../reports/keto/worker-seams.md",
+    "../../../../.agents/plans/keto/PLAN.md",
+    "https://github.com/aRustyDev/MaPi/tree/f382595459cedc4b289d1512dd964b4c812aaeb4"
+  ],
+  "artifacts": [
+    "index.md",
+    "deployment.html",
+    "flows.md",
+    "full-flow.md",
+    "full-flow.mmd"
+  ]
+}
