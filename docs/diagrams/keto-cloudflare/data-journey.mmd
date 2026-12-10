@@ -1,0 +1,62 @@
+flowchart LR
+  Client["Product client<br/>Browser or approved internal caller"]
+  Identity["Existing MaPi identity owner<br/>Session and issuer authority"]
+  subgraph publicEdge["Public"]
+    Ingress["MaPi Ingress<br/>I01–I04, I08"]
+  end
+  subgraph serving["Private serving"]
+    Authority["Project Authority<br/>I05–I07, Q, G, R, L"]
+    Owner[("Active owner DO SQLite<br/>Graph, fence, revision, audit,<br/>receipt, outbox")]
+    Evaluation["Evaluation<br/>E01–E05"]
+    Authority <-->|"int-owner: revalidate, transact, readback"| Owner
+    Owner -->|"int-evaluate: bounded v1 projection"| Evaluation
+    Evaluation -->|"Bound transient decision"| Owner
+  end
+  subgraph administration["Private operator plane · proposed production"]
+    Control["Control<br/>P, B, F and D07"]
+    Registry[("Authority Registry DO")]
+    Jobs[("Control Jobs DO")]
+    WF["PolicyRelease and Recovery Workflows"]
+    Policy[("Policy R2")]
+    Backup[("Recovery R2")]
+    Control <-->|"int-route: route and fence metadata"| Registry
+    Control <-->|"int-jobs: approved intent"| Jobs
+    Control <-->|"int-jobs: stable job ID"| WF
+    WF <-->|"int-artifacts: signed policy"| Policy
+    WF <-->|"int-artifacts: sealed parts and manifest"| Backup
+  end
+  subgraph history["Independent custody · provider and loss scope open"]
+    Journal[("Accepted-history journal<br/>Ordered complete redo and durable head")]
+  end
+  subgraph delivery["Private audit export · proposed production"]
+    Queue["Audit Queue<br/>Reference v1 only"]
+    DLQ["Private DLQ"]
+    SinkWorker["Audit Delivery<br/>D01–D06"]
+    Audit[("Business Audit R2")]
+    Queue -->|"At-least-once delivery"| SinkWorker
+    Queue -->|"int-redrive: exhausted reference"| DLQ
+    SinkWorker <-->|"int-audit-sink: create once and verify bytes"| Audit
+  end
+  subgraph telemetry["Independent diagnostic access"]
+    Signals["Workers Logs, Traces, Issues and metrics"]
+    LogBucket[("Diagnostic R2 via Logpush")]
+    Signals -->|"Allowlisted fields"| LogBucket
+  end
+  Oracle["U01–U08<br/>Native oracle and separate synthetic fixtures"]
+  Client <-->|"HTTPS: scoped request and minimal response"| Ingress
+  Ingress <-->|"int-auth: minimum credential evidence"| Identity
+  Ingress <-->|"int-product: v1 request and outcome"| Authority
+  Authority <-->|"int-route: canonical scope and owner"| Control
+  Authority <-->|"int-history: expected-head append or lookup"| Control
+  Control <-->|"Restricted append and independent recovery read"| Journal
+  WF <-->|"int-ops: scoped steps and owner receipts"| Authority
+  WF -.->|"Rotation through the identity owner"| Identity
+  Owner -->|"int-publish: O01–O06, after applicable barrier"| Queue
+  SinkWorker <-->|"int-export: scoped bytes and durable confirmation"| Authority
+  DLQ -->|"Review original event"| Control
+  Control -->|"int-redrive: approved same-ID publication"| Queue
+  Ingress -.-> Signals
+  Authority -.-> Signals
+  Evaluation -.-> Signals
+  Control -.-> Signals
+  SinkWorker -.-> Signals

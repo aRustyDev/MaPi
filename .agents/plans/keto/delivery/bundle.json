@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "plan",
+  "application_id": "app-keto",
+  "environment": "production",
+  "inputs": [
+    "../../../../docs/reports/keto/phase-roadmap-review.md",
+    "../../../../docs/diagrams/keto-cloudflare/worker-seams/index.md",
+    "../../../../docs/src/keto/service-contracts.md",
+    "../../../../docs/src/keto/workers/ingress.md",
+    "../../../../docs/src/keto/workers/project-authority.md",
+    "../../../../docs/src/keto/workers/evaluation.md",
+    "../../../../docs/src/keto/workers/control.md",
+    "../../../../docs/src/keto/workers/audit-delivery.md",
+    "../ROADMAP.md",
+    "../../../../docs/reports/keto/worker-seams.md",
+    "../adrs/0001-acknowledged-writes-and-primary-loss.md",
+    "../../../../docs/src/keto/accepted-history.md",
+    "../../../../docs/src/keto/wasm-assessment/split-admin-benchmark.md",
+    "../../../../docs/src/keto/wasm-assessment/run-record.md",
+    "../adrs/0014-same-candidate-capacity-gate.md"
+  ],
+  "artifacts": [
+    "index.md",
+    "transitional-work.md",
+    "production-backwards.md",
+    "worker-specs.md",
+    "implementation-roadmap.md",
+    "split-admin-evidence-plan.md",
+    "accepted-history-qualification.md",
+    "cleanup-approval-packets.md"
+  ]
+}
