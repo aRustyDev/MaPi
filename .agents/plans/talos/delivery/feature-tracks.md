@@ -4,7 +4,7 @@ Read each row from PoC forward to Production. Each column describes an observabl
 
 ## Runtime, provenance and isolation
 
-Authority owns the Go/Wasm reactor and the project SQLite transaction. MaPi supplies the canonical project assignment. Freeze the wire oracle early because a change of pin, environment or named binding can invalidate downstream evidence. [W-001](../phase/0001-provenance-and-wire-contract/spec.md) · [Authority spec](../../../../docs/src/talos/workers/authority.md)
+Authority owns the Go/Wasm reactor and the project SQLite transaction. MaPi supplies the canonical project assignment. Freeze the wire oracle early because a change of pin, environment or named binding can invalidate downstream evidence. [W-001](../phase/0001-provenance-and-wire-contract/SPEC.md) · [Authority spec](../../../../docs/src/talos/workers/authority.md)
 
 | Feature | PoC | Prototype | MVP | Production |
 | --- | --- | --- | --- | --- |

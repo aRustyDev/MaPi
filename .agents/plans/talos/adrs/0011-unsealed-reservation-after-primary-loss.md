@@ -11,7 +11,7 @@ date: 2026-12-08
 
 ## Context
 
-Recovery closes admission and records an exclusive reservation before Authority applies an operation. After loss of the primary, Recovery can have the reservation and prior head without the lost journal or verified redo. This state cannot settle the original nonce from absence. The current protocol permits reopen only after a safe disposition and permanent exclusion of the old writer, while the drill centers on recovering acknowledged operations and sealed tombstones. The missing decision is how to handle the unsealed in-flight operation under the supported fault model. [ADR 0009](0009-independent-recovery-and-one-writer-handoff.md) · [F09 transitions](../../../../docs/src/talos/recovery-protocol.md#settlement-and-reply-loss) · [W-007 SPEC](../phase/0007-replacement-primary-recovery/spec.md)
+Recovery closes admission and records an exclusive reservation before Authority applies an operation. After loss of the primary, Recovery can have the reservation and prior head without the lost journal or verified redo. This state cannot settle the original nonce from absence. The current protocol permits reopen only after a safe disposition and permanent exclusion of the old writer, while the drill centers on recovering acknowledged operations and sealed tombstones. The missing decision is how to handle the unsealed in-flight operation under the supported fault model. [ADR 0009](0009-independent-recovery-and-one-writer-handoff.md) · [F09 transitions](../../../../docs/src/talos/recovery-protocol.md#settlement-and-reply-loss) · [W-007 SPEC](../phase/0007-replacement-primary-recovery/SPEC.md)
 
 ## Recommended option
 
@@ -29,7 +29,7 @@ Treat a pending revoke as an explicit access decision under hold. If its target 
 
 ## Evidence and decision criteria
 
-The W-007 charter must name the evidence and approvers for cancellation and continued hold. Exercise loss before local commit, after commit but before head advance, and after head advance with a lost reply. Prove permanent writer exclusion, once-only settlement, preserved acknowledgments and the pending-revoke disposition. A supported case must meet the 60-minute verified-reopen objective. An ambiguous case must keep the scope held until independently resolved. [TADR-03 qualification task](../delivery/adr-resolution.md#qualify-unsealed-reservation) · [W-007](../phase/0007-replacement-primary-recovery/spec.md) · [#200](https://github.com/aRustyDev/MaPi/issues/200)
+The W-007 charter must name the evidence and approvers for cancellation and continued hold. Exercise loss before local commit, after commit but before head advance, and after head advance with a lost reply. Prove permanent writer exclusion, once-only settlement, preserved acknowledgments and the pending-revoke disposition. A supported case must meet the 60-minute verified-reopen objective. An ambiguous case must keep the scope held until independently resolved. [TADR-03 qualification task](../delivery/adr-resolution.md#qualify-unsealed-reservation) · [W-007](../phase/0007-replacement-primary-recovery/SPEC.md) · [#200](https://github.com/aRustyDev/MaPi/issues/200)
 
 ## Local implementation evidence
 

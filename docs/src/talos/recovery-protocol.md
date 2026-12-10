@@ -1,6 +1,6 @@
 # Talos authority storage, recovery, and key custody
 
-Proposed protocol for loss of one project primary. Recovery's independently administered Control namespace, authenticated R2 chain and required keys must survive that loss. MaPi retains its project assignment and operator intent records. A release can claim the recovery objective only after the W-007 drill on its approved cohort. [W-007](../../../.agents/plans/talos/phase/0007-replacement-primary-recovery/spec.md) · [Fence API](workers/recovery.md#service-binding-api-and-expected-callers)
+Proposed protocol for loss of one project primary. Recovery's independently administered Control namespace, authenticated R2 chain and required keys must survive that loss. MaPi retains its project assignment and operator intent records. A release can claim the recovery objective only after the W-007 drill on its approved cohort. [W-007](../../../.agents/plans/talos/phase/0007-replacement-primary-recovery/SPEC.md) · [Fence API](workers/recovery.md#service-binding-api-and-expected-callers)
 
 ## Records and ownership
 

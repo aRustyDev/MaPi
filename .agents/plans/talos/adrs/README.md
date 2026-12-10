@@ -8,20 +8,20 @@ Each record identifies its decision scope. W-series stages own qualification and
 
 | Decision | Execution stages | Scope |
 | --- | --- | --- |
-| [ADR 0001 · Pinned OSS runtime and project-owned SQLite](../../../../docs/src/adrs/talos/0001-private-runtime-and-project-storage.md) | [W-001](../phase/0001-provenance-and-wire-contract/plan.md) | Owner-approved for private synthetic staging |
-| [ADR 0008 · Qualification tied to the serving deployment](../../../../docs/src/adrs/talos/0008-exact-candidate-qualification.md) | [W-005](../phase/0005-hosted-admission/plan.md), [W-006](../phase/0006-capacity-and-redaction/plan.md) | Owner-approved private staging workload. Exact deployment evidence is a plan requirement. |
+| [ADR 0001 · Pinned OSS runtime and project-owned SQLite](../../../../docs/src/adrs/talos/0001-private-runtime-and-project-storage.md) | [W-001](../phase/0001-provenance-and-wire-contract/PLAN.md) | Owner-approved for private synthetic staging |
+| [ADR 0008 · Qualification tied to the serving deployment](../../../../docs/src/adrs/talos/0008-exact-candidate-qualification.md) | [W-005](../phase/0005-hosted-admission/PLAN.md), [W-006](../phase/0006-capacity-and-redaction/PLAN.md) | Owner-approved private staging workload. Exact deployment evidence is a plan requirement. |
 
 ## Plan decisions
 
 | Decision | Execution stages | Scope |
 | --- | --- | --- |
-| [ADR 0002 · Private Worker responsibilities by phase](0002-private-worker-responsibilities.md) | [W-001](../phase/0001-provenance-and-wire-contract/plan.md), [W-005](../phase/0005-hosted-admission/plan.md), [W-007](../phase/0007-replacement-primary-recovery/plan.md), [W-008](../phase/0008-handoff-and-release/plan.md) | Selected delivery design for Talos |
-| [ADR 0003 · Scoped Admin grants and replay-safe key lifecycle](0003-authorized-lifecycle-and-replay.md) | [W-002](../phase/0002-lifecycle-replay/plan.md), [W-005](../phase/0005-hosted-admission/plan.md) | Selected for the private issued-key profile |
-| [ADR 0004 · Project-scoped inventory and signed pagination](0004-authoritative-inventory-and-cursors.md) | [W-003](../phase/0003-scoped-inventory/plan.md) | Selected for the private inventory contract |
-| [ADR 0005 · Synchronous expiry and fenced maintenance](0005-synchronous-expiry-and-maintenance.md) | [W-004](../phase/0004-expiry-and-maintenance/plan.md) | Selected for Prototype and later verification |
-| [ADR 0006 · Machine admission at the protected resource owner](0006-machine-admission-and-final-fence.md) | [W-005](../phase/0005-hosted-admission/plan.md), [W-006](../phase/0006-capacity-and-redaction/plan.md) | Selected for the first private machine route |
-| [ADR 0007 · Transactional lifecycle audit and asynchronous export](0007-transactional-audit-and-export.md) | [W-002](../phase/0002-lifecycle-replay/plan.md), [W-006](../phase/0006-capacity-and-redaction/plan.md), [W-008](../phase/0008-handoff-and-release/plan.md) | Selected audit boundary for the delivery plan |
-| [ADR 0009 · Independent recovery of acknowledged state and one-writer handoff](0009-independent-recovery-and-one-writer-handoff.md) | [W-007](../phase/0007-replacement-primary-recovery/plan.md), [W-008](../phase/0008-handoff-and-release/plan.md) | Required by the production plan, pending qualification |
+| [ADR 0002 · Private Worker responsibilities by phase](0002-private-worker-responsibilities.md) | [W-001](../phase/0001-provenance-and-wire-contract/PLAN.md), [W-005](../phase/0005-hosted-admission/PLAN.md), [W-007](../phase/0007-replacement-primary-recovery/PLAN.md), [W-008](../phase/0008-handoff-and-release/PLAN.md) | Selected delivery design for Talos |
+| [ADR 0003 · Scoped Admin grants and replay-safe key lifecycle](0003-authorized-lifecycle-and-replay.md) | [W-002](../phase/0002-lifecycle-replay/PLAN.md), [W-005](../phase/0005-hosted-admission/PLAN.md) | Selected for the private issued-key profile |
+| [ADR 0004 · Project-scoped inventory and signed pagination](0004-authoritative-inventory-and-cursors.md) | [W-003](../phase/0003-scoped-inventory/PLAN.md) | Selected for the private inventory contract |
+| [ADR 0005 · Synchronous expiry and fenced maintenance](0005-synchronous-expiry-and-maintenance.md) | [W-004](../phase/0004-expiry-and-maintenance/PLAN.md) | Selected for Prototype and later verification |
+| [ADR 0006 · Machine admission at the protected resource owner](0006-machine-admission-and-final-fence.md) | [W-005](../phase/0005-hosted-admission/PLAN.md), [W-006](../phase/0006-capacity-and-redaction/PLAN.md) | Selected for the first private machine route |
+| [ADR 0007 · Transactional lifecycle audit and asynchronous export](0007-transactional-audit-and-export.md) | [W-002](../phase/0002-lifecycle-replay/PLAN.md), [W-006](../phase/0006-capacity-and-redaction/PLAN.md), [W-008](../phase/0008-handoff-and-release/PLAN.md) | Selected audit boundary for the delivery plan |
+| [ADR 0009 · Independent recovery of acknowledged state and one-writer handoff](0009-independent-recovery-and-one-writer-handoff.md) | [W-007](../phase/0007-replacement-primary-recovery/PLAN.md), [W-008](../phase/0008-handoff-and-release/PLAN.md) | Required by the production plan, pending qualification |
 
 ## Open decision drafts
 
