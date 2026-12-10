@@ -1,0 +1,10 @@
+flowchart TD
+    %% F07 Scoped identity ownership and operator reads
+    F07A["F07.A Resolve owner or authorize operator query"]
+    F07B["F07.B Confirm binding and read scoped records"]
+    F07C{"F07.C Still current and permitted?"}
+    F07D["F07.D Return smallest projection"]
+    F07X["F07.X Deny or fail closed"]
+    F07A-->F07B-->F07C
+    F07C-- yes -->F07D
+    F07C-- no -->F07X

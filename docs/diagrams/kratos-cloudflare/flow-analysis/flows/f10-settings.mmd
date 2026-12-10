@@ -1,0 +1,12 @@
+flowchart TD
+    %% F10 Authenticated settings and sensitive credential changes
+    F10A["F10.A Start or resume scoped settings"]
+    F10B["F10.B Classify and authorize submitted change"]
+    F10C["F10.C Persist basic profile change"]
+    F10D["F10.D Apply sensitive change and close releases"]
+    F10E["F10.E Return safe result or start fresh login"]
+    F10X["F10.X Reject flow or require fresh proof"]
+    F10A-->F10B
+    F10B-- basic -->F10C-->F10E
+    F10B-- sensitive -->F10D-->F10E
+    F10B-- denied -->F10X

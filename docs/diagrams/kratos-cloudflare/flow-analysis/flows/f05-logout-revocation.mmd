@@ -1,0 +1,19 @@
+flowchart TD
+    %% F05 Browser logout, private revoke and linked cleanup
+    F05A["F05.A Choose revoke entrypoint"]
+    F05B["F05.B Close MaPi release and record intent"]
+    F05C["F05.C Commit or confirm browser logout"]
+    F05G["F05.G Commit direct operator revoke"]
+    F05D["F05.D Recover lost response or pending cleanup"]
+    F05E["F05.E Record durable outcome and linked intent"]
+    F05F["F05.F Release bounded receipt"]
+    F05H["F05.H Reconcile linked grants asynchronously"]
+    F05A-- browser -->F05B-->F05C
+    F05A-- operator direct -->F05G
+    F05G-- committed -->F05B
+    F05G-- uncertain -->F05D
+    F05C-- ambiguous or unavailable -->F05D
+    F05C-- confirmed scoped outcome -->F05E
+    F05D-->F05E
+    F05E-->F05F
+    F05E-- verified linked intent -->F05H

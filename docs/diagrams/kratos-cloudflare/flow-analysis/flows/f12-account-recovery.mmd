@@ -1,0 +1,16 @@
+flowchart TD
+    %% F12 Recover account, replace password and revoke old sessions
+    F12A["F12.A Initialize or resume account recovery"]
+    F12B["F12.B Request recovery code"]
+    F12C["F12.C Redeem code once"]
+    F12D["F12.D Issue settings-only recovery privilege"]
+    F12E["F12.E Replace password through settings"]
+    F12F["F12.F Consume restricted privilege and require fresh login"]
+    F12X["F12.X Return generic result or fail closed"]
+    F12A-- request -->F12B
+    F12A-- redeem -->F12C
+    F12B-- later code submission -->F12C
+    F12B-- unknown -->F12X
+    F12C-- valid -->F12D-->F12E-->F12F
+    F12C-- invalid -->F12X
+    F12E-- uncertain -->F12X

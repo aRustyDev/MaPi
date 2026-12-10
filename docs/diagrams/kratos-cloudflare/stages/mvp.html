@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kratos architecture · Private MVP</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600&amp;family=Geist+Mono:wght@400;600&amp;family=Instrument+Serif&amp;display=swap">
+<style>
+:root { color-scheme: light; --paper: #f5f5f5; --ink: #2d3142; --muted: #4f5d75; --rule: #bfc0c0; --link: #2e5aa8; --orange: #eb6c36; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Geist, system-ui, sans-serif; }
+main { max-width: 1290px; margin: auto; padding: 22px clamp(16px,4vw,48px) 56px; }
+nav, .sources { display: flex; gap: 7px 20px; align-items: baseline; flex-wrap: wrap; }
+nav { border-block: 1px solid var(--rule); padding: 10px 0; }
+a { color: var(--link); text-underline-offset: .19em; }
+nav [aria-current] { font-weight: 700; color: var(--ink); text-decoration-color: var(--orange); text-decoration-thickness: 3px; }
+h1 { font: 400 clamp(2.5rem,5vw,4.4rem)/1.03 "Instrument Serif", Georgia, serif; margin: 26px 0 12px; }
+h2 { font-size: 1.3rem; margin: 30px 0 8px; }
+p { max-width: 95ch; margin: 0 0 10px; }
+header p, figcaption, .key { color: var(--muted); }
+.scope { margin-top: 14px; border-left: 3px solid var(--orange); padding-left: 14px; }
+.scope p { margin: 4px 0; } .key, figcaption, .sources { font-size: .88rem; }
+figure { margin: 0; } .viewport { max-width: 100%; overflow-x: auto; background: #fff; border: 1px solid var(--rule); border-radius: 7px; }
+a:focus-visible, .viewport:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+svg { display: block; width: 100%; min-width: 940px; height: auto; }
+.box { fill: #fff; stroke: #8995a4; stroke-width: 1.2; }
+.store .box { fill: #e9edf6; } .worker .box { fill: #fff4ed; stroke: var(--orange); }
+.trial .box, .fixture .box { stroke-dasharray: 5 3; } .trial .box { fill: #fff4ed; }
+svg a:hover .box, svg a:focus .box { stroke: var(--link); stroke-width: 2; }
+.kind, .id { font: 600 11px "Geist Mono", ui-monospace, monospace; fill: var(--muted); }
+.name { font: 600 16px Geist,system-ui,sans-serif; fill: var(--ink); }
+.detail { font: 13px Geist,system-ui,sans-serif; fill: var(--muted); }
+.line { fill: none; stroke: var(--link); stroke-width: 1.65; }
+.async { stroke-dasharray: 5 4; } .id { fill: var(--link); paint-order: stroke; stroke: white; stroke-width: 4px; stroke-linejoin: round; }
+figcaption { margin: 7px 0 0; } .sources { margin-top: 8px; }
+ol { padding-left: 1.4em; max-width: 100ch; } li { margin-bottom: 6px; }
+footer { margin-top: 25px; border-top: 1px solid var(--rule); padding-top: 12px; }
+@media print { main { padding: 0; } .viewport { overflow: visible; } svg { min-width: 0; } figure, .handoff { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Kratos architecture stages">
+<a href="poc.html">PoC</a>
+<a href="prototype.html">Prototype</a>
+<a href="mvp.html" aria-current="page">Private MVP</a>
+<a href="production.html">Production</a>
+</nav>
+<header>
+<h1>Private MVP · two hosted lanes</h1>
+<p><strong>Stages 0006–0015.</strong> The 0006 baseline pins private ingress for two project lanes. The following panels show the split contracts to qualify over the rest of the pilot. Read back the deployed versions, asset digest, SQL roles and grants for each lane before attributing pilot results to this composition.</p>
+<div class="scope">
+  <p><strong>Public</strong> · None. Fixed private ingress performs the Edge role.</p>
+  <p><strong>Private Workers</strong> · Browser &amp; Session, lane-bound Engine, Password Verifier, Courier and the proposed combined Control. Existing registry/operator components may remain separately pinned until the split qualifies.</p>
+  <p><strong>Conditional</strong> · The Reader profile and isolated recovery bindings each require their own qualification.</p>
+</div>
+</header>
+<p class="key">Arrows point from caller to dependency or from producer to consumer. Dashed arrows mark asynchronous delivery. Dashed boxes identify fixtures or optional Workers. Binding IDs refer to the <a href="../flow-analysis/data-and-security.md#bindings">binding inventory</a>.</p>
+<section aria-label="Request path and authority stores">
+  <h2>Request path and authority stores</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Request path and authority stores diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 394" style="min-width:950px" role="img" aria-labelledby="mvp-title mvp-desc">
+        <title id="mvp-title">Request path and authority stores</title>
+        <desc id="mvp-desc">Ingress forwards to the private browser owner, which coordinates two Durable Objects and asks its scoped Engine for authority decisions.</desc>
+        <defs><marker id="mvp-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M131 102V158" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="139" y="134" text-anchor="start" class="id">private</text>
+        <path d="M238 197H318" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="278" y="188" text-anchor="middle" class="id">B03</text>
+        <path d="M425 158V102" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="433" y="134" text-anchor="start" class="id">B04</text>
+        <path d="M425 236V292" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="433" y="268" text-anchor="start" class="id">B05</text>
+        <path d="M532 197H612" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="572" y="188" text-anchor="middle" class="id">B08</text>
+        <path d="M719 158V102" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="727" y="134" text-anchor="start" class="id">B11</text>
+        <path d="M826 197H906" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="866" y="188" text-anchor="middle" class="id">B09</text>
+        <path d="M1013 236V292" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="1021" y="268" text-anchor="start" class="id">B10</text>
+        <path d="M131 236V292" class="line" marker-end="url(#mvp-arrow)"/>
+        <text x="139" y="268" text-anchor="start" class="id">ASSETS</text>
+        <g class="service">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">CLIENT</text>
+          <text x="34" y="66" class="name">Browser or app</text>
+          <text x="34" y="87" class="detail">Allowed project origin</text>
+        </g>
+        <g class="store">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">SQLITE DURABLE OBJECT</text>
+          <text x="328" y="66" class="name">Browser DO</text>
+          <text x="328" y="87" class="detail">Scoped alias and nonce</text>
+        </g>
+        <g class="store">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">STORE</text>
+          <text x="622" y="66" class="name">Current PostgreSQL</text>
+          <text x="622" y="87" class="detail">Cache-disabled Hyperdrive</text>
+        </g>
+        <g class="service">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">PRIVATE INGRESS</text>
+          <text x="34" y="200" class="name">Fixed ingress</text>
+          <text x="34" y="221" class="detail">Pinned target per lane</text>
+        </g>
+        <a href="../../../src/kratos/workers/browser-session.md#mvp" class="worker">
+          <rect x="318" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="200" class="name">Browser &amp; Session</text>
+          <text x="328" y="221" class="detail">Cookie and session boundary</text>
+        </a>
+        <a href="../../../src/kratos/workers/engine.md#mvp" class="worker">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="622" y="200" class="name">Kratos Engine</text>
+          <text x="622" y="221" class="detail">Per-lane authority</text>
+        </a>
+        <a href="../../../src/kratos/workers/password-verifier.md#mvp" class="worker">
+          <rect x="906" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="916" y="200" class="name">Password Verifier</text>
+          <text x="916" y="221" class="detail">Compare or generate</text>
+        </a>
+        <g class="store">
+          <rect x="24" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="310" class="kind">ASSET BINDING</text>
+          <text x="34" y="334" class="name">Pinned frontend</text>
+          <text x="34" y="355" class="detail">Compatible serving assets</text>
+        </g>
+        <g class="store">
+          <rect x="318" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="310" class="kind">SQLITE DURABLE OBJECT</text>
+          <text x="328" y="334" class="name">Session DO</text>
+          <text x="328" y="355" class="detail">Protected jar and close fence</text>
+        </g>
+        <g class="store">
+          <rect x="906" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="310" class="kind">CONTAINER DO</text>
+          <text x="916" y="334" class="name">Native verifier</text>
+          <text x="916" y="355" class="detail">Digest-pinned private image</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Read back the 0006 ingress, assets, Worker versions, schema, SQL roles and rollback target in both lanes. B03 identifies the proposed private ingress-to-adapter boundary. Each Engine binds B09, its stable KRATOS_SECRET and its cache-disabled B11 primary. The pilot acknowledges mutations under its approved primary-commit policy.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Operator, session fences and reconciliation">
+  <h2>Operator, session fences and reconciliation</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Operator, session fences and reconciliation diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 528" style="min-width:950px" role="img" aria-labelledby="operations-title operations-desc">
+        <title id="operations-title">Operator, session fences and reconciliation</title>
+        <desc id="operations-desc">Control authenticates the operator and resolves the current serving generation, then uses scoped owner commands and its Workflow for reconciliation.</desc>
+        <defs><marker id="operations-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M238 197H318" class="line" marker-end="url(#operations-arrow)"/>
+        <text x="278" y="188" text-anchor="middle" class="id">B18</text>
+        <path d="M425 102V158" class="line" marker-end="url(#operations-arrow)"/>
+        <text x="433" y="134" text-anchor="start" class="id">B02</text>
+        <path d="M485 158V130H719V102" class="line" marker-end="url(#operations-arrow)"/>
+        <text x="602" y="124" text-anchor="middle" class="id">B19</text>
+        <path d="M532 197H612" class="line async" marker-end="url(#operations-arrow)"/>
+        <text x="572" y="188" text-anchor="middle" class="id">B20</text>
+        <path d="M826 197H906" class="line" marker-end="url(#operations-arrow)"/>
+        <text x="866" y="188" text-anchor="middle" class="id">B21</text>
+        <path d="M425 236V292" class="line" marker-end="url(#operations-arrow)"/>
+        <text x="433" y="268" text-anchor="start" class="id">B07/B12</text>
+        <path d="M719 236V292" class="line" marker-end="url(#operations-arrow)"/>
+        <text x="727" y="268" text-anchor="start" class="id">B07/B12</text>
+        <path d="M238 465H318" class="line" marker-end="url(#operations-arrow)"/>
+        <text x="278" y="456" text-anchor="middle" class="id">B06</text>
+        <g class="service">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">PRIVATE CALLERS</text>
+          <text x="328" y="66" class="name">Route resolution</text>
+          <text x="328" y="87" class="detail">Ingress and browser owner</text>
+        </g>
+        <g class="store">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">SQLITE DURABLE OBJECTS</text>
+          <text x="622" y="66" class="name">Registry and Scope DOs</text>
+          <text x="622" y="87" class="detail">Generation, grants and intents</text>
+        </g>
+        <g class="service">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">PRIVATE CHANNEL</text>
+          <text x="34" y="200" class="name">Authorized operator</text>
+          <text x="34" y="221" class="detail">Scoped actor and grant</text>
+        </g>
+        <a href="../../../src/kratos/workers/control.md#mvp" class="worker">
+          <rect x="318" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="200" class="name">Control</text>
+          <text x="328" y="221" class="detail">Owns operation receipts</text>
+        </a>
+        <g class="service">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">WORKFLOW</text>
+          <text x="622" y="200" class="name">Reconciliation</text>
+          <text x="622" y="221" class="detail">Stable operation ID</text>
+        </g>
+        <g class="service">
+          <rect x="906" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="176" class="kind">PRIVATE SERVICE</text>
+          <text x="916" y="200" class="name">Hydra GrantCleanup</text>
+          <text x="916" y="221" class="detail">Issuer-bound grant receipt</text>
+        </g>
+        <g class="service">
+          <rect x="318" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="310" class="kind">PRIVATE WORKERS</text>
+          <text x="328" y="334" class="name">Session / Engine owners</text>
+          <text x="328" y="355" class="detail">Lifecycle / scoped ops</text>
+        </g>
+        <g class="service">
+          <rect x="612" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="310" class="kind">PRIVATE WORKERS</text>
+          <text x="622" y="334" class="name">Session / Engine owners</text>
+          <text x="622" y="355" class="detail">Lifecycle / maintenance</text>
+        </g>
+        <g class="service">
+          <rect x="24" y="426" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="444" class="kind">PRIVATE SERVICE</text>
+          <text x="34" y="468" class="name">Hydra LiveCheck caller</text>
+          <text x="34" y="489" class="detail">Fresh handle and scope</text>
+        </g>
+        <a href="../../../src/kratos/workers/browser-session.md#mvp" class="worker">
+          <rect x="318" y="426" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="444" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="468" class="name">Browser &amp; Session</text>
+          <text x="328" y="489" class="detail">Minimal status and epoch</text>
+        </a>
+      </svg>
+    </div>
+    <figcaption>B07 reaches Browser &amp; Session and B12 reaches Engine with per-method grants. Control’s scheduled B07 scan finds pending close IDs. B20 reconciliation resumes the recorded intent after a lost start or settlement reply and uses B21 for exact Hydra grant cleanup. Settle the original close with owner receipts and preserve the closed Session DO fence after settlement. Hosted 0009 needs the 0005 fence, the pinned 0006 candidate, a signed hosted browser baseline and Hydra #133. Verify both orderings of token release versus revoke, including the B06 check before release. Read back the neighboring grant.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Queue delivery and canonical job ownership">
+  <h2>Queue delivery and canonical job ownership</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Queue delivery and canonical job ownership diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 394" style="min-width:950px" role="img" aria-labelledby="mail-title mail-desc">
+        <title id="mail-title">Queue delivery and canonical job ownership</title>
+        <desc id="mail-desc">Cron starts the per-lane sweep, the queue wakes Courier, and leased delivery settles at Engine or stays parked for reconciliation.</desc>
+        <defs><marker id="mail-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M238 197H318" class="line" marker-end="url(#mail-arrow)"/>
+        <text x="278" y="188" text-anchor="middle" class="id">B14</text>
+        <path d="M425 158V102" class="line" marker-end="url(#mail-arrow)"/>
+        <text x="433" y="134" text-anchor="start" class="id">B13</text>
+        <path d="M532 197H612" class="line async" marker-end="url(#mail-arrow)"/>
+        <text x="572" y="188" text-anchor="middle" class="id">B15</text>
+        <path d="M826 197H906" class="line async" marker-end="url(#mail-arrow)"/>
+        <text x="866" y="188" text-anchor="middle" class="id">B15</text>
+        <path d="M719 158V102" class="line async" marker-end="url(#mail-arrow)"/>
+        <text x="727" y="134" text-anchor="start" class="id">B16</text>
+        <path d="M1013 158V102" class="line" marker-end="url(#mail-arrow)"/>
+        <text x="1021" y="134" text-anchor="start" class="id">B13</text>
+        <path d="M1013 236V292" class="line" marker-end="url(#mail-arrow)"/>
+        <text x="1021" y="268" text-anchor="start" class="id">B17</text>
+        <a href="../../../src/kratos/workers/engine.md#mvp" class="worker">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="66" class="name">Kratos Engine</text>
+          <text x="328" y="87" class="detail">Scan current jobs</text>
+        </a>
+        <g class="store">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">QUEUE</text>
+          <text x="622" y="66" class="name">Lane DLQ</text>
+          <text x="622" y="87" class="detail">Exhausted attempts</text>
+        </g>
+        <a href="../../../src/kratos/workers/engine.md#mvp" class="worker">
+          <rect x="906" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="42" class="kind">PRIVATE WORKER</text>
+          <text x="916" y="66" class="name">Kratos Engine</text>
+          <text x="916" y="87" class="detail">Lease and settle in primary</text>
+        </a>
+        <g class="service">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">SCHEDULED HANDLER</text>
+          <text x="34" y="200" class="name">Courier Cron</text>
+          <text x="34" y="221" class="detail">Bounds each sweep</text>
+        </g>
+        <g class="store">
+          <rect x="318" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="176" class="kind">SQLITE DURABLE OBJECT</text>
+          <text x="328" y="200" class="name">Sweep DO</text>
+          <text x="328" y="221" class="detail">Per-lane cursor</text>
+        </g>
+        <g class="store">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">QUEUE</text>
+          <text x="622" y="200" class="name">Lane queue</text>
+          <text x="622" y="221" class="detail">Opaque job ID</text>
+        </g>
+        <a href="../../../src/kratos/workers/courier.md#mvp" class="worker">
+          <rect x="906" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="916" y="200" class="name">Courier</text>
+          <text x="916" y="221" class="detail">Sole delivery consumer</text>
+        </a>
+        <g class="service">
+          <rect x="906" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="310" class="kind">EXTERNAL PROVIDER</text>
+          <text x="916" y="334" class="name">Approved sender</text>
+          <text x="916" y="355" class="detail">Scoped sender credential</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Qualify B13 scan and settlement on the same Engine lane. Until the port qualifies, a retained relay adapter uses its own restricted DB role. For 0013, approve the project, sender and recipient, fence the stock sender and record dispatch intent before B17. Reconcile or park unknown outcomes. Control requests redrive over B12 and the next sweep publishes. Hosted 0014 needs provider evidence and the representative 0007 browser baseline.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Optional live-session read">
+  <h2>Optional live-session read</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Optional live-session read diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 126" style="min-width:950px" role="img" aria-labelledby="reader-profile-title reader-profile-desc">
+        <title id="reader-profile-title">Optional live-session read</title>
+        <desc id="reader-profile-desc">Browser and Session obtains a verified digest from the cookie service before invoking the scoped Reader, which has one execute-only grant on the primary.</desc>
+        <defs><marker id="reader-profile-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M318 63H238" class="line" marker-end="url(#reader-profile-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">B29</text>
+        <path d="M532 63H612" class="line" marker-end="url(#reader-profile-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">B23</text>
+        <path d="M826 63H906" class="line" marker-end="url(#reader-profile-arrow)"/>
+        <text x="866" y="54" text-anchor="middle" class="id">B24</text>
+        <g class="service">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">PRIVATE SERVICE</text>
+          <text x="34" y="66" class="name">Cookie digest service</text>
+          <text x="34" y="87" class="detail">Owns cookie verification key</text>
+        </g>
+        <a href="../../../src/kratos/workers/browser-session.md#mvp" class="worker">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="66" class="name">Browser &amp; Session</text>
+          <text x="328" y="87" class="detail">Get digest, then call Reader</text>
+        </a>
+        <a href="../../../src/kratos/workers/live-session-reader.md#mvp" class="trial">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">OPTIONAL PRIVATE WORKER</text>
+          <text x="622" y="66" class="name">Live Session Reader</text>
+          <text x="622" y="87" class="detail">Scoped tuple and profile</text>
+        </a>
+        <g class="store">
+          <rect x="906" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="42" class="kind">STORE</text>
+          <text x="916" y="66" class="name">Current PostgreSQL</text>
+          <text x="916" y="87" class="detail">Execute-only via Hyperdrive</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Default both lanes to stock WhoAmI. Only a selected trial binds B29/B23 and cache-disabled B24 to an execute-only routine. Prove digest, role, routine, schema, assurance policy, parity and rollback on the exact candidate before its 0010 preflight. Browser &amp; Session keeps the final fence. Denial or unavailability closes access.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Recovery bindings in the isolated rehearsal">
+  <h2>Recovery bindings in the isolated rehearsal</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Recovery bindings in the isolated rehearsal diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 394" style="min-width:950px" role="img" aria-labelledby="journal-title journal-desc">
+        <title id="journal-title">Recovery bindings in the isolated rehearsal</title>
+        <desc id="journal-desc">A separately authorized isolated recovery environment exercises the proposed journal and backup interfaces outside the serving private pilot.</desc>
+        <defs><marker id="journal-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M131 102V158" class="line async" marker-end="url(#journal-arrow)"/>
+        <text x="139" y="134" text-anchor="start" class="id">B20</text>
+        <path d="M238 197H318" class="line" marker-end="url(#journal-arrow)"/>
+        <text x="278" y="188" text-anchor="middle" class="id">B12</text>
+        <path d="M131 236V292" class="line" marker-end="url(#journal-arrow)"/>
+        <text x="139" y="268" text-anchor="start" class="id">B22</text>
+        <path d="M612 63H532" class="line" marker-end="url(#journal-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">B11</text>
+        <path d="M425 236V292" class="line" marker-end="url(#journal-arrow)"/>
+        <text x="433" y="268" text-anchor="start" class="id">B11</text>
+        <path d="M719 102V158" class="line" marker-end="url(#journal-arrow)"/>
+        <text x="727" y="134" text-anchor="start" class="id">B25/B26</text>
+        <path d="M532 197H612" class="line" marker-end="url(#journal-arrow)"/>
+        <text x="572" y="188" text-anchor="middle" class="id">B27</text>
+        <path d="M826 197H906" class="line" marker-end="url(#journal-arrow)"/>
+        <text x="866" y="188" text-anchor="middle" class="id">B28</text>
+        <g class="store">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">STORE</text>
+          <text x="328" y="66" class="name">Serving PostgreSQL</text>
+          <text x="328" y="87" class="detail">Receipt and encrypted outbox</text>
+        </g>
+        <a href="../../../src/kratos/workers/control.md#mvp" class="worker">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">PRIVATE WORKER</text>
+          <text x="34" y="66" class="name">Control</text>
+          <text x="34" y="87" class="detail">Authorized recovery start</text>
+        </a>
+        <a href="../../../src/kratos/workers/engine.md#mvp" class="worker">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">PRIVATE WORKER</text>
+          <text x="622" y="66" class="name">Serving Engine</text>
+          <text x="622" y="87" class="detail">One writer per generation</text>
+        </a>
+        <g class="service">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">WORKFLOW</text>
+          <text x="34" y="200" class="name">Authority recovery</text>
+          <text x="34" y="221" class="detail">Scoped replay command</text>
+        </g>
+        <a href="../../../src/kratos/workers/engine.md#mvp" class="worker">
+          <rect x="318" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="200" class="name">Restoring Engine</text>
+          <text x="328" y="221" class="detail">Apply sealed pages in order</text>
+        </a>
+        <a href="../../../src/kratos/workers/control.md#mvp" class="worker">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="622" y="200" class="name">Control · Journal API</text>
+          <text x="622" y="221" class="detail">Append, admit, replay</text>
+        </a>
+        <g class="store">
+          <rect x="906" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="176" class="kind">SQLITE DURABLE OBJECT</text>
+          <text x="916" y="200" class="name">Independent JournalState</text>
+          <text x="916" y="221" class="detail">Ciphertext, receipts and holds</text>
+        </g>
+        <g class="service">
+          <rect x="24" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="310" class="kind">RECOVERY PROVIDER</text>
+          <text x="34" y="334" class="name">Backup and WAL</text>
+          <text x="34" y="355" class="detail">Approved scoped restore</text>
+        </g>
+        <g class="store">
+          <rect x="318" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="310" class="kind">ISOLATED RESTORE TARGET</text>
+          <text x="328" y="334" class="name">Restored PostgreSQL</text>
+          <text x="328" y="355" class="detail">Held scope and sealed replay</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Only the isolated rehearsal uses B22 and B25–B28 here. Its B20 recovery Workflow sends the restoring Engine a scoped B12 command and receives a receipt. Only that Engine reads B27 and replays into the held restore target. Control owns B28 in a separate restore domain. The serving pilot keeps its primary-commit policy. The isolated protocol can be developed before W-009. Hosted 0016 requires qualified W-009, journal evidence and authorization for the loss topology.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Secret custody and the telemetry archive">
+  <h2>Secret custody and the telemetry archive</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Secret custody and the telemetry archive diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 126" style="min-width:950px" role="img" aria-labelledby="support-title support-desc">
+        <title id="support-title">Secret custody and the telemetry archive</title>
+        <desc id="support-desc">Workers read their own scoped secrets, while the account Logpush job exports redacted Worker telemetry to private R2.</desc>
+        <defs><marker id="support-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M238 63H318" class="line" marker-end="url(#support-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">scoped</text>
+        <path d="M826 63H906" class="line async" marker-end="url(#support-arrow)"/>
+        <text x="866" y="54" text-anchor="middle" class="id">export</text>
+        <g class="service">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">PRIVATE WORKERS</text>
+          <text x="34" y="66" class="name">Bound secret readers</text>
+          <text x="34" y="87" class="detail">Browser, Engine, Courier, Control</text>
+        </g>
+        <g class="store">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">MANAGED STORE</text>
+          <text x="328" y="66" class="name">Secrets Store</text>
+          <text x="328" y="87" class="detail">Per-role keys and credentials</text>
+        </g>
+        <g class="service">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">ACCOUNT SERVICE</text>
+          <text x="622" y="66" class="name">Workers Logpush</text>
+          <text x="622" y="87" class="detail">Redacted trace events</text>
+        </g>
+        <g class="store">
+          <rect x="906" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="42" class="kind">STORE</text>
+          <text x="916" y="66" class="name">Private R2 archive</text>
+          <text x="916" y="87" class="detail">Per-environment partitions</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Enable observability and record binding versions for every deployed Worker. Exercise readiness loss, issue detection and each alert with its owner, diagnostic query, runbook action and staging test. Verify redacted traces, logs and metrics and independent Logpush delivery to private R2. Only the archive operator holds destination credentials.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Handoff to Production">
+  <h2>Handoff to Production</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Handoff to Production diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 126" style="min-width:706px" role="img" aria-labelledby="handoff-title handoff-desc">
+        <title id="handoff-title">Handoff to Production</title>
+        <desc id="handoff-desc">Each test window ends with independent readback, preserving serving and rollback dependencies for the exact pilot candidate.</desc>
+        <defs><marker id="handoff-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M318 63H238" class="line" marker-end="url(#handoff-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">retire</text>
+        <path d="M532 63H612" class="line" marker-end="url(#handoff-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">retain</text>
+        <g class="service">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">RETIRE AFTER READBACK</text>
+          <text x="34" y="66" class="name">Drop pilot test access</text>
+          <text x="34" y="87" class="detail">Proxies, seeds and fault grants</text>
+        </g>
+        <g class="service">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">WINDOW READBACK</text>
+          <text x="328" y="66" class="name">Read back each window</text>
+          <text x="328" y="87" class="detail">Owner and provider receipts</text>
+        </g>
+        <g class="service">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">RETAIN</text>
+          <text x="622" y="66" class="name">Keep serving state</text>
+          <text x="622" y="87" class="detail">Live DOs, keys and rollback pins</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Production adds the separately approved public Edge and qualifies independent recovery and one-writer reversal.</figcaption>
+  </figure>
+</section>
+<div class="handoff">
+<p><strong>Compatibility and rollback</strong> · On both private lanes, qualify the actual old and candidate pair. Restore the previous composition against candidate-written state and verify the target denial and healthy neighbor. Keep the single sender and the owner of sleeping reconciliation work. <a href="../../../../.agents/plans/kratos/adrs/0011-versioned-contracts-and-stateful-release.md#compat-mvp">ADR 0011 · Private MVP qualification</a>.</p>
+<p><strong>Promotion evidence</strong> · 0007 browser and 0008 operator checks can proceed independently once 0005 and 0006 qualify. Join applicable 0007, 0009 and 0014 receipts for frontend acceptance. Verify the one-use invitation for a provisioned identity and the adopted verification/reset cases for eligible projects. A missing adopted case requires completion or an explicitly narrowed pilot.</p>
+<p>Pass the exact two-lane 45-second 0010 preflight before the 30-minute 0011 load run. Account for every arrival with unchanged Argon2 and meet the limits of 55 MiB per Worker, 750 ms startup and 3.5 s warm sign-in p95. Match 0012 to that candidate, observe the faulted lane deny release and verify same-endpoint recovery with a healthy neighbor. Attribute load and fault measurements independently. 0015 joins those results with browser, operator, Hydra, sender and operating evidence. <a href="../../../../.agents/plans/kratos/delivery/implementation-tasks.md#task-operations">Capacity and outage thresholds</a> · <a href="../../../../.agents/plans/kratos/delivery/implementation-tasks.md#gate-mvp">Private pilot gate</a>.</p>
+<ul><li>After each test window, stop test producers, reconcile grants, closes, leases and provider effects, and park ambiguities. Remove only test proxies, sender grants, seeded identities and disposable outage infrastructure after independent readback. Retain the scheduled sweep, pending intents and actual serving credentials.</li>
+<li>A selected Reader keeps B23/B24/B29, its grants, routine and key versions. For a rejected trial, restore stock, read back both lanes and prove target denial and neighbor success. Retire only unreferenced trial resources after rollback dependencies expire.</li>
+<li>Keep the serving database and DO namespaces, stable protection keys, receipts, active flows, compatible ingress/assets and previous image through their rollback windows. Retire a direct DB relay grant only after B13 qualification and drain.</li></ul>
+</div>
+<footer>
+<p class="key">Close each temporary-work window with independent cleanup evidence. For anything still held or parked, record its scope, owner, reason, retention dependency and next check. <a href="../../../../.agents/plans/kratos/delivery/transitional-work.md#cleanup-task-dependencies-and-evidence">Cleanup evidence by stage</a>.</p>
+<p class="key">Architecture decisions · <a href="../../../../.agents/plans/kratos/adrs/0005-session-revocation-and-control-workflows.md">Revocation and reconciliation</a> · <a href="../../../../.agents/plans/kratos/adrs/0006-optional-live-session-reader.md">Optional Reader</a> · <a href="../../../../.agents/plans/kratos/adrs/0007-courier-leases-and-queue-settlement.md">Courier settlement</a> · <a href="../../../../.agents/plans/kratos/adrs/0010-release-evidence-and-observability.md">Release evidence</a></p>
+<div class="sources">
+<a href="../../../../.agents/plans/kratos/delivery/roadmap/phases.md#mil-mvp-detail">Private MVP roadmap and gates</a>
+<a href="../../../../.agents/plans/kratos/delivery/tasks/mvp.md#task-mvp-retirement">Stage retirement criteria</a>
+<a href="../flow-analysis/deployment.html">Detailed production binding diagram</a>
+</div>
+</footer>
+</main>
+</body>
+</html>

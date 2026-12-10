@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kratos architecture · Prototype</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600&amp;family=Geist+Mono:wght@400;600&amp;family=Instrument+Serif&amp;display=swap">
+<style>
+:root { color-scheme: light; --paper: #f5f5f5; --ink: #2d3142; --muted: #4f5d75; --rule: #bfc0c0; --link: #2e5aa8; --orange: #eb6c36; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Geist, system-ui, sans-serif; }
+main { max-width: 1290px; margin: auto; padding: 22px clamp(16px,4vw,48px) 56px; }
+nav, .sources { display: flex; gap: 7px 20px; align-items: baseline; flex-wrap: wrap; }
+nav { border-block: 1px solid var(--rule); padding: 10px 0; }
+a { color: var(--link); text-underline-offset: .19em; }
+nav [aria-current] { font-weight: 700; color: var(--ink); text-decoration-color: var(--orange); text-decoration-thickness: 3px; }
+h1 { font: 400 clamp(2.5rem,5vw,4.4rem)/1.03 "Instrument Serif", Georgia, serif; margin: 26px 0 12px; }
+h2 { font-size: 1.3rem; margin: 30px 0 8px; }
+p { max-width: 95ch; margin: 0 0 10px; }
+header p, figcaption, .key { color: var(--muted); }
+.scope { margin-top: 14px; border-left: 3px solid var(--orange); padding-left: 14px; }
+.scope p { margin: 4px 0; } .key, figcaption, .sources { font-size: .88rem; }
+figure { margin: 0; } .viewport { max-width: 100%; overflow-x: auto; background: #fff; border: 1px solid var(--rule); border-radius: 7px; }
+a:focus-visible, .viewport:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+svg { display: block; width: 100%; min-width: 940px; height: auto; }
+.box { fill: #fff; stroke: #8995a4; stroke-width: 1.2; }
+.store .box { fill: #e9edf6; } .worker .box { fill: #fff4ed; stroke: var(--orange); }
+.trial .box, .fixture .box { stroke-dasharray: 5 3; } .trial .box { fill: #fff4ed; }
+svg a:hover .box, svg a:focus .box { stroke: var(--link); stroke-width: 2; }
+.kind, .id { font: 600 11px "Geist Mono", ui-monospace, monospace; fill: var(--muted); }
+.name { font: 600 16px Geist,system-ui,sans-serif; fill: var(--ink); }
+.detail { font: 13px Geist,system-ui,sans-serif; fill: var(--muted); }
+.line { fill: none; stroke: var(--link); stroke-width: 1.65; }
+.async { stroke-dasharray: 5 4; } .id { fill: var(--link); paint-order: stroke; stroke: white; stroke-width: 4px; stroke-linejoin: round; }
+figcaption { margin: 7px 0 0; } .sources { margin-top: 8px; }
+ol { padding-left: 1.4em; max-width: 100ch; } li { margin-bottom: 6px; }
+footer { margin-top: 25px; border-top: 1px solid var(--rule); padding-top: 12px; }
+@media print { main { padding: 0; } .viewport { overflow: visible; } svg { min-width: 0; } figure, .handoff { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Kratos architecture stages">
+<a href="poc.html">PoC</a>
+<a href="prototype.html" aria-current="page">Prototype</a>
+<a href="mvp.html">Private MVP</a>
+<a href="production.html">Production</a>
+</nav>
+<header>
+<h1>Prototype · two local project lanes</h1>
+<p><strong>Stages 0003–0005.</strong> Two synthetic origins exercise the retained browser path against their own current PostgreSQL authority. Scope, generation and operator behavior still come from fixtures.</p>
+<div class="scope">
+  <p><strong>Public</strong> · None. The Edge role runs inside fixed private test ingress.</p>
+  <p><strong>Private Workers</strong> · Browser &amp; Session and Courier first run locally. Engine and Password Verifier continue. Control remains a fixture.</p>
+  <p><strong>Conditional</strong> · Live Session Reader can enter as a private comparison with stock WhoAmI.</p>
+</div>
+</header>
+<p class="key">Arrows point from caller to dependency or from producer to consumer. Dashed arrows mark asynchronous delivery. Dashed boxes identify fixtures or optional Workers. Binding IDs refer to the <a href="../flow-analysis/data-and-security.md#bindings">binding inventory</a>. Redact local fixture traces and enable Worker observability from the first deployment.</p>
+<section aria-label="Scope the browser before touching credentials">
+  <h2>Scope the browser before touching credentials</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Scope the browser before touching credentials diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 394" style="min-width:950px" role="img" aria-labelledby="prototype-title prototype-desc">
+        <title id="prototype-title">Scope the browser before touching credentials</title>
+        <desc id="prototype-desc">Fixed test ingress forwards a scoped browser request to the local adapter, which owns separate browser and session state and calls the scoped Engine.</desc>
+        <defs><marker id="prototype-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M131 158V102" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="139" y="134" text-anchor="start" class="id">scope</text>
+        <path d="M238 197H318" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="278" y="188" text-anchor="middle" class="id">forward</text>
+        <path d="M425 158V102" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="433" y="134" text-anchor="start" class="id">B04</text>
+        <path d="M425 236V292" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="433" y="268" text-anchor="start" class="id">B05</text>
+        <path d="M532 197H612" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="572" y="188" text-anchor="middle" class="id">B08</text>
+        <path d="M719 158V102" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="727" y="134" text-anchor="start" class="id">primary</text>
+        <path d="M826 197H906" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="866" y="188" text-anchor="middle" class="id">B09</text>
+        <path d="M1013 236V292" class="line" marker-end="url(#prototype-arrow)"/>
+        <text x="1021" y="268" text-anchor="start" class="id">B10</text>
+        <g class="fixture">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">FIXTURE STORE</text>
+          <text x="34" y="66" class="name">Scope and route map</text>
+          <text x="34" y="87" class="detail">Two exact origins and owners</text>
+        </g>
+        <g class="store">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">SQLITE DURABLE OBJECT</text>
+          <text x="328" y="66" class="name">Browser DO</text>
+          <text x="328" y="87" class="detail">Nonce, alias and jar state</text>
+        </g>
+        <g class="store">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">STORE</text>
+          <text x="622" y="66" class="name">Current PostgreSQL</text>
+          <text x="622" y="87" class="detail">Identity, credentials, receipts</text>
+        </g>
+        <g class="fixture">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">PRIVATE FIXTURE</text>
+          <text x="34" y="200" class="name">Fixed test ingress</text>
+          <text x="34" y="221" class="detail">Pinned frontend assets</text>
+        </g>
+        <a href="../../../src/kratos/workers/browser-session.md#prototype" class="worker">
+          <rect x="318" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="200" class="name">Browser &amp; Session</text>
+          <text x="328" y="221" class="detail">Retained local adapter</text>
+        </a>
+        <a href="../../../src/kratos/workers/engine.md#prototype" class="worker">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="622" y="200" class="name">Kratos Engine</text>
+          <text x="622" y="221" class="detail">Scoped owner and WhoAmI</text>
+        </a>
+        <a href="../../../src/kratos/workers/password-verifier.md#prototype" class="worker">
+          <rect x="906" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="176" class="kind">PRIVATE WORKER</text>
+          <text x="916" y="200" class="name">Password Verifier</text>
+          <text x="916" y="221" class="detail">Memory-only comparison</text>
+        </a>
+        <g class="store">
+          <rect x="318" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="310" class="kind">SQLITE DURABLE OBJECT</text>
+          <text x="328" y="334" class="name">Session DO</text>
+          <text x="328" y="355" class="detail">Digest, epoch and close intent</text>
+        </g>
+        <g class="store">
+          <rect x="906" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="310" class="kind">CONTAINER DO</text>
+          <text x="916" y="334" class="name">Native verifier</text>
+          <text x="916" y="355" class="detail">Bounded private runtime</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Scope resolution and forwarding exercise the future B02/B03 boundary. Separate owner and browser calls exercise B08, and the primary stands in for B11. Private ingress and the browser adapter use pinned lane fixtures throughout the prototype.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Local delivery and recovery fixtures">
+  <h2>Local delivery and recovery fixtures</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Local delivery and recovery fixtures diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 394" style="min-width:950px" role="img" aria-labelledby="local-delivery-title local-delivery-desc">
+        <title id="local-delivery-title">Local delivery and recovery fixtures</title>
+        <desc id="local-delivery-desc">A local sweep publishes opaque work to the Courier relay while a separate test lane exercises owner, hold and journal contracts.</desc>
+        <defs><marker id="local-delivery-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M238 63H318" class="line async" marker-end="url(#local-delivery-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">B15</text>
+        <path d="M532 63H612" class="line async" marker-end="url(#local-delivery-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">B15</text>
+        <path d="M826 63H906" class="line" marker-end="url(#local-delivery-arrow)"/>
+        <text x="866" y="54" text-anchor="middle" class="id">B17</text>
+        <path d="M719 102V158" class="line" marker-end="url(#local-delivery-arrow)"/>
+        <text x="727" y="134" text-anchor="start" class="id">DB</text>
+        <path d="M194 102V145H655V158" class="line" marker-end="url(#local-delivery-arrow)"/>
+        <text x="420" y="137" text-anchor="middle" class="id">scoped DB scan</text>
+        <path d="M238 331H318" class="line" marker-end="url(#local-delivery-arrow)"/>
+        <text x="278" y="322" text-anchor="middle" class="id">provision</text>
+        <path d="M532 331H612" class="line" marker-end="url(#local-delivery-arrow)"/>
+        <path d="M826 331H906" class="line" marker-end="url(#local-delivery-arrow)"/>
+        <text x="866" y="322" text-anchor="middle" class="id">persist</text>
+        <text x="572" y="322" text-anchor="middle" class="id">append</text>
+        <path d="M131 158V102" class="line" marker-end="url(#local-delivery-arrow)"/>
+        <text x="139" y="134" text-anchor="start" class="id">B14</text>
+        <g class="store">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">SQLITE DURABLE OBJECT</text>
+          <text x="34" y="66" class="name">Sweep DO</text>
+          <text x="34" y="87" class="detail">Cron cursor per lane</text>
+        </g>
+        <g class="store">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">QUEUE</text>
+          <text x="328" y="66" class="name">Local lane queue</text>
+          <text x="328" y="87" class="detail">Opaque job IDs</text>
+        </g>
+        <a href="../../../src/kratos/workers/courier.md#prototype" class="worker">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">PRIVATE WORKER</text>
+          <text x="622" y="66" class="name">Courier</text>
+          <text x="622" y="87" class="detail">Local relay and consumer</text>
+        </a>
+        <g class="fixture">
+          <rect x="906" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="42" class="kind">FIXTURE</text>
+          <text x="916" y="66" class="name">Synthetic provider</text>
+          <text x="916" y="87" class="detail">Query or park ambiguity</text>
+        </g>
+        <g class="fixture">
+          <rect x="612" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="176" class="kind">FIXTURE STORE</text>
+          <text x="622" y="200" class="name">Disposable PostgreSQL</text>
+          <text x="622" y="221" class="detail">Canonical jobs and lease</text>
+        </g>
+        <g class="fixture">
+          <rect x="24" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="310" class="kind">FIXTURE</text>
+          <text x="34" y="334" class="name">Control harness</text>
+          <text x="34" y="355" class="detail">Scope, provision and hold</text>
+        </g>
+        <a href="../../../src/kratos/workers/engine.md#prototype" class="worker">
+          <rect x="318" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="310" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="334" class="name">Kratos Engine</text>
+          <text x="328" y="355" class="detail">Ordered outbox fixture</text>
+        </a>
+        <g class="fixture">
+          <rect x="612" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="310" class="kind">CONTROL FIXTURE</text>
+          <text x="622" y="334" class="name">Journal receiver</text>
+          <text x="622" y="355" class="detail">Check order, retries and holds</text>
+        </g>
+        <g class="fixture">
+          <rect x="906" y="292" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="310" class="kind">FIXTURE STORE</text>
+          <text x="916" y="334" class="name">Synthetic journal</text>
+          <text x="916" y="355" class="detail">Ciphertext and checkpoint</text>
+        </g>
+        <g class="service">
+          <rect x="24" y="158" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="176" class="kind">SCHEDULED HANDLER</text>
+          <text x="34" y="200" class="name">Courier Cron</text>
+          <text x="34" y="221" class="detail">Local schedule</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>After 0003 ownership and the 0004 browser contract, the local sweep scans and the relay leases through the scoped DB adapter. B13 is the later Engine port. Exercise lost and duplicate B15 wakeups, stale leases and ambiguous synthetic B17 sends. In a separate lane, the Control fixture models B02/B19 resolution and B12 provision. Its journal receiver returns the original receipt on an identical retry. A later sequence waits for its predecessor. An unresolvable gap or conflicting digest holds the lane. Synthetic keys and records stay in the fixture.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Optional live-session read">
+  <h2>Optional live-session read</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Optional live-session read diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1144 126" style="min-width:950px" role="img" aria-labelledby="reader-profile-title reader-profile-desc">
+        <title id="reader-profile-title">Optional live-session read</title>
+        <desc id="reader-profile-desc">Browser and Session obtains a verified digest from the cookie service before invoking the scoped Reader, which has one execute-only grant on the primary.</desc>
+        <defs><marker id="reader-profile-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M318 63H238" class="line" marker-end="url(#reader-profile-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">B29</text>
+        <path d="M532 63H612" class="line" marker-end="url(#reader-profile-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">B23</text>
+        <path d="M826 63H906" class="line" marker-end="url(#reader-profile-arrow)"/>
+        <text x="866" y="54" text-anchor="middle" class="id">B24</text>
+        <g class="service">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">PRIVATE SERVICE</text>
+          <text x="34" y="66" class="name">Cookie digest service</text>
+          <text x="34" y="87" class="detail">Owns cookie verification key</text>
+        </g>
+        <a href="../../../src/kratos/workers/browser-session.md#prototype" class="worker">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">PRIVATE WORKER</text>
+          <text x="328" y="66" class="name">Browser &amp; Session</text>
+          <text x="328" y="87" class="detail">Get digest, then call Reader</text>
+        </a>
+        <a href="../../../src/kratos/workers/live-session-reader.md#prototype" class="trial">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">OPTIONAL PRIVATE WORKER</text>
+          <text x="622" y="66" class="name">Live Session Reader</text>
+          <text x="622" y="87" class="detail">Scoped tuple and profile</text>
+        </a>
+        <g class="store">
+          <rect x="906" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="916" y="42" class="kind">STORE</text>
+          <text x="916" y="66" class="name">Current PostgreSQL</text>
+          <text x="916" y="87" class="detail">Execute-only routine</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Optional local parity investigation. B29 and B23 exercise the eventual contracts, and B24 uses the fixture primary and trial grant. Compare with stock WhoAmI under rotation, revocation, foreign scope and primary failure. Only an explicitly unsupported proof may fall back per call. The Reader, Courier and synthetic journal experiments qualify on their own schedules.</figcaption>
+  </figure>
+</section>
+
+<section aria-label="Handoff to Private MVP">
+  <h2>Handoff to Private MVP</h2>
+  <figure>
+    <div class="viewport" role="region" aria-label="Handoff to Private MVP diagram" tabindex="0">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 126" style="min-width:706px" role="img" aria-labelledby="handoff-title handoff-desc">
+        <title id="handoff-title">Handoff to Private MVP</title>
+        <desc id="handoff-desc">Prove two-lane isolation before retiring stage resources, and preserve the evidence and state needed by their owners.</desc>
+        <defs><marker id="handoff-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker></defs>
+        <path d="M318 63H238" class="line" marker-end="url(#handoff-arrow)"/>
+        <text x="278" y="54" text-anchor="middle" class="id">retire</text>
+        <path d="M532 63H612" class="line" marker-end="url(#handoff-arrow)"/>
+        <text x="572" y="54" text-anchor="middle" class="id">retain</text>
+        <g class="service">
+          <rect x="24" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="34" y="42" class="kind">RETIRE AFTER READBACK</text>
+          <text x="34" y="66" class="name">Drop fixture authority</text>
+          <text x="34" y="87" class="detail">Overrides, test grants and keys</text>
+        </g>
+        <g class="service">
+          <rect x="318" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="328" y="42" class="kind">WINDOW READBACK</text>
+          <text x="328" y="66" class="name">Prove two-lane isolation</text>
+          <text x="328" y="87" class="detail">Fresh reads and scoped revoke</text>
+        </g>
+        <g class="service">
+          <rect x="612" y="24" width="214" height="78" rx="6" class="box"/>
+          <text x="622" y="42" class="kind">RETAIN</text>
+          <text x="622" y="66" class="name">Keep regression cases</text>
+          <text x="622" y="87" class="detail">Owners, fences, parked effects</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>The private MVP pins hosted lanes, operator grants, real Hydra and a scoped sender.</figcaption>
+  </figure>
+</section>
+<div class="handoff">
+<p><strong>Compatibility and rollback</strong> · Carry an older flow and job reference across a local version switch and back. Check one-use exchange, the original receipt and one synthetic send or a parked outcome. Drain fixture producers before cleanup. <a href="../../../../.agents/plans/kratos/adrs/0011-versioned-contracts-and-stateful-release.md#compat-prototype">ADR 0011 · Prototype qualification</a>.</p>
+<p><strong>Promotion evidence</strong> · 0003 verifies both project lanes and rejects a foreign organization before credential submission. 0004–0005 require frontend parity, origin and CSRF checks, one-use exchange and atomic session/device writes. Partial exchange releases no handle, and typed verifier failure issues no session. Verify fresh reads and immediate scoped revoke with an unaffected neighbor. <a href="../../../../.agents/plans/kratos/delivery/implementation-tasks.md#gate-prototype">Local contract gate</a>.</p>
+<p>0006 can start with the bounded 0002 result, 0003 ownership, the private staging decision and a known rollback target. Hosted browser and operator qualification also require 0005.</p>
+<ul><li>After each comparison, remove seed users and operators, fixture routes and overrides, Admin/fake WhoAmI endpoints, synthetic journal state and keys. Recheck the promoted bindings and neighboring and foreign scopes. Keep reproducible fixtures, asset pins and the owner/session contract.</li>
+<li>Stop local queue producers and drain or park jobs before retiring cursors, queue and synthetic sender. If the Reader trial ends, restore stock selection, check callers and rollback dependencies, then retire trial routines, grants and digest keys. Keep the private interrupted-close driver until the deployed sweep independently demonstrates resumption.</li></ul>
+</div>
+<footer>
+<p class="key">Close each temporary-work window with independent cleanup evidence. For anything still held or parked, record its scope, owner, reason, retention dependency and next check. <a href="../../../../.agents/plans/kratos/delivery/transitional-work.md#cleanup-task-dependencies-and-evidence">Cleanup evidence by stage</a>.</p>
+<p class="key">Architecture decisions · <a href="../../../../.agents/plans/kratos/adrs/0002-project-lanes-and-sql-authority.md">Project SQL authority</a> · <a href="../../../../.agents/plans/kratos/adrs/0004-browser-handoff-and-session-state.md">Browser and session state</a> · <a href="../../../../.agents/plans/kratos/adrs/0005-session-revocation-and-control-workflows.md">Revocation and reconciliation</a></p>
+<div class="sources">
+<a href="../../../../.agents/plans/kratos/delivery/roadmap/phases.md#mil-prototype-detail">Prototype roadmap and gates</a>
+<a href="../../../../.agents/plans/kratos/delivery/tasks/prototype.md#task-prototype-retirement">Stage retirement criteria</a>
+<a href="../flow-analysis/deployment.html">Detailed production binding diagram</a>
+</div>
+</footer>
+</main>
+</body>
+</html>

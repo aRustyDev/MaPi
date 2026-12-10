@@ -1,0 +1,11 @@
+flowchart TD
+    %% F08 Provision, update or disable a scoped identity
+    F08A["F08.A Authorize a scoped command"]
+    F08B["F08.B Check receipt and current owner"]
+    F08C["F08.C Close affected release when needed"]
+    F08D["F08.D Commit identity and durable receipt"]
+    F08E["F08.E Reconcile and return operation receipt"]
+    F08X["F08.X Return prior outcome or conflict"]
+    F08A-->F08B
+    F08B-- new -->F08C-->F08D-->F08E
+    F08B-- existing -->F08X

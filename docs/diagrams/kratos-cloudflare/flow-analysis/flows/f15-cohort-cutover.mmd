@@ -1,0 +1,13 @@
+flowchart TD
+    %% F15 Cohort import, authority flip and reversal
+    F15A["F15.A Select and validate the cohort"]
+    F15B["F15.B Stage idempotent import"]
+    F15C["F15.C Freeze source and compare final delta"]
+    F15D["F15.D Move route and invalidate old session era"]
+    F15E["F15.E Verify and either finish or reverse safely"]
+    F15X["F15.X Leave cohort fenced"]
+    F15A-->F15B-->F15C
+    F15B-- conflict -->F15X
+    F15C-- verified -->F15D-->F15E
+    F15C-- incomplete -->F15X
+    F15E-- reconciliation incomplete -->F15X

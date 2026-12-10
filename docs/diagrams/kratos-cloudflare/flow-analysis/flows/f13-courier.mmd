@@ -1,0 +1,15 @@
+flowchart TD
+    %% F13 Create, relay, deliver and settle courier work
+    F13A["F13.A Commit job and flow obligation"]
+    F13B["F13.B Publish opaque wakeup from durable scan"]
+    F13C["F13.C Consume and atomically lease"]
+    F13D["F13.D Recheck lease and submit to sender"]
+    F13E["F13.E Classify outcome and settle with lease"]
+    F13F["F13.F Acknowledge, retry or dead-letter"]
+    F13X["F13.X Stop stale attempt"]
+    F13A-->F13B-->F13C
+    F13C-- lease acquired -->F13D-->F13E-->F13F
+    F13C-- terminal or busy -->F13F
+    F13D-- fence or lease stale -->F13X-->F13F
+    F13E-- stale settlement -->F13X
+    F13F-- deferred or lost wakeup -->F13B

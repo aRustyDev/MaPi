@@ -1,0 +1,264 @@
+flowchart TB
+  subgraph F01["F01 · Request admission and project routing"]
+    direction TB
+    F01A["F01.A Admit host, route, method and origin"]
+    F01B["F01.B Resolve active project and generation"]
+    F01C{"F01.C Scope current and journey enabled?"}
+    F01D["F01.D Reject or return unavailable"]
+    F01E["F01.E Dispatch permitted journey"]
+    F01A-->F01B-->F01C
+    F01C-- no -->F01D
+    F01C-- yes -->F01E
+  end
+  subgraph F02["F02 · Initialize and resume password login"]
+    direction TB
+    F02A["F02.A Start login or read a flow"]
+    F02B{"F02.B Start or resume?"}
+    F02C["F02.C Start stock browser flow"]
+    F02D["F02.D Bind an opaque flow alias"]
+    F02E["F02.E Read bound flow"]
+    F02X["F02.X Reject invalid or unavailable flow"]
+    F02A-->F02B
+    F02B-- start -->F02C
+    F02B-- resume -->F02E
+    F02C-- valid stock response -->F02D
+    F02C-- invalid or unavailable -->F02X
+    F02E-- invalid -->F02X
+  end
+  subgraph F03["F03 · Submit password and exchange handoff"]
+    direction TB
+    F03A["F03.A Validate flow, browser proof and input"]
+    F03B["F03.B Resolve owner and capture identity epoch"]
+    F03C["F03.C Check CSRF and verify password"]
+    F03D{"F03.D Ordinary rejection or uncertain outcome?"}
+    F03E["F03.E Confirm session and stock cookie"]
+    F03F["F03.F Issue one-time continuation"]
+    F03G["F03.G Exchange and release browser handle"]
+    F03X["F03.X Return generic failure or closed outcome"]
+    F03A-->F03B
+    F03B-- eligible -->F03C
+    F03B-- denied -->F03X
+    F03C-- match -->F03E
+    F03C-- no match or failure -->F03D-->F03X
+    F03E-- confirmed -->F03F
+    F03E-- uncertain -->F03D
+    F03F-- scoped and live -->F03G
+    F03F-- changed or unavailable -->F03X
+    F03G-- failed -->F03X
+  end
+  subgraph F04["F04 · Live authorization and session inventory"]
+    direction TB
+    F04A["F04.A Authenticate or list sessions"]
+    F04B["F04.B Resolve managed handle or scoped candidates"]
+    F04C["F04.C Check each relevant session live"]
+    F04D["F04.D Recheck release fence and scope"]
+    F04E["F04.E Release status or safe page"]
+    F04X["F04.X Deny or return unavailable"]
+    F04A-->F04B-->F04C
+    F04C-- live or eligible page -->F04D
+    F04C-- deny or unavailable -->F04X
+    F04D-- current -->F04E
+    F04D-- changed -->F04X
+  end
+  subgraph F05["F05 · Browser logout, private revoke and linked cleanup"]
+    direction TB
+    F05A["F05.A Choose revoke entrypoint"]
+    F05B["F05.B Close MaPi release and record intent"]
+    F05C["F05.C Commit or confirm browser logout"]
+    F05G["F05.G Commit direct operator revoke"]
+    F05D["F05.D Recover lost response or pending cleanup"]
+    F05E["F05.E Record durable outcome and linked intent"]
+    F05F["F05.F Release bounded receipt"]
+    F05H["F05.H Reconcile linked grants asynchronously"]
+    F05A-- browser -->F05B-->F05C
+    F05A-- operator direct -->F05G
+    F05G-- committed -->F05B
+    F05G-- uncertain -->F05D
+    F05C-- ambiguous or unavailable -->F05D
+    F05C-- confirmed scoped outcome -->F05E
+    F05D-->F05E
+    F05E-->F05F
+    F05E-- verified linked intent -->F05H
+  end
+  subgraph F06["F06 · Hydra mint or refresh release"]
+    direction TB
+    F06A["F06.A Stage Hydra response after mint"]
+    F06B["F06.B Verify exact associated Kratos session"]
+    F06C{"F06.C Fence still permits release?"}
+    F06D["F06.D Release by Hydra"]
+    F06E["F06.E Close and reconcile affected grant"]
+    F06F["F06.F Withhold tokens and reconcile original attempt"]
+    F06A-->F06B-->F06C
+    F06C-- active and current -->F06D
+    F06C-- confirmed denial with verified cleanup target -->F06E
+    F06C-- unavailable or unresolved -->F06F
+  end
+  subgraph F07["F07 · Scoped identity ownership and operator reads"]
+    direction TB
+    F07A["F07.A Resolve owner or authorize operator query"]
+    F07B["F07.B Confirm binding and read scoped records"]
+    F07C{"F07.C Still current and permitted?"}
+    F07D["F07.D Return smallest projection"]
+    F07X["F07.X Deny or fail closed"]
+    F07A-->F07B-->F07C
+    F07C-- yes -->F07D
+    F07C-- no -->F07X
+  end
+  subgraph F08["F08 · Provision, update or disable a scoped identity"]
+    direction TB
+    F08A["F08.A Authorize a scoped command"]
+    F08B["F08.B Check receipt and current owner"]
+    F08C["F08.C Close affected release when needed"]
+    F08D["F08.D Commit identity and durable receipt"]
+    F08E["F08.E Reconcile and return operation receipt"]
+    F08X["F08.X Return prior outcome or conflict"]
+    F08A-->F08B
+    F08B-- new -->F08C-->F08D-->F08E
+    F08B-- existing -->F08X
+  end
+  subgraph F09["F09 · Invitation and registration"]
+    direction TB
+    F09A["F09.A Open approved registration or invitation"]
+    F09B["F09.B Validate scoped identity and input"]
+    F09C["F09.C Activate existing identity and consume invitation"]
+    F09G["F09.G Create identity if separately adopted"]
+    F09D["F09.D Apply chosen activation policy"]
+    F09X["F09.X Reject or expire safely"]
+    F09A-- allowed -->F09B
+    F09B-- invitation -->F09C-->F09D
+    F09B-- separately adopted registration -->F09G-->F09D
+    F09A-- invalid -->F09X
+    F09B-- invalid -->F09X
+    F09C-- failed -->F09X
+    F09G-- failed -->F09X
+  end
+  subgraph F10["F10 · Authenticated settings and sensitive credential changes"]
+    direction TB
+    F10A["F10.A Start or resume scoped settings"]
+    F10B["F10.B Classify and authorize submitted change"]
+    F10C["F10.C Persist basic profile change"]
+    F10D["F10.D Apply sensitive change and close releases"]
+    F10E["F10.E Return safe result or start fresh login"]
+    F10X["F10.X Reject flow or require fresh proof"]
+    F10A-->F10B
+    F10B-- basic -->F10C-->F10E
+    F10B-- sensitive -->F10D-->F10E
+    F10B-- denied -->F10X
+  end
+  subgraph F11["F11 · Verify an email address with a code"]
+    direction TB
+    F11A["F11.A Initialize or resume verification flow"]
+    F11B["F11.B Request delivery for eligible recipient"]
+    F11C["F11.C Validate submitted code"]
+    F11D["F11.D Consume code and verify address"]
+    F11X["F11.X Reject safely or show generic request result"]
+    F11A-- request -->F11B
+    F11A-- redeem -->F11C
+    F11B-- later code submission -->F11C
+    F11B-- ineligible -->F11X
+    F11C-- current -->F11D
+    F11C-- invalid -->F11X
+  end
+  subgraph F12["F12 · Recover account, replace password and revoke old sessions"]
+    direction TB
+    F12A["F12.A Initialize or resume account recovery"]
+    F12B["F12.B Request recovery code"]
+    F12C["F12.C Redeem code once"]
+    F12D["F12.D Issue settings-only recovery privilege"]
+    F12E["F12.E Replace password through settings"]
+    F12F["F12.F Consume restricted privilege and require fresh login"]
+    F12X["F12.X Return generic result or fail closed"]
+    F12A-- request -->F12B
+    F12A-- redeem -->F12C
+    F12B-- later code submission -->F12C
+    F12B-- unknown -->F12X
+    F12C-- valid -->F12D-->F12E-->F12F
+    F12C-- invalid -->F12X
+    F12E-- uncertain -->F12X
+  end
+  subgraph F13["F13 · Create, relay, deliver and settle courier work"]
+    direction TB
+    F13A["F13.A Commit job and flow obligation"]
+    F13B["F13.B Publish opaque wakeup from durable scan"]
+    F13C["F13.C Consume and atomically lease"]
+    F13D["F13.D Recheck lease and submit to sender"]
+    F13E["F13.E Classify outcome and settle with lease"]
+    F13F["F13.F Acknowledge, retry or dead-letter"]
+    F13X["F13.X Stop stale attempt"]
+    F13A-->F13B-->F13C
+    F13C-- lease acquired -->F13D-->F13E-->F13F
+    F13C-- terminal or busy -->F13F
+    F13D-- fence or lease stale -->F13X-->F13F
+    F13E-- stale settlement -->F13X
+    F13F-- deferred or lost wakeup -->F13B
+  end
+  subgraph F14["F14 · Database outage, restore and verified reopen"]
+    direction TB
+    F14A["F14.A Detect loss or receive authorized recovery request"]
+    F14B["F14.B Close traffic and freeze old writers"]
+    F14C["F14.C Restore or promote one primary"]
+    F14D["F14.D Verify recovered security state"]
+    F14E["F14.E Publish and reopen after review"]
+    F14X["F14.X Keep affected lane fenced"]
+    F14A-->F14B-->F14C-->F14D
+    F14D-- verified and approved -->F14E
+    F14C-- uncertain -->F14X
+    F14D-- incomplete -->F14X
+  end
+  subgraph F15["F15 · Cohort import, authority flip and reversal"]
+    direction TB
+    F15A["F15.A Select and validate the cohort"]
+    F15B["F15.B Stage idempotent import"]
+    F15C["F15.C Freeze source and compare final delta"]
+    F15D["F15.D Move route and invalidate old session era"]
+    F15E["F15.E Verify and either finish or reverse safely"]
+    F15X["F15.X Leave cohort fenced"]
+    F15A-->F15B-->F15C
+    F15B-- conflict -->F15X
+    F15C-- verified -->F15D-->F15E
+    F15C-- incomplete -->F15X
+    F15E-- reconciliation incomplete -->F15X
+  end
+  subgraph F16["F16 · Native password compare and generation"]
+    direction TB
+    F16A["F16.A Receive compare or generate request"]
+    F16B["F16.B Run native approved Argon2 policy"]
+    F16C["F16.C Return result to Engine"]
+    F16X["F16.X Return unavailable on capacity or transport failure"]
+    F16A-->F16B
+    F16B-- complete -->F16C
+    F16B-- unavailable -->F16X
+  end
+  %% Dashed arrows connect flows across requests or durable handoffs.
+  F01E -. login .-> F02A
+  F02D -. later submit .-> F03A
+  F03C -. compare .-> F16A
+  F03G -. use handle .-> F04A
+  F01E -. logout .-> F05A
+  F01E -. app status .-> F04A
+  F04X -. definitive revocation of known owned session .-> F05B
+  F06B -. fresh exact read .-> F04B
+  F06E -. targeted cleanup intent .-> F05E
+  F03B -. projected owner lookup .-> F07A
+  F08C -. close affected releases .-> F05B
+  F08D -. generate if requested .-> F16A
+  F01E -. gated registration .-> F09A
+  F01E -. gated settings .-> F10A
+  F01E -. gated verification .-> F11A
+  F01E -. gated recovery .-> F12A
+  F09C -. generate if required .-> F16A
+  F09G -. generate .-> F16A
+  F09D -. verify if required .-> F11A
+  F10D -. compare or generate .-> F16A
+  F10D -. verify new address .-> F11A
+  F10D -. invalidate mapped sessions .-> F05B
+  F11B -. committed job .-> F13A
+  F12B -. committed job .-> F13A
+  F12D -. settings-only proof .-> F10A
+  F12D -. revoke old sessions .-> F05B
+  F12E -. generate .-> F16A
+  F12F -. fresh password login .-> F02A
+  F14B -. close admission .-> F01C
+  F14E -. publish new generation .-> F01B
+  F15C -. freeze old writers .-> F01C
+  F15D -. publish scoped target .-> F01B

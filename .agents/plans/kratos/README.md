@@ -9,4 +9,4 @@ This planning bundle translates the MaPi Kratos conversion roadmap into 18 indep
 
 The referenced canonical roadmap, issue IDs, reports and approvals continue to govern delivery. This tree adds an execution view at the requested repository path. Source snapshot `1f65ad4b72d16a84fdf4b51db54b3fdf2472e866` on December 4, 2026. Revalidate hosted pins and issue state when a stage starts.
 
-[Contents](INDEX.md) · [Roadmap](ROADMAP.md) · [Source inventory](refs/sources.md)
+[Contents](index.md) · [Roadmap](ROADMAP.md) · [Source inventory](refs/sources.md)
