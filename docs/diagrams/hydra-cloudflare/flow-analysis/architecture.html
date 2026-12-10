@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydra on Cloudflare Workers</title>
+<style>
+:root{color-scheme:light;--paper:#f5f5f5;--panel:#fff;--paper-2:#ececec;--ink:#2d3142;--muted:#4f5d75;--soft:#65708a;--rule:#bfc0c0;--accent:#eb6c36;--accent-tint:#fff4ed;--link:#2e5aa8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif}
+main{max-width:1400px;margin:auto;padding:32px clamp(16px,4vw,48px) 64px;min-width:0}
+nav{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 0;border-block:1px solid var(--rule);font-size:14px}
+a{color:var(--link);text-underline-offset:.2em}
+h1{font:400 clamp(2.45rem,5vw,4.5rem)/1.05 "Instrument Serif",Georgia,serif;margin:24px 0 8px}
+h2{font-size:1.3rem;line-height:1.2;margin:32px 0 6px}
+p{max-width:76ch;margin:0 0 16px;color:var(--muted)}
+figure{margin:0}
+.viewport{max-width:100%;overflow-x:auto;background:var(--paper);border:1px solid var(--rule);border-radius:8px}
+.viewport:focus-visible{outline:2px solid var(--link);outline-offset:3px}
+svg{width:100%;min-width:1280px;height:auto;display:block;font-family:Geist,system-ui,sans-serif}
+svg text{fill:var(--ink)}
+.zone{fill:#ececf0;fill-opacity:.42;stroke:#8793a4;stroke-width:1;stroke-dasharray:5 4}
+.zone.public{fill:#f9f8f4}
+.box{fill:#fff;stroke:#8d97a9;stroke-width:1.2}
+.box.store{fill:#e9edf6}.box.managed{fill:#edf0f2}
+.box.focal{fill:#fff4ed;stroke:#b84b19;stroke-width:1.5}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.zone-name{font-size:12px;font-weight:650;letter-spacing:.06em;fill:var(--muted)}
+.kind{font-size:10px;font-weight:650;letter-spacing:.055em;fill:var(--muted)}
+.name{font-size:14px;font-weight:680}
+.detail{font-size:11px;fill:var(--muted)}
+.line{fill:none;stroke:var(--muted);stroke-width:1.55}
+.line.link{stroke:var(--link)}.line.async{stroke-dasharray:5 4;stroke-width:1.3}
+.line.blocked{stroke:#9c3d32;stroke-dasharray:5 4}
+.legend{font-size:11px;fill:var(--muted)}
+.label{font-size:11px;font-weight:620;fill:var(--link)}
+.label.denied{fill:#9c3d32}
+figcaption{margin:10px 0 0;font-size:14px;color:var(--muted);max-width:96ch}
+@media print{.viewport{overflow:visible}svg{min-width:0}section{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<nav aria-label="Hydra architecture views">
+<a href="index.md">Flow index</a><a href="current-worker-flows.mmd">Merged Mermaid</a><a href="data-and-security.md">Data and bindings</a>
+<a href="#request-path">Request path</a><a href="#edge-release">Edge release authority</a><a href="#background-jobs">Jobs</a><a href="#operator-control">Control</a>
+</nav>
+<h1>Hydra on Cloudflare Workers</h1>
+<p>Five-Worker production target. The first standalone Edge rehearsal uses the existing writers on Stage. Edge serves the public routes. Session and Issuer retain their SQLite write authority. Jobs consumes committed work, and Control runs approved lifecycle operations.</p>
+
+<section id="request-path">
+<h2>Public requests and private ownership</h2>
+<figure><div class="viewport" tabindex="0" aria-label="Scrollable Public requests and private ownership diagram">
+<svg viewBox="0 0 1280 720" role="img" aria-labelledby="request-path-title request-path-desc">
+  <title id="request-path-title">Public requests and private ownership</title>
+  <desc id="request-path-desc">The browser and relying party use public HTTPS to a stateless Edge. Session handles authorize and browser operations and owns project and session DOs. Issuer owns the grant and active enrollment in issuer SQLite, and compares them at final token release and after B05 for UserInfo. The private reciprocal service calls use distinct capabilities. Direct admin access from the public client is blocked.</desc>
+  <defs><marker id="request-path-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" viewBox="0 0 8 8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4f5d75"/></marker></defs>
+  <rect x="40" y="116" width="196" height="236" rx="8" class="zone public"/><rect x="52" y="120" width="76.8" height="20" rx="2" fill="#f5f5f5"/><text x="60" y="134" class="mono zone-name">Internet</text><rect x="292" y="116" width="244" height="432" rx="8" class="zone public"/><rect x="304" y="120" width="114.8" height="20" rx="2" fill="#f5f5f5"/><text x="312" y="134" class="mono zone-name">Public Worker</text><rect x="608" y="116" width="632" height="480" rx="8" class="zone "/><rect x="620" y="120" width="320.0" height="20" rx="2" fill="#f5f5f5"/><text x="628" y="134" class="mono zone-name">Private Workers and SQLite DO namespaces</text>
+  <path d="M216,248 H312" class="line link" marker-end="url(#request-path-arrow)"/><path d="M516,232 H632" class="line link" marker-end="url(#request-path-arrow)"/><path d="M516,264 H548 Q556,264 556,272 V424 Q556,432 564,432 H632" class="line link" marker-end="url(#request-path-arrow)"/><path d="M704,384 V296" class="line " marker-end="url(#request-path-arrow)"/><path d="M792,296 V384" class="line " marker-end="url(#request-path-arrow)"/><path d="M864,248 H1016" class="line " marker-end="url(#request-path-arrow)"/><path d="M864,412 H928 Q936,412 936,404 V400 Q936,392 944,392 H1016" class="line " marker-end="url(#request-path-arrow)"/><path d="M864,452 H936 Q944,452 944,460 V528 Q944,536 952,536 H1016" class="line " marker-end="url(#request-path-arrow)"/><path d="M416,292 V420" class="line " marker-end="url(#request-path-arrow)"/><path d="M136,288 V380 Q136,388 144,388 H268" class="line blocked"/><path d="M263,383 L273,393 M273,383 L263,393" stroke="#9c3d32" stroke-width="1.6" fill="none"/>
+  <rect x="226" y="216" width="76" height="17" rx="2" fill="#f5f5f5"/><text x="264" y="228" text-anchor="middle" class="mono label">B01 HTTPS</text><rect x="526" y="204" width="96" height="17" rx="2" fill="#f5f5f5"/><text x="574" y="216" text-anchor="middle" class="mono label">B03 Protocol</text><rect x="573" y="401" width="40" height="17" rx="2" fill="#f5f5f5"/><text x="593" y="413" text-anchor="middle" class="mono label">B02</text><rect x="666" y="330" width="36" height="17" rx="2" fill="#f5f5f5"/><text x="684" y="342" text-anchor="middle" class="mono label">B04</text><rect x="794" y="330" width="36" height="17" rx="2" fill="#f5f5f5"/><text x="812" y="342" text-anchor="middle" class="mono label">B05</text><rect x="910.5" y="218" width="55" height="17" rx="2" fill="#f5f5f5"/><text x="938" y="230" text-anchor="middle" class="mono label">B07 DO</text><rect x="922.5" y="362" width="55" height="17" rx="2" fill="#f5f5f5"/><text x="950" y="374" text-anchor="middle" class="mono label">B06 DO</text><rect x="950.5" y="507" width="55" height="17" rx="2" fill="#f5f5f5"/><text x="978" y="519" text-anchor="middle" class="mono label">B06 DO</text><rect x="424" y="344" width="88" height="17" rx="2" fill="#f5f5f5"/><text x="468" y="356" text-anchor="middle" class="mono label">B08 Assets</text><rect x="99.5" y="353" width="145" height="17" rx="2" fill="#f5f5f5"/><text x="172" y="365" text-anchor="middle" class="mono label denied">Direct admin denied</text>
+  <rect x="56" y="208" width="160" height="80" rx="8" class="box "/><text x="68" y="227" class="mono kind">PUBLIC CLIENT</text><text x="68" y="246" class="name">Browser or RP</text><text x="68" y="266" class="detail">OIDC and session HTTPS</text><rect x="312" y="208" width="204" height="84" rx="8" class="box focal"/><text x="324" y="227" class="mono kind">PUBLIC WORKER</text><text x="324" y="246" class="name">Edge</text><text x="324" y="266" class="detail">Canonical route allowlist</text><text x="324" y="281" class="detail">Admitted same-environment bindings</text><rect x="312" y="420" width="204" height="88" rx="8" class="box managed"/><text x="324" y="439" class="mono kind">WORKER ASSETS</text><text x="324" y="458" class="name">Login SDK</text><text x="324" y="478" class="detail">Pinned public build files</text><rect x="632" y="204" width="232" height="92" rx="8" class="box "/><text x="644" y="223" class="mono kind">PRIVATE WORKER</text><text x="644" y="242" class="name">Issuer</text><text x="644" y="262" class="detail">Protocol, BrowserProtocol</text><text x="644" y="277" class="detail">Final token and UserInfo decisions</text><rect x="632" y="384" width="232" height="92" rx="8" class="box "/><text x="644" y="403" class="mono kind">PRIVATE WORKER</text><text x="644" y="422" class="name">Session</text><text x="644" y="442" class="detail">Browser, SessionAuthority</text><text x="644" y="457" class="detail">Nextgen master secret</text><rect x="1016" y="204" width="208" height="92" rx="8" class="box store"/><text x="1028" y="223" class="mono kind">SQLITE DURABLE OBJECT</text><text x="1028" y="242" class="name">Issuer state</text><text x="1028" y="262" class="detail">Per canonical issuer</text><text x="1028" y="277" class="detail">Grants, enrollment lineage, keys</text><rect x="1016" y="352" width="208" height="80" rx="8" class="box store"/><text x="1028" y="371" class="mono kind">SQLITE DURABLE OBJECT</text><text x="1028" y="390" class="name">ProjectRegistry</text><text x="1028" y="410" class="detail">Origin, owner and generation</text><rect x="1016" y="496" width="208" height="80" rx="8" class="box store"/><text x="1028" y="515" class="mono kind">SQLITE DURABLE OBJECT</text><text x="1028" y="534" class="name">NextgenApplication</text><text x="1028" y="554" class="detail">Per active project owner</text>
+  <path d="M40,640 H1240" fill="none" stroke="#bfc0c0"/><path d="M44,670 H80" class="line link" marker-end="url(#request-path-arrow)"/><text x="91" y="674" class="legend">Public HTTPS or private service binding</text><path d="M343,670 H379" class="line " marker-end="url(#request-path-arrow)"/><text x="390" y="674" class="legend">Private owner call</text><path d="M545,670 H581" class="line blocked"/><path d="M577,665 L585,675 M585,665 L577,675" stroke="#9c3d32" fill="none"/><text x="592" y="674" class="legend">Blocked public operation</text>
+</svg>
+</div><figcaption>B03 includes profiled GET userinfo. B04 permits Session to authorize/resume, handle scoped challenges and close fences. B05 returns Session status. At final code/refresh release and in its post-B05 UserInfo read, Issuer compares the grant’s private enrollment generation with the active issuer/client generation in B07, alongside the receipt and fences. Clearing then re-enrolling at the same URI requires fresh consent. <a href="flows/signed-grant.md#final-enrollment-check">Token release</a> · <a href="flows/userinfo.md#post-b05-enrollment-decision">Live UserInfo</a> · <a href="data-and-security.md#recommended-bindings">Binding contracts</a></figcaption></figure>
+</section>
+
+<section id="edge-release">
+<h2>Who can admit an Edge cohort?</h2>
+<figure><div class="viewport" tabindex="0" aria-label="Scrollable Edge release authority diagram">
+<svg viewBox="0 0 1280 448" role="img" aria-labelledby="edge-release-title edge-release-desc">
+  <title id="edge-release-title">Stage rehearsal and production cohort approval</title>
+  <desc id="edge-release-desc">Stage ends with rehearsal evidence, while an intermediate production cohort requires joint gate approval, qualification on its actual bindings, a reviewer pass and separate application-owner authorization.</desc>
+  <defs><marker id="edge-release-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" viewBox="0 0 8 8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4f5d75"/></marker></defs>
+  <rect x="32" y="20" width="1216" height="156" rx="8" class="zone public"/>
+  <text x="52" y="48" class="mono zone-name">Stage only · isolated synthetic cohort</text>
+  <path d="M396,112 H464" class="line" marker-end="url(#edge-release-arrow)"/>
+  <path d="M812,112 H880" class="line" marker-end="url(#edge-release-arrow)"/>
+  <rect x="52" y="68" width="344" height="84" rx="8" class="box"/>
+  <text x="68" y="96" class="name">Standalone public Edge</text>
+  <text x="68" y="120" class="detail">Pin baseline, candidate and immutable SDK.</text>
+  <rect x="464" y="68" width="348" height="84" rx="8" class="box"/>
+  <text x="480" y="96" class="name">Existing Session and Issuer writers</text>
+  <text x="480" y="120" class="detail">Keep both namespaces, issuer alarm and operator procedures.</text>
+  <rect x="880" y="68" width="348" height="84" rx="8" class="box"/>
+  <text x="896" y="96" class="name">Record the Stage result</text>
+  <text x="896" y="120" class="detail">Switch and reverse. Verify SDK, bearer and write continuity.</text>
+  <rect x="32" y="204" width="1216" height="184" rx="8" class="zone"/>
+  <text x="52" y="232" class="mono zone-name">Intermediate production · separate release decision</text>
+  <path d="M312,312 H356" class="line" marker-end="url(#edge-release-arrow)"/>
+  <path d="M628,312 H672" class="line" marker-end="url(#edge-release-arrow)"/>
+  <path d="M920,312 H964" class="line" marker-end="url(#edge-release-arrow)"/>
+  <rect x="52" y="252" width="260" height="112" rx="8" class="box"/>
+  <text x="68" y="276" class="mono kind">BEFORE QUALIFICATION</text>
+  <text x="68" y="300" class="name">Approve exact cohort and gate</text>
+  <text x="68" y="324" class="detail">Hydra release reviewer and application owner</text>
+  <text x="68" y="344" class="detail">jointly approve scope, bounds and rollback.</text>
+  <rect x="356" y="252" width="272" height="112" rx="8" class="box"/>
+  <text x="372" y="276" class="mono kind">CANDIDATE AND FALLBACK</text>
+  <text x="372" y="300" class="name">Qualify actual bindings</text>
+  <text x="372" y="324" class="detail">H19, H20, operators and on-call receipts.</text>
+  <text x="372" y="344" class="detail">Writer or namespace move requires held H21 proof.</text>
+  <rect x="672" y="252" width="248" height="112" rx="8" class="box"/>
+  <text x="688" y="276" class="mono kind">HYDRA RELEASE REVIEWER</text>
+  <text x="688" y="300" class="name">Record pass or hold</text>
+  <text x="688" y="324" class="detail">Only a pass advances this cohort.</text>
+  <rect x="964" y="252" width="264" height="112" rx="8" class="box focal"/>
+  <text x="980" y="276" class="mono kind">APPLICATION OWNER</text>
+  <text x="980" y="300" class="name">Authorize live movement</text>
+  <text x="980" y="324" class="detail">Later reopening needs its own authorization.</text>
+  <path d="M32,404 H1248" fill="none" stroke="#bfc0c0"/>
+  <path d="M52,424 H84" class="line" marker-end="url(#edge-release-arrow)"/>
+  <text x="96" y="428" class="legend">Required sequence within an environment</text>
+</svg></div><figcaption>Stage ends with evidence for those writers. Flagship selects among admitted binding sets. On evaluation failure it may use the qualified same-environment baseline while its writers are admitted. Otherwise hold affected traffic. The full five-Worker handoff also qualifies Jobs, Workflows and operations for all five roles. <a href="flows/public-edge.md#stage-rehearsal-and-production-approval">Release decision chart</a> · <a href="../../../src/hydra/service-contracts.md#edge-composition-and-release-authority">Evidence and approval owners</a></figcaption></figure>
+</section>
+
+<section id="background-jobs">
+<h2>After-commit cleanup and delivery</h2>
+<figure><div class="viewport" tabindex="0" aria-label="Scrollable After-commit cleanup and delivery diagram">
+<svg viewBox="0 0 1280 720" role="img" aria-labelledby="background-jobs-title background-jobs-desc">
+  <title id="background-jobs-title">After-commit cleanup and delivery</title>
+  <desc id="background-jobs-desc">The issuer Durable Object owns a transactional outbox and alarm. It publishes opaque work to a Cloudflare Queue. The private Jobs Worker consumes, calls the issuer narrow cleanup service binding and publishes continuation. The broker dead-letters messages after retry exhaustion.</desc>
+  <defs><marker id="background-jobs-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" viewBox="0 0 8 8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4f5d75"/></marker></defs>
+  <rect x="48" y="112" width="1184" height="484" rx="8" class="zone "/><rect x="60" y="116" width="335.2" height="20" rx="2" fill="#f5f5f5"/><text x="68" y="130" class="mono zone-name">Private runtime and managed Queue bindings</text>
+  <path d="M204,420 V328" class="line " marker-end="url(#background-jobs-arrow)"/><path d="M324,260 H486" class="line async" marker-end="url(#background-jobs-arrow)"/><path d="M746,248 H950" class="line async" marker-end="url(#background-jobs-arrow)"/><path d="M950,292 H746" class="line async" marker-end="url(#background-jobs-arrow)"/><path d="M1060,316 V428 Q1060,436 1052,436 H408 Q400,436 400,444 V450 Q400,458 392,458 H324" class="line " marker-end="url(#background-jobs-arrow)"/><path d="M616,316 V428 a8,8 0 0,1 0,16 V464" class="line async" marker-end="url(#background-jobs-arrow)"/>
+  <rect x="215.5" y="353" width="55" height="17" rx="2" fill="#f5f5f5"/><text x="243" y="365" text-anchor="middle" class="mono label">B07 DO</text><rect x="360.5" y="230" width="89" height="17" rx="2" fill="#f5f5f5"/><text x="405" y="242" text-anchor="middle" class="mono label">B09 Produce</text><rect x="803.5" y="217" width="89" height="17" rx="2" fill="#f5f5f5"/><text x="848" y="229" text-anchor="middle" class="mono label">B10 Consume</text><rect x="800" y="261" width="96" height="17" rx="2" fill="#f5f5f5"/><text x="848" y="273" text-anchor="middle" class="mono label">B12 Continue</text><rect x="793.5" y="404" width="89" height="17" rx="2" fill="#f5f5f5"/><text x="838" y="416" text-anchor="middle" class="mono label">B11 Cleanup</text><rect x="613.5" y="363" width="103" height="17" rx="2" fill="#f5f5f5"/><text x="665" y="375" text-anchor="middle" class="mono label">B19 Retry cap</text>
+  <rect x="96" y="228" width="228" height="100" rx="8" class="box focal"/><text x="108" y="247" class="mono kind">SQLITE DURABLE OBJECT</text><text x="108" y="266" class="name">Issuer outbox and alarm</text><text x="108" y="286" class="detail">Commit with the fence</text><text x="108" y="301" class="detail">Rediscover pending jobs</text><rect x="96" y="420" width="228" height="80" rx="8" class="box "/><text x="108" y="439" class="mono kind">PRIVATE WORKER</text><text x="108" y="458" class="name">Issuer</text><text x="108" y="478" class="detail">Scoped Cleanup entrypoint</text><rect x="486" y="228" width="260" height="88" rx="8" class="box managed"/><text x="498" y="247" class="mono kind">CLOUDFLARE QUEUE</text><text x="498" y="266" class="name">Cleanup Queue</text><text x="498" y="286" class="detail">Opaque job ID and generation</text><rect x="950" y="228" width="228" height="88" rx="8" class="box focal"/><text x="962" y="247" class="mono kind">PRIVATE WORKER</text><text x="962" y="266" class="name">Jobs</text><text x="962" y="286" class="detail">Consume, resume and acknowledge</text><rect x="486" y="464" width="260" height="80" rx="8" class="box managed"/><text x="498" y="483" class="mono kind">CLOUDFLARE QUEUE</text><text x="498" y="502" class="name">Dead-letter Queue</text><text x="498" y="522" class="detail">Inspect and resume original job</text>
+  <path d="M40,640 H1240" fill="none" stroke="#bfc0c0"/><path d="M44,670 H80" class="line " marker-end="url(#background-jobs-arrow)"/><text x="91" y="674" class="legend">Synchronous binding</text><path d="M246,670 H282" class="line async" marker-end="url(#background-jobs-arrow)"/><text x="293" y="674" class="legend">Queue publication or delivery</text>
+</svg>
+</div><figcaption>B13/B15 authorize operator job inspection and redrive. The issuer DO still performs the SQLite deletion and commits progress. Jobs coordinates delivery using scoped RPC. <a href="flows/post-commit-jobs.md">Queue flow and payloads</a></figcaption></figure>
+</section>
+
+<section id="operator-control">
+<h2>Private operations and independent recovery</h2>
+<figure><div class="viewport" tabindex="0" aria-label="Scrollable Private operations and independent recovery diagram">
+<svg viewBox="0 0 1280 720" role="img" aria-labelledby="operator-control-title operator-control-desc">
+  <title id="operator-control-title">Private operations and independent recovery</title>
+  <desc id="operator-control-desc">An authenticated operator sends commands to Control. An independent approver supplies scoped recovery decisions. Control owns an independent SQLite hold and journal and binds Cloudflare Workflows. Direct commands and Workflow steps call private Session and Issuer entrypoints. Issuer can append closure evidence if the stronger recovery contract applies.</desc>
+  <defs><marker id="operator-control-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" viewBox="0 0 8 8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4f5d75"/></marker></defs>
+  <rect x="280" y="112" width="960" height="484" rx="8" class="zone "/><rect x="292" y="116" width="282.0" height="20" rx="2" fill="#f5f5f5"/><text x="300" y="130" class="mono zone-name">Private administrative capabilities</text>
+  <path d="M216,272 H320" class="line link" marker-end="url(#operator-control-arrow)"/><path d="M216,432 H252 Q260,432 260,424 V324 Q260,316 268,316 H320" class="line link" marker-end="url(#operator-control-arrow)"/><path d="M572,252 H616 Q624,252 624,244 V218 Q624,210 632,210 H700" class="line " marker-end="url(#operator-control-arrow)"/><path d="M572,320 H624 Q632,320 632,328 V506 Q632,514 640,514 H700" class="line " marker-end="url(#operator-control-arrow)"/><path d="M928,200 H1004" class="line " marker-end="url(#operator-control-arrow)"/><path d="M928,232 H956 Q964,232 964,240 V328 Q964,336 972,336 H1004" class="line " marker-end="url(#operator-control-arrow)"/><path d="M1004,372 H976 Q968,372 968,380 V412 Q968,420 960,420 H640 a8,8 0 0,0 -16,0 H468 Q460,420 460,412 V336" class="line async" marker-end="url(#operator-control-arrow)"/>
+  <rect x="226" y="242" width="76" height="17" rx="2" fill="#f5f5f5"/><text x="264" y="254" text-anchor="middle" class="mono label">B13 Admin</text><rect x="220" y="442" width="92" height="17" rx="2" fill="#f5f5f5"/><text x="266" y="454" text-anchor="middle" class="mono label">B17 Approval</text><rect x="619" y="179" width="76" height="17" rx="2" fill="#f5f5f5"/><text x="657" y="191" text-anchor="middle" class="mono label">B14 Start</text><rect x="641.5" y="481" width="55" height="17" rx="2" fill="#f5f5f5"/><text x="669" y="493" text-anchor="middle" class="mono label">B16 DO</text><rect x="946" y="171" width="40" height="17" rx="2" fill="#f5f5f5"/><text x="966" y="183" text-anchor="middle" class="mono label">B15</text><rect x="967" y="301" width="40" height="17" rx="2" fill="#f5f5f5"/><text x="987" y="313" text-anchor="middle" class="mono label">B15</text><rect x="679" y="388" width="234" height="17" rx="2" fill="#f5f5f5"/><text x="796" y="400" text-anchor="middle" class="mono label">B18 Conditional closure evidence</text>
+  <rect x="48" y="232" width="168" height="80" rx="8" class="box "/><text x="60" y="251" class="mono kind">OPERATOR IDENTITY</text><text x="60" y="270" class="name">Authorized operator</text><text x="60" y="290" class="detail">Project and issuer grants</text><rect x="48" y="392" width="168" height="80" rx="8" class="box "/><text x="60" y="411" class="mono kind">INDEPENDENT AUTHORITY</text><text x="60" y="430" class="name">Recovery approver</text><text x="60" y="450" class="detail">Restore and reopen decisions</text><rect x="320" y="236" width="252" height="100" rx="8" class="box focal"/><text x="332" y="255" class="mono kind">PRIVATE WORKER</text><text x="332" y="274" class="name">Control</text><text x="332" y="294" class="detail">Scoped direct commands</text><text x="332" y="309" class="detail">Workflow host and authorization</text><rect x="700" y="168" width="228" height="84" rx="8" class="box managed"/><text x="712" y="187" class="mono kind">CLOUDFLARE WORKFLOWS</text><text x="712" y="206" class="name">Lifecycle runs</text><text x="712" y="226" class="detail">Onboard, rotate, move, recover</text><rect x="700" y="472" width="228" height="84" rx="8" class="box store"/><text x="712" y="491" class="mono kind">SQLITE DURABLE OBJECT</text><text x="712" y="510" class="name">Control journal and hold</text><text x="712" y="530" class="detail">Independent of owner snapshots</text><rect x="1004" y="156" width="224" height="84" rx="8" class="box "/><text x="1016" y="175" class="mono kind">PRIVATE WORKER</text><text x="1016" y="194" class="name">Session</text><text x="1016" y="214" class="detail">Project, owner and restore RPC</text><rect x="1004" y="300" width="224" height="88" rx="8" class="box "/><text x="1016" y="319" class="mono kind">PRIVATE WORKER</text><text x="1016" y="338" class="name">Issuer</text><text x="1016" y="358" class="detail">Client, signer and restore RPC</text>
+  <path d="M40,640 H1240" fill="none" stroke="#bfc0c0"/><path d="M44,670 H80" class="line link" marker-end="url(#operator-control-arrow)"/><text x="91" y="674" class="legend">Authenticated operator request</text><path d="M289,670 H325" class="line " marker-end="url(#operator-control-arrow)"/><text x="336" y="674" class="legend">Private Worker or platform binding</text><path d="M558,670 H594" class="line async" marker-end="url(#operator-control-arrow)"/><text x="605" y="674" class="legend">Conditional synchronous append</text>
+</svg>
+</div><figcaption>B15 applies to direct Control calls and Workflow steps in the same Worker deployment. B18 is a synchronous append when its acknowledgment contract applies. The dashed line identifies that conditional binding. <a href="flows/recovery-workflow.md">Recovery flow</a></figcaption></figure>
+<figure><div class="viewport" tabindex="0" aria-label="Owner admission and recovery bindings">
+<svg viewBox="0 0 1280 185" role="img" aria-labelledby="owner-read-title owner-read-desc">
+<title id="owner-read-title">Admission and recovery reads</title><desc id="owner-read-desc">Session and Issuer each call Control through separate read-only current admission and authorized recovery replay capabilities.</desc>
+<defs><marker id="owner-read-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" viewBox="0 0 8 8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4f5d75"/></marker></defs>
+<rect x="64" y="46" width="268" height="96" rx="8" class="box"/><text x="84" y="73" class="mono kind">PRIVATE WORKERS</text><text x="84" y="102" class="name">Session and Issuer</text><text x="84" y="123" class="detail">Separate bindings per owner</text>
+<path d="M332,72 H895" class="line" marker-end="url(#owner-read-arrow)"/><path d="M332,123 H895" class="line" marker-end="url(#owner-read-arrow)"/>
+<text x="612" y="63" text-anchor="middle" class="mono label">B20 Current admission and writer generation</text><text x="612" y="114" text-anchor="middle" class="mono label">B21 Authorized replay at fixed checkpoint</text>
+<rect x="905" y="46" width="300" height="96" rx="8" class="box focal"/><text x="925" y="73" class="mono kind">PRIVATE WORKER</text><text x="925" y="102" class="name">Control</text><text x="925" y="123" class="detail">Independent hold and replay evidence</text>
+</svg></div><figcaption>Owners reacquire current admission after reset or restore. Replay pages require a scoped restore decision. <a href="../../../src/hydra/service-contracts.md#binding-catalog">Service and event contracts</a></figcaption></figure>
+</section>
+</main></body></html>

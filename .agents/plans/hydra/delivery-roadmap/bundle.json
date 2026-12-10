@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "roadmap",
+  "application_id": "app-hydra",
+  "environment": null,
+  "inputs": [
+    "../delivery/index.md",
+    "../delivery/worker-tasks.md",
+    "../delivery/implementation-tasks.md",
+    "../delivery/transitional-work.md",
+    "../../../../docs/reports/hydra/cleanup-awareness-review.md",
+    "../../../../docs/reports/hydra/h16-entry.md",
+    "../../../../docs/reports/hydra/adr-review.md",
+    "https://github.com/aRustyDev/MaPi/issues/163#issuecomment-7496351720",
+    "https://github.com/aRustyDev/MaPi/issues/164",
+    "https://github.com/aRustyDev/MaPi/issues/589",
+    "../phase/INDEX.md",
+    "../docs/github-issues.md",
+    "../adrs/README.md"
+  ],
+  "artifacts": ["index.md"]
+}

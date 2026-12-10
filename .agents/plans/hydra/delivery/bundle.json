@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "kind": "plan",
+  "application_id": "app-hydra",
+  "environment": null,
+  "inputs": [
+    "../../../../docs/diagrams/hydra-cloudflare/flow-analysis/index.md",
+    "../../../../docs/src/hydra/workers/edge.md",
+    "../../../../docs/src/hydra/workers/session.md",
+    "../../../../docs/src/hydra/workers/issuer.md",
+    "../../../../docs/src/hydra/workers/jobs.md",
+    "../../../../docs/src/hydra/workers/control.md",
+    "../component/ROADMAP.md",
+    "../docs/source-spec.md",
+    "../phase/INDEX.md",
+    "../../../../docs/reports/hydra/sqlite-do-poc.md",
+    "../../../../docs/reports/hydra/staging-review-local.md",
+    "../../../../docs/reports/hydra/h16-entry.md",
+    "../../../../docs/reports/hydra/adr-review.md",
+    "../docs/github-issues.md",
+    "https://github.com/aRustyDev/MaPi/issues/164",
+    "https://github.com/aRustyDev/MaPi/issues/589",
+    "../../../../docs/src/hydra/service-contracts.md",
+    "../../../../docs/src/hydra/stateful-release.md",
+    "../adrs/README.md",
+    "../../../../docs/src/adrs/hydra/0001-signed-token-format-and-keys.md",
+    "../../../../docs/src/adrs/hydra/0002-resource-audiences-and-live-authorization.md",
+    "../../../../docs/src/adrs/hydra/0003-public-routes-and-error-responses.md",
+    "../../../../docs/src/adrs/hydra/0004-refresh-rotation-and-revocation.md",
+    "../../../../docs/src/adrs/hydra/0005-conformance-and-h16-gate.md"
+  ],
+  "artifacts": [
+    "index.md",
+    "implementation-tasks.md",
+    "contract-readiness.md",
+    "transitional-work.md",
+    "spec-adr-review.md",
+    "worker-tasks.md"
+  ]
+}
