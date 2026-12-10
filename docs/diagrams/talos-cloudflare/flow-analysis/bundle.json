@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "kind": "seams",
+  "application_id": "app-talos",
+  "environment": "production",
+  "inputs": [
+    "https://github.com/ory/talos/tree/7fd7c2131500c3ce09006672e2aef66f9a96d9c3",
+    "https://github.com/aRustyDev/MaPi/tree/f382595459cedc4b289d1512dd964b4c812aaeb4/src/workers/talos",
+    "https://github.com/aRustyDev/MaPi/tree/f382595459cedc4b289d1512dd964b4c812aaeb4/src/workers/talos-admin",
+    "https://github.com/aRustyDev/MaPi/tree/f382595459cedc4b289d1512dd964b4c812aaeb4/src/workers/machine-held-app",
+    "../../../../src/experiments/talos-poc/README.md",
+    "../../../../.agents/plans/talos/SPEC.md",
+    "../../../../.agents/plans/talos/docs/recovery.md",
+    "../production/index.md"
+  ],
+  "artifacts": [
+    "index.md",
+    "blocks.html",
+    "blueprint-lifecycle-settlement.html",
+    "blueprint-machine-admission.html",
+    "blueprint-recovery.html",
+    "boundaries.html",
+    "synthetic-object-journey.mmd",
+    "data-and-security.md",
+    "deployment.html",
+    "flows/admin-admission.md",
+    "flows/audit-export.md",
+    "flows/commit-and-reconcile.md",
+    "flows/control-and-evidence.md",
+    "flows/credential-verification.md",
+    "flows/inventory.md",
+    "flows/issue-replay.md",
+    "flows/last-used-expiry.md",
+    "flows/machine-admission.md",
+    "flows/project-and-key-epochs.md",
+    "flows/recovery-handoff.md",
+    "flows/revoke.md",
+    "flows/rotate-receipt.md",
+    "flows/snapshot.md",
+    "full-flowchart.mmd"
+  ]
+}

@@ -1,0 +1,14 @@
+# Talos Production features
+
+Four private Workers. Recovery is on the live eligibility and acknowledgment path. One project primary can be replaced with every acknowledged access-affecting change intact. Jobs can deliver the optional redacted export.
+
+| Feature or capability | Phase deliverable |
+| --- | --- |
+| [F-001 Issue, rotate and revoke machine keys](f-001-issued-key-lifecycle.md) | Release one fresh secret after seal, activation and owner settlement. A retry or restore recovers sanitized metadata and Location. Seal the predecessor tombstone, successor lineage or revoke before success. Recover and roll back without resurrecting a key. |
+| [F-003 Authenticate machine routes and enforce scope](f-003-machine-request.md) | A positive result requires live key facts, applicable trusted network signal, exact open Control owner/sequence and an effective deadline still valid after the remote check. Recovery orders the final decision against revoke/hold. Owner rechecks trusted time and local route/fence immediately before dispatch. Permitted earlier work can finish. |
+| [F-004 Expiry, last-used and operator controls](f-004-operations.md) | Direct verification and opt-in last-used stay in the isolated compatibility profile. Machine verification and its final gate make zero durable usage writes. Signed prepared, read, inspect and cancel grants have distinct purposes. An independently sealed disposition or cancellation tombstone survives replacement before the owner releases its barrier. |
+| [C-002 Project-scoped durable key and policy authority](c-002-project-authority.md) | One admitted writer per project/epoch across holds, moves and reversal. |
+| [C-003 Private authorization and redacted operational evidence](c-003-authorization-observability.md) | Recovery orders the final decision against revoke/hold. Owner rechecks trusted time and local route/fence immediately before dispatch. Permitted earlier work can finish. All four Workers emit Logs, Traces, Issues and restricted Logpush to R2. Exercise per-Worker alerts, independent heartbeat and archive probes, clearing tests and protected redaction checks. |
+| [C-004 Lifecycle fencing, recovery and release ownership](c-004-recovery-handoff.md) | Restore an isolated candidate through the highest acknowledged head. Check receipts, denied predecessors, narrowed scope, readable epochs and neighboring project before separately approved reopen. Distinguish single-project move from namespace-wide transfer. Hold Control independently during its own move. Reconcile a post-cutover revoke and reopen under a new epoch in either direction. |
+
+[Cross-phase feature tracks](../../delivery/feature-tracks.md) · [Phase plan](plan.md) · [Feature inventory](../../FEATURES.md) · [Delivery feature tracks](../../delivery/index.md)

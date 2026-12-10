@@ -1,0 +1,13 @@
+flowchart TD
+  intake["F01 Owner intent n41"] --> rotate["F03 Authority commits rotation 41"]
+  rotate --> seal["F09 Recovery seals and activates 41"]
+  seal --> receipt["F01 Owner settles n41"]
+  seal --> outbox["F10 Activated outbox"]
+  outbox --> sink["F10 Jobs writes redacted audit R2"]
+  sink --> confirm["F10 Audit operator signs matching sink observation"]
+  checkpoints["F12 Verified checkpoint c40"] --> restore["F13 Isolated restore c40 plus continuous tail"]
+  revoke["F04 Authority revokes key-b at 42"] --> head["F09 Control and R2 prove head 42"]
+  head --> restore
+  head --> gate["F07 Final eligibility denies key-b"]
+  verify["F06 Earlier allow for key-b"] --> gate
+  restore --> attestation["F13 Verify denial before reopening"]
