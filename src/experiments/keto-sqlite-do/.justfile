@@ -45,3 +45,6 @@ verify-mixed-product-local mode='ordinary':
 
 verify-bounded-read-local mode='bounded':
     node verify-bounded-read-local.mjs {{quote(mode)}}
+
+rust-admin:
+    bash rust-admin/build.sh
