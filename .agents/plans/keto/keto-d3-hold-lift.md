@@ -86,6 +86,16 @@ the exact Admin owner before load. [Retained canary procedure](../../../src/work
    Missing samples, unavailable version attribution or an unknown memory
    denominator block the launch. [D1 metric sources](../../../docs/src/reports/keto-d1-c73b75d.md#metric-sources)
 
+The December 6 diagnostic-only exception covered merge
+`ceb52412873947287c7b277c17b144544fbc0b8e`. Revokes 99 and 100 passed
+locally and in the full 10-minute four-project workload. All 143 hosted
+revokes committed. Of 618 authorized lists, 206 returned unexpected 404s.
+The separate delegate denial was expected. The collectors measured CPU,
+isolate memory and namespace SQL totals. Per-operation SQL remains open.
+Ordinary staging was restored and passed 40/40 before release. D3 remains
+on hold and capacity sign-off remains open.
+[Diagnostic evidence and restoration](../../../docs/src/reports/keto-revoke-diagnostic-ceb5241.md)
+
 ## 3. Qualify the deployment that will serve D3
 
 Sol verifies the D1 and D2 handoffs and records the candidate manifest under
