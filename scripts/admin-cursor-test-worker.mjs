@@ -66,6 +66,8 @@ export class EvaluationLog extends DurableObject {
   #decisions = [];
   #failure = null;
   #race = null;
+  #listHold = null;
+  listHold(value) { if (value !== undefined) this.#listHold = value; return this.#listHold; }
   race(value) { if (value !== undefined) this.#race = value; return this.#race; }
   failure(value) { if (value !== undefined) this.#failure = value; return this.#failure; }
   record(decision) { this.#decisions.push(decision); }
@@ -84,6 +86,21 @@ export class TestEvaluator extends WorkerEntrypoint {
       : race ? await integratedEvaluator.fetch(request, { ...this.env, ...race, EVALUATOR: evaluator })
         : await c3Evaluate(request, { EVALUATOR: evaluator, ...(failure ?? {}) });
     const result = response.ok ? await response.clone().json() : null;
+    const listHold = await recorder.listHold();
+    if (listHold && binding.action === 'list' && binding.project === listHold.project && binding.principal === listHold.principal && result?.allowed === true) {
+      for (const name of listHold.gates ?? [binding.project]) {
+        const gate = this.env.HOLD.getByName(name);
+        const ticket = await gate.claim();
+        if (!ticket) continue;
+        for (let i = 0; i < 600; i++) {
+          const { phase } = await gate.consume(ticket);
+          if (phase === 'released') break;
+          if (phase !== 'held') throw Error('list hold expired');
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        break;
+      }
+    }
     const decision = !result ? 'unavailable' : result.allowed ? 'allow' : 'deny';
     await this.env.DECISIONS.getByName('c1').record({
       project: binding.project, principal: binding.principal, action: binding.action, decision,
@@ -431,6 +448,156 @@ async function changeGrant(env, scoped, method, { id, expiresAt } = {}) {
   return method === 'POST' ? (await response.json()).id : undefined;
 }
 
+async function checkListContention(env, alpha, cases, retryExhaustion) {
+  const { reader, route } = alpha;
+  const recorder = env.DECISIONS.getByName('c1');
+  const gate = env.HOLD.getByName(route.projectId);
+  const send = token => {
+    const url = new URL(`/api/v1/projects/${route.projectId}/admins`, route.origin);
+    url.searchParams.set('limit', '2');
+    if (token) url.searchParams.set('page_token', token);
+    return app.fetch(new Request(url, {headers:{cookie:reader.cookie}}), env);
+  };
+  async function held(token, expected) {
+    await recorder.take();
+    await recorder.listHold({project:route.projectId,principal:reader.userId});
+    const {ticket} = await gate.arm();
+    const pending = send(token);
+    pending.catch(() => {});
+    try {
+      let observed = false;
+      for (let i=0; i<200; i++) {
+        if ((await gate.state(ticket)).phase === 'held') { observed = true; break; }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert(observed, 'authorized list decision was held');
+      const id = await changeGrant(env, alpha, 'POST');
+      await gate.release(ticket);
+      const response = await pending;
+      const text = await response.text();
+      const body = text ? JSON.parse(text) : {};
+      const client = decodeProjectAdminList(response.status,text);
+      assert.equal(response.status,expected);
+      const aliases = new Map(Object.entries(alpha.memberIds).map(([alias, id]) => [id, alias]));
+      const members = (body.admins ?? []).map(row => aliases.get(row.user.user_id) ?? 'unexpected');
+      if (expected === 200) {
+        assert.equal(client.type, 'page');
+        assert.deepEqual(members, fixture.alpha.pages[0], 'ordered first page after retry');
+        assert.match(client.nextPageToken ?? '', /^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/, 'signed continuation after retry');
+      } else {
+        assert.equal(body.code, 'mapi.admin_list_restart');
+        assert.equal(client.type, 'list_restart_required');
+        assert.deepEqual(members, []);
+      }
+      const decisions = await recorder.take();
+      const allow = { project: route.projectId, principal: reader.userId, action: 'list', decision: 'allow' };
+      assert.deepEqual(decisions, [allow, allow], 're-evaluated current authority');
+      cases.push({
+        label: token ? 'contention old continuation' : 'contention first page',
+        status: response.status, wire: body.code ?? null, client: client.type,
+        rows: members.length, members, next: Boolean(client.nextPageToken), decisions: decisions.length,
+      });
+      await changeGrant(env, alpha, 'DELETE', {id});
+    } finally {
+      if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
+      await pending.catch(() => {});
+      await recorder.listHold(null);
+      await recorder.take();
+    }
+  }
+  await held(null,200);
+  const initial = await send(null);
+  assert.equal(initial.status,200);
+  const token = (await initial.json()).next_page_token;
+  assert(token, 'first page issued continuation');
+  await recorder.take();
+  await held(token,409);
+
+  const actor = alpha.secondReader;
+  await recorder.listHold({project:route.projectId,principal:actor.userId});
+  const {ticket} = await gate.arm();
+  const url = new URL(`/api/v1/projects/${route.projectId}/admins`, route.origin);
+  const pending = app.fetch(new Request(url,{headers:{cookie:actor.cookie}}), env);
+  pending.catch(() => {});
+  try {
+    let observed=false;
+    for (let i=0;i<200;i++) {
+      if ((await gate.state(ticket)).phase === 'held') { observed=true; break; }
+      await new Promise(resolve => setTimeout(resolve,25));
+    }
+    assert(observed,'revoked viewer list allow held');
+    const csrf = await alpha.owner.session(alpha.writer.cookie,'csrf','',route);
+    const headers = {cookie:alpha.writer.cookie,origin:route.origin,'sec-fetch-site':'same-origin','x-zitadel-csrf':csrf.data.csrf_token,'content-type':'application/json'};
+    const grants = `${route.origin}/api/v1/grants`;
+    const removed = await app.fetch(new Request(`${grants}/asgn_${actor.userId}?project_id=${route.projectId}`,{method:'DELETE',headers}),env);
+    assert.equal(removed.status,204,'viewer revoke acknowledged');
+    await recorder.take();
+    await gate.release(ticket);
+    const denied = await pending;
+    assert.equal(denied.status,404,'revoked viewer remains denied');
+    const deniedBody = await denied.text();
+    const decoded = decodeProjectAdminList(denied.status,deniedBody);
+    assert.equal(decoded.type,'error');
+    assert.equal((JSON.parse(deniedBody).admins ?? []).length,0);
+    cases.push({label:'contention revoked viewer',status:denied.status,client:decoded.type,rows:0});
+    await recorder.take();
+    const restored = await app.fetch(new Request(`${grants}?project_id=${route.projectId}`,{method:'POST',headers,body:JSON.stringify({relation:'viewer',user:{user_id:actor.userId}})}),env);
+    assert.equal(restored.status,201,'restore synthetic viewer');
+  } finally {
+    if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
+    await pending.catch(()=>{});
+    await recorder.listHold(null);
+    await recorder.take();
+  }
+  if (retryExhaustion) await checkListRetryExhaustion(env, alpha, () => send(null), cases);
+}
+
+async function checkListRetryExhaustion(env, alpha, send, cases) {
+  const { reader, route } = alpha;
+  const recorder = env.DECISIONS.getByName('c1');
+
+  // Arm each attempt before starting the list so retries cannot miss a gate.
+  const gateNames = [1, 2, 3].map(attempt => route.projectId + ':list:' + attempt);
+  const attempts = [];
+  for (const name of gateNames) {
+    const gate = env.HOLD.getByName(name);
+    const { ticket } = await gate.arm();
+    attempts.push({ gate, ticket });
+  }
+  await recorder.listHold({ project: route.projectId, principal: reader.userId, gates: gateNames });
+  const contended = send();
+  contended.catch(() => {});
+  let grant;
+  try {
+    const expectedAllow = { project: route.projectId, principal: reader.userId, action: 'list', decision: 'allow' };
+    for (const [index, { gate, ticket }] of attempts.entries()) {
+      let observed = false;
+      for (let poll = 0; poll < 200; poll++) {
+        if ((await gate.state(ticket)).phase === 'held') { observed = true; break; }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.ok(observed, 'authorized list decision held on attempt ' + (index + 1));
+      // The prior allow was recorded after its gate opened.
+      assert.deepEqual(await recorder.take(), index === 0 ? [] : [expectedAllow]);
+      grant = grant ? await changeGrant(env, alpha, 'DELETE', { id: grant }) : await changeGrant(env, alpha, 'POST');
+      await gate.release(ticket);
+    }
+    const response = await contended;
+    assert.equal(response.status, 503, 'list retry budget exhausted');
+    assert.equal(await response.text(), '', 'contended list disclosed data');
+    assert.deepEqual(await recorder.take(), [expectedAllow]);
+    cases.push({ label: 'contention exhausted', status: response.status, rows: 0, attempts: attempts.length });
+  } finally {
+    await recorder.listHold(null);
+    for (const { gate, ticket } of attempts) {
+      if ((await gate.state(ticket)).phase === 'held') await gate.release(ticket);
+    }
+    await contended.catch(() => {});
+    await recorder.take();
+    if (grant) await changeGrant(env, alpha, 'DELETE', { id: grant });
+  }
+}
+
 async function checkContinuations(env, alpha, beta, cases) {
   const { reader, secondReader } = alpha;
   const first = label => page(env, alpha, reader, null, {
@@ -494,7 +661,7 @@ async function checkContinuations(env, alpha, beta, cases) {
 }
 
 export default {
-  async fetch(_request, env) {
+  async fetch(request, env) {
     const cases = [], points = [], writeDenials = [];
     try {
       const memberIds = { B: 'user_y_c1_b', C: 'user_z_c1_c' };
@@ -545,6 +712,8 @@ export default {
         await checkIntegratedRace(env, alpha, cases);
         await checkIntegratedRace(env, alpha, cases, { revertUnrelated: true });
         writeDenials.push(...await checkViewerMutations(env, alpha));
+        const retryExhaustion = new URL(request.url).searchParams.get('retry-exhaustion') === '1';
+        await checkListContention(env, alpha, cases, retryExhaustion);
         await checkContinuations(env, alpha, beta, cases);
       }
       return Response.json({ ok: true, cases, points, writeDenials });

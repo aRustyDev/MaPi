@@ -43,8 +43,8 @@ export async function prepareEvaluation(proof, policyDigest) {
 }
 export function createReplay({sql,route,inTransaction,proof,revision}) {
   const db={prepare:statement=>({all:(...args)=>sql.exec(statement,...args).toArray()})};
-  let admitted=false, consumed=false, accepted=false;
-  return (memory,ptr,length)=>{
+  let admitted=false, consumed=false, accepted=false, snapshotChanged=false;
+  const check = (memory,ptr,length)=>{
     try {
       if (length === 64 && accepted && inTransaction() && proof.binding.action === 'list' && revision?.length === 32) {
         const bytes = new Uint8Array(memory(), ptr, length);
@@ -62,13 +62,18 @@ export function createReplay({sql,route,inTransaction,proof,revision}) {
       if ((x.phase==='begin' && inTransaction()) || (x.phase==='commit' && (!inTransaction() || !admitted))) return 0;
       if(x.phase==='begin') admitted=true;
       else {
-        if (snapshotWithRevision(db, route, x.principal) !== proof.snapshot) throw Error('snapshot changed');
-        accepted = x.action === 'list';
         consumed = true;
+        if (snapshotWithRevision(db, route, x.principal) !== proof.snapshot) {
+          snapshotChanged = true;
+          return 0;
+        }
+        accepted = x.action === 'list';
       }
       return 1;
     } catch { consumed=true; return 0; }
   };
+  check.snapshotChanged = () => snapshotChanged;
+  return check;
 }
 
 export function classifyEvaluation(result, digest, policyDigest) {
