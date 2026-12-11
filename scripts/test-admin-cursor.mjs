@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -18,8 +18,19 @@ async function port() {
 }
 
 const failure = process.env.MAPI_TEST_EVALUATOR_FAILURE === '1';
-const config = failure ? 'scripts/admin-cursor-failure-test.wrangler.jsonc' : 'scripts/admin-cursor-test.wrangler.jsonc';
+const rust = process.argv.includes('--rust-evaluator');
+let config = failure ? 'scripts/admin-cursor-failure-test.wrangler.jsonc' : 'scripts/admin-cursor-test.wrangler.jsonc';
 const dir = await mkdtemp(resolve(tmpdir(), 'mapi-keto-c2-'));
+if (rust) {
+  const fixture = JSON.parse(await readFile(config, 'utf8'));
+  fixture.main = resolve('scripts', fixture.main);
+  fixture.alias = {
+    '../src/experiments/keto-sqlite-do/owner-snapshot/evaluator-worker.mjs':
+      resolve('src/experiments/keto-sqlite-do/owner-snapshot/rust-evaluator-worker.mjs'),
+  };
+  config = resolve(dir, 'rust-evaluator.jsonc');
+  await writeFile(config, JSON.stringify(fixture), { mode: 0o600 });
+}
 const address = await port();
 const inspector = await port();
 const envFile = resolve(dir, 'worker.env');

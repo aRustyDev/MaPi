@@ -17,6 +17,8 @@ async function port() {
 }
 
 const split = process.argv[2] === '--split';
+const rust = process.argv.includes('--rust-evaluator');
+assert.ok(!rust || split, 'The Rust evaluator requires the split owner');
 const manifest = JSON.parse(await readFile('worker/generated/phase1-owner-manifest.json', 'utf8'));
 assert.ok(manifest.tags.includes('mapi_admin_owner'), 'Build the phase1 owner with MAPI_ADMIN_OWNER_ENABLED=1');
 assert.equal(manifest.tags.includes('mapi_keto_owner'), split, 'Use --split only with the split Keto owner artifact');
@@ -41,7 +43,14 @@ if (split) {
   const path = resolve(directory, 'owner.json');
   await writeFile(path, JSON.stringify(config));
   configs.splice(1, 1, path);
-  configs.push('--config', resolve('scripts/admin-grant-receipts-evaluator-test.wrangler.jsonc'));
+  let evaluator = resolve('scripts/admin-grant-receipts-evaluator-test.wrangler.jsonc');
+  if (rust) {
+    const fixture = JSON.parse(await readFile(evaluator, 'utf8'));
+    fixture.main = resolve('src/experiments/keto-sqlite-do/owner-snapshot/rust-evaluator-worker.mjs');
+    evaluator = resolve(directory, 'rust-evaluator.jsonc');
+    await writeFile(evaluator, JSON.stringify(fixture), { mode: 0o600 });
+  }
+  configs.push('--config', evaluator);
 }
 
 let owner;
