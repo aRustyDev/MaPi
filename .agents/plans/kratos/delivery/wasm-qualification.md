@@ -100,6 +100,8 @@ Record the case result for each applicable cell. Reuse earlier evidence only for
 
 <a id="gate-wasm-mvp-capacity"></a>
 
+The first-tranche Rust rebuild and bidirectional cookie fixture are available in the [local qualification report](../../../../docs/src/reports/kratos-rust-wasm-first-tranche.md). Hosted candidate selection remains open.
+
 ### Private MVP capacity · 0010–0012
 
 **Owners.** Capacity and release owners, with Engine, Browser & Session, and Verifier.
