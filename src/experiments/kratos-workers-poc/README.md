@@ -47,9 +47,25 @@ done
 
 The local Hyperdrive and SQLite DO captures matched each other. The Worker adds the `Secure` cookie attribute and its browser-only route list returns 404 for native initialization. Set `KRATOS_RECORD_CONTRACT=1` on the local Worker recipes to replay the capture. See the hosted report below for the separately recorded hosted assertions and build versions.
 
+## Local restore profile
+
+Use the optimized build above. From this experiment directory, run
+`node --expose-gc profile-restoration.mjs /tmp/kratos-worker-build 64 1`.
+The last two arguments select the base64 slice in KiB (64, 128 or 256)
+and simultaneous guests (1, 2 or 3). Compare sizes on the same host in
+fresh processes, then reverse the order. Each run emits six JSON lines.
+Separate the first cold batch from the five warm batches. Compare median
+warm batch CPU and elapsed time, peak process RSS and retained buffers.
+
+The probe changes the decode increment in a temporary module. Each batch
+must restore the pinned bytes, leave the rest zero, keep guest buffers
+distinct and drain the request map. It stops before Go main and never
+opens a database. Node process measurements cannot establish hosted isolate
+capacity. The serving runtime keeps the 64 KiB increment.
+
 ## Hosted status
 
-The build moves the Go Wasm's active constant-offset data segments into a gzip-compressed text module. The Worker restores the decoded initial memory before invoking Go and caches the read-only image per isolate. The build verifies the restored memory byte for byte against the original Wasm and records hashes in `memory-manifest.json`. The size check runs Wrangler dry runs for both configs and counts every upload module against the 55 MiB gate. The image adds first-request decompression work and isolate memory; concurrency and peak memory require further qualification.
+The build moves the Go Wasm's active constant-offset data segments into a gzip-compressed text module. The Worker streams the decoded image into each new guest before invoking Go. The build verifies the restored memory byte for byte against the original Wasm and records hashes in `memory-manifest.json`. The size check runs Wrangler dry runs for both configs and counts every upload module against the 55 MiB gate. Per-guest decompression, concurrency and peak isolate memory require further qualification.
 
 The copied Wrangler configs are packaging templates with a placeholder Hyperdrive ID and placeholder URLs. Hosted fixtures are isolated and gated. The original uncompressed-memory artifact exceeded MaPi's package gate; the packed artifact passes it.
 
