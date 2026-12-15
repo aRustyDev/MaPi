@@ -1,0 +1,30 @@
+name: Hydra refresh regression
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hydra-refresh.yml'
+      - 'src/workers/hydra-issuer/**'
+      - 'experiments/hydra-phase0/race-controller*.mjs'
+      - 'experiments/hydra-phase0/barrier-scope*.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  local:
+    name: Local issuer and replay controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - run: >-
+          node --test src/workers/hydra-issuer/h13-refresh.test.mjs
+          experiments/hydra-phase0/race-controller.test.mjs
+          experiments/hydra-phase0/barrier-scope.test.mjs
