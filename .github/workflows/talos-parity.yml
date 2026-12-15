@@ -46,6 +46,7 @@ jobs:
             src/experiments/talos-machine-composition/capacity-held.test.mjs \
             src/experiments/talos-machine-composition/capacity-noop.test.mjs \
             src/experiments/talos-machine-composition/capacity-observer.test.mjs \
+            src/experiments/talos-machine-composition/compare-registry.test.mjs \
             src/experiments/talos-machine-composition/authority-scope.test.mjs \
             src/workers/machine-held-app/authority-observation.test.mjs \
             src/workers/machine-held-app/authority-matrix.test.mjs \
