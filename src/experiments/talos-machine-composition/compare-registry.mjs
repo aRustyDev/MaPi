@@ -1,0 +1,76 @@
+// Compare the five local lifetime controls without polling any object again.
+// Accept only like-for-like builds. A changed boot always breaks continuity.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual as equal } from 'node:util';
+
+const arms = [
+  ['short', 5, true, false],
+  ['quiet', 15, true, false],
+  ['joined', 15, false, false],
+  ['observed', 15, true, true],
+  ['both', 15, false, true],
+];
+
+export function compareRegistry(samples) {
+  const { short } = samples;
+  assert.match(short.source.revision, /^[0-9a-f]{40}$/);
+  assert.equal(short.source.trackedOrUntrackedChanges, false);
+  assert.ok(short.runtime.workerd && short.runtime.wrangler);
+  const paths = ['.mapi/keto-sqlite-do/reactor.wasm', '.mapi/talos-poc/talos.wasm', 'worker/generated/nextgen.wasm'];
+  assert.deepEqual(Object.keys(short.artifacts).sort(), paths);
+  for (const item of Object.values(short.artifacts)) {
+    assert.match(item.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(Number.isSafeInteger(item.bytes) && item.bytes > 0);
+  }
+  return arms.map(([name, seconds, control, observed]) => {
+    const row = samples[name];
+    assert.equal(row.environment, 'loopback-workerd', name);
+    assert.equal(row.qualified, false, name);
+    for (const k of ['source', 'artifacts', 'runtime', 'matrix']) assert.deepEqual(row[k], short[k], name + ' ' + k);
+    assert.deepEqual(row.projectKeys, [7000, 3000], name);
+    assert.equal(row.rate, 100, name);
+    assert.equal(row.load.durationMs, seconds * 1000, name);
+    assert.equal(row.measurementScope, control ? 'loopback-talos-only-control' : undefined, name);
+    assert.ok(!row.heldResults && !row.idle && row.reactorLoad, name);
+    for (const key of ['talos.start.initial', 'talos.ready.initial', 'keto.start.initial', 'keto.ready.initial']) {
+      assert.ok(Number.isSafeInteger(row.reactorLoad[key]) && row.reactorLoad[key] >= 0, name + ' ' + key);
+    }
+    assert.equal(Boolean(row.duringLoadObserver), observed, name);
+    const expected = seconds * 100;
+    const op = row.load.operations.verify;
+    const matrix = row.matrix;
+    const matrixOK = matrix.projects === 2 && matrix.allowed === 2 && matrix.deniedBeforeRevoke === 12 &&
+      equal(matrix.measuredStores, ['mapi-owners', 'mapi-registry', 'talos-projects', 'keto-graphs']) &&
+      matrix.authorityEvidence?.projects === 2 && matrix.freshDeniedAfterRevoke === 8 && matrix.heldDeniedAfterRevoke === 2 &&
+      matrix.injectedDependencyFailures === 4 && matrix.rejectedHandlerStarts === 0 &&
+      matrix.rejectedSQLiteChanges === 0 && matrix.rejectedAuditEvents === 0 &&
+      matrix.authorityEvidence?.bootAndSchemaStable === true && matrix.authorityEvidence.alarmScheduledStable === true &&
+      matrix.authorityEvidence.rejectedSQLiteChanges === 0;
+    const complete = matrixOK && row.load.interrupted === false && op.offered === expected &&
+      op.attempted === expected && op.achieved === expected && op.errors === 0 && op.skipped === 0 &&
+      op.retries === 0 && equal(row.statuses, { 200: expected }) && equal(row.successful, [seconds * 70, seconds * 30]) &&
+      equal(row.attempts, row.successful) && (!observed || equal(row.duringLoadObserver, { attempts: 8, failures: 0 }));
+    assert.equal(row.ownerEvidence.length, 2, name);
+    const owners = row.ownerEvidence.map((owner, index) => {
+      if (owner.observationUnavailable || owner.changes !== 0 || owner.auditEvents !== 0 || owner.starts !== (control ? 0 : row.successful[index])) return 'invalid';
+      if (owner.stableStateAndExpectedStarts === true && !owner.mismatch && !owner.registryMismatch) return 'stable';
+      if (owner.stableStateAndExpectedStarts === false && equal(owner.mismatch, { registry: true, owner: false }) &&
+          equal(owner.registryMismatch, { boot: true, changes: false, schema: false })) return 'registry-boot-changed';
+      return 'invalid';
+    });
+    return { name, complete, owners, passed: complete && owners.every(state => state === 'stable') };
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [dir] = process.argv.slice(2);
+  assert.ok(dir && process.argv.length === 3, 'Supply the directory of five local reports');
+  const samples = {};
+  for (const [name] of arms) samples[name] = JSON.parse(await readFile(join(dir, name + '.json'), 'utf8'));
+  const comparison = compareRegistry(samples);
+  console.log(JSON.stringify(comparison));
+  if (!comparison.every(row => row.passed)) process.exitCode = 1;
+}

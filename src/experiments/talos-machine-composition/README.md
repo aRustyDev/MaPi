@@ -120,3 +120,26 @@ scheduled, so it cannot detect a change between two scheduled times. Object
 replacement or incomplete observations fail the comparison. These local
 snapshots cover the sampled boundaries of each store. Hosted effects and
 cross-object atomicity require separate evidence.
+
+## Compare registry continuity offline
+
+Run `node --test src/experiments/talos-machine-composition/compare-registry.test.mjs`
+from the repository root. To compare actual reports, use a clean build and
+the local capacity command above with `--reactors --authority-evidence`.
+Save the following five files in a new private directory. Run each separately
+at the default 100 requests per second, without idle sampling or held load.
+
+| File | Seconds | Additional flags |
+| --- | ---: | --- |
+| short.json | 5 | `--talos-only` |
+| quiet.json | 15 | `--talos-only` |
+| joined.json | 15 | None |
+| observed.json | 15 | `--talos-only --observe-during-load` |
+| both.json | 15 | `--observe-during-load` |
+
+Keep reports even on a nonzero exit. Run
+`node src/experiments/talos-machine-composition/compare-registry.mjs DIRECTORY`.
+It reads saved evidence without contacting any object. Check the per-arm
+completion, owner labels and pass flags. Incompatible inputs, missed requests,
+incomplete readbacks and registry restarts produce a nonzero exit. A polled
+run cannot clear an unobserved failure. A local pass confers no hosted credit.

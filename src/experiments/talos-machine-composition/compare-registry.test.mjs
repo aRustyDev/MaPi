@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compareRegistry } from './compare-registry.mjs';
+
+function sample(control, observed, seconds = 15) {
+  const n = seconds * 100;
+  const counts = [70 * seconds, 30 * seconds];
+  return {
+    environment: 'loopback-workerd', qualified: false,
+    source: { revision: 'a'.repeat(40), trackedOrUntrackedChanges: false },
+    runtime: { workerd: 'test', wrangler: 'test' },
+    artifacts: {
+      'worker/generated/nextgen.wasm': { bytes: 100, sha256: 'a'.repeat(64) },
+      '.mapi/talos-poc/talos.wasm': { bytes: 110, sha256: 'b'.repeat(64) },
+      '.mapi/keto-sqlite-do/reactor.wasm': { bytes: 120, sha256: 'c'.repeat(64) },
+    },
+    projectKeys: [7000, 3000], rate: 100,
+    reactorLoad: { 'talos.start.initial': 0, 'talos.ready.initial': 0, 'keto.start.initial': 0, 'keto.ready.initial': 0 },
+    matrix: { projects: 2, allowed: 2, deniedBeforeRevoke: 12,
+      measuredStores: ['mapi-owners', 'mapi-registry', 'talos-projects', 'keto-graphs'],
+      freshDeniedAfterRevoke: 8, heldDeniedAfterRevoke: 2, injectedDependencyFailures: 4,
+      rejectedHandlerStarts: 0, rejectedSQLiteChanges: 0, rejectedAuditEvents: 0,
+      authorityEvidence: { projects: 2, bootAndSchemaStable: true, alarmScheduledStable: true, rejectedSQLiteChanges: 0 } },
+    measurementScope: control ? 'loopback-talos-only-control' : undefined,
+    duringLoadObserver: observed ? { attempts: 8, failures: 0 } : undefined,
+    load: { durationMs: seconds * 1000, interrupted: false, operations: { verify:
+      { offered: n, attempted: n, achieved: n, errors: 0, skipped: 0, retries: 0 } } },
+    statuses: { 200: n }, attempts: counts, successful: counts,
+    ownerEvidence: counts.map(count => ({ starts: control ? 0 : count, changes: 0,
+      auditEvents: 0, stableStateAndExpectedStarts: true })),
+  };
+}
+
+function inputs() {
+  return { short: sample(true, false, 5), quiet: sample(true, false), joined: sample(false, false),
+    observed: sample(true, true), both: sample(false, true) };
+}
+
+test('polling cannot rescue an unobserved boot discontinuity', () => {
+  const rows = inputs();
+  assert.ok(compareRegistry(rows).every(row => row.passed));
+  Object.assign(rows.quiet.ownerEvidence[0], { stableStateAndExpectedStarts: false,
+    mismatch: { registry: true, owner: false }, registryMismatch: { boot: true, changes: false, schema: false } });
+  const failed = compareRegistry(rows).filter(row => !row.passed);
+  assert.deepEqual(failed, [{ name: 'quiet', complete: true, owners: ['registry-boot-changed', 'stable'], passed: false }]);
+  rows.quiet.ownerEvidence[0].registryMismatch.changes = true;
+  assert.equal(compareRegistry(rows)[1].owners[0], 'invalid');
+});
+
+test('missing observations, missed slots or extra writes block the affected arm', () => {
+  const rows = inputs();
+  rows.observed.duringLoadObserver.failures++;
+  rows.both.load.operations.verify.skipped++;
+  rows.joined.ownerEvidence[1].changes++;
+  assert.deepEqual(compareRegistry(rows).map(row => row.passed), [true, true, false, false, false]);
+});
+
+test('reject mixed builds, sampling modes and absent reports', () => {
+  for (const change of [r => { r.quiet.runtime.workerd = 'other'; },
+    r => { r.observed = r.quiet; }, r => { delete r.joined; },
+    r => { r.both.artifacts['.mapi/talos-poc/talos.wasm'].sha256 = 'e'.repeat(64); }]) {
+    const rows = inputs();
+    change(rows);
+    assert.throws(() => compareRegistry(rows));
+  }
+});
+
+test('uniformly incomplete evidence cannot look like a consistent run', () => {
+  const rows = inputs();
+  for (const row of Object.values(rows)) delete row.matrix.deniedBeforeRevoke;
+  assert.ok(compareRegistry(rows).every(row => !row.passed));
+  for (const row of Object.values(rows)) delete row.artifacts['.mapi/talos-poc/talos.wasm'].bytes;
+  assert.throws(() => compareRegistry(rows));
+});
+
+test('an unavailable observation or absent reactor evidence never passes', () => {
+  const rows = inputs();
+  rows.short.ownerEvidence[0].observationUnavailable = true;
+  assert.equal(compareRegistry(rows)[0].passed, false);
+  delete rows.both.reactorLoad['talos.ready.initial'];
+  assert.throws(() => compareRegistry(rows));
+});
