@@ -2,6 +2,17 @@ import packedMemory from './kratos.memory.txt';
 import { timing } from './telemetry.mjs';
 
 const requests = globalThis.mapiKratosRequests ??= new Map();
+
+// Node 24 lacks the typed-array helper available in workerd. The fallback
+// decodes only one bounded, quartet-aligned chunk at a time.
+function decodeChunk(text) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text);
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 // Restore directly into each new instance. A module-level decompressed image
 // would keep another full copy alive alongside every concurrent guest.
 async function restoreMemory(memory, signal) {
@@ -12,7 +23,7 @@ async function restoreMemory(memory, signal) {
       if (offset === packedMemory.length) return controller.close();
       // Keep non-final slices aligned to complete base64 quartets.
       const end = Math.min(offset + 65536, packedMemory.length);
-      controller.enqueue(Uint8Array.fromBase64(packedMemory.slice(offset, end)));
+      controller.enqueue(decodeChunk(packedMemory.slice(offset, end)));
       offset = end;
     },
   });
