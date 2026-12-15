@@ -101,3 +101,27 @@ test("H13 only the committed request returns 503 when all reuse checks are defin
     assert.equal(control.calls.released, 1);
   }
 });
+
+// Hold the committed request at the same post-commit authority failure and
+// vary only which of its seven reuse checks receive a definitive denial.
+test("H13 accounts for every unavailable reply across all 128 reuse schedules", { timeout: 10000 }, async () => {
+  let withinLimit = 0;
+  for (let mask = 0; mask < 128; mask++) {
+    const checks = Array.from({ length: 7 }, (_, i) => mask & (1 << i) ? "unavailable" : "inactive");
+    const { responses, calls, traces } = await schedule(checks, () => {});
+    const expected = [503, ...checks.map(state => state === "inactive" ? 400 : 503)];
+    assert.deepEqual(responses.map(response => response.status), expected, "mask " + mask);
+    assert.deepEqual(traces[0], [
+      { phase: "initial", outcome: "active" },
+      { phase: "post_commit", outcome: "unavailable" },
+    ]);
+    assert.deepEqual(traces.slice(1), checks.map(outcome => [{ phase: "reuse", outcome }]));
+    assert.deepEqual(calls, { reserved: 1, committed: 1, denied: 1, released: 0, quarantined: 8 });
+    for (const { status, body, headers } of responses) {
+      assert.deepEqual(JSON.parse(body), { error: status === 503 ? "temporarily_unavailable" : "invalid_grant" });
+      assert.deepEqual(headers["Cache-Control"], ["no-store"]);
+    }
+    if (responses.filter(response => response.status === 503).length <= 1) withinLimit++;
+  }
+  assert.equal(withinLimit, 1);
+});
