@@ -22,3 +22,19 @@ Registration uses a caller-selected ID and does not overwrite a duplicate. A los
 To retain a local packaging fingerprint, set `MAPI_HYDRA_CANDIDATE_MANIFEST` to a new file when running `pair-size`. Compare a subsequent capture with `just -f src/workers/hydra-issuer/.justfile compare-candidate EXPECTED.json ACTUAL.json`. The comparison fails for any changed field or invalid size gate; a replacement requires new evidence. It does not prove which inputs produced a pre-existing issuer Wasm or qualify a hosted deployment. The build tool versions in this manifest are declared build requirements, not observations of that Wasm's build. The Nextgen baseline is synthetic and may change independently between captures. Treat all comparisons as local packaging evidence until build and hosted version provenance are independently established.
 
 The isolated staging pair, its first-deployment bootstrap order, secret requirements, local evidence and public `workers.dev` exposure are described in the [service-pair report](../../../docs/src/reports/hydra-service-pair-local.md). The [settlement report](../../../docs/src/reports/hydra-mvp-settlement.md) explains the atomic mint boundary and the explicit version-drain requirement for an existing namespace. Deploy for hosted qualification only after that work is authorized; promotion and general use require the separate qualification gates.
+
+## H13 local authority attribution
+
+From the repository root with the locked npm dependencies installed, run
+`node src/workers/hydra-issuer/h13-pair-probe.mjs /path/to/reviewed-checkout`.
+Supply a separate local checkout containing `src/workers/hydra-issuer/worker.js`
+and `worker/hydra-session-authority.js` at the SHA-256 values in the probe.
+These sources are absent from this revision. Stop if either differs. CI runs
+the missing and mismatched input checks. The positive run requires both sources.
+
+The probe runs the pinned issuer verification method and Session entrypoint
+in loopback workerd with synthetic registry, owner, transport and settlement
+dependencies. It checks 29 cases, including a Session timeout and a lost or
+delayed reply after an active Session decision. Only the healthy rotation may
+release a credential. Output contains fixed labels, status and counters.
+The serving pair and the H13 limit of one 503 still need separate evidence.
