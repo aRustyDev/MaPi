@@ -15,11 +15,20 @@ function matches(issuer, p, g) {
 function verifyIdentity(g) {
   return { issuer: g.issuer, projectId: g.projectId, userId: g.userId, sessionId: g.sessionId, routeGeneration: g.routeGeneration };
 }
-async function verified(deps, identity) {
+// A request-scoped observer may correlate the check with its own trace. Never
+// forward grant/session identifiers, authority payloads or exception strings.
+async function verified(deps, identity, phase) {
+  let outcome;
   try {
     const status = await deps.verify(identity);
-    return status === "active" || status === "inactive" ? status : "unavailable";
-  } catch { return "unavailable"; }
+    outcome = ["active", "inactive", "unavailable"].includes(status) ? status : "invalid_reply";
+  } catch { outcome = "exception"; }
+  try {
+    if (deps.observeAuthority) {
+      Promise.resolve(deps.observeAuthority({ phase, outcome })).catch(() => {});
+    }
+  } catch { /* diagnostics must not change the release decision */ }
+  return outcome === "active" || outcome === "inactive" ? outcome : "unavailable";
 }
 async function quarantine(deps, p) {
   try { return await deps.quarantineGrant({ grantId: p.grantId, clientId: p.clientId, subject: p.subject }) === true; }
@@ -48,7 +57,7 @@ export async function orchestrateToken({ issuer, request }, deps) {
     return invalid();
   }
   const identity = verifyIdentity(grant);
-  const initial = await verified(deps, identity);
+  const initial = await verified(deps, identity, p.inactive ? "reuse" : "initial");
   if (p.inactive) {
     // An inactive credential represents reuse. Quarantine its exact grant even
     // if the live authority is unavailable; this also covers host uncertainty.
@@ -107,7 +116,7 @@ export async function orchestrateToken({ issuer, request }, deps) {
     await quarantine(deps, p);
     return unavailable();
   }
-  const final = await verified(deps, identity);
+  const final = await verified(deps, identity, "post_commit");
   if (final !== "active") {
     try { await deps.deny(attempt, p.grantId, grant.epoch); } catch { /* quarantine below */ }
     await quarantine(deps, p);
