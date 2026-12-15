@@ -1,3 +1,4 @@
+import { cancellation, grouped, stopChild } from "./harness-lifecycle.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const build = resolve(root, ".mapi/keto-sqlite-do");
 const oracle = resolve(build, "keto");
 const policy = resolve(build, "source/contrib/rewrites-example/namespaces.keto.ts");
+const { signal, release } = cancellation();
 const state = mkdtempSync(resolve(tmpdir(), "keto-sqlite-do-"));
 const config = resolve(state, "keto.json");
 const listeners = ["read", "write", "metrics", "opl"];
@@ -49,40 +51,41 @@ async function freePort() {
 }
 
 async function startWorker() {
+  signal.throwIfAborted();
   const port = await freePort();
   const inspector = await freePort();
   workerURL = `http://127.0.0.1:${port}`;
   const envFile = resolve(state, "empty.env");
   writeFileSync(envFile, "");
   worker = spawn(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "dev", "--local", "--config", resolve(root, "src/experiments/keto-sqlite-do/wrangler.jsonc"), "--env-file", envFile, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector), "--persist-to", resolve(state, "workerd")], {
-    env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, "wrangler.log"), WRANGLER_SEND_METRICS: "false" },
+    detached: grouped, env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, "wrangler.log"), WRANGLER_SEND_METRICS: "false" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   worker.stdout.on("data", (data) => { diagnostics += data; });
   worker.stderr.on("data", (data) => { diagnostics += data; });
   for (let attempts = 0; attempts < 200; attempts++) {
-    if (worker.exitCode !== null) throw new Error(`Worker exited: ${diagnostics}`);
-    try { if ((await fetch(`${workerURL}/health`)).ok) return; } catch {}
+    signal.throwIfAborted();
+    if (worker.exitCode !== null || worker.signalCode !== null) throw new Error(`Worker exited: ${diagnostics}`);
+    try { if ((await fetch(`${workerURL}/health`, { signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]) })).ok) return; } catch {}
     await delay(100);
   }
   throw new Error(`Worker did not start: ${diagnostics}`);
 }
 
 async function stopWorker() {
-  if (!worker || worker.exitCode !== null || worker.signalCode !== null) return;
-  const exited = once(worker, "exit");
-  worker.kill("SIGTERM");
-  await exited;
+  await stopChild(worker);
   worker = undefined;
 }
 
 async function start() {
+  signal.throwIfAborted();
   for (const name of listeners) rmSync(resolve(state, name), { force: true });
-  server = spawn(oracle, ["serve", "--sqa-opt-out", "--config", config], { stdio: ["ignore", "pipe", "pipe"] });
+  server = spawn(oracle, ["serve", "--sqa-opt-out", "--config", config], { detached: grouped, stdio: ["ignore", "pipe", "pipe"] });
   server.stdout.on("data", (chunk) => { diagnostics += chunk; });
   server.stderr.on("data", (chunk) => { diagnostics += chunk; });
   for (let attempts = 0; attempts < 200; attempts++) {
-    if (server.exitCode !== null) throw new Error(`Keto exited: ${diagnostics}`);
+    signal.throwIfAborted();
+    if (server.exitCode !== null || server.signalCode !== null) throw new Error(`Keto exited: ${diagnostics}`);
     if (["read", "write"].every((name) => existsSync(resolve(state, name)) && readFileSync(resolve(state, name), "utf8").trim())) {
       return Object.fromEntries(["read", "write"].map((name) => [name, `http://${readFileSync(resolve(state, name), "utf8").trim()}`]));
     }
@@ -92,22 +95,14 @@ async function start() {
 }
 
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const child = server;
-  const exited = new Promise((done) => child.once("exit", done));
-  child.kill("SIGTERM");
-  await Promise.race([exited, delay(5000)]);
-  if (child.exitCode === null) {
-    child.kill("SIGKILL");
-    await exited;
-  }
+  await stopChild(server);
   server = undefined;
 }
 
 async function request(url, method, body, status, allowed, headers = {}) {
   const response = await fetch(url, {
     method, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), redirect: "manual",
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
   });
   const text = await response.text();
   assert.equal(response.status, status, `${method} ${url}: ${text}`);
@@ -115,11 +110,13 @@ async function request(url, method, body, status, allowed, headers = {}) {
   if (status === 204) assert.equal(text, "");
 }
 
+const oracleOnly = process.argv.includes("--oracle-only");
 try {
-  const migration = spawnSync(oracle, ["migrate", "up", "--yes", "--config", config], { encoding: "utf8" });
+  const migration = spawnSync(oracle, ["migrate", "up", "--yes", "--config", config], {
+    encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL",
+  });
   if (migration.error || migration.status !== 0) throw new Error(`Keto migration failed: ${migration.error || migration.stderr}`);
   let address = await start();
-  const oracleOnly = process.argv.includes("--oracle-only");
   if (!oracleOnly) await startWorker();
   const candidate = (path, method, body, status, allowed, headers = {}) => request(`${workerURL}${path}`, method, body, status, allowed, { "x-test-graph": "alpha", ...headers });
   const patch = async (deltas, status = 204) => {
@@ -152,6 +149,7 @@ try {
   await patch([delta("delete", alice), delta("invalid", alice)], 400);
   await check("alice", true);
   await patch([delta("delete", alice)]);
+  // The candidate must be the very next HTTP operation after its revoke.
   await check("alice", false);
   await check("bob", true);
   if (!oracleOnly) {
@@ -189,9 +187,12 @@ try {
   await check("alice", false);
   await patch([delta("insert", alice)]);
   await check("alice", true);
-  console.log(oracleOnly ? "Native Keto fixture passed, including restart after revoke." : "Native Keto and workerd fixture passed, including the first check after revoke and restart.");
 } finally {
-  await stopWorker();
-  await stop();
-  rmSync(state, { recursive: true, force: true });
+  try {
+    const results = await Promise.allSettled([stopWorker(), stop()]);
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+    rmSync(state, { recursive: true, force: true });
+  } finally { release(); }
 }
+signal.throwIfAborted();
+console.log(oracleOnly ? "Native Keto fixture passed, including restart after revoke." : "Native Keto and workerd fixture passed, including the first check after revoke and restart.");

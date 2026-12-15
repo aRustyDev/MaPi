@@ -43,6 +43,8 @@ jobs:
         with:
           tool: just@1.46.0
       - run: npm ci
+      - name: Check fixture shutdown using a loopback proxy
+        run: node --test src/experiments/keto-sqlite-do/harness-lifecycle.test.mjs
       - name: Compare native SQLite and workerd
         run: just -f src/experiments/keto-sqlite-do/.justfile verify
       - name: Verify native and scoped permission contracts

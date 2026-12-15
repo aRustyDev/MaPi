@@ -1,3 +1,4 @@
+import { cancellation, grouped, stopChild } from "./harness-lifecycle.mjs";
 import { randomUUID } from "node:crypto";
 import { maxAttempts } from "./soak-retry.js";
 import { spawn } from "node:child_process";
@@ -37,7 +38,8 @@ async function port() {
 }
 const listen = await port(), inspector = await port();
 const origin = `http://127.0.0.1:${listen}`;
-const child = spawn(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "dev", "--config", resolve(root, "src/experiments/keto-sqlite-do/wrangler.soak.jsonc"), "--ip", "127.0.0.1", "--port", String(listen), "--inspector-port", String(inspector)], { env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "ignore", "ignore"] });
+const { signal, release } = cancellation();
+const child = spawn(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "dev", "--config", resolve(root, "src/experiments/keto-sqlite-do/wrangler.soak.jsonc"), "--ip", "127.0.0.1", "--port", String(listen), "--inspector-port", String(inspector)], { detached: grouped, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "ignore", "ignore"] });
 function record(label, elapsed) { (metrics[label] ??= []).push(elapsed); }
 async function call(label, project, path, method, body, expected) {
   const started = performance.now();
@@ -46,14 +48,15 @@ async function call(label, project, path, method, body, expected) {
     // Mutations are never retried: a lost response leaves their outcome unknown.
     const attempts = maxAttempts(method, label);
     for (let attempt = 0; attempt < attempts; attempt++) {
+      signal.throwIfAborted();
       let response;
       try {
-        response = await fetch(`${origin}${path}`, { method, headers: { "content-type": "application/json", "x-keto-fixture-project": project }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+        response = await fetch(`${origin}${path}`, { method, headers: { "content-type": "application/json", "x-keto-fixture-project": project }, body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) });
       } catch (error) {
-        if (attempt + 1 < attempts) { retries++; await delay(100 * (attempt + 1)); continue; }
+        if (attempt + 1 < attempts) { retries++; await delay(100 * (attempt + 1), undefined, { signal }); continue; }
         throw error;
       }
-      if (response.status === 503 && attempt + 1 < attempts) { retries++; await delay(100 * (attempt + 1)); continue; }
+      if (response.status === 503 && attempt + 1 < attempts) { retries++; await delay(100 * (attempt + 1), undefined, { signal }); continue; }
       if (expected === undefined) {
         if (response.status !== 204) throw new Error(`unexpected status ${response.status}`);
       } else {
@@ -79,9 +82,10 @@ function summary(values) {
 try {
   let ready = false;
   for (let i = 0; i < 300; i++) {
-    if (child.exitCode !== null) throw new Error("private loopback proxy exited before readiness");
-    try { if ((await fetch(`${origin}/health`, { signal: AbortSignal.timeout(1000) })).ok) { ready = true; break; } } catch {}
-    await delay(100);
+    signal.throwIfAborted();
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error("private loopback proxy exited before readiness");
+    try { if ((await fetch(`${origin}/health`, { signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]) })).ok) { ready = true; break; } } catch {}
+    await delay(100, undefined, { signal });
   }
   if (!ready) throw new Error("private loopback proxy did not become ready");
   // Each DO receives its own deterministic graph and unrelated rows. Exact
@@ -108,7 +112,7 @@ try {
     outstanding.add(tracked);
   };
   let tick = performance.now(), index = 0;
-  while (performance.now() < stop && !firstError) {
+  while (!signal.aborted && performance.now() < stop && !firstError) {
     if (inFlight < 16) schedule(decision(index % 10 === 0 ? "controlCheck" : "hotCheck", index % 10 === 0 ? controls[index % controls.length] : hot, "control", true));
     else skipped++;
     // Serial mutation/revoke cycle so fresh-deny starts after its acknowledgement.
@@ -126,11 +130,12 @@ try {
     await delay(Math.max(0, tick - performance.now()));
   }
   await Promise.all(outstanding);
+  signal.throwIfAborted();
   if (firstError) throw firstError;
   console.log(JSON.stringify({ run, durationSeconds: duration, checksPerSecondTarget: rate, tuplesPerProject: count, syntheticProjects: 4, elapsedIncludes: "loopback and remote binding", retries, errors, staleAllows, skipped, peakInFlight, latency: Object.fromEntries(Object.entries(metrics).map(([name, values]) => [name, summary(values)])) }));
 } catch (error) {
-  console.error(JSON.stringify({ run, errors, retries, staleAllows, skipped, peakInFlight, error: error.message, latency: Object.fromEntries(Object.entries(metrics).map(([name, values]) => [name, summary(values)])) }));
-  process.exitCode = 1;
+  console.error(JSON.stringify({ run, errors, retries, staleAllows, skipped, peakInFlight, incomplete: true, error: (signal.reason ?? error).message, latency: Object.fromEntries(Object.entries(metrics).map(([name, values]) => [name, summary(values)])) }));
+  process.exitCode ||= 1;
 } finally {
-  if (child.exitCode === null && child.signalCode === null) { const exit = once(child, "exit"); child.kill("SIGTERM"); await exit; }
+  try { await stopChild(child); } finally { release(); }
 }
