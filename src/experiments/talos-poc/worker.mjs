@@ -1,3 +1,4 @@
+import { readBoundedBody } from '../../../worker/request-body.js';
 import { TalosProject as Runtime } from '../../workers/talos/runtime.mjs';
 export { TalosMachine } from '../../workers/talos/machine.mjs';
 
@@ -151,7 +152,9 @@ export default {
     }
     const inventory = request.method === 'GET' && (url.pathname === '/v2alpha1/admin/issuedApiKeys' || /^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+$/.test(url.pathname));
     if (!inventory && (request.method !== 'POST' || (!routes.has(url.pathname) && !/^\/v2alpha1\/admin\/issuedApiKeys\/[a-f0-9-]+:(rotate|revoke)$/.test(url.pathname)))) return new Response('Not found', { status: 404 });
-    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (Number(request.headers.get('content-length') || 0) > 16384) return new Response('Request too large', { status: 413 });
+    const bytes = await readBoundedBody(request, 16384);
+    if (bytes === null) return new Response('Request too large', { status: 413 });
     const input = { project: project, method: request.method, url: inventory ? url.pathname + url.search : url.pathname, body: bytes.toBase64() };
     const result = testPrincipal && input.method === 'POST' && input.url === '/v2alpha1/admin/issuedApiKeys' ? await object.handleAuthorizedIssue(input, testPrincipal) :
       testPrincipal && input.method === 'POST' && /:rotate$/.test(input.url) ? await object.handleAuthorizedRotation(input, testPrincipal) :

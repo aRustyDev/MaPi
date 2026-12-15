@@ -152,6 +152,7 @@ try {
     ['PUT', issued],
     ['DELETE', issued],
     ['POST', '/v2alpha1/admin/not-a-route'],
+    ['POST', '/v1/admin/issuedApiKeys'],
   ];
   async function routeMatrix(base, token) {
     const result = [];
@@ -173,9 +174,33 @@ try {
     { status: 404, location: null },
     { status: 404, location: null },
     { status: 404, location: null },
+    { status: 404, location: null },
   ]);
+  // W-001 deliberately rejects the native doubled-slash redirect without replay.
   assert.deepEqual(workerRoutes, routeCases.map(() => ({ status: 404, location: null })));
   console.log('Unsupported route matrix (native, Worker):', JSON.stringify(routeCases.map(([method, path], i) => ({ method, path, native: nativeRoutes[i], worker: workerRoutes[i] }))));
+  // A stream has no known Content-Length. Neither it nor a declared oversized
+  // body may reach the issuer. A valid request exactly at the limit still works.
+  const padded = n => JSON.stringify({ name: 'bounded', actor_id: 'bounded', ttl: '3600s' }).padEnd(n);
+  const issueBody = body => fetch(workerBase + issued, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tokenA },
+    body, duplex: 'half', redirect: 'manual',
+  });
+  for (const body of [padded(16385), new ReadableStream({ start(c) {
+    c.enqueue(new TextEncoder().encode(padded(16384)));
+    c.enqueue(new Uint8Array([32]));
+    c.close();
+  } })]) {
+    const response = await issueBody(body);
+    assert.equal(response.status, 413);
+    await response.arrayBuffer();
+  }
+  assert.equal(await routeCount(), beforeRoutes);
+  const atLimit = await issueBody(padded(16384));
+  assert.equal(atLimit.status, 201);
+  await atLimit.arrayBuffer();
+  assert.equal(await routeCount(), beforeRoutes + 1);
+  console.log('PASS streamed and declared body limits with no excess key creation');
   const native = await lifecycle(`http://127.0.0.1:${nativePorts[0]}`), candidate = await lifecycle(workerBase, tokenA);
   assert.deepEqual(candidate.statuses, native.statuses);
   assert.deepEqual(candidate.shapes, native.shapes);
