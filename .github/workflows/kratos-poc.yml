@@ -65,6 +65,12 @@ jobs:
       - name: Verify packed memory restoration and aborts in Node and workerd
         working-directory: src/experiments/kratos-workers-poc
         run: node verify-restoration.mjs "$RUNNER_TEMP/kratos-worker-build"
+      - name: Exercise bounded restoration profiles on the same guest
+        working-directory: src/experiments/kratos-workers-poc
+        run: |
+          for chunk in 64 128 256; do
+            node --expose-gc profile-restoration.mjs "$RUNNER_TEMP/kratos-worker-build" "$chunk" 2
+          done
       - name: Host-to-Go cancellation probe
         working-directory: src/experiments/kratos-workers-poc
         run: just -f .justfile cancellation-probe "$RUNNER_TEMP/kratos-worker-build"
