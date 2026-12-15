@@ -33,3 +33,25 @@ test('snapshot mismatches expose only component labels', () => {
   const after = structuredClone(before); after.registry.bootId = 'different';
   assert.deepEqual(capacityEvidence(before, after, 0).mismatch, { registry: true, owner: false });
 });
+
+test('registry drift labels isolate differences without exposing values or accepting a changed snapshot', () => {
+  const before = {
+    owner: { bootId: 'owner', handlerStarts: 0, changes: 0, auditEvents: 0 },
+    registry: { bootId: 'private-boot', changes: 12, schemaDigest: 'private-schema' },
+  };
+  for (const [field, value, label] of [
+    ['bootId', 'private-replacement', 'boot'], ['changes', 234567, 'changes'],
+    ['schemaDigest', 'private-digest', 'schema'], ['private-unknown', 'private-data', null],
+  ]) {
+    const after = structuredClone(before);
+    after.registry[field] = value;
+    const result = capacityEvidence(before, after, 0);
+    assert.equal(result.stableStateAndExpectedStarts, false);
+    assert.deepEqual(result.mismatch, { registry: true, owner: false });
+    assert.deepEqual(result.registryMismatch, {
+      boot: label === 'boot', changes: label === 'changes', schema: label === 'schema',
+    });
+    assert.doesNotMatch(JSON.stringify(result), /private|234567/);
+  }
+  assert.equal('registryMismatch' in capacityEvidence(before, structuredClone(before), 0), false);
+});

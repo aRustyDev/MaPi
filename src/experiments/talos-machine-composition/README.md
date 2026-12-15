@@ -93,7 +93,10 @@ bounded to 1.5 seconds; the report includes only attempt and failure counts.
 The observer stops and settles before final snapshots and idle sampling. It
 adds local control traffic and may affect latency, resource use, and object
 lifetime; use the same setting across all compared arms. Final snapshot
-comparison remains strict, with only owner/registry mismatch flags on failure.
+comparison remains strict. On a registry mismatch, three fixed flags report
+whether the boot ID, SQLite change count or schema digest differs. Raw registry
+values stay private. A change of boot makes counter continuity uncertain.
+Unknown fields still fail the comparison even if all three flags are false.
 
 For a local-only authority-store observation of the startup admission matrix,
 add `--authority-evidence`. Separate fixture-only Talos and Keto subclasses
