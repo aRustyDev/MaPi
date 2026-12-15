@@ -44,7 +44,11 @@ export async function runFixedRace(deps,pin,{stepMs=1500,totalMs=8000,intervalMs
   finally {
     // On any failure, leave an unreleased hold to expire closed. Never
     // release buffered tokens merely to clean up a failed orchestration.
-    try {lastPin=exact(await call(deps.inspect),expected);} catch {}
+    // Without an initial pin no mutation was admitted. A timed-out adapter
+    // can still be running, so do not start another inspection alongside it.
+    if (firstPin) {
+      try {lastPin=exact(await call(deps.inspect),expected);} catch {}
+    }
   }
   return {status:!failure && firstPin && lastPin ? 'ok':'unavailable'};
 }

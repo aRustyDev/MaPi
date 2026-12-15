@@ -9,4 +9,20 @@ const early=fixture();early.refresh=async()=>({status:400,error:'invalid_grant',
 const changed=fixture(),entered=Promise.withResolvers(),resume=Promise.withResolvers();let current={...pin};changed.inspect=async()=>current;changed.observe=async()=>{entered.resolve();await resume.promise;return 'unauthenticated';};const held=runFixedRace(changed,pin,opts);await entered.promise;current={...current,hydraVersion:'33333333-3333-3333-3333-333333333333'};resume.resolve();assert.deepEqual(await held,{status:'unavailable'});assert(!changed.calls.includes('release'));
 const mutable=fixture(), mutablePin={...pin};mutable.inspect=async()=>{mutablePin.caseDigest='c'.repeat(64);return mutablePin;};assert.deepEqual(await runFixedRace(mutable,mutablePin,opts),{status:'unavailable'});assert(!mutable.calls.includes('arm'));
 const expired=fixture();let inspections=0;expired.inspect=async()=>{inspections++;await new Promise(r=>setTimeout(r,130));return pin;};assert.deepEqual(await runFixedRace(expired,pin,{stepMs:100,totalMs:100,intervalMs:10}),{status:'unavailable'});await new Promise(r=>setTimeout(r,40));assert.equal(inspections,1);assert(!expired.calls.includes('arm'));
+// Give the finalizer plenty of budget to expose a duplicate inspection even
+// when the first step times out well before the overall deadline.
+const stalled = fixture();
+const late = Promise.withResolvers();
+stalled.inspect = () => {
+  stalled.calls.push('inspect');
+  return late.promise;
+};
+assert.deepEqual(await runFixedRace(stalled, pin, opts), { status: 'unavailable' });
+late.resolve(pin);
+await Promise.resolve();
+assert.deepEqual(stalled.calls, ['inspect']);
+
+// A run that actually armed the barrier still needs a final pin check.
+assert.equal(denied.calls.at(-1), 'inspect');
+assert.ok(denied.calls.includes('arm'));
 console.log('PASS fixed race controller sequencing and fail-closed pins');
