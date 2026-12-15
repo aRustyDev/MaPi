@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
-const directory = await mkdtemp(join(tmpdir(), "mapi-mint-settlement-"));
 const modules = await Promise.all(["mint-settlement-workerd-worker.mjs", "issuer-fence.js", "mint-recovery-cutoff.js", "mint-settlement-barrier.js"].map(async path => ({ path, type: "ESModule", contents: await readFile(new URL(path, import.meta.url), "utf8") })));
+const directory = await mkdtemp(join(tmpdir(), "mapi-mint-settlement-"));
 let runtime;
 function start() {
   runtime = new Miniflare(convertV4MiniflareOptions({ host: "127.0.0.1", port: 0, telemetry: { enabled: false }, resourcePersistencePath: directory,
@@ -24,6 +24,8 @@ try {
   assert.equal(await run("isWaiting"), true);
   assert.deepEqual(await run("settle"), { processed: 32, cancelled: 32, denied: 0, cutoff: 129 });
   await run("resume"); assert.equal(await stale, "fenced");
+  // Cleanup deletes credentials for this grant and could mask a failed rollback.
+  assert.equal((await run("state")).credentials, 0, "stale mint persisted a credential");
   const batches = []; for (;;) { const batch = await run("settle"); batches.push(batch.processed); if (batch.processed < 32) break; }
   assert.deepEqual(batches, [32, 32, 32, 1]);
   assert.equal(await run("cleanup"), 100); assert.equal(await run("cleanup"), 29); assert.equal(await run("cleanup"), 0);
@@ -31,4 +33,7 @@ try {
   start(); const after = await run("state");
   assert.equal(after.reserved, 0); assert.equal(after.cancelled, 129); assert.equal(after.credentials, 0); assert.equal(after.neighbor, true);
   console.log("Mint settlement passed barrier, delayed commit, 129-reservation cleanup and two workerd restarts.");
-} finally { await runtime?.dispose(); await rm(directory, { recursive: true, force: true }); }
+} finally {
+  try { await runtime?.dispose(); }
+  finally { await rm(directory, { recursive: true, force: true }); }
+}

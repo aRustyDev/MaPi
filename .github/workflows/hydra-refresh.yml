@@ -28,3 +28,7 @@ jobs:
           node --test src/workers/hydra-issuer/h13-refresh.test.mjs
           experiments/hydra-phase0/race-controller.test.mjs
           experiments/hydra-phase0/barrier-scope.test.mjs
+      - name: Verify mint settlement across local workerd restarts
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          node src/workers/hydra-issuer/mint-settlement-workerd.test.mjs
