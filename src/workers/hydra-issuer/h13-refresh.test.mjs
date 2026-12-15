@@ -12,16 +12,20 @@ const grant = {
 const request = { method: "POST", path: "/oauth2/token", headers: {}, body: "grant_type=refresh_token" };
 const token = { status: 200, body: JSON.stringify({ access_token: "fixture" }) };
 
-async function schedule(inactiveChecks) {
+async function schedule(inactiveChecks, observe) {
+  const traces = [];
   const committed = Promise.withResolvers();
   const waiting = Promise.withResolvers();
   const calls = { reserved: 0, committed: 0, denied: 0, released: 0, quarantined: 0 };
   let queued = 0;
   const run = (inactive, initial) => {
+    const trace = [];
+    traces.push(trace);
     let reads = 0;
     return orchestrateToken({ issuer, request }, {
       preflight: () => ({ ...grant, ok: true, inactive, grantType: "refresh_token" }),
       lookupGrant: () => grant,
+      ...(observe && { observeAuthority(event) { trace.push(event); return observe(event); } }),
       async verify() {
         reads++;
         if (!inactive && reads === 1) return "active";
@@ -32,6 +36,7 @@ async function schedule(inactiveChecks) {
         }
         if (++queued === inactiveChecks.length) waiting.resolve();
         await waiting.promise;
+        if (initial instanceof Error) throw initial;
         return initial;
       },
       attemptId: () => "attempt",
@@ -47,7 +52,7 @@ async function schedule(inactiveChecks) {
   const first = run(false);
   await committed.promise;
   const responses = await Promise.all([first, ...inactiveChecks.map(state => run(true, state))]);
-  return { responses, calls };
+  return { responses, calls, traces };
 }
 
 test("H13 control releases an uncontested rotation once", { timeout: 2000 }, async () => {
@@ -65,5 +70,34 @@ test("H13 authority loss with seven replays withholds every credential", { timeo
   for (const { status, body, headers } of responses) {
     assert.deepEqual(JSON.parse(body), { error: status === 503 ? "temporarily_unavailable" : "invalid_grant" });
     assert.deepEqual(headers["Cache-Control"], ["no-store"]);
+  }
+});
+
+test("H13 separates committed and reuse failures without exposing private authority results", async () => {
+  const replies = ["unavailable", "inactive", new Error("private"), { id: "private" },
+    "unavailable", "unavailable", "unavailable"];
+  const { responses, calls, traces } = await schedule(replies, () => {});
+  assert.deepEqual(traces[0], [
+    { phase: "initial", outcome: "active" },
+    { phase: "post_commit", outcome: "unavailable" },
+  ]);
+  const outcomes = ["unavailable", "inactive", "exception", "invalid_reply",
+    "unavailable", "unavailable", "unavailable"];
+  assert.deepEqual(traces.slice(1), outcomes.map(outcome => [{ phase: "reuse", outcome }]));
+  assert.deepEqual(responses.map(r => r.status), [503, 503, 400, 503, 503, 503, 503, 503]);
+  assert.equal(calls.released, 0);
+  assert.equal(calls.denied, 1);
+  assert.doesNotMatch(JSON.stringify({ traces, responses }), /private|access_token/);
+});
+
+test("H13 only the committed request returns 503 when all reuse checks are definitive", async () => {
+  for (const observer of [() => { throw Error("offline"); }, async () => { throw Error("offline"); }]) {
+    const { responses, calls } = await schedule(Array(7).fill("inactive"), observer);
+    assert.deepEqual(responses.map(r => r.status), [503, 400, 400, 400, 400, 400, 400, 400]);
+    assert.equal(calls.released, 0);
+    assert.equal(calls.quarantined, 8);
+    const control = await schedule([], observer);
+    assert.deepEqual(control.responses, [token]);
+    assert.equal(control.calls.released, 1);
   }
 });
