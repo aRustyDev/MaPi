@@ -62,6 +62,9 @@ jobs:
         run: |
           just -f .justfile build "$RUNNER_TEMP/kratos-v26" "$RUNNER_TEMP/kratos-worker-build"
           just -f .justfile check-size "$RUNNER_TEMP/kratos-worker-build"
+      - name: Verify packed memory restoration and aborts in Node and workerd
+        working-directory: src/experiments/kratos-workers-poc
+        run: node verify-restoration.mjs "$RUNNER_TEMP/kratos-worker-build"
       - name: Host-to-Go cancellation probe
         working-directory: src/experiments/kratos-workers-poc
         run: just -f .justfile cancellation-probe "$RUNNER_TEMP/kratos-worker-build"

@@ -2,16 +2,47 @@ import packedMemory from './kratos.memory.txt';
 import { timing } from './telemetry.mjs';
 
 const requests = globalThis.mapiKratosRequests ??= new Map();
-let initialMemory;
 
-function memoryImage() {
-  return initialMemory ??= (async () => {
-    const binary = atob(packedMemory);
-    const compressed = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) compressed[i] = binary.charCodeAt(i);
-    const stream = new Response(compressed).body.pipeThrough(new DecompressionStream('gzip'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  })();
+// Node 24 lacks the typed-array helper available in workerd. The fallback
+// decodes only one bounded, quartet-aligned chunk at a time.
+function decodeChunk(text) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text);
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// Restore directly into each new instance. A module-level decompressed image
+// would keep another full copy alive alongside every concurrent guest.
+async function restoreMemory(memory, signal) {
+  let offset = 0;
+  const encoded = new ReadableStream({
+    pull(controller) {
+      signal?.throwIfAborted();
+      if (offset === packedMemory.length) return controller.close();
+      // Keep non-final slices aligned to complete base64 quartets.
+      const end = Math.min(offset + 65536, packedMemory.length);
+      controller.enqueue(decodeChunk(packedMemory.slice(offset, end)));
+      offset = end;
+    },
+  });
+  const reader = encoded.pipeThrough(new DecompressionStream('gzip')).getReader();
+  let written = 0;
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) return;
+      if (value.byteLength > memory.byteLength - written) throw new Error('Kratos memory image exceeds initial memory');
+      memory.set(value, written);
+      written += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 async function deadline(work, timeout, close) {
@@ -110,15 +141,14 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     };
     go.env = { MAPI_KRATOS_REQUEST: key };
     const instance = await observations.measure(12, async () => {
-      const image = await memoryImage();
       signal?.throwIfAborted();
       const instance = await WebAssembly.instantiate(module, go.importObject);
-      const memory = new Uint8Array(instance.exports.mem.buffer);
-      if (image.length > memory.length) throw new Error('Kratos memory image exceeds initial memory');
-      memory.set(image);
+      signal?.throwIfAborted();
+      await restoreMemory(new Uint8Array(instance.exports.mem.buffer), signal);
       return instance;
     });
     await observations.measure(3, async () => {
+      signal?.throwIfAborted();
       await go.run(instance);
       if (exitCode !== 0 || host.failure || !host.response) throw new Error('Kratos Wasm failed');
     });
