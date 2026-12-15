@@ -32,3 +32,5 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-fund --no-audit
           node src/workers/hydra-issuer/mint-settlement-workerd.test.mjs
+      - name: Reject missing or mismatched H13 adapter sources
+        run: node --test src/workers/hydra-issuer/h13-pair-probe.test.mjs
