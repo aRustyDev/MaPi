@@ -138,7 +138,9 @@ at the default 100 requests per second, without idle sampling or held load.
 | both.json | 15 | `--observe-during-load` |
 
 Keep reports even on a nonzero exit. Run
-`node src/experiments/talos-machine-composition/compare-registry.mjs DIRECTORY`.
+`node src/experiments/talos-machine-composition/compare-registry.mjs DIRECTORY --require-lifetime`.
+Require the passive lifetime marker on every current arm. Omit the flag only
+to inspect historical sets without markers. Mixing formats fails in both modes.
 It reads saved evidence without contacting any object. Check the per-arm
 completion, owner labels and pass flags. Incompatible inputs, missed requests,
 incomplete readbacks and registry restarts produce a nonzero exit. A polled

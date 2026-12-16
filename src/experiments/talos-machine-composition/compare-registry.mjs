@@ -14,8 +14,12 @@ const arms = [
   ['both', 15, false, true],
 ];
 
-export function compareRegistry(samples) {
+export function compareRegistry(samples, { requireLifetime = false } = {}) {
   const { short } = samples;
+  // Preserve the ability to inspect historical five-arm sets. Never mix
+  // historical rows with current reports, or infer continuity from polling.
+  const hasLifetime = Object.hasOwn(short, 'registryLifetime');
+  assert.ok(!requireLifetime || hasLifetime, 'missing registry lifetime');
   assert.match(short.source.revision, /^[0-9a-f]{40}$/);
   assert.equal(short.source.trackedOrUntrackedChanges, false);
   assert.ok(short.runtime.workerd && short.runtime.wrangler);
@@ -61,16 +65,19 @@ export function compareRegistry(samples) {
           equal(owner.registryMismatch, { boot: true, changes: false, schema: false })) return 'registry-boot-changed';
       return 'invalid';
     });
-    return { name, complete, owners, passed: complete && owners.every(state => state === 'stable') };
+    assert.equal(Object.hasOwn(row, 'registryLifetime'), hasLifetime, name + ' lifetime evidence');
+    const continuous = !hasLifetime || row.registryLifetime === 'same-instance';
+    return { name, complete, owners, passed: complete && continuous && owners.every(state => state === 'stable') };
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [dir] = process.argv.slice(2);
-  assert.ok(dir && process.argv.length === 3, 'Supply the directory of five local reports');
+  const [dir, option] = process.argv.slice(2);
+  assert.ok(dir && (process.argv.length === 3 || (process.argv.length === 4 && option === '--require-lifetime')),
+    'Supply the directory of five local reports [--require-lifetime]');
   const samples = {};
   for (const [name] of arms) samples[name] = JSON.parse(await readFile(join(dir, name + '.json'), 'utf8'));
-  const comparison = compareRegistry(samples);
+  const comparison = compareRegistry(samples, { requireLifetime: option === '--require-lifetime' });
   console.log(JSON.stringify(comparison));
   if (!comparison.every(row => row.passed)) process.exitCode = 1;
 }
