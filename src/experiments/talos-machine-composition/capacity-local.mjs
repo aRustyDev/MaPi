@@ -20,8 +20,8 @@ import { startCapacityObserver } from './capacity-observer.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--observe-during-load', '--authority-evidence'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--observe-during-load] [--authority-evidence]');
+    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--post-drain', '--observe-during-load', '--authority-evidence'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--post-drain] [--observe-during-load] [--authority-evidence]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
@@ -33,6 +33,10 @@ const idleSample = options.includes('--idle-sample');
 const observeDuringLoad = options.includes('--observe-during-load');
 const authorityEvidence = options.includes('--authority-evidence');
 if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
+const postDrain = options.includes('--post-drain');
+if (postDrain && (controlMode !== 'talos-only' || !mode || !authorityEvidence || idleSample || observeDuringLoad)) {
+  throw Error('Post-drain checks require unpolled Talos-only reactors and authority evidence');
+}
 const projectKeys = [7_000, 3_000];
 const rate = 100;
 const ensure = (condition, label) => { if (!condition) throw Error(label); };
@@ -303,6 +307,25 @@ try {
     if (observation.status !== 'fulfilled') return { stableStateAndExpectedStarts: false, observationUnavailable: true };
     return capacityEvidence(before[index], observation.value, noop ? 0 : successful[index]);
   });
+  // Capture the original, strict lifetime verdict before any fresh request.
+  // Exercise the full app after the isolated load, never as a keepalive.
+  let recovery;
+  if (postDrain) {
+    step = 'post-drain authorization checks';
+    const status = async (fixture, key) => machineStatus(await machine(fixture, key));
+    const [a, b] = keys.map(group => group[0]);
+    const snapshot = () => Promise.all([evidence(0), evidence(1)]);
+    ensure(await status(0, a) === 200 && await status(1, b) === 200, 'Fresh allowed requests failed');
+    ensure(await grant(0, false) === 204, 'Local grant withdrawal failed');
+    const deniedBefore = await snapshot();
+    const foreign = await status(0, b);
+    const withdrawn = await status(0, a);
+    const deniedAfter = await snapshot();
+    const neighbor = await status(1, b);
+    ensure(foreign === 401 && withdrawn === 403 && neighbor === 200, 'Unexpected post-drain decision');
+    ensure(isDeepStrictEqual(deniedBefore, deniedAfter), 'Denied calls changed authority or owner evidence');
+    recovery = { allowed: 2, foreign, withdrawn, neighbor, deniedStateUnchanged: true };
+  }
   let idle;
   if (idleSample) {
     const idleStartedAt = new Date().toISOString();
@@ -318,6 +341,7 @@ try {
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
+    ...(postDrain ? { postDrain: recovery } : {}),
     registryLifetime: registryLifetime(firstConstruction, lastConstruction, ownerEvidence),
     ...(observer ? { duringLoadObserver: observerCounts } : {}),
     ...(idleSample ? { idle } : {}),
