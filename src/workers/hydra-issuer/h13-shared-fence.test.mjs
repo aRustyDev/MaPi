@@ -31,9 +31,19 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
         before:pending, after:closed, statuses:[status, ...Array(7).fill(400)], tokenResponses:0,
       });
     }
+    // Identical authority outage, different admission relative to closure.
+    // A pending check cannot be reclassified as a definitive denial.
+    for (const [scenario, reuse] of [
+      ["overlap", Array(7).fill(503)],
+      ["staggered", [503, ...Array(6).fill(400)]],
+    ]) {
+      assert.deepEqual(await probe(scenario), {
+        before:pending, after:closed, statuses:[400, ...reuse], tokenResponses:0,
+      });
+    }
     await runtime.dispose();
     runtime = start();
-    for (const scenario of ["lost","late"]) assert.deepEqual(await probe(scenario, true), closed);
+    for (const scenario of ["lost","late","overlap","staggered"]) assert.deepEqual(await probe(scenario, true), closed);
     assert.deepEqual(await probe("healthy", true), healthy);
   } finally {
     try { await runtime?.dispose(); } finally { await rm(directory, {recursive:true, force:true}); }
