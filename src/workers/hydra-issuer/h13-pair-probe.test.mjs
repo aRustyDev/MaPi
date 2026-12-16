@@ -29,7 +29,7 @@ test("H13 requires the reviewed source before loading either adapter", async () 
   }
 });
 
-import { attribution, boundary, replyEvidence } from './h13-attribution.mjs';
+import { attribution, boundary, replyEvidence, unavailableByBoundary } from './h13-attribution.mjs';
 
 test('H13 cannot distinguish an interrupted reply from an issuer deadline using a Session result', () => {
   const row = { registry:1, owner:1, session:'active', result:'unavailable' };
@@ -65,4 +65,26 @@ test('only observed transport settlement splits an unconfirmed local reply', () 
   for (const settlement of [undefined,'fulfilled','not-called','other'])
     assert.throws(() => replyEvidence([{...row,settlement}]));
   assert.throws(() => replyEvidence([{...row,result:'active',settlement:'pending'}]));
+});
+
+test('unavailable counts use one terminal response per validated lane', () => {
+  const cases = [
+    {registry:1,owner:1,session:'active',result:'unavailable'},
+    {registry:0,owner:0,session:'not_called',result:'unavailable'},
+    {registry:1,owner:0,session:'unavailable',result:'unavailable'},
+    {registry:1,owner:1,session:'unavailable',result:'unavailable'},
+    {registry:1,owner:1,session:'inactive',result:'inactive'},
+    {registry:1,owner:1,session:'active',result:'unavailable'},
+    {registry:1,owner:1,session:'active',result:'active'},
+    {registry:1,owner:1,session:'active',result:'unavailable'},
+  ];
+  const rows = cases.map((terminal,lane) => {
+    const phase = lane ? 'reuse' : 'post_commit';
+    const stages = [{...terminal,phase,slot:lane ? lane*2 : 1}];
+    if (!lane) stages.unshift({registry:1,owner:1,session:'active',result:'active',phase:'initial',slot:0});
+    return {lane,phase,stages,status:lane === 4 ? 400 : 503,released:0,quarantined:1};
+  });
+  assert.deepEqual(unavailableByBoundary(rows), {'reply-unconfirmed':3,'no-session-call':1,
+    'registry-unavailable':1,'owner-path-unavailable':1,active:1});
+  assert.throws(() => unavailableByBoundary(rows.slice(1)));
 });

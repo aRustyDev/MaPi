@@ -52,3 +52,16 @@ export function replyEvidence(stages) {
   }
   return counts;
 }
+
+// Count only terminal outcomes that returned 503. Intermediate successful
+// checks remain useful evidence but are not extra unavailable responses.
+export function unavailableByBoundary(rows) {
+  attribution(rows);
+  const counts = {};
+  for (const row of rows) {
+    if (row.status !== 503) continue;
+    const key = boundary(row.stages.at(-1));
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return counts;
+}
