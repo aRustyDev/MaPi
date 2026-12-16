@@ -80,3 +80,19 @@ test('an unavailable observation or absent reactor evidence never passes', () =>
   delete rows.both.reactorLoad['talos.ready.initial'];
   assert.throws(() => compareRegistry(rows));
 });
+
+test('require the passive observation on every arm for current runs', () => {
+  const rows = inputs();
+  const compare = () => compareRegistry(rows, { requireLifetime: true });
+  assert.throws(compare, /missing registry lifetime/);
+  for (const row of Object.values(rows)) row.registryLifetime = 'same-instance';
+  assert.ok(compare().every(row => row.passed));
+  for (const label of ['incomplete','inconsistent','reconstructed','unknown',null]) {
+    rows.quiet.registryLifetime = label;
+    assert.deepEqual(compare().map(row => row.passed), [true, false, true, true, true]);
+    assert.equal(compareRegistry(rows)[1].passed, false);
+  }
+  delete rows.quiet.registryLifetime;
+  assert.throws(compare, /quiet lifetime evidence/);
+  assert.throws(() => compareRegistry(rows), /quiet lifetime evidence/);
+});
