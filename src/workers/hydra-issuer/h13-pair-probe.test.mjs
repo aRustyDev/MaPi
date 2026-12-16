@@ -28,3 +28,32 @@ test("H13 requires the reviewed source before loading either adapter", async () 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+import { attribution, boundary } from './h13-attribution.mjs';
+
+test('H13 cannot distinguish an interrupted reply from an issuer deadline using a Session result', () => {
+  const row = { registry:1, owner:1, session:'active', result:'unavailable' };
+  for (const fault of ['lost','issuer-deadline']) assert.equal(boundary({...row,fault}), 'reply-unconfirmed');
+  assert.throws(() => boundary({...row,registry:0}));
+  assert.throws(() => boundary({...row,result:'inactive'}));
+});
+
+test('H13 rejects lost, crossed and duplicate observations and any credential escape', () => {
+  const rows = Array.from({length:8},(_,lane) => {
+    const phase = lane ? 'reuse' : 'post_commit';
+    const call = {registry:1,owner:1,session:'active',result:'active'};
+    const stages = [{...call,phase,slot:lane ? 2 * lane : 1,result:'unavailable'}];
+    if (!lane) stages.unshift({...call,phase:'initial',slot:0});
+    return {lane,phase,stages,status:503,released:0,quarantined:1};
+  });
+  assert.deepEqual(attribution(rows.toReversed()), {active:1,'reply-unconfirmed':8});
+  for (const mutate of [
+    copy => copy.pop(), copy => { copy[2] = copy[1]; },
+    copy => { copy[0].stages[1].slot = 2; }, copy => { copy[1].released = 1; },
+    copy => { copy[2].stages[0].phase = 'initial'; }, copy => { copy[4].status = 400; },
+  ]) {
+    const changed = structuredClone(rows);
+    mutate(changed);
+    assert.throws(() => attribution(changed));
+  }
+});

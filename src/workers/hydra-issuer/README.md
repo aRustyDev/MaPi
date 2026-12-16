@@ -38,3 +38,9 @@ dependencies. It checks 29 cases, including a Session timeout and a lost or
 delayed reply after an active Session decision. Only the healthy rotation may
 release a credential. Output contains fixed labels, status and counters.
 The serving pair and the H13 limit of one 503 still need separate evidence.
+
+Append `--correlate` to check all nine observations across eight concurrent
+lanes. The report includes both adapter digests and classifies only what the
+observed calls establish. An active Session decision followed by an unavailable
+Issuer result leaves the reply unconfirmed. Neither that label nor the hashes
+identify a serving version. Check `withinLimit` separately from the process exit.
