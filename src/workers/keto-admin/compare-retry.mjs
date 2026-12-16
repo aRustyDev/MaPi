@@ -111,3 +111,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   }
 }
+
+// The local candidate must match the previously verified package pair.
+// Call with the freshly computed report, checked patch and reviewed pins.
+export function shortlist(report, pins, patch) {
+  assert.equal(report.scope, 'local-only');
+  assert.equal(report.unchangedCursorCases, 30);
+  assert.equal(report.exhaustionLimit, 3);
+  assert.equal(report.outageRows, 0);
+  for (const key of ['baseline', 'candidate', 'configDigests']) {
+    assert.ok(pins[key] && Object.keys(pins[key]).length === (key === 'configDigests' ? 2 : 4));
+    for (const hash of Object.values(pins[key])) assert.match(hash, /^[a-f0-9]{64}$/);
+    assert.deepEqual(report[key], pins[key]);
+  }
+  assert.match(pins.head, /^[a-f0-9]{40}$/);
+  assert.equal(createHash('sha256').update(patch).digest('hex'), pins.patchSha256);
+  return {candidate:pins.head, patchSha256:pins.patchSha256, scope:'local-comparison',
+    requiresIndependentReview:true, hostedQualified:false};
+}
