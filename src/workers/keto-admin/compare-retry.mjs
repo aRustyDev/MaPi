@@ -113,8 +113,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 }
 
 // The local candidate must match the previously verified package pair.
-// Call with the freshly computed report, checked patch and reviewed pins.
-export function shortlist(report, pins, patch) {
+// Hash both private build inputs. Matching package output alone does not
+// establish that the same frozen fixture was supplied to both builds.
+export function shortlist(report, pins, patch, baseInput, candidateInput) {
+  assert.match(pins.baselineInputSha256, /^[a-f0-9]{64}$/);
+  for (const input of [baseInput, candidateInput]) {
+    assert.ok(input instanceof Uint8Array && input.byteLength > 0);
+    assert.equal(createHash('sha256').update(input).digest('hex'), pins.baselineInputSha256);
+  }
   assert.equal(report.scope, 'local-only');
   assert.equal(report.unchangedCursorCases, 30);
   assert.equal(report.exhaustionLimit, 3);
@@ -126,6 +132,7 @@ export function shortlist(report, pins, patch) {
   }
   assert.match(pins.head, /^[a-f0-9]{40}$/);
   assert.equal(createHash('sha256').update(patch).digest('hex'), pins.patchSha256);
-  return {candidate:pins.head, patchSha256:pins.patchSha256, scope:'local-comparison',
+  return {candidate:pins.head, patchSha256:pins.patchSha256, baselineInputSha256:pins.baselineInputSha256,
+    scope:'local-comparison',
     requiresIndependentReview:true, hostedQualified:false};
 }

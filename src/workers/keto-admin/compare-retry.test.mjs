@@ -99,19 +99,27 @@ test('readback requires original module bytes, one binary and ordinary files', a
 test('candidate selection requires the reviewed patch, packages and binding pins', () => {
   const report = compareRetry(log(false),log(true));
   const patch = Buffer.from('local delta');
+  const input = Buffer.from('frozen baseline');
   const pins = {...structuredClone(report), head:'1'.repeat(40),
+    baselineInputSha256:createHash('sha256').update(input).digest('hex'),
     patchSha256:createHash('sha256').update(patch).digest('hex'),
     configDigests:{owner:'3'.repeat(64),evaluator:'4'.repeat(64)}};
-  assert.throws(() => shortlist(report,pins,patch));
+  assert.throws(() => shortlist(report,pins,patch,input,input));
   report.configDigests = structuredClone(pins.configDigests);
-  const selected = shortlist(report,pins,patch);
+  const selected = shortlist(report,pins,patch,input,Buffer.from(input));
+  assert.equal(selected.baselineInputSha256,pins.baselineInputSha256);
+  for (const invalid of [undefined,Buffer.alloc(0),Buffer.from('drift')]) {
+    assert.throws(() => shortlist(report,pins,patch,input,invalid));
+    assert.throws(() => shortlist(report,pins,patch,invalid,input));
+  }
+  assert.throws(() => shortlist(report,{...pins,baselineInputSha256:undefined},patch,input,input));
   assert.equal(selected.candidate,pins.head);
   assert.equal(selected.hostedQualified,false);
   assert.equal(selected.requiresIndependentReview,true);
-  assert.throws(() => shortlist(report,pins,'different patch'));
+  assert.throws(() => shortlist(report,pins,'different patch',input,input));
   for (const key of ['configDigests','candidate','baseline']) {
     const changed = structuredClone(report);
     changed[key][Object.keys(changed[key])[0]] = '0'.repeat(64);
-    assert.throws(() => shortlist(changed,pins,patch));
+    assert.throws(() => shortlist(changed,pins,patch,input,input));
   }
 });
