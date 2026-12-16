@@ -1,0 +1,86 @@
+// Local H13 control. Use one real SQLite fence and issuer orchestration.
+// Preflight, the mint and Session outcomes are synthetic. No serving adapters.
+import { DurableObject } from "cloudflare:workers";
+import { orchestrateToken } from "./token-orchestration.js";
+import {
+  initializeFence, bindGrant, grantIdentity, reserveAttemptInTransaction,
+  commitAttempt, attemptStatus, denyAttempt, quarantineGrant, pendingCleanup,
+  releaseAttemptDecision,
+} from "./issuer-fence.js";
+
+const identity = {
+  issuer: "https://issuer.invalid", projectId: "p", subject: "user",
+  clientId: "client", sessionId: "session", routeGeneration: 1,
+};
+const request = { method: "POST", path: "/oauth2/token", headers: {}, body: "grant_type=refresh_token" };
+
+export class Race extends DurableObject {
+  snapshot() {
+    const storage = this.ctx.storage;
+    return {
+      attempt: attemptStatus(storage, "a")?.state,
+      open: !!grantIdentity(storage, "g"),
+      neighbor: !!grantIdentity(storage, "other"),
+      pending: pendingCleanup(storage).length,
+      released: storage.sql.exec("SELECT count(*) AS n FROM mapi_mint_attempt WHERE state='released'").one().n,
+    };
+  }
+
+  async run(scenario) {
+    const storage = this.ctx.storage;
+    storage.transactionSync(() => {
+      initializeFence(storage);
+      for (const id of ["g", "other"]) {
+        if (!bindGrant(storage, identity, id)) throw Error("bind failed");
+      }
+    });
+    // Pause after the receipt commits. Withhold final approval until all
+    // same-grant reuse calls have finished, even in the late-allow control.
+    let committed, resume;
+    const atFence = new Promise(resolve => { committed = resolve; });
+    const proceed = new Promise(resolve => { resume = resolve; });
+    const call = inactive => {
+      let checks = 0;
+      return orchestrateToken({ issuer: identity.issuer, request }, {
+        preflight: () => ({ ...identity, grantId: "g", ok: true, inactive, grantType: "refresh_token" }),
+        lookupGrant: id => grantIdentity(storage, id),
+        async verify() {
+          if (inactive) return "inactive";
+          if (++checks === 1) return "active";
+          committed();
+          await proceed;
+          return scenario === "lost" ? "unavailable" : "active";
+        },
+        attemptId: () => "a",
+        reserve: () => true, // defer the actual reservation to the transaction below
+        invoke: (_, fence) => storage.transactionSync(() => {
+          const { grantId, attemptId, kind, epoch } = fence;
+          if (!reserveAttemptInTransaction(storage, grantId, attemptId, kind, epoch) ||
+              !commitAttempt(storage, attemptId, grantId, epoch)) throw Error("failed mint");
+          return {status: 200, body: '{"access_token":"fixture"}'};
+        }),
+        attemptStatus: id => attemptStatus(storage, id),
+        responseDigest: () => "a".repeat(96),
+        deny: (...args) => denyAttempt(storage, ...args),
+        quarantineGrant: grant => quarantineGrant(storage, grant),
+        release: (id, grant, epoch) => releaseAttemptDecision(storage, id, grant, epoch, () => true),
+      });
+    };
+    const pending = call(false);
+    await Promise.race([atFence, pending.then(() => { throw Error("missing post-commit check"); })]);
+    const before = this.snapshot();
+    const reuse = scenario === "healthy" ? [] : await Promise.all(Array.from({length: 7}, () => call(true)));
+    resume();
+    const results = [await pending, ...reuse];
+    return { before, after: this.snapshot(), statuses: results.map(r => r.status),
+      tokenResponses: results.filter(r => Object.hasOwn(JSON.parse(r.body), "access_token")).length };
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const {scenario, read} = await request.json();
+    const stub = env.TEST.getByName(scenario);
+    return Response.json(read ? await stub.snapshot() : await stub.run(scenario));
+  },
+};
