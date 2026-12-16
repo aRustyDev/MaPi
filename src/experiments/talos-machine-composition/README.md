@@ -158,3 +158,12 @@ during-load observer. Run `node --test registry-lifetime.test.mjs` here
 for mismatch controls. A changed marker with two changed boot observations
 means one registry was reconstructed. Incomplete and conflicting observations
 cannot prove continuity. The strict boot comparison and load gates still apply.
+
+For a finer unpolled control, run clean local Talos-only capacity arms with
+`--reactors --authority-evidence --talos-only` for 5, 9, 11, 15 and 15 seconds,
+one at a time. Save each report separately. Pass the parsed reports as
+`{short, nine, eleven, quiet, repeat}` to `compareQuiet` in
+`compare-registry.mjs`. Require all five `passed` flags, distinct windows,
+matched builds, full load, unchanged owners and one continuous registry in
+each arm. Run `node --test compare-registry.test.mjs` for drift controls.
+These samples can bracket a transition but cannot establish an eviction timer.
