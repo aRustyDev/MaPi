@@ -10,7 +10,7 @@ import { attribution, replyEvidence, unavailableByBoundary } from "./h13-attribu
 import { orchestrateToken } from "./token-orchestration.js";
 
 const [root, option] = process.argv.slice(2);
-assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && option === "--correlate")), "pass a checkout containing the pinned issuer and Session sources");
+assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && ["--correlate", "--paired"].includes(option))), "pass a checkout containing the pinned issuer and Session sources");
 async function pinned(path, expected) {
   const text = await readFile(join(root, path), "utf8");
   assert.equal(createHash("sha256").update(text).digest("hex"), expected, "unreviewed " + path);
@@ -158,8 +158,22 @@ async function correlate() {
     unavailableBoundaries: unavailableByBoundary(rows) }));
 }
 
+async function paired() {
+  // Run the same eight independent lanes as correlate, with only the
+  // synthetic authority outcome changed to healthy.
+  const phases = ["post_commit", "reuse", "reuse", "reuse", "reuse", "reuse", "reuse", "reuse"];
+  const rows = await Promise.all(phases.map((phase, lane) =>
+    run("healthy", phase, ["active", "active", 1, 1, phase === "post_commit" ? 200 : 400], lane)));
+  assert.equal(rows.filter(row => row.status === 503).length, 0);
+  assert.equal(rows.filter(row => row.released).length, 1);
+  assert.ok(rows.every(row => row.stages.every(stage => stage.settlement === "fulfilled")));
+  console.log(JSON.stringify({ scope: "local-healthy-control", lanes: rows.length,
+    unavailable: 0, released: 1, servingVersionsVerified: false }));
+}
+
 try {
-  if (option) await correlate();
+  if (option === "--correlate") await correlate();
+  else if (option === "--paired") await paired();
   else {
     await run("healthy", "post_commit", ["active", "active", 1, 1, 200]);
     for (const phase of ["initial", "post_commit", "reuse"]) {
