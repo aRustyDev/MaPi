@@ -10,6 +10,28 @@ export class SqlFixture extends DurableObject {
     const sql = this.ctx.storage.sql;
     sql.exec('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY)');
     const url = new URL(request.url);
+    if (url.pathname === '/cursor') {
+      // Signal after the first row, while the cursor still has results.
+      // This probes iteration only. It cannot interrupt a synchronous step.
+      const controller = new AbortController();
+      let visited = 0;
+      let rolledBack = false;
+      try {
+        this.ctx.storage.transactionSync(() => {
+          sql.exec("INSERT INTO entries VALUES ('partial')");
+          const cursor = sql.exec('WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM series WHERE n < 64) SELECT n FROM series');
+          for (const row of cursor) {
+            if (row.n !== ++visited) throw Error('unexpected cursor order');
+            if (visited === 1) controller.abort();
+          }
+          controller.signal.throwIfAborted();
+        });
+      } catch (error) {
+        if (error !== controller.signal.reason) throw error;
+        rolledBack = true;
+      }
+      return Response.json({ visited, rolledBack, rows: sql.exec('SELECT id FROM entries').toArray() });
+    }
     if (url.pathname === '/abort') {
       try {
         this.ctx.storage.transactionSync(() => {
@@ -43,6 +65,10 @@ const mf = new Miniflare(convertV4MiniflareOptions({
   }],
 }));
 try {
+  const cursor = await mf.dispatchFetch('http://localhost/cursor?id=cursor').then(r => r.json());
+  assert.deepEqual(cursor, { visited: 64, rolledBack: true, rows: [] });
+  const retry = await mf.dispatchFetch('http://localhost/commit?id=cursor').then(r => r.json());
+  assert.deepEqual(retry.rows, [{ id: 'committed' }]);
   const [cancel, neighbor] = await Promise.all([
     mf.dispatchFetch('http://localhost/abort?id=cancel').then(r => r.json()),
     mf.dispatchFetch('http://localhost/commit?id=neighbor').then(r => r.json()),
@@ -52,7 +78,7 @@ try {
   const resumed = await mf.dispatchFetch('http://localhost/commit?id=cancel').then(r => r.json());
   assert.deepEqual(resumed.rows, [{ id: 'committed' }]);
   assert.equal(typeof cancel.interrupt, 'string');
-  console.log(JSON.stringify({ rollback: true, neighbor: true,
+  console.log(JSON.stringify({ rollback: true, neighbor: true, cursorRows: cursor.visited,
     sqlInterruptProperty: cancel.interrupt, scope: 'workerd-local-synthetic' }));
 } finally {
   await mf.dispose();
