@@ -207,3 +207,16 @@ The existing `origin-outage.test.mjs` also exercises this callback and its
 guarded controller with two disposable local stock PostgreSQL origins and the
 real local Kratos Worker. Its Cloudflare pin verifier is a stub, and those
 local origins do not establish the hosted TLS or tunnel properties.
+
+## Local Go entry and request cleanup
+
+With the same packed build, run `node profile-execution.mjs BUILD 1` in
+this directory. Repeat in fresh processes with 2 and 3. Use Node 26 with
+`node:sqlite`. The runtime keeps its original 64 KiB slices. Each guest
+reads a private in-memory network catalog and runs the unauthenticated
+`/sessions/whoami` path through Go main. Require one or more verified
+catalog reads and HTTP 401. The last batch starts an extra request,
+aborts it during startup and checks that all neighbors finish and the host
+request map drains. CPU is per batch. Peak RSS is the process high-water
+mark through that batch. This experiment excludes password checks, session
+writes, an in-flight database cancellation and hosted isolate accounting.
