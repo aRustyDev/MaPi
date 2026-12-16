@@ -29,7 +29,7 @@ test("H13 requires the reviewed source before loading either adapter", async () 
   }
 });
 
-import { attribution, boundary } from './h13-attribution.mjs';
+import { attribution, boundary, replyEvidence } from './h13-attribution.mjs';
 
 test('H13 cannot distinguish an interrupted reply from an issuer deadline using a Session result', () => {
   const row = { registry:1, owner:1, session:'active', result:'unavailable' };
@@ -56,4 +56,13 @@ test('H13 rejects lost, crossed and duplicate observations and any credential es
     mutate(changed);
     assert.throws(() => attribution(changed));
   }
+});
+
+test('only observed transport settlement splits an unconfirmed local reply', () => {
+  const row = {registry:1,owner:1,session:'active',result:'unavailable'};
+  assert.deepEqual(replyEvidence([{...row,settlement:'pending',fault:'lost'},
+    {...row,settlement:'rejected',fault:'issuer-deadline'}]), {pending:1,rejected:1});
+  for (const settlement of [undefined,'fulfilled','not-called','other'])
+    assert.throws(() => replyEvidence([{...row,settlement}]));
+  assert.throws(() => replyEvidence([{...row,result:'active',settlement:'pending'}]));
 });

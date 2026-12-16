@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { attribution } from "./h13-attribution.mjs";
+import { attribution, replyEvidence } from "./h13-attribution.mjs";
 import { orchestrateToken } from "./token-orchestration.js";
 
 const [root, option] = process.argv.slice(2);
@@ -47,14 +47,23 @@ export default {
       } }) },
     };
     const issuer = new Issuer();
-    issuer.env = fault === "missing" ? {} : { HYDRA_SESSION_AUTHORITY: { async verify(value) {
+    let settlement = "not-called";
+    async function verify(value) {
       session = await HydraSessionAuthority.prototype.verify.call({ env }, value);
       if (fault === "lost") throw Error("private");
       if (fault === "issuer-deadline") return new Promise(() => {});
       return session;
+    }
+    // Observe the actual transport promise independently of the injected fault.
+    // Snapshot when the issuer returns without waiting on a lost reply.
+    issuer.env = fault === "missing" ? {} : { HYDRA_SESSION_AUTHORITY: { verify(value) {
+      settlement = "pending";
+      const pending = verify(value);
+      pending.then(() => { settlement = "fulfilled"; }, () => { settlement = "rejected"; });
+      return pending;
     } } };
     const result = await issuer.verifyAuthority(identity);
-    return Response.json({ slot, session, owner, registry, result });
+    return Response.json({ slot, session, owner, registry, result, settlement });
   },
 };
 `;
@@ -70,7 +79,7 @@ const grant = { issuer, grantId: "g", clientId: "client", userId: "user", subjec
   projectId: "project", sessionId: "session", routeGeneration: 1, epoch: 1 };
 const request = { method: "POST", path: "/oauth2/token", headers: {}, body: "grant_type=refresh_token" };
 async function run(fault, phase, expected, lane = 0) {
-  const calls = [], events = [];
+  const calls = [], events = [], settlements = [];
   let released = 0, denied = 0, quarantined = 0, reserved = 0;
   const response = await orchestrateToken({ issuer, request }, {
     preflight: () => ({ ...grant, ok: true, inactive: phase === "reuse", grantType: "refresh_token" }),
@@ -83,7 +92,8 @@ async function run(fault, phase, expected, lane = 0) {
       const reply = await runtime.dispatchFetch("http://localhost/", {
         method: "POST", body: JSON.stringify({ identity, fault: selected, slot }),
       });
-      const { slot: returned, ...trace } = await reply.json();
+      const { slot: returned, settlement, ...trace } = await reply.json();
+      settlements.push(settlement);
       assert.equal(returned, slot);
       calls.push(trace);
       return trace.result;
@@ -116,7 +126,7 @@ async function run(fault, phase, expected, lane = 0) {
   const row = { fault, phase, status, ...calls.at(-1), released, denied, quarantined };
   if (!option) console.log(JSON.stringify(row));
   return { ...row, lane, stages: calls.map((call, i) => ({
-    slot: 2 * lane + i, phase: events[i].phase, ...call,
+    slot: 2 * lane + i, phase: events[i].phase, settlement: settlements[i], ...call,
   })) };
 }
 async function correlate() {
@@ -139,10 +149,12 @@ async function correlate() {
   assert.ok(rows.every(row => !row.released && row.quarantined === 1));
   const unavailable = rows.filter(row => row.status === 503).length;
   assert.equal(unavailable, 7);
+  const replies = replyEvidence(stages);
+  assert.deepEqual(replies, { rejected: 2, pending: 1 });
   const digest = text => createHash("sha256").update(text).digest("hex");
   console.log(JSON.stringify({ scope: "local-injected", rows, unavailable, withinLimit: unavailable <= 1,
     adapters: { issuer: digest(issuerSource), session: digest(sessionSource) },
-    servingVersionsVerified: false, boundaries: attribution(rows) }));
+    servingVersionsVerified: false, replies, boundaries: attribution(rows) }));
 }
 
 try {
