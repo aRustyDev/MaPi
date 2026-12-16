@@ -33,6 +33,21 @@ export function compareQuiet(samples) {
   return compareArms(samples, plan.map(([name, seconds]) => [name, seconds, true, false]), true);
 }
 
+// Narrow the observed transition with the same unpolled, non-overlapping
+// controls. The result does not assert a universal eviction interval.
+export function compareNarrowed(samples) {
+  const plan = [['short',5], ['nine',9], ['ten',10], ['eleven',11]];
+  let previous = -Infinity;
+  for (const [name] of plan) {
+    const row = samples[name];
+    const start = Date.parse(row.loadStartedAt);
+    const end = Date.parse(row.loadDrainedAt);
+    assert.ok(start > previous && end > start, name + ' missing or overlapping window');
+    previous = end;
+  }
+  return compareArms(samples, plan.map(([name, seconds]) => [name, seconds, true, false]), true);
+}
+
 function compareArms(samples, arms, requireLifetime) {
   const { short } = samples;
   // Preserve the ability to inspect historical five-arm sets. Never mix
