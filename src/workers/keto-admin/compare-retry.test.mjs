@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareRetry } from './compare-retry.mjs';
+import { compareRetry, readback } from './compare-retry.mjs';
 
 function log(patched) {
   const lines = ['phase1-owner.js','phase1-owner.wasm','evaluator-worker.js','reactor.wasm']
@@ -58,4 +59,39 @@ test('CLI failure never prints private input, assertion diffs or paths', t => {
     assert.equal(result.stdout,'');
     assert.equal(result.stderr.trim(),'Retry comparison failed. Inspect the private inputs locally.');
   }
+});
+
+test('readback requires original module bytes, one binary and ordinary files', async t => {
+  const root = mkdtempSync(join(tmpdir(),'retry-readback-'));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  const tree = fileURLToPath(new URL('../../../',import.meta.url));
+  const expected = {};
+  for (const [part, js, wasm] of [['owner','phase1-owner.js','phase1-owner.wasm'],
+    ['evaluator','evaluator-worker.js','reactor.wasm']]) {
+    mkdirSync(join(root,part));
+    for (const name of [js,wasm]) {
+      const file = name === js ? js : 'a'.repeat(40)+'-'+wasm;
+      writeFileSync(join(root,part,file),name);
+      expected[name] = createHash('sha256').update(name).digest('hex');
+    }
+  }
+  const verify = () => readback(expected,root,tree);
+  assert.deepEqual(Object.keys(await verify()),['owner','evaluator']);
+  const config = 'src/workers/keto-admin/wrangler.split-staging.jsonc';
+  mkdirSync(join(root,'src/workers/keto-admin'),{recursive:true});
+  symlinkSync(join(tree,config),join(root,config));
+  await assert.rejects(() => readback(expected,root,root),{code:'ERR_ASSERTION'});
+  const entry = join(root,'owner','phase1-owner.js');
+  writeFileSync(entry,'drift');
+  await assert.rejects(verify);
+  writeFileSync(entry,'phase1-owner.js');
+  const extra = join(root,'evaluator','reactor.wasm');
+  writeFileSync(extra,'reactor.wasm');
+  await assert.rejects(verify);
+  rmSync(extra);
+  const target = join(root,'copy');
+  writeFileSync(target,'phase1-owner.js');
+  rmSync(entry);
+  symlinkSync(target,entry);
+  await assert.rejects(verify);
 });
