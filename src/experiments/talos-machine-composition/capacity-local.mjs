@@ -14,6 +14,7 @@ import { runMixedLoad, MixedLoadFailure } from '../keto-sqlite-do/mixed-schedule
 import { machineStatus, runHeldAdmission } from '../../workers/machine-held-app/run-admission.mjs';
 import { runCapacityHeldProbe } from './capacity-held.mjs';
 import { capacityEvidence } from './capacity-evidence.mjs';
+import { registryLifetime } from './registry-lifetime.mjs';
 import { startCapacityObserver } from './capacity-observer.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -173,10 +174,14 @@ async function ready() {
 
 const control = (route, operation, input) => call(0, `/__fixture/${route}`, { method: 'POST', fixture: true, data: { operation, input } });
 const machine = (index, token, headers) => call(index, pathname, { token, headers, timeoutMs: 10_000 });
-async function evidence(index, timeoutMs = 30_000) {
+async function evidence(index, timeoutMs = 30_000, constructions) {
   const result = await call(index, '/__fixture/evidence', { fixture: true, timeoutMs });
   ensure(result.status === 200 && result.body?.owner && result.body?.registry, 'Missing owner or registry evidence');
-  return result.body;
+  // Keep the strict comparator's input and the held-admission matrix intact.
+  const { fixtureConstruction, ...registry } = result.body.registry;
+  ensure(typeof fixtureConstruction === 'string' && fixtureConstruction.length > 0, 'Missing fixture constructor');
+  if (constructions) constructions[index] = fixtureConstruction;
+  return { ...result.body, registry };
 }
 
 async function artifacts() {
@@ -250,7 +255,8 @@ try {
   console.log(`Prepared ${projectKeys.join(' / ')} local keys in ${preparedMs} ms.`);
 
   step = 'timed load';
-  const before = await Promise.all(keys.map((_, index) => evidence(index)));
+  const firstConstruction = [], lastConstruction = [];
+  const before = await Promise.all(keys.map((_, index) => evidence(index, 30_000, firstConstruction)));
   const starts = structuredClone(reactors);
   const successful = [0, 0];
   const attempts = [0, 0];
@@ -292,7 +298,7 @@ try {
   if (loadResult.status !== 'fulfilled' || probeResult.status !== 'fulfilled') throw Error('Load or probe failed');
   const { load, drainedAt: loadDrainedAt, reactorLoad } = loadResult.value;
   const heldResults = probeResult.value;
-  const observations = await Promise.allSettled(keys.map((_, index) => evidence(index)));
+  const observations = await Promise.allSettled(keys.map((_, index) => evidence(index, 30_000, lastConstruction)));
   const ownerEvidence = observations.map((observation, index) => {
     if (observation.status !== 'fulfilled') return { stableStateAndExpectedStarts: false, observationUnavailable: true };
     return capacityEvidence(before[index], observation.value, noop ? 0 : successful[index]);
@@ -312,6 +318,7 @@ try {
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
+    registryLifetime: registryLifetime(firstConstruction, lastConstruction, ownerEvidence),
     ...(observer ? { duringLoadObserver: observerCounts } : {}),
     ...(idleSample ? { idle } : {}),
     ...(mode ? { reactorLoad, reactorObservations: reactors } : {}) };

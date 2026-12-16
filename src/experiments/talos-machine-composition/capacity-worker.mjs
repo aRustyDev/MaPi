@@ -3,7 +3,18 @@ import app from '../../../worker/app.js';
 import { capacityNoop } from './capacity-noop.mjs';
 import { changeFixtureKey } from '../../workers/talos/staging-keys/control.mjs';
 import { authorityScope } from './authority-scope.mjs';
-export { NextgenApplication, ProjectRegistry } from '../../../worker/app.js';
+import { ProjectRegistry as Registry } from '../../../worker/app.js';
+export { NextgenApplication } from '../../../worker/app.js';
+
+// The two projects address one named registry. Compare an independent
+// constructor marker on the existing evidence reads, never via a keepalive.
+export class ProjectRegistry extends Registry {
+  #constructed = this.env.MAPI_LOCAL_TEST === '1' ? crypto.randomUUID() : null;
+  async machineEvidence() {
+    const row = await super.machineEvidence();
+    return { ...row, fixtureConstruction: this.#constructed };
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
