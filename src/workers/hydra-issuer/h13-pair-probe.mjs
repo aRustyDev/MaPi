@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { attribution, replyEvidence } from "./h13-attribution.mjs";
+import { attribution, replyEvidence, unavailableByBoundary } from "./h13-attribution.mjs";
 import { orchestrateToken } from "./token-orchestration.js";
 
 const [root, option] = process.argv.slice(2);
@@ -154,7 +154,8 @@ async function correlate() {
   const digest = text => createHash("sha256").update(text).digest("hex");
   console.log(JSON.stringify({ scope: "local-injected", rows, unavailable, withinLimit: unavailable <= 1,
     adapters: { issuer: digest(issuerSource), session: digest(sessionSource) },
-    servingVersionsVerified: false, replies, boundaries: attribution(rows) }));
+    servingVersionsVerified: false, replies, boundaries: attribution(rows),
+    unavailableBoundaries: unavailableByBoundary(rows) }));
 }
 
 try {
