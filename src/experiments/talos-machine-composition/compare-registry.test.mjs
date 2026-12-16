@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareRegistry, compareQuiet } from './compare-registry.mjs';
+import { compareRegistry, compareQuiet, compareNarrowed } from './compare-registry.mjs';
 
 function sample(control, observed, seconds = 15) {
   const n = seconds * 100;
@@ -112,4 +112,21 @@ test('unpolled duration sweep requires distinct windows and holds both changed b
   assert.throws(() => compareQuiet({...rows,repeat:rows.quiet}));
   assert.throws(() => compareQuiet({...rows,nine:{...rows.nine,duringLoadObserver:{attempts:8}}}));
   assert.throws(() => compareQuiet({...rows,repeat:{...rows.repeat,runtime:{workerd:'other'}}}));
+});
+
+test('narrowed sweep rejects changed boots, mixed inputs and overlapping windows', () => {
+  const rows = {};
+  for (const [index,[name,seconds]] of Object.entries({short:5,nine:9,ten:10,eleven:11}).entries()) {
+    const start = index * 30000;
+    rows[name] = {...sample(true,false,seconds),registryLifetime:'same-instance',
+      loadStartedAt:new Date(start).toISOString(),loadDrainedAt:new Date(start+seconds*1000).toISOString()};
+  }
+  assert.ok(compareNarrowed(rows).every(row => row.passed));
+  rows.ten.registryLifetime = 'reconstructed';
+  for (const owner of rows.ten.ownerEvidence) Object.assign(owner,{stableStateAndExpectedStarts:false,
+    mismatch:{registry:true,owner:false},registryMismatch:{boot:true,changes:false,schema:false}});
+  assert.deepEqual(compareNarrowed(rows).map(row => row.passed),[true,true,false,true]);
+  assert.throws(() => compareNarrowed({...rows,eleven:rows.ten}));
+  assert.throws(() => compareNarrowed({...rows,nine:{...rows.nine,duringLoadObserver:{attempts:1}}}));
+  assert.throws(() => compareNarrowed({...rows,eleven:{...rows.eleven,runtime:{workerd:'other'}}}));
 });
