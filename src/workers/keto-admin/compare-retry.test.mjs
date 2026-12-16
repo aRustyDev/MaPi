@@ -6,7 +6,7 @@ import { mkdirSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareRetry, readback } from './compare-retry.mjs';
+import { compareRetry, readback, shortlist } from './compare-retry.mjs';
 
 function log(patched) {
   const lines = ['phase1-owner.js','phase1-owner.wasm','evaluator-worker.js','reactor.wasm']
@@ -94,4 +94,24 @@ test('readback requires original module bytes, one binary and ordinary files', a
   rmSync(entry);
   symlinkSync(target,entry);
   await assert.rejects(verify);
+});
+
+test('candidate selection requires the reviewed patch, packages and binding pins', () => {
+  const report = compareRetry(log(false),log(true));
+  const patch = Buffer.from('local delta');
+  const pins = {...structuredClone(report), head:'1'.repeat(40),
+    patchSha256:createHash('sha256').update(patch).digest('hex'),
+    configDigests:{owner:'3'.repeat(64),evaluator:'4'.repeat(64)}};
+  assert.throws(() => shortlist(report,pins,patch));
+  report.configDigests = structuredClone(pins.configDigests);
+  const selected = shortlist(report,pins,patch);
+  assert.equal(selected.candidate,pins.head);
+  assert.equal(selected.hostedQualified,false);
+  assert.equal(selected.requiresIndependentReview,true);
+  assert.throws(() => shortlist(report,pins,'different patch'));
+  for (const key of ['configDigests','candidate','baseline']) {
+    const changed = structuredClone(report);
+    changed[key][Object.keys(changed[key])[0]] = '0'.repeat(64);
+    assert.throws(() => shortlist(changed,pins,patch));
+  }
 });
