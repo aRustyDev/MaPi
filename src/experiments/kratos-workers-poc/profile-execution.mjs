@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { getEventListeners } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -69,6 +70,56 @@ try {
       db.close();
     }
   }
+  // Keep the actual guest and runtime. Hold only the injected database
+  // transport. A startup rejection alone must never satisfy this check.
+  async function cancelSocket(phase) {
+    const controller = new AbortController();
+    let started = 0;
+    let closed = 0;
+    let closedOnAbort = false;
+    let writes = 0;
+    let reads = 0;
+    const interrupt = () => queueMicrotask(() => {
+      controller.abort();
+      closedOnAbort = closed === 1;
+    });
+    const dial = (host, port) => {
+      assert.equal(host, '127.0.0.1');
+      assert.equal(port, 5432);
+      started++;
+      if (phase === 'read') {
+        // Hold the first response to the PostgreSQL startup packet. A zero
+        // high-water mark makes pull evidence of an actual pending read.
+        let incoming;
+        return {opened:Promise.resolve(),
+          readable:new ReadableStream({
+            start(stream) { incoming = stream; },
+            pull() { reads++; interrupt(); },
+          }, {highWaterMark:0}),
+          writable:new WritableStream({write() { writes++; }}),
+          close() { closed++; incoming.error(new Error('fixture read interrupted')); }};
+      }
+      let rejectOpen;
+      const opened = new Promise((_, reject) => { rejectOpen = reject; });
+      interrupt();
+      return {opened, close() {
+        closed++;
+        rejectOpen(new Error('fixture dial interrupted'));
+      }};
+    };
+    const interrupted = invokeKratos({module, dial, signal:controller.signal, schema, secret,
+      storage:'postgres', dsn:'postgres://fixture:fixture@127.0.0.1:5432/kratos?sslmode=disable',
+      publicURL:'http://127.0.0.1:4433', uiURL:'http://127.0.0.1:4455',
+      input:{method:'GET',path:'/sessions/whoami', headers:{Accept:['application/json']},body:'',fixture:true}});
+    await assert.rejects(interrupted, /Kratos Wasm failed|aborted/);
+    assert.equal(started, 1);
+    assert.equal(closed, 1);
+    assert.equal(closedOnAbort, true);
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+    assert.equal(reads, phase === 'read' ? 1 : 0);
+    assert.equal(writes > 0, phase === 'read');
+    return {phase, started, closed, closedOnAbort, reads, writes};
+  }
   const batches = [];
   for (const mode of ['cold','warm','abort-neighbor']) {
     const cancelled = new AbortController();
@@ -89,7 +140,13 @@ try {
       cancelled:Number(cancelled.signal.aborted), elapsedMs:performance.now()-start,
       processCpuUs:cpu.user+cpu.system, processPeakRssKiB:process.resourceUsage().maxRSS});
   }
-  console.log(JSON.stringify({scope:'node-local-network-read',sha256:manifest.packedWasmSha256,
+  const cancellations = [];
+  for (const phase of ['open','read']) {
+    const [interrupted, neighbor] = await Promise.all([cancelSocket(phase), run()]);
+    assert.equal(requests.size, 0);
+    cancellations.push({interrupted, neighbor});
+  }
+  console.log(JSON.stringify({cancellations, scope:'node-local-network-read',sha256:manifest.packedWasmSha256,
     concurrency:Number(count),batches}));
 } finally {
   await rm(scratch, {recursive:true, force:true});

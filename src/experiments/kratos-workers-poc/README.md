@@ -212,11 +212,18 @@ local origins do not establish the hosted TLS or tunnel properties.
 
 With the same packed build, run `node profile-execution.mjs BUILD 1` in
 this directory. Repeat in fresh processes with 2 and 3. Use Node 26 with
-`node:sqlite`. The runtime keeps its original 64 KiB slices. Each guest
+`node:sqlite`. The runtime keeps its original 64 KiB slices. Each measured guest
 reads a private in-memory network catalog and runs the unauthenticated
 `/sessions/whoami` path through Go main. Require one or more verified
 catalog reads and HTTP 401. The last batch starts an extra request,
 aborts it during startup and checks that all neighbors finish and the host
 request map drains. CPU is per batch. Peak RSS is the process high-water
-mark through that batch. This experiment excludes password checks, session
-writes, an in-flight database cancellation and hosted isolate accounting.
+mark through that batch.
+
+After the timed batches, two additional pairs exercise cancellation while a
+synthetic PostgreSQL socket opens and while its first read is pending. Each
+interrupted guest must close its socket exactly once during abort and release
+the abort listeners. Its SQLite neighbor must complete normally. The request
+map must drain after each pair. These probes do not connect to a database.
+Cancellation during SQL execution, password checks, session writes and hosted
+isolate accounting remain separate checks.
