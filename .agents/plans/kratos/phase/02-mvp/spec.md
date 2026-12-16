@@ -21,3 +21,8 @@ Exact private hosted composition with browser, operator and Hydra lifecycle. The
 The exact build and schema pass adopted browser and real-origin revocation evidence from #142 and #143, the tenant and pagination fixtures, and the hosted capacity gate. Any unapproved account journey stays out of the pilot.
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For MVP, exercise operational dashboards, owner notification, alert clearing and telemetry loss under the agreed workload. Apply this to each selected role before sign-off. See [Kratos OBS-v1](../../observability.md#task-observe).

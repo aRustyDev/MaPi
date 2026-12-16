@@ -26,3 +26,8 @@ Pass the older-backup W-008 drill with loss before local fencing and the candida
 Pass separate loss of accepted Control jobs and applied steps, fenced W-009 forward/reverse handoff, Queue settlement, and the Stage mixed-version, alert, rollback and cleanup checks. Record the selected mechanism, fault boundary, named custodians, supported restore age and approved objectives for the actual configuration. Candidate qualification supplies evidence for the adoption decision. Serving waits for the recorded approval. [Cutover gate](../../delivery/index.md#gate-cutover) · [Export gate](../../delivery/index.md#gate-audit)
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Production, verify service objectives, continuous monitoring, incident recovery, rollback and retention on the selected build. Apply this to each selected role before sign-off. See [Keto OBS-v1](../../observability.md#task-observe).

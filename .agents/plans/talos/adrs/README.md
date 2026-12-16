@@ -39,3 +39,8 @@ The [ADR extraction inventory](../../../../docs/reports/talos/adr-extraction.md)
 | [ADR 0015 · Project key custody and epoch changes](0015-project-key-custody-and-epochs.md) | MVP recovery drill, W-007 and W-008 |
 | [ADR 0016 · Selection of compatible release compositions](0016-compatible-release-selection.md) | MVP rehearsal and W-008 |
 | [ADR 0017 · Independent telemetry and diagnostic archive](0017-independent-telemetry-and-diagnostic-archive.md) | W-006 and W-008 |
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+OBS-v1 is the portfolio development requirement. Retain stronger service-specific restrictions. Any prohibited signal needs a reviewed alternative with an owner, test receipt and review trigger. Existing proposed sink and release decisions keep their status. See [Talos OBS-v1](../observability.md#dec-obs-v1).

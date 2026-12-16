@@ -21,3 +21,8 @@ Target six-Worker composition with optional qualified reader, independent journa
 An isolated post-backup acknowledged security mutation survives the declared primary-loss model. The one-writer migration resolves identity conflicts and token epochs. A candidate-specific dossier and ownership sign-off are ready for the application release.
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Production, verify service objectives, continuous monitoring, incident recovery, rollback and retention on the selected build. Apply this to each selected role before sign-off. See [Kratos OBS-v1](../../observability.md#task-observe).

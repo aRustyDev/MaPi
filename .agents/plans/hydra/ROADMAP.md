@@ -16,3 +16,8 @@ Two same-host builds reproduced the issuer Wasm and all three package inventorie
 H-stage IDs are execution references. The canonical [features](../mapi/hydra/FEATURES.md), [capabilities](../mapi/hydra/CAPABILITIES.md), [W-issue register](../mapi/hydra/docs/github-issues.md), and [existing issues](../mapi/hydra/docs/existing-work.md) keep their owners and IDs. Production adoption is part of the assembled MaPi release and its [dependency register](../mapi/docs/workstream-dependencies.md).
 
 Use [all stages](phase/INDEX.md) to locate implementation and review work.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Each active role inherits the stage-specific signal contract and operation proof. Embedded work uses the serving host. Preserve explicitly disabled roles and document their activation gate. See [Hydra OBS-v1](observability.md#task-observe).

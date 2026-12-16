@@ -6,3 +6,8 @@
 - [PoC 4 · Package restart and adoption evidence](../../delivery/implementation-tasks.md#task-poc-record). Restart on intact persisted state. Prove the revoked credential stays closed and the control issuer remains usable with its own keys. Record selected pin, patch ownership, measured size, scope and limitations. Cross-reference historical hosted and local SQLite artifacts by separate identity. Inventory disposable seed data, keys, reset hooks and fake authority bindings. H01/H02 verifies their exclusion from the release build.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#poc) · [Worker tasks and retirement](../../delivery/worker-tasks.md#poc)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Hydra OBS-v1](../../observability.md#task-observe).

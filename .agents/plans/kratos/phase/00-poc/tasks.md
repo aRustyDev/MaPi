@@ -11,3 +11,8 @@
 - [Qualify PoC operating controls](../../delivery/tasks/poc.md#task-poc-operations). Enable Worker observability and versioned contracts, document scoped configuration and rollback, and propagate redacted traces, logs and metrics.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/tasks/poc.md) · [Shared delivery tasks](../../delivery/implementation-tasks.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Kratos OBS-v1](../../observability.md#task-observe).

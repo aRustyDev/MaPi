@@ -41,6 +41,7 @@
     "adrs/0007-transactional-audit-and-export.md",
     "adrs/0009-independent-recovery-and-one-writer-handoff.md",
     "data-flow-map/index.md",
-    "data-flow-map/flow-traces.md"
+    "data-flow-map/flow-traces.md",
+    "observability.md"
   ]
 }

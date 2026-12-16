@@ -10,3 +10,8 @@ The pinned source instruments public and admin HTTP with OpenTelemetry, emits sp
 | Health | Public liveness conveys minimal status. Private readiness confirms the compatible schema, authoritative database and fence wiring. Rehearse database unavailability and observe readiness denial without credential or identity leakage. |
 
 Exclude raw cookies, codes, tokens, password PII, recipient email and SQL parameter values from traces and logs. Keep retention and sampling in the component handoff with an approved owner. [Workers observability](https://developers.cloudflare.com/workers/observability/) · [Hosted evidence issue](github-issues.md#w-009)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Carry opaque correlation across the listed boundaries. Inspect automatic capture, exports and retry links with synthetic markers. Treat diagnostic copies as restricted, with sampled records separate from durable audit. See [Kratos OBS-v1](../observability.md#task-observe).

@@ -15,3 +15,8 @@
 - [Qualify the SQLite namespace drain before reuse](../../delivery/implementation-tasks.md#task-writer-drain). Match creation/transfer records, applied migration, versions and bindings to every earlier writer. On a disposable namespace hold admission and attempt a stale write, an in-flight event and an incomplete drain. Each leaves the settlement barrier closed and protected rows unchanged. Demonstrate authorized clearance and safe reopen only against verified drain and a named review receipt. Retire the probe writer after reversal checks. [Fixture disposition](../../delivery/transitional-work.md#writer-drain-fixture) [#589](https://github.com/aRustyDev/MaPi/issues/589) · [Release inventory](../../../../../docs/src/hydra/stateful-release.md#release-inventory)
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#production) · [Worker tasks and retirement](../../delivery/worker-tasks.md#production)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Production, verify service objectives, continuous monitoring, incident recovery, rollback and retention on the selected build. Apply this to each selected role before sign-off. See [Hydra OBS-v1](../../observability.md#task-observe).

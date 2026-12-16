@@ -39,3 +39,8 @@ Each production release packet names the person or rotation that owns each alert
 | Missing archive or leaked sentinel / telemetry on-call | Compare expected commit-named scripts and version IDs with curated workers_trace_events in private R2. Verify last delivery and field selection. | Include old and new script names before traffic moves. Probe every role, confirm expected archived versions and redaction, then verify the missing-delivery alert and acknowledgment. |
 
 Collect each proposed alert’s firing time, routing, acknowledgment, first diagnostic query, disposition and recovery time. Keep full minimal outcome counts for gates and use sampled traces for timing diagnosis. Validate the exact candidate and settings in Stage. Keep the alert drill under its own incident reference outside both workload ledgers. Verify per-role, per-version Logpush arrival in private R2. Require duty mailbox receipt and timely authenticated acknowledgment under [ADR 0015](../../../../docs/src/adrs/hydra/0015-operational-evidence-and-alert-delivery.md#confirmation). [Per-Worker thresholds](../../../../docs/diagrams/hydra-cloudflare/flow-analysis/index.md#observability-baseline) · [Release archive gate](../../../../docs/src/hydra/stateful-release.md#promotion-sequence)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Carry opaque correlation across the listed boundaries. Inspect automatic capture, exports and retry links with synthetic markers. Treat diagnostic copies as restricted, with sampled records separate from durable audit. See [Hydra OBS-v1](../observability.md#task-observe).

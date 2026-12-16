@@ -17,3 +17,8 @@ A bounded private evaluator and project owner exercise authenticated scope, curr
 Revoke a grant while an earlier allow is waiting to commit. The waiting operation creates no effect. Cross-scope access, stale proofs and unavailable dependencies release no protected data. A known audit/receipt failure rolls back the mutation. Verify the promoted package has no reachable fixture access before hosted assembly. [Prototype gate](../../milestone/01-prototype.md#exit-gate)
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Prototype, verify the active Worker and binding paths on an isolated deployment before exit. Keep non-serving fixtures explicitly scoped. Apply this to each selected role before sign-off. See [Keto OBS-v1](../../observability.md#task-observe).

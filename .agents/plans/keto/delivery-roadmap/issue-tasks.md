@@ -568,3 +568,8 @@ These cards qualify the projected five-role release. Production activation requi
 [#346]: https://github.com/aRustyDev/MaPi/issues/346
 [#358]: https://github.com/aRustyDev/MaPi/issues/358
 [#490]: https://github.com/aRustyDev/MaPi/issues/490
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Inventory the deployer, scoped observer, independent reviewer and sink custodian. Test intended query access and foreign denial, record sampling and retention, then restore grants and verify disposal. See [Keto OBS-v1](../observability.md#task-observe).

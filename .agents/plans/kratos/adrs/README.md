@@ -54,3 +54,8 @@ ADR 0012 selects a design for qualification. The other records in this table are
 | [ADR 0012 · One-use authorization for account-code journeys](0012-account-code-authorization.md) | Edge/B03 browser admission, B04–B05 browser state, B08 Engine, B09 Verifier and Courier delivery | **Selected for qualification.** Prefer one Engine transaction where stock parity permits and qualify staged settlement otherwise. Verify on the exact frontend and sender in 0014. |
 | [ADR 0014 · Sibling-project password reset](0014-sibling-project-password-reset.md) | Engine credential ownership and sibling project sessions for enrolled shared accounts in the private MVP | **Proposed.** Option 1 recommends one organization-scoped Engine credential owner per account. Approval awaits [hosted stage 0014 qualification](0014-sibling-project-password-reset.md#qualification-experiments). |
 | [ADR 0015 · Release ordering across Kratos and Hydra](0015-cross-owner-token-release-order.md) | B06–B07, direct Kratos revoke and Hydra-managed logout in the private MVP | **Proposed.** Option 1 recommends one durable authority for release and scoped closure. The December 9 reopening supersedes the private pilot reaffirmation. Approval awaits [hosted stage 0009 qualification](0015-cross-owner-token-release-order.md#qualification-experiments). |
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+OBS-v1 is the portfolio development requirement. Retain stronger service-specific restrictions. Any prohibited signal needs a reviewed alternative with an owner, test receipt and review trigger. Existing proposed sink and release decisions keep their status. See [Kratos OBS-v1](../observability.md#dec-obs-v1).

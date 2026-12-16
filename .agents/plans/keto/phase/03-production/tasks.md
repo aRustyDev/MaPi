@@ -115,3 +115,8 @@ Select the candidate before its durability and load drills. Hold each new capabi
 **Issues** · [#150](https://github.com/aRustyDev/MaPi/issues/150) · [#187](https://github.com/aRustyDev/MaPi/issues/187) · [#188](https://github.com/aRustyDev/MaPi/issues/188) · [#189](https://github.com/aRustyDev/MaPi/issues/189) · [#211](https://github.com/aRustyDev/MaPi/issues/211).
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery-roadmap/issue-tasks.md) · [Stage specifications](../../delivery/worker-specs.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Production, verify service objectives, continuous monitoring, incident recovery, rollback and retention on the selected build. Apply this to each selected role before sign-off. See [Keto OBS-v1](../../observability.md#task-observe).

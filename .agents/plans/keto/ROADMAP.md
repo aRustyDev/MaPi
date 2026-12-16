@@ -24,3 +24,8 @@ Reviewed December 8, 2026 against live GitHub issue assignments and comments, th
 | Production | #100 sets a rolling 90-day window from commit for tenant-visible product audit. Production custody, archive, diagnostics and recovery windows remain open. | Product approves the recovery promise and business retention. Security approves custody and names key custodians. Storage, Operations and Release qualify and sign the candidate and its retirement evidence. [Production sign-offs](delivery/implementation-roadmap.md#cleanup-retention-signoffs) · [#100](https://github.com/aRustyDev/MaPi/issues/100) |
 
 [Draft approval packets](delivery/cleanup-approval-packets.md) · [Cleanup review and observed evidence](../../../docs/reports/keto/cleanup-awareness-review.md) · [Artifact retirement register](delivery/transitional-work.md#cleanup-tasks-by-evidence-window)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Each active role inherits the stage-specific signal contract and operation proof. Embedded work uses the serving host. Preserve explicitly disabled roles and document their activation gate. See [Keto OBS-v1](observability.md#task-observe).

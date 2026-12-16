@@ -15,3 +15,8 @@ Private synthetic operator and project services demonstrate scoped lifecycle and
 The approved artifact passes the lifecycle cases, including lost replies and concurrent rotations. Identical issue retries reveal metadata only. Rotation and revoke establish the intended deny boundary, and namespace, pagination and no-history fixtures pass.
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Prototype, verify the active Worker and binding paths on an isolated deployment before exit. Keep non-serving fixtures explicitly scoped. Apply this to each selected role before sign-off. See [Talos OBS-v1](../../observability.md#task-observe).

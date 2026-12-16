@@ -14,3 +14,8 @@ Record the [protected window manifest](../../delivery/transitional-work.md#windo
 - [Close out isolated Recovery and optional Jobs drills](../../delivery/implementation-tasks.md#task-mvp-drill-closeout). Attach independent resource readback or an explicit retained/open disposition for the original attempt, including failed runs.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#mvp)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For MVP, exercise operational dashboards, owner notification, alert clearing and telemetry loss under the agreed workload. Apply this to each selected role before sign-off. See [Talos OBS-v1](../../observability.md#task-observe).

@@ -172,3 +172,8 @@ Each link opens the responsible role's acceptance card and issue references. The
 | Independent acknowledgment | P4 supplies the witness design. R1/R2 → R3 and R6 for either profile. T5 and optional M6 prepare the journal branch. The replicated branch requires whole-transaction synchronous durability and verified failover evidence. |
 
 Temporary selectors, fault controls, bootstrap bindings, loopback relays, D3 diagnostics, shadow journal, predecessor artifacts, restore fixtures and Queue/DLQ canaries have resource-specific replacement and retirement evidence in the [transition register](transitional-work.md). Preserve old readers, audit, receipts, tombstones, holds and historical keys for their approved lifecycle. Never count a fixture teardown as an independent recovery verdict.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Require the Observed checkpoint for each working slice before refinement and at each stage exit. Schedule isolated hosted observation at first deployment and by Prototype exit for serving Workers. Keep pilot and release gates separate. See [Keto OBS-v1](../observability.md#task-observe).

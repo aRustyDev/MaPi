@@ -10,3 +10,8 @@ Keto instruments the Go daemon's HTTP routes with OpenTelemetry, emits SQL and e
 | Authority and drift | Readiness reflects version, loss of scoped routing, unreconciled outcomes and migration state. Counter for stale attempts and shadow disagreement, with deny-after-revoke alarms. | A missing fence or provider fault makes the affected graph unavailable. Reopen only on a verified generation and recovery record. |
 
 Keep credentials, SQL bind parameters, relationship IDs and tenant-specific labels out of shared telemetry. Keep audit access and retention under the product authority. [Hosted evidence](github-issues.md#w-007) · [Workers observability](https://developers.cloudflare.com/workers/observability/)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Carry opaque correlation across the listed boundaries. Inspect automatic capture, exports and retry links with synthetic markers. Treat diagnostic copies as restricted, with sampled records separate from durable audit. See [Keto OBS-v1](../observability.md#task-observe).

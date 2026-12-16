@@ -13,3 +13,8 @@ The pinned gateway wraps HTTP with request identification, OpenTelemetry server 
 The staged benchmark records release ID, chosen edition, compatibility settings, location, workload, result denominators and billing drivers. Measure end to end with actual test clients and sanitized server-side counters. Approve retention and access policy before exporting audit events.
 
 [Hosted qualification](github-issues.md#w-006) · [Workers observability](https://developers.cloudflare.com/workers/observability/)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Inventory the deployer, scoped observer, independent reviewer and sink custodian. Test intended query access and foreign denial, record sampling and retention, then restore grants and verify disposal. See [Talos OBS-v1](../observability.md#task-observe).

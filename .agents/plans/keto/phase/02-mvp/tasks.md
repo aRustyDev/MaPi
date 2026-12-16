@@ -79,3 +79,8 @@ Carry the recorded Admin cases forward for their pinned private assembly. Requal
 **Issues** · [#206](https://github.com/aRustyDev/MaPi/issues/206) · [#209](https://github.com/aRustyDev/MaPi/issues/209).
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery-roadmap/issue-tasks.md) · [Stage specifications](../../delivery/worker-specs.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For MVP, exercise operational dashboards, owner notification, alert clearing and telemetry loss under the agreed workload. Apply this to each selected role before sign-off. See [Keto OBS-v1](../../observability.md#task-observe).

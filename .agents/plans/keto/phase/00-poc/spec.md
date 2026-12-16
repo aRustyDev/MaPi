@@ -17,3 +17,8 @@ A disposable local worker and SQLite graph execute the pinned evaluator against 
 Replay the same direct/nested allow and deny, invalid mixed write, fresh check immediately after revoke, and same-store restart. Capture source, artifact and policy digests, fixture bounds and raw-list oracle cases. The existing local report establishes its recorded fixture. [PoC evidence](../../../../../docs/reports/keto/sqlite-do-poc.md) · [Canonical PoC gate](../../milestone/00-poc.md#exit-gate)
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Keto OBS-v1](../../observability.md#task-observe).

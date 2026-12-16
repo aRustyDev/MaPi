@@ -304,3 +304,8 @@ The [transition register](transitional-work.md) gives each checkpoint its entry 
 | Predecessor scripts, keys, Queue consumers and Workflow instances | Release, key and service owners preserve rollback and settlement. | Drain or reconcile exact IDs, prove the new version reads all supported state and delayed deliveries, meet retention/restore and rollback windows, and check every shared reference before retirement. |
 
 The existing [W-006 evidence handoff](../refs/mvp-evidence.md) governs cleanup and candidate reuse. Fixture operations and deployment approvals remain under the existing runbooks.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For each applicable task, add the matching role check after working behavior and before refinement. Include independent evidence of success, fault, recovery, signal safety and cleanup. A failed observation holds the affected path. See [Talos OBS-v1](../observability.md#task-observe).

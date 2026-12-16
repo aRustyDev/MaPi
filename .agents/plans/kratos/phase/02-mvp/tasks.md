@@ -11,3 +11,8 @@
 - [Qualify Private MVP operating controls](../../delivery/tasks/mvp.md#task-mvp-operations). Enable Worker observability and versioned contracts, document scoped configuration and rollback, and propagate redacted traces, logs and metrics.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/tasks/mvp.md) · [Shared delivery tasks](../../delivery/implementation-tasks.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For MVP, exercise operational dashboards, owner notification, alert clearing and telemetry loss under the agreed workload. Apply this to each selected role before sign-off. See [Kratos OBS-v1](../../observability.md#task-observe).

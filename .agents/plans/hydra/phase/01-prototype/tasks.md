@@ -14,3 +14,8 @@
 - [Prototype 12 · Review exact Prototype evidence (H14)](../../delivery/implementation-tasks.md#task-prototype-review). Link each Prototype promise to case evidence, review prior-release disposition, and prove the matching CI control passes and separate changes to patch digest, tool version, full upload size and engine/ingress identity each fail by field. Reconcile the SQLite cases with the #132/#163 owners. A different build opens a new evidence set. [W-001](https://github.com/aRustyDev/MaPi/issues/190) The review identifies the selected proof scope and the exact acceptable hosted candidate.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#prototype) · [Worker tasks and retirement](../../delivery/worker-tasks.md#prototype)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Prototype, verify the active Worker and binding paths on an isolated deployment before exit. Keep non-serving fixtures explicitly scoped. Apply this to each selected role before sign-off. See [Hydra OBS-v1](../../observability.md#task-observe).

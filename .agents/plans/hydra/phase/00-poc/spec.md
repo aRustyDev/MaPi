@@ -19,3 +19,8 @@ Retain the accepted Hydra OSS pin and patch-owner decision, matching the hosted 
 H00 closes the local run by recording fixture disposal and the retained artifact references. The adoption receipt identifies the historical scope for later evidence review. [PoC exit and cleanup](../../delivery-roadmap/index.md#mil-poc)
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Hydra OBS-v1](../../observability.md#task-observe).
