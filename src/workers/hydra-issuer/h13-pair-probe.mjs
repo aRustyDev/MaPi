@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { orchestrateToken } from "./token-orchestration.js";
 
-const [root] = process.argv.slice(2);
-assert.ok(root && process.argv.length === 3, "pass a checkout containing the pinned issuer and Session sources");
+const [root, option] = process.argv.slice(2);
+assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && option === "--correlate")), "pass a checkout containing the pinned issuer and Session sources");
 async function pinned(path, expected) {
   const text = await readFile(join(root, path), "utf8");
   assert.equal(createHash("sha256").update(text).digest("hex"), expected, "unreviewed " + path);
@@ -28,7 +28,7 @@ import { HydraSessionAuthority } from "./session.js";
 class Issuer { ${method} }
 export default {
   async fetch(request) {
-    const { fault, identity } = await request.json();
+    const { fault, identity, slot } = await request.json();
     let session = "not_called", owner = 0, registry = 0;
     const env = {
       PROJECT_REGISTRY: { getByName: () => ({ resolve(origin) {
@@ -53,7 +53,7 @@ export default {
       return session;
     } } };
     const result = await issuer.verifyAuthority(identity);
-    return Response.json({ session, owner, registry, result });
+    return Response.json({ slot, session, owner, registry, result });
   },
 };
 `;
@@ -68,7 +68,7 @@ const issuer = "https://issuer.example.test/oauth/project";
 const grant = { issuer, grantId: "g", clientId: "client", userId: "user", subject: "user",
   projectId: "project", sessionId: "session", routeGeneration: 1, epoch: 1 };
 const request = { method: "POST", path: "/oauth2/token", headers: {}, body: "grant_type=refresh_token" };
-async function run(fault, phase, expected) {
+async function run(fault, phase, expected, lane = 0) {
   const calls = [], events = [];
   let released = 0, denied = 0, quarantined = 0, reserved = 0;
   const response = await orchestrateToken({ issuer, request }, {
@@ -77,10 +77,13 @@ async function run(fault, phase, expected) {
     observeAuthority: event => events.push(event),
     async verify(identity) {
       const selected = phase === "post_commit" && calls.length === 0 ? "healthy" : fault;
+      // No subject, credential or session identifier enters a correlation label.
+      const slot = 2 * lane + calls.length;
       const reply = await runtime.dispatchFetch("http://localhost/", {
-        method: "POST", body: JSON.stringify({ identity, fault: selected }),
+        method: "POST", body: JSON.stringify({ identity, fault: selected, slot }),
       });
-      const trace = await reply.json();
+      const { slot: returned, ...trace } = await reply.json();
+      assert.equal(returned, slot);
       calls.push(trace);
       return trace.result;
     },
@@ -109,22 +112,52 @@ async function run(fault, phase, expected) {
     assert.deepEqual(response.headers["Cache-Control"], ["no-store"]);
     assert.deepEqual(JSON.parse(response.body), { error: status === 400 ? "invalid_grant" : "temporarily_unavailable" });
   }
-  console.log(JSON.stringify({ fault, phase, status, ...calls.at(-1), released, denied, quarantined }));
+  const row = { fault, phase, status, ...calls.at(-1), released, denied, quarantined };
+  if (!option) console.log(JSON.stringify(row));
+  return { ...row, lane, stages: calls.map((call, i) => ({
+    slot: 2 * lane + i, phase: events[i].phase, ...call,
+  })) };
 }
+async function correlate() {
+  // One committed request and seven reuse requests. Each gets a separate
+  // synthetic transport. This is attribution evidence, not a shared grant race.
+  const cases = [
+    ["lost", "post_commit", ["active", "unavailable", 1, 1, 503]],
+    ["missing", "reuse", ["not_called", "unavailable", 0, 0, 503]],
+    ["registry", "reuse", ["unavailable", "unavailable", 1, 0, 503]],
+    ["owner", "reuse", ["unavailable", "unavailable", 1, 1, 503]],
+    ["revoked", "reuse", ["inactive", "inactive", 1, 1, 400]],
+    ["lost", "reuse", ["active", "unavailable", 1, 1, 503]],
+    ["quarantine", "reuse", ["active", "active", 1, 1, 503]],
+    ["issuer-deadline", "reuse", ["active", "unavailable", 1, 1, 503]],
+  ];
+  const rows = await Promise.all(cases.map((args, lane) => run(...args, lane)));
+  const stages = rows.flatMap(row => row.stages);
+  assert.equal(stages.length, 9);
+  assert.equal(new Set(stages.map(stage => stage.slot)).size, stages.length);
+  assert.ok(rows.every(row => !row.released && row.quarantined === 1));
+  const unavailable = rows.filter(row => row.status === 503).length;
+  assert.equal(unavailable, 7);
+  console.log(JSON.stringify({ scope: "local-injected", rows, unavailable, withinLimit: unavailable <= 1 }));
+}
+
 try {
-  await run("healthy", "post_commit", ["active", "active", 1, 1, 200]);
-  for (const phase of ["initial", "post_commit", "reuse"]) {
-    await run("missing", phase, ["not_called", "unavailable", 0, 0, 503]);
-    for (const fault of ["moving", "registry"]) await run(fault, phase, ["unavailable", "unavailable", 1, 0, 503]);
-    for (const fault of ["owner", "malformed"]) await run(fault, phase, ["unavailable", "unavailable", 1, 1, 503]);
-    await run("stale", phase, ["inactive", "inactive", 1, 0, 400]);
-    await run("revoked", phase, ["inactive", "inactive", 1, 1, 400]);
-    await run("lost", phase, ["active", "unavailable", 1, 1, 503]);
+  if (option) await correlate();
+  else {
+    await run("healthy", "post_commit", ["active", "active", 1, 1, 200]);
+    for (const phase of ["initial", "post_commit", "reuse"]) {
+      await run("missing", phase, ["not_called", "unavailable", 0, 0, 503]);
+      for (const fault of ["moving", "registry"]) await run(fault, phase, ["unavailable", "unavailable", 1, 0, 503]);
+      for (const fault of ["owner", "malformed"]) await run(fault, phase, ["unavailable", "unavailable", 1, 1, 503]);
+      await run("stale", phase, ["inactive", "inactive", 1, 0, 400]);
+      await run("revoked", phase, ["inactive", "inactive", 1, 1, 400]);
+      await run("lost", phase, ["active", "unavailable", 1, 1, 503]);
+    }
+    await run("deadline", "post_commit", ["unavailable", "unavailable", 1, 1, 503]);
+    await run("issuer-deadline", "post_commit", ["active", "unavailable", 1, 1, 503]);
+    await run("healthy", "reuse", ["active", "active", 1, 1, 400]);
+    await run("quarantine", "reuse", ["active", "active", 1, 1, 503]);
   }
-  await run("deadline", "post_commit", ["unavailable", "unavailable", 1, 1, 503]);
-  await run("issuer-deadline", "post_commit", ["active", "unavailable", 1, 1, 503]);
-  await run("healthy", "reuse", ["active", "active", 1, 1, 400]);
-  await run("quarantine", "reuse", ["active", "active", 1, 1, 503]);
 } finally {
   await runtime.dispose();
 }
