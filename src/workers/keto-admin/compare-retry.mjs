@@ -2,7 +2,9 @@
 // In each tree capture verify-split-package, normal cursor and evaluator-outage
 // stdout in that order. Append the exhaustion run only on the retry candidate.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 function input(text, candidate) {
@@ -58,11 +60,51 @@ export function compareRetry(main, patched) {
     unchangedCursorCases:base.suites[0].length, exhaustionLimit:3, outageRows:0};
 }
 
+// Supply the private dry-run roots and corresponding worktrees as a second
+// witness. Do not treat matching log text alone as readback of package bytes.
+export async function readback(expected, output, tree) {
+  const components = [
+    ['owner', 'phase1-owner.js', 'phase1-owner.wasm', 'src/workers/keto-admin/wrangler.split-staging.jsonc'],
+    ['evaluator', 'evaluator-worker.js', 'reactor.wasm', 'src/experiments/keto-sqlite-do/owner-snapshot/wrangler.evaluator-staging.jsonc'],
+  ];
+  const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+  const bindings = {};
+  for (const [part, script, binary, config] of components) {
+    const dir = join(output, part);
+    assert.ok((await lstat(dir)).isDirectory());
+    const modules = (await readdir(dir)).filter(name => !['README.md', script+'.map'].includes(name));
+    const normalize = name => name.replace(/^[a-f0-9]{40}-/, '');
+    assert.deepEqual(modules.map(normalize).sort(), [script, binary].sort());
+    assert.ok(modules.includes(script));
+    for (const name of modules) {
+      const file = join(dir, name);
+      assert.ok((await lstat(file)).isFile());
+      assert.equal(sha(await readFile(file)), expected[normalize(name)]);
+    }
+    const path = join(tree, config);
+    assert.ok((await lstat(path)).isFile());
+    const bytes = await readFile(path);
+    const worker = JSON.parse(bytes);
+    assert.equal(worker.workers_dev, false);
+    assert.equal(worker.preview_urls, false);
+    assert.ok(!['route','routes','env'].some(k => Object.hasOwn(worker,k)));
+    bindings[part] = sha(bytes);
+  }
+  return bindings;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  assert.equal(process.argv.length,4,'Supply baseline and retry logs');
+  // BASE_LOG RETRY_LOG [BASE_OUTPUT BASE_TREE RETRY_OUTPUT RETRY_TREE]
   try {
-    const logs = await Promise.all(process.argv.slice(2).map(file=>readFile(file,'utf8')));
-    console.log(JSON.stringify(compareRetry(...logs),null,2));
+    assert.ok([4,8].includes(process.argv.length));
+    const logs = await Promise.all(process.argv.slice(2,4).map(file=>readFile(file,'utf8')));
+    const report = compareRetry(...logs);
+    if (process.argv.length === 8) {
+      const [baseDir, baseTree, patchDir, patchTree] = process.argv.slice(4);
+      report.configDigests = await readback(report.baseline, baseDir, baseTree);
+      assert.deepEqual(await readback(report.candidate, patchDir, patchTree), report.configDigests);
+    }
+    console.log(JSON.stringify(report,null,2));
   } catch {
     // Parser errors and assertion diffs can contain private input or paths.
     console.error('Retry comparison failed. Inspect the private inputs locally.');
