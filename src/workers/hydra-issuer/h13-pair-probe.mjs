@@ -10,7 +10,7 @@ import { attribution, replyEvidence, unavailableByBoundary } from "./h13-attribu
 import { orchestrateToken } from "./token-orchestration.js";
 
 const [root, option] = process.argv.slice(2);
-assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && ["--correlate", "--paired"].includes(option))), "pass a checkout containing the pinned issuer and Session sources");
+assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && ["--correlate", "--paired", "--isolated"].includes(option))), "pass a checkout containing the pinned issuer and Session sources");
 async function pinned(path, expected) {
   const text = await readFile(join(root, path), "utf8");
   assert.equal(createHash("sha256").update(text).digest("hex"), expected, "unreviewed " + path);
@@ -129,10 +129,10 @@ async function run(fault, phase, expected, lane = 0) {
     slot: 2 * lane + i, phase: events[i].phase, settlement: settlements[i], ...call,
   })) };
 }
-async function correlate() {
+function injectedCases() {
   // One committed request and seven reuse requests. Each gets a separate
   // synthetic transport. This is attribution evidence, not a shared grant race.
-  const cases = [
+  return [
     ["lost", "post_commit", ["active", "unavailable", 1, 1, 503]],
     ["missing", "reuse", ["not_called", "unavailable", 0, 0, 503]],
     ["registry", "reuse", ["unavailable", "unavailable", 1, 0, 503]],
@@ -142,6 +142,32 @@ async function correlate() {
     ["quarantine", "reuse", ["active", "active", 1, 1, 503]],
     ["issuer-deadline", "reuse", ["active", "unavailable", 1, 1, 503]],
   ];
+}
+
+// Start with a lost post-commit reply and seven definitive revocations.
+// Reintroduce each injected reuse outcome separately. Lane four remains
+// revoked and acts as a negative control for the attribution.
+async function isolated() {
+  const cases = injectedCases();
+  const results = [];
+  for (let changed = 0; changed < cases.length; changed++) {
+    const rows = await Promise.all(cases.map((args, lane) =>
+      lane === 0 || lane === changed
+        ? run(...args, lane)
+        : run("revoked", "reuse", ["inactive", "inactive", 1, 1, 400], lane)));
+    assert.ok(rows.every(row => !row.released && row.quarantined === 1));
+    const unavailable = rows.filter(row => row.status === 503).length;
+    assert.equal(unavailable, changed && cases[changed][2][4] === 503 ? 2 : 1);
+    const replies = replyEvidence(rows.flatMap(row => row.stages));
+    results.push({ changedReuseLane: changed || null, unavailable,
+      withinLimit: unavailable <= 1, replies, boundaries: unavailableByBoundary(rows) });
+  }
+  console.log(JSON.stringify({ scope: "local-isolated-reuse", servingVersionsVerified: false,
+    lanesPerRun: cases.length, released: 0, results }));
+}
+
+async function correlate() {
+  const cases = injectedCases();
   const rows = await Promise.all(cases.map((args, lane) => run(...args, lane)));
   const stages = rows.flatMap(row => row.stages);
   assert.equal(stages.length, 9);
@@ -174,6 +200,7 @@ async function paired() {
 try {
   if (option === "--correlate") await correlate();
   else if (option === "--paired") await paired();
+  else if (option === "--isolated") await isolated();
   else {
     await run("healthy", "post_commit", ["active", "active", 1, 1, 200]);
     for (const phase of ["initial", "post_commit", "reuse"]) {
