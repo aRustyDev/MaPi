@@ -227,3 +227,11 @@ the abort listeners. Its SQLite neighbor must complete normally. The request
 map must drain after each pair. These probes do not connect to a database.
 Cancellation during SQL execution, password checks, session writes and hosted
 isolate accounting remain separate checks.
+
+The extra `sqlAbort` pair uses the real packed guest and an in-memory
+SQLite view. A scalar callback aborts the request from inside the catalog
+SELECT. Require one callback, no remaining listeners or request entries,
+and a healthy 401 from the other guest. Require HTTP 499 from the interrupted guest
+after one catalog read. An abort signal can reach the host while synchronous SQLite
+continues. This test does not attest a database interrupt or PostgreSQL
+cancellation.

@@ -35,13 +35,20 @@ try {
     () => 'const packedMemory = ' + JSON.stringify(image) + ';'));
   const { invokeKratos } = await import(pathToFileURL(join(scratch, 'runtime.mjs')));
   const requests = globalThis.mapiKratosRequests;
-  async function run(signal) {
+  async function run(signal, interruptRead) {
     const db = new DatabaseSync(':memory:');
     const network = randomUUID();
     let reads = 0;
     try {
       db.exec('CREATE TABLE networks(id TEXT PRIMARY KEY,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL)');
       db.prepare("INSERT INTO networks VALUES (?, '2026-01-01', '2026-01-01')").run(network);
+      if (interruptRead) {
+        // A view invokes the callback while SQLite evaluates the actual
+        // guest SELECT. No timer, synthetic driver error or fake query.
+        db.exec('ALTER TABLE networks RENAME TO fixture_networks');
+        db.function('fixture_read', interruptRead);
+        db.exec('CREATE VIEW networks AS SELECT * FROM fixture_networks WHERE fixture_read() = 1');
+      }
       db.exec('PRAGMA query_only=ON');
       const sqlite = {
         sql(raw) {
@@ -63,7 +70,7 @@ try {
         dsn:'sqlite://file:kratos.db?_fk=true', publicURL:'http://127.0.0.1:4433',
         uiURL:'http://127.0.0.1:4455', input:{method:'GET',path:'/sessions/whoami',
           headers:{Accept:['application/json']},body:'',fixture:true}});
-      assert.equal(result.status, 401);
+      assert.equal(result.status, interruptRead ? 499 : 401);
       assert.ok(reads > 0);
       return {status:result.status, reads};
     } finally {
@@ -140,13 +147,34 @@ try {
       cancelled:Number(cancelled.signal.aborted), elapsedMs:performance.now()-start,
       processCpuUs:cpu.user+cpu.system, processPeakRssKiB:process.resourceUsage().maxRSS});
   }
+  const sqlController = new AbortController();
+  let entered = 0;
+  const inFlight = run(sqlController.signal, () => {
+    entered++;
+    sqlController.abort();
+    return 1;
+  });
+  const [attempt, neighbor] = await Promise.allSettled([inFlight, run()]);
+  assert.equal(entered, 1);
+  assert.equal(sqlController.signal.aborted, true);
+  assert.equal(getEventListeners(sqlController.signal, 'abort').length, 0);
+  assert.equal(requests.size, 0);
+  assert.equal(neighbor.status, 'fulfilled');
+  assert.equal(neighbor.value.status, 401);
+  // A synchronous SQLite statement may finish after the request is
+  // cancelled. Check guest completion separately from engine interruption.
+  if (attempt.status === 'rejected') throw attempt.reason;
+  assert.equal(attempt.value.status, 499);
+  assert.equal(attempt.value.reads, 1);
+  const sqlAbort = {entered, guest:attempt.value.status, neighbor:neighbor.value.status,
+    listeners:0, outstandingRequests:requests.size, engineInterruptVerified:false};
   const cancellations = [];
   for (const phase of ['open','read']) {
     const [interrupted, neighbor] = await Promise.all([cancelSocket(phase), run()]);
     assert.equal(requests.size, 0);
     cancellations.push({interrupted, neighbor});
   }
-  console.log(JSON.stringify({cancellations, scope:'node-local-network-read',sha256:manifest.packedWasmSha256,
+  console.log(JSON.stringify({sqlAbort, cancellations, scope:'node-local-network-read',sha256:manifest.packedWasmSha256,
     concurrency:Number(count),batches}));
 } finally {
   await rm(scratch, {recursive:true, force:true});
