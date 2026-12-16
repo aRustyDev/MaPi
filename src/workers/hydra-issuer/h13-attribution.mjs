@@ -36,3 +36,19 @@ export function attribution(rows) {
   if (lanes.size !== 8) throw Error('missing lane');
   return counts;
 }
+
+// Only the loopback transport supplies this observation. Preserve the
+// original unconfirmed boundary when working from issuer/session logs.
+export function replyEvidence(stages) {
+  const counts = { rejected: 0, pending: 0 };
+  for (const stage of stages) {
+    const kind = boundary(stage);
+    if (kind === 'reply-unconfirmed') {
+      if (!['pending', 'rejected'].includes(stage.settlement)) throw Error('missing transport evidence');
+      counts[stage.settlement]++;
+    } else if (stage.settlement !== (kind === 'no-session-call' ? 'not-called' : 'fulfilled')) {
+      throw Error('inconsistent transport evidence');
+    }
+  }
+  return counts;
+}

@@ -44,3 +44,8 @@ lanes. The report includes both adapter digests and classifies only what the
 observed calls establish. An active Session decision followed by an unavailable
 Issuer result leaves the reply unconfirmed. Neither that label nor the hashes
 identify a serving version. Check `withinLimit` separately from the process exit.
+
+The local wrapper also samples the transport promise when the Issuer returns.
+The injected lanes must show two rejected replies and one still pending.
+The count comes from settlement handlers and excludes injected labels.
+A pending promise alone cannot identify a deployed deadline or root cause.
