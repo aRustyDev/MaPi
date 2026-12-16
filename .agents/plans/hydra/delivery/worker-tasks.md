@@ -352,3 +352,8 @@ For every newly deployed role, check the environment's commit-named script again
 - **Sequence and dependencies** · The [delivery task](#task-production-control-delivery) establishes what the temporary component supports. The linked retirement task specifies when removal is safe. Preparation and inventory can begin earlier.
 - **Owner** · Control role owner and the custodian recorded in the linked retirement task.
 - **Deliverable and acceptance** · The Control and release owners drain or qualify sleeping Workflow runs and revoke retired mutation authority. Retire substitute custody and old readers after replay and rollback windows. Record the resource, custodian, disposition, required retention horizon and proof in the stage packet.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For each applicable task, add the matching role check after working behavior and before refinement. Include independent evidence of success, fault, recovery, signal safety and cleanup. A failed observation holds the affected path. See [Hydra OBS-v1](../observability.md#task-observe).

@@ -17,3 +17,8 @@ One identified private hosted Admin candidate supports create, revoke and list t
 On the same candidate pass the two-tenant functional matrix, restart/replay, cursor invalidation, hot/cold isolation and D3 mixed-load gate. The December 5 Admin result covers `ae4ac16`. The churn fix merged as `ceb5241` after local qualification. Sol's D3 hold requires a new hosted diagnostic, functional and bounded pass, and matching deployed versions before launch. [Functional gate](../../delivery/index.md#gate-functional) · [Capacity workload and targets](../../PLAN.md#candidate-capacity-gate)
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For MVP, exercise operational dashboards, owner notification, alert clearing and telemetry loss under the agreed workload. Apply this to each selected role before sign-off. See [Keto OBS-v1](../../observability.md#task-observe).

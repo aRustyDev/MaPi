@@ -21,3 +21,8 @@ Local disposable Worker, pinned stock Kratos v1.3.1/v26.2.0 differential, synthe
 Publish separate stock, local workerd and hosted observations. The feasible candidate must build within the MaPi package gate, pass transactional/cancellation checks, and provide the hosted evidence needed for #144. Record the #147 disposition before authorized hosted delivery.
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Kratos OBS-v1](../../observability.md#task-observe).

@@ -10,3 +10,8 @@ Record the [protected window manifest](../../delivery/transitional-work.md#windo
 - [Close out lifecycle, inventory and expiry windows](../../delivery/implementation-tasks.md#task-prototype-closeout). Attach independent resource readback or an explicit retained/open disposition for the original attempt, including failed runs.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#prototype)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Prototype, verify the active Worker and binding paths on an isolated deployment before exit. Keep non-serving fixtures explicitly scoped. Apply this to each selected role before sign-off. See [Talos OBS-v1](../../observability.md#task-observe).

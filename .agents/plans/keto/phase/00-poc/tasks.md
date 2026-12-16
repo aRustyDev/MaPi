@@ -31,3 +31,8 @@ Capture first-request order and agree on safe diagnostic fields before the first
 **Issues** · [#208](https://github.com/aRustyDev/MaPi/issues/208) · [#211](https://github.com/aRustyDev/MaPi/issues/211).
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery-roadmap/issue-tasks.md) · [Stage specifications](../../delivery/worker-specs.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Keto OBS-v1](../../observability.md#task-observe).

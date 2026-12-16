@@ -15,3 +15,8 @@ A disposable local Worker, project SQLite DOs and the pinned native Talos oracle
 A reproducible native oracle and selected isolated runtime fixture record source, license/edition limits, toolchain, configuration, exact routes and expected outcomes. #139 has a qualification disposition and #141 records an explicit go or no-go before rollout work relies on the candidate.
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Talos OBS-v1](../../observability.md#task-observe).

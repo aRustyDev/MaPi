@@ -15,3 +15,8 @@
 Use the [native wire](../../delivery/implementation-tasks.md#task-rc1-native-wire) and [cold metadata](../../delivery/implementation-tasks.md#task-rc1-cold-metadata) acceptance tasks at H16. Run [ENROLL-01–07](../../adrs/README.md#gate-client-reenrollment) for permanent invalidation. The [RC1 S256 allocation](../../adrs/README.md#gate-h17-pkce) requires product PKCE denials, four hosted S256 RP journeys and Config OP per issuer.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#mvp) · [Worker tasks and retirement](../../delivery/worker-tasks.md#mvp)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For MVP, exercise operational dashboards, owner notification, alert clearing and telemetry loss under the agreed workload. Apply this to each selected role before sign-off. See [Hydra OBS-v1](../../observability.md#task-observe).

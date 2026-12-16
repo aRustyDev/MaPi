@@ -68,3 +68,8 @@ On December 9, 2026, the project decision-maker adopted the following policies a
 | [0008 · Independent closure and recovery](0008-independent-closure-and-recovery.md) | The decision criteria are agreed. The Hydra recovery and application release owners must name the independent custodian and document the covered failure domain, oldest supported restore point, and acceptable data loss (RPO) and recovery time (RTO) for each acknowledgment class. The custodian attests custody. The project decision-maker must approve those specific terms at H20 before the release reviewer can accept the stronger recovery claim. |
 
 [Prioritized gaps](../../../../docs/reports/hydra/adr-gap-register.md) · [Original extraction inventory](../../../../docs/reports/hydra/adr-extraction.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+OBS-v1 is the portfolio development requirement. Retain stronger service-specific restrictions. Any prohibited signal needs a reviewed alternative with an owner, test receipt and review trigger. Existing proposed sink and release decisions keep their status. See [Hydra OBS-v1](../observability.md#dec-obs-v1).

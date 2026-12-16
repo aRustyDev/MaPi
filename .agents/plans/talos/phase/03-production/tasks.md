@@ -12,3 +12,8 @@ Record the [protected window manifest](../../delivery/transitional-work.md#windo
 - [Close out Jobs, handoff and reversal](../../delivery/implementation-tasks.md#task-release-closeout). Attach independent resource readback or an explicit retained/open disposition for the original attempt, including failed runs.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#production)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Production, verify service objectives, continuous monitoring, incident recovery, rollback and retention on the selected build. Apply this to each selected role before sign-off. See [Talos OBS-v1](../../observability.md#task-observe).

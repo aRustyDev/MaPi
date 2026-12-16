@@ -28,6 +28,7 @@
     "phase/03-production/plan.md",
     "phase/03-production/features.md",
     "phase/03-production/spec.md",
-    "phase/03-production/tasks.md"
+    "phase/03-production/tasks.md",
+    "observability.md"
   ]
 }

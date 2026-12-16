@@ -265,3 +265,8 @@ The Session ↔ Issuer calls form a **runtime dependency in both directions**. S
 **Stop and recovery.** Stop scoped issuance on writer/generation mismatch, ambiguous mutation with unknown authority, an unconfirmed required recovery receipt, or failed required verification. Reconcile original IDs, preserve closed fences and verify unaffected peers. Select a known-good compatible cohort only after the current authority and credential behavior are proven. Retire earlier targets after isolation, in-flight work and remaining references are accounted for. [Issuer recovery plan](../docs/recovery.md) · [Commit-named release contract](../../../../docs/diagrams/hydra-cloudflare/flow-analysis/index.md#release-contract)
 
 **Component versus application dependencies.** Hydra's issuer MVP uses Nextgen. MaPi's combined Kratos-backed browser journey consumes the approved Hydra issuer profile and separate Kratos/ZITADEL evidence. The application-level release also consumes each component's handoff. The repository records operator alert delivery #236 as a dependency of Hydra operational qualification #164. Treat those as separate from the issuer implementation tracks. [MaPi dependency register](../../mapi/docs/workstream-dependencies.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Inventory the deployer, scoped observer, independent reviewer and sink custodian. Test intended query access and foreign denial, record sampling and retention, then restore grants and verify disposal. See [Hydra OBS-v1](../observability.md#task-observe).

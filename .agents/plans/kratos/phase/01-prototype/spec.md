@@ -21,3 +21,8 @@ Scoped owner, retained browser component, live session and private DO fences in 
 Two projects pass duplicate-ownership, interrupted-browser, missing-session and no-cache regressions. The retained ZITADEL frontend reaches the scoped Kratos adapter. The route and custody rules identify any pilot gaps.
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Prototype, verify the active Worker and binding paths on an isolated deployment before exit. Keep non-serving fixtures explicitly scoped. Apply this to each selected role before sign-off. See [Kratos OBS-v1](../../observability.md#task-observe).

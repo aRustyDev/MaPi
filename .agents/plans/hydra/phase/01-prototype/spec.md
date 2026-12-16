@@ -19,3 +19,8 @@ Link the reviewed implementation and pinned prototype to transaction affinity, d
 For changed private contracts, qualify caller/reader compatibility and deadlines. Exercise keyed logout completion on the serving composition before promising repeatable cookie clearing. For the next namespace, record exclusive creation or a reviewed predecessor migration and drain. H14 joins H13 hosted results to W-001 evidence on the exact opaque pair. [Prototype approval sequence](../../delivery-roadmap/index.md#approvals-during-prototype)
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Prototype, verify the active Worker and binding paths on an isolated deployment before exit. Keep non-serving fixtures explicitly scoped. Apply this to each selected role before sign-off. See [Hydra OBS-v1](../../observability.md#task-observe).

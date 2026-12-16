@@ -112,3 +112,8 @@ Use the existing open drafts for [runtime and storage](../adrs/0013-production-r
 ## Documentation checks
 
 Verified 216 local links and anchors, and matched all 142 diagram step IDs across the 14 source flows to the trace tables. Rendered the full Mermaid diagram, all 14 source flows and the synthetic object journey locally. Validated the seam bundle manifest and built the Talos plan book in a temporary directory, confirming it includes this report.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Carry opaque correlation across the listed boundaries. Inspect automatic capture, exports and retry links with synthetic markers. Treat diagnostic copies as restricted, with sampled records separate from durable audit. See [Talos OBS-v1](../observability.md#task-observe).

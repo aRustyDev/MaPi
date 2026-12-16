@@ -99,3 +99,8 @@ These are implementation planning records. Stage acceptance uses exact source, b
 - **Depends on** · Each active Production deployment and its scoped bindings. **Owner** · Component and observability owners.
 - **Deliverable** · Enable Worker observability and versioned contracts, document scoped configuration and rollback, and propagate redacted traces, logs and metrics.
 - **Acceptance** · Independently observe each deployed Worker and its binding versions. Induce readiness loss while health remains observable and verify admission resumes after recovery. At pilot and production handoff, verify issue detection, Logpush to R2, and each alert owner, diagnostic query, runbook action and staging test.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For Production, verify service objectives, continuous monitoring, incident recovery, rollback and retention on the selected build. Apply this to each selected role before sign-off. See [Kratos OBS-v1](../../observability.md#task-observe).

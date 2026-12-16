@@ -245,3 +245,8 @@ The gap register links accepted policies and remaining proposals to their qualif
 Session and Issuer call each other at runtime. Define and test the two interfaces independently, then join them under closed admission. The proof sequence has no dependency cycle. Jobs activation requires both durable issuer work and authorized inspection/redrive. Workflow automation consumes owner commands already proven under retries. The assembled release [#189](https://github.com/aRustyDev/MaPi/issues/189) consumes the reviewed Hydra handoff. [Binding catalog](../../../../docs/src/hydra/service-contracts.md#binding-catalog) · [Application dependency register](../../mapi/docs/workstream-dependencies.md)
 
 The staged pair uses Nextgen. If the assembled application selects the Kratos-backed authority, its separate integration must qualify registration/cleanup concurrency, exact-grant retries, neighboring refresh and its browser/logout journeys. [#412 registration and cleanup](https://github.com/aRustyDev/MaPi/issues/412) · [#220 assembled browser journey](https://github.com/aRustyDev/MaPi/issues/220) · [#222 logout and ambiguous replies](https://github.com/aRustyDev/MaPi/issues/222)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Require the Observed checkpoint for each working slice before refinement and at each stage exit. Schedule isolated hosted observation at first deployment and by Prototype exit for serving Workers. Keep pilot and release gates separate. See [Hydra OBS-v1](../observability.md#task-observe).

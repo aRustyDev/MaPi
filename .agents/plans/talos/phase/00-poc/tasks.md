@@ -7,3 +7,8 @@ Record the [protected window manifest](../../delivery/transitional-work.md#windo
 - [Close out the pinned comparison](../../delivery/implementation-tasks.md#task-poc-closeout). Attach independent resource readback or an explicit retained/open disposition for the original attempt, including failed runs.
 
 [Phase exit criteria](plan.md#exit-criteria) · [Task dependencies and acceptance evidence](../../delivery/implementation-tasks.md) · [Delivery tasks and gates](../../delivery/implementation-tasks.md#poc)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For PoC, capture local operation, denial and recovery evidence. Require deployed telemetry if hosted. Apply this to each selected role before sign-off. See [Talos OBS-v1](../../observability.md#task-observe).

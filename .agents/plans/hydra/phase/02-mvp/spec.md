@@ -26,3 +26,8 @@ For H16, use two isolated local issuers, four disposable registrations and issue
 A missing case or unproven order leaves I11 inconclusive. A confirmed clear-first credential release or subject disclosure vetoes adoption. A deferred or inconclusive I11 leaves the independently qualified native pair eligible for H18. An adopted variant needs all 97 observations on its own signed pair and matching H17 conformance for MVP acceptance. [MVP runtime task](../../delivery/implementation-tasks.md#mvp-9-placement-and-release-evidence)
 
 [Qualification tasks](tasks.md) · [Phase plan](plan.md) · [Workstream specification](../../SPEC.md) · [Delivery contracts](../../delivery/index.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For MVP, exercise operational dashboards, owner notification, alert clearing and telemetry loss under the agreed workload. Apply this to each selected role before sign-off. See [Hydra OBS-v1](../../observability.md#task-observe).

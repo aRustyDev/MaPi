@@ -54,3 +54,8 @@ The [extraction inventory](../../../../docs/reports/keto/adr-extraction.md) also
 | December 8 scoped approvals | The canonical records identify the **project decision-maker** by role for D1-first development and staging qualification (0001) and the four private SQLite clauses (0002, 0007, 0008 and 0009). A personal approver name or attributable approval reference is still needed for these records. Their recorded scope governs. [Accepted-history approval](../../../../docs/src/adrs/keto/0001-acknowledged-writes-and-primary-loss.md#decision) · [Scoped SQLite approvals](README.md) |
 
 Capture the named signatories, date, exact scope and decision reference as the remaining approvals are recorded. Track joint machine approval, Control and recovery custody, archive, release, diagnostics and wider profile decisions in the [ADR review](../../../../docs/reports/keto/adr-decision-review.md#decision-inventory-and-open-approvals).
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+OBS-v1 is the portfolio development requirement. Retain stronger service-specific restrictions. Any prohibited signal needs a reviewed alternative with an owner, test receipt and review trigger. Existing proposed sink and release decisions keep their status. See [Keto OBS-v1](../observability.md#dec-obs-v1).

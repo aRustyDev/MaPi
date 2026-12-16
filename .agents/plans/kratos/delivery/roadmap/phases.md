@@ -85,3 +85,8 @@ Architecture decisions · [Public ingress](../../adrs/0001-public-edge-and-priva
 Every deployed Worker has observability enabled and versioned contracts. The operating tasks require independent health and readiness checks, scoped configuration and rollback. Pilot and production evidence includes redacted traces, logs and metrics, issue detection, Logpush to R2, and an owner, diagnostic query, runbook action and staging test for each alert. For every completed temporary-work window, the handoff records cleanup readback or a named unresolved item with a reason, next check and retention dependency; no unresolved effect is called cleaned up. [Stage operating tasks](../implementation-tasks.md#worker-stage-tasks) · [Cleanup task evidence](../transitional-work.md#cleanup-task-dependencies-and-evidence)
 
 Changes to a Wasm build, schema, verifier, binding or browser asset require an impact review and replay of affected qualification. Records must identify the actual artifact and environment. The Reader is conditional and public rollout is separately authorized. No calendar dates or production retention periods are assumed. [Canonical dependencies](../../ROADMAP.md#dependency-and-requalification-rules)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Require the Observed checkpoint for each working slice before refinement and at each stage exit. Schedule isolated hosted observation at first deployment and by Prototype exit for serving Workers. Keep pilot and release gates separate. See [Kratos OBS-v1](../../observability.md#task-observe).

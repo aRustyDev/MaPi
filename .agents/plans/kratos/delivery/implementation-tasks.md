@@ -205,3 +205,8 @@ Retain the stock fixture, current private ingress and verifier until replacement
 ## Journal profile transition
 
 Hold the candidate lane, verify Engine-to-journal B25/B26, restoring-Engine-only B27 and the private journal deployment’s exclusive B28 binding, and exclude old writers, reconcile committed pilot receipts and pending outboxes, then create and independently verify the baseline checkpoint and sealed high-water mark. Record key custody and the earliest supported restore point. Require the journal acceptance tests before switching covered acknowledgments to the stronger profile. Keep the prior pilot contract and rollback dependencies until the transition is complete. [Bootstrap retirement](transitional-work.md)
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+For each applicable task, add the matching role check after working behavior and before refinement. Include independent evidence of success, fault, recovery, signal safety and cleanup. A failed observation holds the affected path. See [Kratos OBS-v1](../observability.md#task-observe).

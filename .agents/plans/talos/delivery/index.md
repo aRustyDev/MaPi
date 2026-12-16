@@ -61,3 +61,8 @@ The [feature matrix](feature-tracks.md) gives each capability from PoC to its pr
 - The target specifies purpose-scoped key bindings, artifact codecs and lost-reply handling. Production acceptance still requires custody approval, interoperable readers and proof of uninterrupted evidence. The proposed 30-day restore age and 45-day minimum retention require owner approval. [Custody protocol](../../../../docs/src/talos/recovery-protocol.md) · [Release qualification](../../../../docs/src/talos/stateful-release.md#qualification-gates)
 
 The analysis traced all 14 target flows and the four Worker specs to stage tracks and dependency gates. Validation of this documentation covers local links, anchors and bundle structure. No hosted test was run for this assessment.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Each active role inherits the stage-specific signal contract and operation proof. Embedded work uses the serving host. Preserve explicitly disabled roles and document their activation gate. See [Talos OBS-v1](../observability.md#task-observe).

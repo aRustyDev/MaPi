@@ -69,3 +69,8 @@ The published compact run missed capacity, latency and memory targets. #199 rema
 ## Component planning
 
 The [component roadmap](component/ROADMAP.md) records the conversion view, work IDs and issue ownership.
+
+<!-- OBS-v1 -->
+## Worker observability acceptance
+
+Require the Observed checkpoint for each working slice before refinement and at each stage exit. Schedule isolated hosted observation at first deployment and by Prototype exit for serving Workers. Keep pilot and release gates separate. See [Talos OBS-v1](observability.md#task-observe).
