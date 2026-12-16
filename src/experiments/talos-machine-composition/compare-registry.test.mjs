@@ -114,6 +114,27 @@ test('unpolled duration sweep requires distinct windows and holds both changed b
   assert.throws(() => compareQuiet({...rows,repeat:{...rows.repeat,runtime:{workerd:'other'}}}));
 });
 
+test('post-drain recovery cannot mask a failed window or be mixed with historical evidence', () => {
+  const rows = {};
+  for (const [index,[name,seconds]] of Object.entries({short:5,nine:9,ten:10,eleven:11}).entries()) {
+    const start = index * 30000;
+    rows[name] = {...sample(true,false,seconds),registryLifetime:'same-instance',
+      postDrain:{allowed:2,foreign:401,withdrawn:403,neighbor:200,deniedStateUnchanged:true},
+      loadStartedAt:new Date(start).toISOString(),loadDrainedAt:new Date(start+seconds*1000).toISOString()};
+  }
+  assert.ok(compareNarrowed(rows).every(row => row.passed));
+  for (const change of [{allowed:1},{foreign:200},{withdrawn:200},{neighbor:403},{deniedStateUnchanged:false}]) {
+    const broken = structuredClone(rows);
+    Object.assign(broken.ten.postDrain, change);
+    assert.deepEqual(compareNarrowed(broken).map(row => row.passed), [true,true,false,true]);
+  }
+  rows.ten.load.operations.verify.skipped = 1;
+  rows.eleven.registryLifetime = 'reconstructed';
+  assert.deepEqual(compareNarrowed(rows).map(row => row.passed), [true,true,false,false]);
+  delete rows.nine.postDrain;
+  assert.throws(() => compareNarrowed(rows), /post-drain evidence/);
+});
+
 test('narrowed sweep rejects changed boots, mixed inputs and overlapping windows', () => {
   const rows = {};
   for (const [index,[name,seconds]] of Object.entries({short:5,nine:9,ten:10,eleven:11}).entries()) {
