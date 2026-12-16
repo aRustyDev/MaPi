@@ -143,3 +143,16 @@ It reads saved evidence without contacting any object. Check the per-arm
 completion, owner labels and pass flags. Incompatible inputs, missed requests,
 incomplete readbacks and registry restarts produce a nonzero exit. A polled
 run cannot clear an unobserved failure. A local pass confers no hosted credit.
+
+### Passive registry lifetime measurement
+
+The loopback capacity Worker records an ephemeral marker at construction
+of the shared ProjectRegistry. The scheduled before and after evidence
+reads return it to the local harness. The harness drops the marker before
+comparing the original evidence and emits only `registryLifetime`. It never
+makes a separate keepalive request. Reproduce with the 5-second and
+15-second Talos-only arms and the joined 15-second arm, all without the
+during-load observer. Run `node --test registry-lifetime.test.mjs` here
+for mismatch controls. A changed marker with two changed boot observations
+means one registry was reconstructed. Incomplete and conflicting observations
+cannot prove continuity. The strict boot comparison and load gates still apply.
