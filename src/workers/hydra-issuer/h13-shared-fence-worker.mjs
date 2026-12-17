@@ -26,6 +26,24 @@ export class Race extends DurableObject {
     };
   }
 
+  // Reissue after an actual runtime restart. No in-memory queue survives.
+  // The persisted grant must reject every contender without calling Session.
+  async replayClosed() {
+    const storage = this.ctx.storage;
+    let checks = 0, invokes = 0;
+    const replay = () => orchestrateToken({ issuer: identity.issuer, request }, {
+      preflight: () => ({ ...identity, grantId: "g", ok: true, inactive: true, grantType: "refresh_token" }),
+      lookupGrant: id => grantIdentity(storage, id),
+      verify: () => { checks++; return "active"; },
+      quarantineGrant: grant => quarantineGrant(storage, grant),
+      invoke: () => { invokes++; throw Error("unexpected mint"); },
+    });
+    const replies = await Promise.all(Array.from({length: 7}, replay));
+    return { checks, invokes, statuses: replies.map(r => r.status),
+      tokenResponses: replies.filter(r => Object.hasOwn(JSON.parse(r.body), "access_token")).length,
+      after: this.snapshot() };
+  }
+
   async run(scenario) {
     const storage = this.ctx.storage;
     storage.transactionSync(() => {
@@ -109,6 +127,7 @@ export default {
   async fetch(request, env) {
     const {scenario, read} = await request.json();
     const stub = env.TEST.getByName(scenario);
+    if (read === "replay") return Response.json(await stub.replayClosed());
     return Response.json(read ? await stub.snapshot() : await stub.run(scenario));
   },
 };
