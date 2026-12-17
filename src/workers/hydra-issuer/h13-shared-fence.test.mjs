@@ -52,6 +52,11 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
     await runtime.dispose();
     runtime = start();
     for (const scenario of ["lost","late","overlap","staggered","queued","quarantine-fault"]) assert.deepEqual(await probe(scenario, true), closed);
+    for (const scenario of ["queued", "quarantine-fault"]) {
+      assert.deepEqual(await probe(scenario, "replay"), {
+        checks: 0, invokes: 0, statuses: Array(7).fill(400), tokenResponses: 0, after: closed,
+      });
+    }
     assert.deepEqual(await probe("healthy", true), healthy);
   } finally {
     try { await runtime?.dispose(); } finally { await rm(directory, {recursive:true, force:true}); }
