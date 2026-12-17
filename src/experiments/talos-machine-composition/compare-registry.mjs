@@ -52,6 +52,7 @@ function compareArms(samples, arms, requireLifetime) {
   const { short } = samples;
   // Preserve the ability to inspect historical five-arm sets. Never mix
   // historical rows with current reports, or infer continuity from polling.
+  const hasRecovery = Object.hasOwn(short, 'postDrain');
   const hasLifetime = Object.hasOwn(short, 'registryLifetime');
   assert.ok(!requireLifetime || hasLifetime, 'missing registry lifetime');
   assert.match(short.source.revision, /^[0-9a-f]{40}$/);
@@ -87,7 +88,13 @@ function compareArms(samples, arms, requireLifetime) {
       matrix.rejectedSQLiteChanges === 0 && matrix.rejectedAuditEvents === 0 &&
       matrix.authorityEvidence?.bootAndSchemaStable === true && matrix.authorityEvidence.alarmScheduledStable === true &&
       matrix.authorityEvidence.rejectedSQLiteChanges === 0;
-    const complete = matrixOK && row.load.interrupted === false && op.offered === expected &&
+    // Historical series may lack the recovery checks. A mixed series or
+    // any failed post-drain decision cannot qualify as a complete replay.
+    assert.equal(Object.hasOwn(row, 'postDrain'), hasRecovery, name + ' post-drain evidence');
+    const recoveryOK = !hasRecovery || (control && !observed && equal(row.postDrain, {
+      allowed: 2, foreign: 401, withdrawn: 403, neighbor: 200, deniedStateUnchanged: true,
+    }));
+    const complete = recoveryOK && matrixOK && row.load.interrupted === false && op.offered === expected &&
       op.attempted === expected && op.achieved === expected && op.errors === 0 && op.skipped === 0 &&
       op.retries === 0 && equal(row.statuses, { 200: expected }) && equal(row.successful, [seconds * 70, seconds * 30]) &&
       equal(row.attempts, row.successful) && (!observed || equal(row.duringLoadObserver, { attempts: 8, failures: 0 }));
