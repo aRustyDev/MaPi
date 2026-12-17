@@ -41,9 +41,17 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
         before:pending, after:closed, statuses:[400, ...reuse], tokenResponses:0,
       });
     }
+    // Queue seven overlapping callers locally before the durable grant read.
+    // Two unresolved replies are correct if the first closure was lost.
+    for (const [scenario, unresolved] of [["queued",1],["quarantine-fault",2]]) {
+      assert.deepEqual(await probe(scenario), {
+        before:pending, after:closed, reuseChecks:unresolved, tokenResponses:0,
+        statuses:[400, ...Array(unresolved).fill(503), ...Array(7-unresolved).fill(400)],
+      });
+    }
     await runtime.dispose();
     runtime = start();
-    for (const scenario of ["lost","late","overlap","staggered"]) assert.deepEqual(await probe(scenario, true), closed);
+    for (const scenario of ["lost","late","overlap","staggered","queued","quarantine-fault"]) assert.deepEqual(await probe(scenario, true), closed);
     assert.deepEqual(await probe("healthy", true), healthy);
   } finally {
     try { await runtime?.dispose(); } finally { await rm(directory, {recursive:true, force:true}); }
