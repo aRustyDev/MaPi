@@ -14,10 +14,14 @@ export function scheduleEvidence(row) {
     assert.ok(Number.isSafeInteger(count) && count>=0, 'invalid count');
   assert.equal(op.skipped, causes.reduce((sum,k)=>sum+op.skips[k],0), 'unattributed skip');
   assert.equal(op.offered, op.attempted+op.skipped, 'offer accounting');
+  assert.ok(op.offered<=expected, 'more offers than scheduled');
   assert.equal(op.attempted, op.achieved+op.errors, 'completion accounting');
   assert.ok(['same-instance','reconstructed','inconsistent','incomplete'].includes(row.registryLifetime));
   return {
     expected,
+    // An interrupted generator can stop before recording all its slots.
+    // Preserve that deficit separately from a late or stopped offer.
+    unoffered:expected-op.offered,
     delivered:op.achieved,
     skips:Object.fromEntries(causes.map(k=>[k,op.skips[k]])),
     errors:op.errors,
