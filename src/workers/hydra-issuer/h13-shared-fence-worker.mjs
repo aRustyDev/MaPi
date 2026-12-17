@@ -39,13 +39,13 @@ export class Race extends DurableObject {
     let committed, resume;
     const atFence = new Promise(resolve => { committed = resolve; });
     const proceed = new Promise(resolve => { resume = resolve; });
-    const call = inactive => {
+    const call = (inactive, reuseReply = "inactive") => {
       let checks = 0;
       return orchestrateToken({ issuer: identity.issuer, request }, {
         preflight: () => ({ ...identity, grantId: "g", ok: true, inactive, grantType: "refresh_token" }),
         lookupGrant: id => grantIdentity(storage, id),
         async verify() {
-          if (inactive) return "inactive";
+          if (inactive) return reuseReply;
           if (++checks === 1) return "active";
           committed();
           await proceed;
@@ -69,7 +69,16 @@ export class Race extends DurableObject {
     const pending = call(false);
     await Promise.race([atFence, pending.then(() => { throw Error("missing post-commit check"); })]);
     const before = this.snapshot();
-    const reuse = scenario === "healthy" ? [] : await Promise.all(Array.from({length: 7}, () => call(true)));
+    const reuse = [];
+    if (scenario === "staggered") {
+      // This first unresolved check must quarantine the grant before we
+      // admit the remaining requests. They can now see definitive closure.
+      reuse.push(await call(true, "unavailable"));
+    }
+    if (scenario !== "healthy") {
+      const reply = ["staggered", "overlap"].includes(scenario) ? "unavailable" : "inactive";
+      reuse.push(...await Promise.all(Array.from({length: 7 - reuse.length}, () => call(true, reply))));
+    }
     resume();
     const results = [await pending, ...reuse];
     return { before, after: this.snapshot(), statuses: results.map(r => r.status),
