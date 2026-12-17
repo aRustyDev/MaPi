@@ -39,13 +39,17 @@ export class Race extends DurableObject {
     let committed, resume;
     const atFence = new Promise(resolve => { committed = resolve; });
     const proceed = new Promise(resolve => { resume = resolve; });
+    let reuseChecks = 0;
     const call = (inactive, reuseReply = "inactive") => {
       let checks = 0;
       return orchestrateToken({ issuer: identity.issuer, request }, {
         preflight: () => ({ ...identity, grantId: "g", ok: true, inactive, grantType: "refresh_token" }),
         lookupGrant: id => grantIdentity(storage, id),
         async verify() {
-          if (inactive) return reuseReply;
+          if (inactive) {
+            reuseChecks++;
+            return reuseReply;
+          }
           if (++checks === 1) return "active";
           committed();
           await proceed;
@@ -62,7 +66,10 @@ export class Race extends DurableObject {
         attemptStatus: id => attemptStatus(storage, id),
         responseDigest: () => "a".repeat(96),
         deny: (...args) => denyAttempt(storage, ...args),
-        quarantineGrant: grant => quarantineGrant(storage, grant),
+        quarantineGrant: grant => {
+          if (scenario === "quarantine-fault" && reuseChecks === 1) throw Error("injected storage failure");
+          return quarantineGrant(storage, grant);
+        },
         release: (id, grant, epoch) => releaseAttemptDecision(storage, id, grant, epoch, () => true),
       });
     };
@@ -75,13 +82,25 @@ export class Race extends DurableObject {
       // admit the remaining requests. They can now see definitive closure.
       reuse.push(await call(true, "unavailable"));
     }
-    if (scenario !== "healthy") {
+    // A same-grant contender waits for its predecessor, then performs its own
+    // preflight and durable read. Never share a denial or mint result. A lost
+    // quarantine must leave the next contender able to recheck the authority.
+    const queued = scenario === "queued" || scenario === "quarantine-fault";
+    if (queued) {
+      let tail = Promise.resolve();
+      const admit = () => {
+        const current = tail.then(() => call(true, "unavailable"));
+        tail = current.then(() => {}, () => {});
+        return current;
+      };
+      reuse.push(...await Promise.all(Array.from({length:7}, admit)));
+    } else if (scenario !== "healthy") {
       const reply = ["staggered", "overlap"].includes(scenario) ? "unavailable" : "inactive";
       reuse.push(...await Promise.all(Array.from({length: 7 - reuse.length}, () => call(true, reply))));
     }
     resume();
     const results = [await pending, ...reuse];
-    return { before, after: this.snapshot(), statuses: results.map(r => r.status),
+    return { before, after: this.snapshot(), ...(queued ? {reuseChecks} : {}), statuses: results.map(r => r.status),
       tokenResponses: results.filter(r => Object.hasOwn(JSON.parse(r.body), "access_token")).length };
   }
 }
