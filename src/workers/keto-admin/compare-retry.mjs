@@ -115,7 +115,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 // The local candidate must match the previously verified package pair.
 // Hash both private build inputs. Matching package output alone does not
 // establish that the same frozen fixture was supplied to both builds.
-export function shortlist(report, pins, patch, baseInput, candidateInput) {
+// Read the PR head independently at comparison time. Identical patches
+// can be attached to different revisions after a rebase or a metadata edit.
+export function shortlist(report, pins, patch, baseInput, candidateInput, observedHead) {
+  assert.match(observedHead, /^[a-f0-9]{40}$/);
+  assert.equal(observedHead, pins.head, 'candidate revision changed');
   assert.match(pins.baselineInputSha256, /^[a-f0-9]{64}$/);
   for (const input of [baseInput, candidateInput]) {
     assert.ok(input instanceof Uint8Array && input.byteLength > 0);
@@ -126,11 +130,12 @@ export function shortlist(report, pins, patch, baseInput, candidateInput) {
   assert.equal(report.exhaustionLimit, 3);
   assert.equal(report.outageRows, 0);
   for (const key of ['baseline', 'candidate', 'configDigests']) {
-    assert.ok(pins[key] && Object.keys(pins[key]).length === (key === 'configDigests' ? 2 : 4));
+    const names = key === 'configDigests' ? ['evaluator','owner']
+      : ['evaluator-worker.js','phase1-owner.js','phase1-owner.wasm','reactor.wasm'];
+    assert.deepEqual(Object.keys(pins[key]).sort(), names);
     for (const hash of Object.values(pins[key])) assert.match(hash, /^[a-f0-9]{64}$/);
     assert.deepEqual(report[key], pins[key]);
   }
-  assert.match(pins.head, /^[a-f0-9]{40}$/);
   assert.equal(createHash('sha256').update(patch).digest('hex'), pins.patchSha256);
   return {candidate:pins.head, patchSha256:pins.patchSha256, baselineInputSha256:pins.baselineInputSha256,
     scope:'local-comparison',
