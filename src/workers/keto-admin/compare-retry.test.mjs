@@ -100,26 +100,37 @@ test('candidate selection requires the reviewed patch, packages and binding pins
   const report = compareRetry(log(false),log(true));
   const patch = Buffer.from('local delta');
   const input = Buffer.from('frozen baseline');
-  const pins = {...structuredClone(report), head:'1'.repeat(40),
+  const head = '1'.repeat(40);
+  const pins = {...structuredClone(report), head,
     baselineInputSha256:createHash('sha256').update(input).digest('hex'),
     patchSha256:createHash('sha256').update(patch).digest('hex'),
     configDigests:{owner:'3'.repeat(64),evaluator:'4'.repeat(64)}};
-  assert.throws(() => shortlist(report,pins,patch,input,input));
+  assert.throws(() => shortlist(report,pins,patch,input,input,head));
   report.configDigests = structuredClone(pins.configDigests);
-  const selected = shortlist(report,pins,patch,input,Buffer.from(input));
+  for (const other of [undefined, '1'.repeat(39), '2'.repeat(40)]) {
+    assert.throws(() => shortlist(report,pins,patch,input,input,other));
+  }
+  for (const key of ['baseline','candidate','configDigests']) {
+    const mislabeled = structuredClone(pins);
+    const [name] = Object.keys(mislabeled[key]);
+    mislabeled[key].unknown = mislabeled[key][name];
+    delete mislabeled[key][name];
+    assert.throws(() => shortlist(mislabeled,mislabeled,patch,input,input,head));
+  }
+  const selected = shortlist(report,pins,patch,input,Buffer.from(input),head);
   assert.equal(selected.baselineInputSha256,pins.baselineInputSha256);
   for (const invalid of [undefined,Buffer.alloc(0),Buffer.from('drift')]) {
-    assert.throws(() => shortlist(report,pins,patch,input,invalid));
-    assert.throws(() => shortlist(report,pins,patch,invalid,input));
+    assert.throws(() => shortlist(report,pins,patch,input,invalid,head));
+    assert.throws(() => shortlist(report,pins,patch,invalid,input,head));
   }
-  assert.throws(() => shortlist(report,{...pins,baselineInputSha256:undefined},patch,input,input));
+  assert.throws(() => shortlist(report,{...pins,baselineInputSha256:undefined},patch,input,input,head));
   assert.equal(selected.candidate,pins.head);
   assert.equal(selected.hostedQualified,false);
   assert.equal(selected.requiresIndependentReview,true);
-  assert.throws(() => shortlist(report,pins,'different patch',input,input));
+  assert.throws(() => shortlist(report,pins,'different patch',input,input,head));
   for (const key of ['configDigests','candidate','baseline']) {
     const changed = structuredClone(report);
     changed[key][Object.keys(changed[key])[0]] = '0'.repeat(64);
-    assert.throws(() => shortlist(changed,pins,patch,input,input));
+    assert.throws(() => shortlist(changed,pins,patch,input,input,head));
   }
 });
