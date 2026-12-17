@@ -6,8 +6,9 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
-const [build] = process.argv.slice(2);
-assert.ok(build && process.argv.length === 3, 'Supply the packed local guest directory');
+const [build, mode] = process.argv.slice(2);
+const active = mode === '--postgres';
+assert.ok(build && process.argv.length === (active ? 4 : 3), 'Supply the packed local guest directory');
 const read = name => readFile(resolve(build, name));
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const manifest = JSON.parse(await read('memory-manifest.json'));
@@ -20,9 +21,9 @@ const fixture = `
 import worker from './worker.mjs';
 import { prepare } from './socket.mjs';
 export default {
-  async fetch() {
+  async fetch(_request, env) {
     const controller = new AbortController();
-    const state = prepare(controller);
+    const state = prepare(controller, env.PROBE);
     const request = new Request('http://localhost/sessions/whoami', {
       signal: controller.signal, headers: { accept: 'application/json' },
     });
@@ -31,6 +32,8 @@ export default {
       KRATOS_PUBLIC_URL:'http://127.0.0.1:4433', KRATOS_UI_URL:'http://127.0.0.1:4455',
       KRATOS_FIXTURE:'true', KRATOS_VERIFIER:{}, KRATOS_SECRET:crypto.randomUUID(),
     });
+    await state.cancelled;
+    delete state.cancelled;
     return Response.json({ ...state, status:response.status, aborted:request.signal.aborted,
       requests:globalThis.mapiKratosRequests.size });
   }
@@ -39,8 +42,9 @@ export default {
 // The read starts only after the guest sends bytes. A startup error, a
 // timeout or cleanup after failure cannot satisfy the synchronous close check.
 const socket = `
-let controller, state;
-export function prepare(signalSource) {
+let controller, state, probe;
+export function prepare(signalSource, service) {
+  probe = service;
   controller = signalSource;
   state = {opened:0, wrote:false, reads:0, closed:0, closedDuringAbort:false};
   return state;
@@ -54,16 +58,28 @@ export function connect({hostname, port}) {
     writable: new WritableStream({write(bytes) { if (bytes.byteLength) state.wrote = true; }}),
     readable: new ReadableStream({
       start(stream) { incoming = stream; },
-      pull() {
+      async pull() {
         if (!state.wrote) throw Error('no startup packet');
         state.reads++;
+        if (probe) {
+          const ready = await probe.fetch('http://fixture/hold');
+          if (await ready.text() !== 'ACTIVE') throw Error('statement not running');
+        }
         queueMicrotask(() => {
           controller.abort();
           state.closedDuringAbort = state.closed === 1;
         });
       },
     }, {highWaterMark:0}),
-    close() { state.closed++; incoming.error(Error('fixture interrupted')); },
+    close() {
+      state.closed++;
+      if (probe && controller.signal.aborted) {
+        state.cancelled = probe.fetch('http://fixture/cancel').then(async response => {
+          if (await response.text() !== 'ROLLED_BACK') throw Error('missing rollback');
+        });
+      }
+      incoming.error(Error('fixture interrupted'));
+    },
   };
 }`;
 
@@ -87,9 +103,13 @@ for (const [path, source] of [
   }
   modules.push({type:'ESModule',path,contents});
 }
+// This bridge translates a close into explicit SQL cancellation. It tests
+// signal propagation, not native Hyperdrive disconnect behavior.
+const bridge = active ? await import('./postgres-abort-bridge.mjs') : null;
 const mf = new Miniflare(convertV4MiniflareOptions({
   host:'127.0.0.1', port:0, telemetry:{enabled:false},
-  workers:[{name:'kratos-abort',compatibilityDate:'2026-11-25',modules}],
+  workers:[{name:'kratos-abort',compatibilityDate:'2026-11-25',modules,
+    ...(bridge && {serviceBindings:{PROBE:bridge.handle}})}],
 }));
 try {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -98,7 +118,8 @@ try {
     assert.deepEqual(await response.json(), {opened:1,wrote:true,reads:1,closed:1,
       closedDuringAbort:true,status:503,aborted:true,requests:0});
   }
+  if (bridge) bridge.verify();
   console.log('PASS Worker request abort closed the held guest socket once on each run and left no outstanding requests');
 } finally {
-  await mf.dispose();
+  try { await mf.dispose(); } finally { await bridge?.stop(); }
 }
