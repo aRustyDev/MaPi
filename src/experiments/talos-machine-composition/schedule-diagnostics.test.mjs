@@ -41,3 +41,19 @@ test('invalid windows cannot produce a plausible offer target', () => {
   assert.throws(()=>scheduleEvidence(row));
   assert.equal(scheduleEvidence(sample()).expected,900);
 });
+
+test('a truncated schedule cannot hide missing slots in the late count', () => {
+  const row=sample();
+  const op=row.load.operations.verify;
+  op.offered-=3;
+  op.attempted-=3;
+  op.achieved-=3;
+  const evidence=scheduleEvidence(row);
+  assert.equal(evidence.unoffered,3);
+  assert.equal(evidence.skips.late,5);
+  assert.equal(evidence.delivered,892);
+  op.offered+=4;
+  op.attempted+=4;
+  op.achieved+=4;
+  assert.throws(()=>scheduleEvidence(row),/more offers than scheduled/);
+});
