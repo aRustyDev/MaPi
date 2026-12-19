@@ -71,7 +71,13 @@ export async function handleMachineIngress(request, env, ctx) {
     advance('scope');
     if (!verified.scopes.includes('project:read')) return finish(reply(403));
     advance('permission');
-    const check = createPermissionAdapter({ actions: ['project.read'], decide: (input) => env.MAPI_MACHINE_PERMISSION.decide(input) });
+    const check = createPermissionAdapter({
+      actions: ['project.read'],
+      decide: (input) => env.MAPI_MACHINE_PERMISSION.decide(input),
+      observe: timing ? (observation) => {
+        console.log(JSON.stringify({ event: 'mapi.permission.decision', ...observation }));
+      } : undefined,
+    });
     const target = { tenantId: tenant.tenantId, projectId: route.project_id, action: 'project.read', resourceType: 'project', resourceId: route.project_id };
     const decision = await check({ tenantId: tenant.tenantId, projectId: route.project_id, principalId: verified.actorId }, target);
     if (decision === 'deny') return finish(reply(403));

@@ -153,7 +153,16 @@ async function verifyBrowserTiming(namespace) {
   await run(active,'active',0,0);await run(fallback,'active',0,1);await run(denied,'unauthenticated',1,0);await run(failed,'unavailable',0,0,0,0,1);
   stockMode='denied';await run(fallback,'unauthenticated',0,1,1);stockMode='failed';await run(fallback,'unavailable',0,1,0,1);
   check(stockReads===3,'only fallback consulted stock');
-  const before=records.length;await authority.authenticate(scope,active);check(!records.slice(before).some(row=>row.boundary===16),'default stock path has no fallback boundary');
+  const before=records.length;await authority.authenticate(scope,active);
+  const stock=records.slice(before).find(row=>row.boundary===16);
+  check(stock?.count===1 && stock.failed===0 && stock.rejected===0,'default stock read timing');
+  const deniedBefore=records.length;stockMode='denied';
+  check((await authority.authenticate(scope,fallback)).status==='unauthenticated','stock denial');
+  check(records.slice(deniedBefore).find(row=>row.boundary===16)?.rejected===1,'stock denial counted');
+  const failedBefore=records.length;stockMode='failed';
+  check((await authority.authenticate(scope,fallback)).status==='unavailable','stock failure');
+  check(records.slice(failedBefore).find(row=>row.boundary===16)?.failed===1,'stock failure counted');
+  stockMode='active';check((await authority.authenticate(scope,fallback)).status==='active','stock recovery');
   const silent=[];const disabled=new SessionAuthority(namespace,async(_scope,cookie)=>Response.json({active:true,id:cookie,identity:{id:'identity',state:'active'},expires_at:'2099-01-01T00:00:00Z'}),{timings:false,timingSink:row=>silent.push(row),browserProof:async()=>({status:'fallback'})});
   const silentHandle=await disabled.consume(scope,await disabled.issue(scope,'silent'));check((await disabled.authenticateBrowser(scope,silentHandle)).status==='active' && silent.length===0,'disabled timings emit no records');
   for(const row of records) {

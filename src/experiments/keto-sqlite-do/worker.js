@@ -3,6 +3,7 @@ import wasm from "../../../.mapi/keto-sqlite-do/reactor.wasm";
 import policy from "../../../.mapi/keto-sqlite-do/policy.js";
 import { instantiateReactor } from "./wasi.js";
 import { tupleReader } from "./tuple-reader.js";
+import { observeMutation } from "./authority-observation.js";
 
 const encoder = new TextEncoder();
 
@@ -27,6 +28,7 @@ function normalize(tuple) {
 export class KetoGraph extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.observeAuthority = env.KETO_AUTHORITY_OBSERVE === "1";
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuples (key TEXT PRIMARY KEY, tuple TEXT NOT NULL)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuple_mutation_receipts (operation_id TEXT PRIMARY KEY, body_digest TEXT NOT NULL)");
     this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS tuples_lookup ON tuples (
@@ -38,6 +40,9 @@ export class KetoGraph extends DurableObject {
       json_extract(tuple, '$.subject_set.namespace'), json_extract(tuple, '$.subject_set.object'), coalesce(json_extract(tuple, '$.subject_set.relation'), ''))`);
   }
   async patch(body, fault, operationId = null) {
+    return observeMutation(this.observeAuthority, () => this.#patchMutation(body, fault, operationId));
+  }
+  async #patchMutation(body, fault, operationId = null) {
     let deltas;
     try {
       if (operationId !== null && (typeof operationId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(operationId))) {

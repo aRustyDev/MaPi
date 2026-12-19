@@ -1415,12 +1415,18 @@ export default {
     // the owning object. The registry must still resolve an active route first.
     if (route.state === "active" && env.MAPI_OIDC_EXPERIMENTAL === "1" && isOAuthRoute(request.method, url.pathname, route.project_id)) {
       if (env.MAPI_MAINTENANCE === "1") return new Response(null, { status: 503, headers: noStore });
-      try { return await handleOAuthIngress(request, object, route.project_id, route.origin, ownerRoute); }
+      try {
+        const observe = env.MAPI_OIDC_DIAGNOSTICS === "1" ? (value) => console.log(JSON.stringify({ event: "mapi.oauth.edge", ...value })) : undefined;
+        return await handleOAuthIngress(request, object, route.project_id, route.origin, ownerRoute, observe);
+      }
       catch (error) { logOverload(error, "application"); return new Response(null, { status: 503, headers: noStore }); }
     }
     if (route.state === "active" && env.MAPI_OFFICIAL_LOGIN === "1" && url.pathname.startsWith("/__nextgen/")) {
       if (env.MAPI_MAINTENANCE === "1") return new Response(null, { status: 503, headers: noStore });
-      try { return await handleFlowProxy(request, object, route.project_id, route.origin, ownerRoute); }
+      try {
+        const observe = env.MAPI_FLOW_DIAGNOSTICS === "1" ? (value) => console.log(JSON.stringify({ event: "mapi.flow.edge", ...value })) : undefined;
+        return await handleFlowProxy(request, object, route.project_id, route.origin, ownerRoute, observe);
+      }
       catch (error) { logOverload(error, "application"); return new Response(null, { status: 503, headers: noStore }); }
     }
     if (route.state === "active" && env.MAPI_OFFICIAL_LOGIN === "1" && url.pathname === "/login" && request.method === "GET") {
