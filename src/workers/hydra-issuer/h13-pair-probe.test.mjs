@@ -86,5 +86,16 @@ test('unavailable counts use one terminal response per validated lane', () => {
   });
   assert.deepEqual(unavailableByBoundary(rows), {'reply-unconfirmed':3,'no-session-call':1,
     'registry-unavailable':1,'owner-path-unavailable':1,active:1});
+  // Ignore the injected fault label. Require the observed negative
+  // acknowledgement before attributing a 503 to the quarantine boundary.
+  rows[6].fault = 'quarantine';
+  assert.equal(unavailableByBoundary(rows).active, 1);
+  rows[6].quarantineAcknowledged = false;
+  rows[6].fault = 'unknown';
+  rows[1].quarantineAcknowledged = false;
+  assert.deepEqual(unavailableByBoundary(rows), {'reply-unconfirmed':3,'no-session-call':1,
+    'registry-unavailable':1,'owner-path-unavailable':1,'quarantine-unconfirmed':1});
+  rows[6].quarantineAcknowledged = true;
+  assert.equal(unavailableByBoundary(rows).active, 1);
   assert.throws(() => unavailableByBoundary(rows.slice(1)));
 });
