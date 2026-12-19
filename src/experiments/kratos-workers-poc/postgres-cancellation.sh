@@ -4,7 +4,8 @@ set -eu
 case "$#:${1:-}" in
   0:) mode=cancel ;;
   1:--disconnect) mode=disconnect ;;
-  *) echo "usage: $0 [--disconnect]" >&2; exit 2 ;;
+  1:--timeout) mode=timeout ;;
+  *) echo "usage: $0 [--disconnect|--timeout]" >&2; exit 2 ;;
 esac
 image=$(docker image inspect postgres:17-alpine --format '{{.Id}}')
 name="kratos-pg-cancel-$(node -p 'crypto.randomUUID()')"

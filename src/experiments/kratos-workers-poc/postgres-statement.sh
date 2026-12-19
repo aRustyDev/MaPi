@@ -13,6 +13,10 @@ sql 'CREATE TABLE claims (owner text PRIMARY KEY); CREATE TABLE audit (owner tex
 # synthetic client only. The normal and bridge modes still cancel explicitly.
 if [ "${1:-}" = disconnect ]; then
   export PGOPTIONS='-c client_connection_check_interval=100'
+elif [ "${1:-}" = timeout ]; then
+  # Exercise the server deadline independently of host cancellation.
+  # Only this client gets the shorter timeout.
+  export PGOPTIONS='-c statement_timeout=3000'
 fi
 PGAPPNAME=cancel_probe psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose > /tmp/probe.log 2>&1 <<'SQL' &
 BEGIN;
@@ -50,6 +54,12 @@ if [ "${1:-}" = disconnect ]; then
     [ "$(date +%s)" -lt "$deadline" ] || { echo 'disconnect did not release backend'; exit 1; }
     sleep 0.05
   done
+elif [ "${1:-}" = timeout ]; then
+  rc=0
+  wait "$client" || rc=$?
+  [ "$rc" -eq 3 ]
+  # PostgreSQL uses 57014 for both cancellation and timeout. Check the cause.
+  grep -Eq '57014: +canceling statement due to statement timeout' /tmp/probe.log || { cat /tmp/probe.log; exit 1; }
 else
   [ "$(sql "SELECT pg_cancel_backend($target)")" = t ]
   rc=0
@@ -64,6 +74,8 @@ sql "BEGIN; INSERT INTO claims VALUES ('interrupted'); INSERT INTO audit VALUES 
 [ "$(sql 'SELECT count(*) FROM claims JOIN audit USING (owner)')" = 2 ]
 if [ "${1:-}" = disconnect ]; then
   echo 'PASS psql disconnect detected with 100ms checks, backend gone, transaction rolled back, neighbor committed, retry committed once'
+elif [ "${1:-}" = timeout ]; then
+  echo 'PASS server statement timeout (57014), transaction rolled back, neighbor committed, retry committed once'
 else
   echo 'PASS active statement canceled (57014), transaction rolled back, neighbor committed, retry committed once'
 fi
