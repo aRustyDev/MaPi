@@ -1,0 +1,86 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
+	"runtime/pprof"
+
+	"golang.org/x/crypto/argon2"
+)
+
+// These handlers exist only in the disposable diagnostic executable.
+func registerProfile(mux *http.ServeMux) {
+	host, _, err := net.SplitHostPort(os.Getenv("VERIFIER_ADDRESS"))
+	if err != nil || host != "127.0.0.1" {
+		panic("verifier profiling requires an explicit loopback listener")
+	}
+	mux.HandleFunc("GET /__memory", writeRuntimeMemory)
+	mux.HandleFunc("POST /__memory/gc", func(w http.ResponseWriter, r *http.Request) {
+		runtime.GC()
+		writeRuntimeMemory(w, r)
+	})
+	mux.HandleFunc("POST /__memory/release", func(w http.ResponseWriter, r *http.Request) {
+		debug.FreeOSMemory()
+		writeRuntimeMemory(w, r)
+	})
+	mux.HandleFunc("GET /__memory/heap", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		if err := pprof.Lookup("heap").WriteTo(w, 0); err != nil {
+			panic("heap profile capture failed")
+		}
+	})
+}
+
+func writeRuntimeMemory(w http.ResponseWriter, _ *http.Request) {
+	names := map[string]string{
+		"gcCycles":      "/gc/cycles/total:gc-cycles",
+		"lastGcLive":    "/gc/heap/live:bytes",
+		"heapGoal":      "/gc/heap/goal:bytes",
+		"allocated":     "/gc/heap/allocs:bytes",
+		"objects":       "/memory/classes/heap/objects:bytes",
+		"free":          "/memory/classes/heap/free:bytes",
+		"released":      "/memory/classes/heap/released:bytes",
+		"unused":        "/memory/classes/heap/unused:bytes",
+		"runtimeTotal":  "/memory/classes/total:bytes",
+		"goGc":          "/gc/gogc:percent",
+		"goMemoryLimit": "/gc/gomemlimit:bytes",
+	}
+	samples := make([]metrics.Sample, 0, len(names))
+	for _, name := range names {
+		samples = append(samples, metrics.Sample{Name: name})
+	}
+	metrics.Read(samples)
+	values := make(map[string]uint64, len(samples))
+	for _, sample := range samples {
+		values[sample.Name] = sample.Value.Uint64()
+	}
+	result := make(map[string]uint64, len(names))
+	for key, name := range names {
+		result[key] = values[name]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+// Make one synthetic vector in a separate process, outside all measured runs.
+// Match the recorded stock PHC parameters and exercise the stock comparator.
+func printSyntheticFixture() {
+	const memory, iterations, lanes = 131072, 1, 36
+	passwordBytes := make([]byte, 24)
+	salt := make([]byte, 16)
+	_, _ = rand.Read(passwordBytes)
+	_, _ = rand.Read(salt)
+	password := base64.RawURLEncoding.EncodeToString(passwordBytes)
+	digest := argon2.IDKey([]byte(password), salt, iterations, memory, lanes, 32)
+	hash := fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, memory, iterations, lanes,
+		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(digest))
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"password": password, "hash": hash})
+}

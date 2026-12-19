@@ -1,0 +1,140 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"go/format"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sort"
+
+	"github.com/ory/kratos/embedx"
+	"github.com/ory/kratos/persistence/sql"
+	gomigrations "github.com/ory/kratos/persistence/sql/migrations/go"
+	"github.com/ory/x/configx"
+	"github.com/ory/x/fsx"
+	"github.com/ory/x/logrusx"
+	"github.com/ory/x/networkx"
+	"github.com/ory/x/popx"
+)
+
+func main() {
+	if len(os.Args) != 2 && !(len(os.Args) == 3 && os.Args[2] == "--verify") {
+		panic("expected the pinned build source directory")
+	}
+	root := os.Args[1]
+	logger := logrusx.New("mapi-setup-cache", "")
+	goMigrations := popx.WithGoMigrations(gomigrations.All)
+	stock, err := popx.NewMigrationBox(fsx.Merge(sql.Migrations, networkx.Migrations), nil, logger, goMigrations)
+	check(err)
+	inventory := stock.SetupInventory()
+	if len(inventory.Up) == 0 || len(inventory.Down) == 0 {
+		panic("empty stock migration inventory")
+	}
+	rebound, err := popx.NewMigrationBox(nil, nil, logger, goMigrations, popx.WithSetupMigrationInventory(&inventory))
+	check(err)
+	if got := rebound.SetupInventory(); !slices.Equal(inventory.Up, got.Up) || !slices.Equal(inventory.Down, got.Down) {
+		panic("cached migration inventory differs from stock")
+	}
+	defaults, err := configx.MapiBuildSchemaDefaults(context.Background(), embedx.ConfigSchema)
+	check(err)
+	if len(os.Args) == 3 {
+		generated := sql.MapiSetupInventoryForBuild()
+		if !slices.Equal(inventory.Up, generated.Up) || !slices.Equal(inventory.Down, generated.Down) {
+			panic("generated migration metadata differs from stock")
+		}
+		provider, err := configx.NewKoanfSchemaDefaults(embedx.ConfigSchema, nil)
+		check(err)
+		actual, err := provider.Read()
+		check(err)
+		if !reflect.DeepEqual(defaults, actual) {
+			panic("generated registry defaults differ from stock")
+		}
+		clear(actual)
+		fresh, err := provider.Read()
+		check(err)
+		if !reflect.DeepEqual(defaults, fresh) {
+			panic("registry default mutation escaped a request")
+		}
+		fmt.Println("Cached migration metadata and fresh registry defaults match stock")
+		return
+	}
+	var out bytes.Buffer
+	out.WriteString("package sql\n\nimport \"github.com/ory/x/popx\"\n\n")
+	out.WriteString("var mapiSetupMigrations = popx.SetupMigrationInventory{\n")
+	writeMigrations(&out, "Up", inventory.Up)
+	writeMigrations(&out, "Down", inventory.Down)
+	out.WriteString("}\n")
+	writeGo(filepath.Join(root, "persistence/sql/mapi_setup_migrations_generated.go"), &out)
+
+	out.Reset()
+	out.WriteString("package configx\n\nimport \"crypto/sha256\"\nimport \"encoding/json\"\nvar _ = json.Number(\"\")\n\n")
+	fmt.Fprintf(&out, "var mapiSetupSchema = %#v\n\n", sha256.Sum256(embedx.ConfigSchema))
+	out.WriteString("func mapiSetupDefaults(schema []byte) func() map[string]interface{} {\n")
+	out.WriteString("if sha256.Sum256(schema) != mapiSetupSchema { return nil }\nreturn func() map[string]interface{} { return ")
+	writeValue(&out, defaults)
+	out.WriteString(" }\n}\n")
+	writeGo(filepath.Join(root, "oryx/configx/mapi_setup_defaults_generated.go"), &out)
+	fmt.Printf("Validated and emitted %d up and %d down migrations plus pinned registry defaults\n", len(inventory.Up), len(inventory.Down))
+}
+
+func writeMigrations(out *bytes.Buffer, direction string, migrations []popx.SetupMigration) {
+	fmt.Fprintf(out, "%s: []popx.SetupMigration{\n", direction)
+	for _, m := range migrations {
+		fmt.Fprintf(out, "{Path:%q,Version:%q,Name:%q,Direction:%q,Type:%q,DBType:%q,Content:%q,Autocommit:%t},\n",
+			m.Path, m.Version, m.Name, m.Direction, m.Type, m.DBType, m.Content, m.Autocommit)
+	}
+	out.WriteString("},\n")
+}
+
+func writeValue(out *bytes.Buffer, value interface{}) {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		out.WriteString("map[string]interface{}{")
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(out, "%q:", k)
+			writeValue(out, v[k])
+			out.WriteByte(',')
+		}
+		out.WriteByte('}')
+	case []interface{}:
+		out.WriteString("[]interface{}{")
+		for _, item := range v {
+			writeValue(out, item)
+			out.WriteByte(',')
+		}
+		out.WriteByte('}')
+	case json.Number:
+		fmt.Fprintf(out, "json.Number(%q)", string(v))
+	case float64:
+		fmt.Fprintf(out, "float64(%g)", v)
+	case string, bool, int, []string:
+		fmt.Fprintf(out, "%#v", v)
+	case nil:
+		out.WriteString("nil")
+	default:
+		panic(fmt.Sprintf("unsupported embedded default type: %s", reflect.TypeOf(v)))
+	}
+}
+
+func writeGo(path string, source *bytes.Buffer) {
+	formatted, err := format.Source(source.Bytes())
+	check(err)
+	check(os.WriteFile(path, formatted, 0o644))
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}

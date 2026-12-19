@@ -1,0 +1,6 @@
+{
+  "default": {},
+  "gogc25": { "GOGC": "25" },
+  "limit192": { "GOMEMLIMIT": "192MiB" },
+  "limit160": { "GOMEMLIMIT": "160MiB" }
+}

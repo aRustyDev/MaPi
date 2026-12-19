@@ -6,6 +6,7 @@
 - [Kratos service seams](diagrams/kratos-cloudflare/production/index.md)
 - [Kratos Cloudflare feasibility](reports/kratos-cloudflare-feasibility.md)
 - [Kratos Workers proof of concept](reports/kratos-workers-poc.md)
+- [Kratos Rust/Wasm first-tranche qualification](reports/kratos-rust-wasm-first-tranche.md)
 - [Kratos and Nextgen for the password pilot](reports/kratos-pilot-comparison.md)
 - [Kratos private staging adoption](decisions/kratos-private-staging.md)
 - [Kratos prototype browser and sessions](reports/kratos-prototype-browser-sessions.md)
