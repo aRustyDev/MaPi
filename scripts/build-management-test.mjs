@@ -277,46 +277,53 @@ ${identityAnchor}`);
     });
     if (!admin) return run(undefined);
     const params = {sql:this.ctx.storage.sql,route,inTransaction:()=>this.#insideTransaction};
-    let capture = createCapture(params);
-    let preliminary = await run(capture.check, false, capture.failed);
-    let proof = capture.result();
-    if (!proof) return capture.failed() ? unavailable("snapshot", "capture") : preliminary;
-    let phase = "snapshot", reason = "prepare";
-    try {
-      // Authenticate before installing revision tracking; then recapture the
-      // snapshot so the external decision and transaction see the same era.
-      const policyDigest = await listPolicyDigest();
-      const changed = await this.#withRoute(route, () => {
-        if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) {
-          phase = "owner_ingress";
-          reason = "owner_unready";
-          throw new Error("Owner unavailable");
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let capture = createCapture(params);
+      let preliminary = await run(capture.check, false, capture.failed);
+      let proof = capture.result();
+      if (!proof) return capture.failed() ? unavailable("snapshot", "capture") : preliminary;
+      let phase = "snapshot", reason = "prepare";
+      try {
+        // Authenticate before installing revision tracking; then recapture the
+        // snapshot so the external decision and transaction see the same era.
+        const policyDigest = await listPolicyDigest();
+        const changed = await this.#withRoute(route, () => {
+          if (!this.#fenceArmed || !this.#admitRoute(route) || this.#status(true).adminAuthorityReady !== true) {
+            phase = "owner_ingress";
+            reason = "owner_unready";
+            throw new Error("Owner unavailable");
+          }
+          return installListRevision(this.ctx.storage, route, policyDigest);
+        });
+        if (changed || proof.snapshot === null) {
+          capture = createCapture(params);
+          preliminary = await run(capture.check, false, capture.failed);
+          proof = capture.result();
+          if (!proof) return capture.failed() ? unavailable("snapshot", "capture") : preliminary;
         }
-        return installListRevision(this.ctx.storage, route, policyDigest);
-      });
-      if (changed || proof.snapshot === null) {
-        capture = createCapture(params);
-        preliminary = await run(capture.check, false, capture.failed);
-        proof = capture.result();
-        if (!proof) return capture.failed() ? unavailable("snapshot", "capture") : preliminary;
-      }
-      const { binding, snapshot, revision } = await prepareEvaluation(proof, policyDigest);
-      const nonce = crypto.randomUUID();
-      const body = JSON.stringify({nonce,binding,snapshot});
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(body))).toHex();
-      phase = "evaluator_binding";
-      reason = "fetch";
-      const response = await this.env.MAPI_KETO_EVALUATOR.fetch("https://keto-evaluator.internal/check", {method:"POST",headers:{"content-type":"application/json"},body});
-      if (!response.ok) return unavailable(phase, "http_status");
-      reason = "invalid_response";
-      const result = await response.json();
-      const decision = classifyEvaluation(result,digest,binding.policyDigest);
-      if (decision === "unavailable") return unavailable(phase, reason);
-      if (decision === "deny") return {status:404, headers:{}, body:null};
-      phase = "owner_replay";
-      reason = "exception";
-      return await run(createReplay({...params,proof,revision}), true);
-    } catch { return unavailable(phase, reason); }`);
+        const { binding, snapshot, revision } = await prepareEvaluation(proof, policyDigest);
+        const nonce = crypto.randomUUID();
+        const body = JSON.stringify({nonce,binding,snapshot});
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(body))).toHex();
+        phase = "evaluator_binding";
+        reason = "fetch";
+        const response = await this.env.MAPI_KETO_EVALUATOR.fetch("https://keto-evaluator.internal/check", {method:"POST",headers:{"content-type":"application/json"},body});
+        if (!response.ok) return unavailable(phase, "http_status");
+        reason = "invalid_response";
+        const result = await response.json();
+        const decision = classifyEvaluation(result,digest,binding.policyDigest);
+        if (decision === "unavailable") return unavailable(phase, reason);
+        if (decision === "deny") return {status:404, headers:{}, body:null};
+        phase = "owner_replay";
+        reason = "exception";
+        const replay = createReplay({...params,proof,revision});
+        const replayResult = await run(replay, true);
+        if (binding.action !== "list" || !replay.snapshotChanged()) return replayResult;
+        // Recheck authority from a fresh snapshot. A continuation still has to
+        // match the revision accepted by the eventual list transaction.
+      } catch { return unavailable(phase, reason); }
+    }
+    return unavailable("owner_replay", "contention");`);
     }
     const statusAnchor = '      fenceReady,\n      wasmMemoryBytes:';
     if (!app.includes(statusAnchor)) throw Error('Admin status anchor missing');
