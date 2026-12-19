@@ -117,6 +117,16 @@ test('candidate selection requires the reviewed patch, packages and binding pins
     delete mislabeled[key][name];
     assert.throws(() => shortlist(mislabeled,mislabeled,patch,input,input,head));
   }
+  // Model a bad comparison and its matching pin set, independent of the
+  // log parser. A valid head and matching digests are insufficient here.
+  for (const name of Object.keys(report.candidate)) {
+    const bad = structuredClone(pins);
+    bad.candidate[name] = name === 'phase1-owner.js' ? bad.baseline[name] : 'c'.repeat(64);
+    assert.throws(() => shortlist(bad,bad,patch,input,input,head));
+  }
+  const empty = Buffer.alloc(0);
+  const emptyPins = {...pins,patchSha256:createHash('sha256').update(empty).digest('hex')};
+  assert.throws(() => shortlist(report,emptyPins,empty,input,input,head));
   const selected = shortlist(report,pins,patch,input,Buffer.from(input),head);
   assert.equal(selected.baselineInputSha256,pins.baselineInputSha256);
   for (const invalid of [undefined,Buffer.alloc(0),Buffer.from('drift')]) {

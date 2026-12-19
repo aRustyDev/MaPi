@@ -136,6 +136,12 @@ export function shortlist(report, pins, patch, baseInput, candidateInput, observ
     for (const hash of Object.values(pins[key])) assert.match(hash, /^[a-f0-9]{64}$/);
     assert.deepEqual(report[key], pins[key]);
   }
+  // A matching pair of reports and pins can still describe a no-op or an
+  // unrelated reactor change. Only the owner JavaScript may differ.
+  const owner = 'phase1-owner.js';
+  assert.notEqual(report.baseline[owner],report.candidate[owner]);
+  assert.deepEqual({...report.baseline,[owner]:report.candidate[owner]},report.candidate);
+  assert.ok(patch instanceof Uint8Array && patch.byteLength > 0);
   assert.equal(createHash('sha256').update(patch).digest('hex'), pins.patchSha256);
   return {candidate:pins.head, patchSha256:pins.patchSha256, baselineInputSha256:pins.baselineInputSha256,
     scope:'local-comparison',
