@@ -18,3 +18,13 @@ test('a partial pair or disagreeing boot evidence cannot establish continuity', 
   assert.equal(registryLifetime(initial,initial,[changed,changed]),'inconsistent');
   assert.equal(registryLifetime(initial,next,[stable,stable]),'inconsistent');
 });
+
+test('sparse observations and contradictory owners cannot prove registry lifetime', () => {
+  for (const owners of [null, Array(2), [stable,,], [,changed], [stable,null]]) {
+    assert.equal(registryLifetime(initial,initial,owners),'incomplete');
+    assert.equal(registryLifetime(initial,next,owners),'incomplete');
+  }
+  const impossible = {...stable,registryMismatch:{boot:true}};
+  assert.equal(registryLifetime(initial,next,[changed,impossible]),'inconsistent');
+  assert.equal(registryLifetime(null,next,[changed,changed]),'incomplete');
+});
