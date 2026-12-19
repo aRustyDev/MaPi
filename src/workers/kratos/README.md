@@ -98,14 +98,13 @@ binding before releasing a status. The database call receives only the digest
 and stored session and identity IDs. An incompatible proof uses stock WhoAmI.
 An explicit database denial or a failed binding releases no active status.
 Timing boundary 15 records the proof call, and boundary 16 records a stock
-WhoAmI call only when the opt-in browser proof explicitly returns `fallback`.
+WhoAmI call on the ordinary stock path or when the opt-in browser proof returns `fallback`.
 With the existing `KRATOS_TIMINGS` flag enabled, a proof-only active path has
 15 observed and 16 unobserved; an explicit proof denial increments 15's
 `rejected`; an unavailable proof increments 15's `failed`. A fallback has 16
 observed, with 16's `rejected` or `failed` reflecting the stock read outcome.
 These records do not by themselves establish the final browser response: the
-local release fence and scope recheck still apply. The ordinary stock path does
-not emit boundary 16. Run `node src/workers/kratos/browser-proof-timing.test.mjs`
+local release fence and scope recheck still apply. Run `node src/workers/kratos/browser-proof-timing.test.mjs`
 for the synthetic workerd classification and redaction check.
 
 These boundaries are emitted, not automatically captured as qualification

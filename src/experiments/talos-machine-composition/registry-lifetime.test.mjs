@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { registryLifetime } from './registry-lifetime.mjs';
+import { registryLifetime, durableRegistryInvariants } from './registry-lifetime.mjs';
 const initial = ['one','one'], next = ['two','two'];
 const stable = {stableStateAndExpectedStarts:true};
 const changed = {stableStateAndExpectedStarts:false,registryMismatch:{boot:true}};
@@ -27,4 +27,21 @@ test('sparse observations and contradictory owners cannot prove registry lifetim
   const impossible = {...stable,registryMismatch:{boot:true}};
   assert.equal(registryLifetime(initial,next,[changed,impossible]),'inconsistent');
   assert.equal(registryLifetime(null,next,[changed,changed]),'incomplete');
+});
+
+test('durable route and schema comparison remains separate from continuity', () => {
+  const route = i => ({ project_id: `private-${i}`, object_name: `owner-${i}`, state: 'active', generation: 1 });
+  const routes = [route(0), route(1)];
+  const before = [0, 1].map(() => ({ registry: { schemaDigest: 'private-schema' } }));
+  const after = before.map(value => ({ status: 'fulfilled', value: structuredClone(value) }));
+  assert.deepEqual(durableRegistryInvariants(before, after, routes, structuredClone(routes)),
+    { complete: true, schemaUnchanged: true, routesUnchanged: true });
+  const changed = structuredClone(routes); changed[0].generation++;
+  assert.deepEqual(durableRegistryInvariants(before, after, routes, changed),
+    { complete: true, schemaUnchanged: true, routesUnchanged: false });
+  after[0].value.registry.schemaDigest = 'other';
+  assert.equal(durableRegistryInvariants(before, after, routes, routes).schemaUnchanged, false);
+  assert.deepEqual(durableRegistryInvariants(before, [{ status: 'rejected' }, after[1]], routes, routes), { complete: false });
+  assert.deepEqual(durableRegistryInvariants(before, after, routes, new Array(2)), { complete: false });
+  assert.doesNotMatch(JSON.stringify(durableRegistryInvariants(before, after, routes, changed)), /private|owner/);
 });

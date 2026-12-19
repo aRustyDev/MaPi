@@ -15,7 +15,19 @@ function allowed(method, pathname) {
  * `expectedOrigin` is the canonical registered origin chosen by the registry;
  * the caller must resolve the object and projectId from that registry first.
  */
-export async function handleFlowProxy(request, object, projectId, expectedOrigin, route) {
+export async function handleFlowProxy(request, object, projectId, expectedOrigin, route, observe) {
+  const started = Date.now();
+  let outcome = 'error';
+  try {
+    const response = await routeFlowProxy(request, object, projectId, expectedOrigin, route);
+    outcome = response.status < 400 ? 'success' : response.status === 401 || response.status === 403 ? 'denied' : response.status < 500 ? 'invalid_request' : 'unavailable';
+    return response;
+  } finally {
+    try { observe?.({ outcome, durationMs: Math.min(3600000, Math.max(0, Date.now() - started)) }); } catch {}
+  }
+}
+
+async function routeFlowProxy(request, object, projectId, expectedOrigin, route) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith(`${PREFIX}/`)) return new Response(null, { status: 404, headers: noStore });
   let pathname = url.pathname.slice(PREFIX.length);

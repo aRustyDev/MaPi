@@ -10,6 +10,13 @@ export { NextgenApplication } from '../../../worker/app.js';
 // constructor marker on the existing evidence reads, never via a keepalive.
 export class ProjectRegistry extends Registry {
   #constructed = this.env.MAPI_LOCAL_TEST === '1' ? crypto.randomUUID() : null;
+  injectFixtureRouteDrift(origin) {
+    if (this.env.MAPI_LOCAL_TEST !== '1' || this.env.MAPI_CAPACITY_INJECT_ROUTE_DRIFT !== '1') throw Error('Disabled');
+    const row = this.ctx.storage.sql.exec(
+      "UPDATE project_routes SET generation = generation + 1 WHERE origin = ? AND state = 'active' RETURNING generation", origin
+    ).toArray();
+    if (row.length !== 1) throw Error('Missing active route');
+  }
   async machineEvidence() {
     const row = await super.machineEvidence();
     return { ...row, fixtureConstruction: this.#constructed };
@@ -31,11 +38,19 @@ export default {
         const registry = env.PROJECT_REGISTRY.getByName('projects');
         const route = await registry.resolveMachine(url.origin);
         const owner = env.NEXTGEN_APPLICATION.getByName(route.object_name);
-        return Response.json({ registry: await registry.machineEvidence(), owner: await owner.machineEvidence(route.project_id, url.origin) });
+        return Response.json({ registry: await registry.machineEvidence(), owner: await owner.machineEvidence(route.project_id, url.origin), fixtureRoute: route });
       }
       if (request.method !== 'POST') return new Response(null, { status: 404 });
       const { operation, input } = await request.json();
       switch (url.pathname) {
+        case '/__fixture/registry-drift': {
+          if (env.MAPI_CAPACITY_INJECT_ROUTE_DRIFT !== '1' || input?.fixture !== 0) return new Response(null, { status: 404 });
+          const scopes = JSON.parse(env.MAPI_CAPACITY_ORIGINS ?? '[]');
+          const origin = scopes[0]?.origin;
+          if (typeof origin !== 'string') return new Response(null, { status: 404 });
+          await env.PROJECT_REGISTRY.getByName('projects').injectFixtureRouteDrift(origin);
+          return new Response(null, { status: 204 });
+        }
         case '/__fixture/authority-evidence': {
           const scope = authorityScope(env.MAPI_CAPACITY_AUTHORITY_EVIDENCE, env.TALOS_MACHINE_FIXTURES, input);
           if (!scope) return new Response(null, { status: 404 });
