@@ -32,3 +32,24 @@ assert.equal((await send(`/oauth/${project}/authorize?${"a".repeat(8193)}`)).sta
 assert.equal((await send(`/oauth/${project}/token`, { method: "POST", body: "x".repeat(65537) })).status, 413);
 assert.equal(calls, before);
 console.log("OAuth ingress allowlist, origin, body limit and response handling passed.");
+
+// Synthetic sentinels verify only bounded outcomes leave the edge observer.
+const observations = [];
+const observe = value => observations.push(value);
+response = await handleOAuthIngress(new Request(`${origin}/oauth/${project}/authorize?secret-sentinel`), object, project, origin, ownerRoute, observe);
+assert.equal(response.status, 303);
+response = await handleOAuthIngress(new Request(`${origin}/oauth/continue`, { method: 'POST', headers: { origin: 'https://foreign-sentinel.example' }, body: 'body-sentinel' }), object, project, origin, ownerRoute, observe);
+assert.equal(response.status, 403);
+response = await handleOAuthIngress(new Request(`${origin}/oauth/${project}/authorize`), object, project, origin, ownerRoute, observe);
+assert.equal(response.status, 303);
+await assert.rejects(handleOAuthIngress(new Request(`${origin}/oauth/${project}/authorize`), { oauthRequest: async () => { throw Error('upstream-sentinel'); } }, project, origin, ownerRoute, observe), /upstream-sentinel/);
+response = await handleOAuthIngress(new Request(`${origin}/oauth/${project}/token`, { method: 'POST', body: 'x'.repeat(65537) }), object, project, origin, ownerRoute, observe);
+assert.equal(response.status, 413);
+response = await handleOAuthIngress(new Request(`${origin}/oauth/${project}/token`, { method: 'POST' }), { oauthRequest: async () => ({ status: 400, headers: {}, body: '' }) }, project, origin, ownerRoute, observe);
+assert.equal(response.status, 400);
+response = await handleOAuthIngress(new Request(`${origin}/oauth/${project}/token`, { method: 'POST' }), { oauthRequest: async () => ({ status: 401, headers: {}, body: '' }) }, project, origin, ownerRoute, observe);
+assert.equal(response.status, 401);
+assert.deepEqual(observations.map(value => value.outcome), ['success', 'denied', 'success', 'error', 'invalid_request', 'invalid_request', 'denied']);
+assert.ok(observations.every(value => Number.isInteger(value.durationMs) && value.durationMs >= 0 && value.durationMs <= 3600000));
+assert.doesNotMatch(JSON.stringify(observations), /sentinel|proj_test|issuer\.example/);
+assert.equal((await handleOAuthIngress(new Request(`${origin}/oauth/${project}/authorize`), object, project, origin, ownerRoute, () => { throw Error('sink failure'); })).status, 303);

@@ -16,3 +16,22 @@ export function registryLifetime(first, last, owners) {
   if (!boots.every(boot => boot === changed)) return 'inconsistent';
   return changed ? 'reconstructed' : 'same-instance';
 }
+
+// Compare only the two routes and the schema already sampled by the fixture.
+// A match is not proof of no writes: SQLite total_changes is connection-local
+// and cannot span a reconstructed object. Raw route values remain private.
+export function durableRegistryInvariants(before, observations, firstRoutes, lastRoutes) {
+  const validRoute = route => route && typeof route === 'object' &&
+    typeof route.project_id === 'string' && route.project_id.length > 0 &&
+    typeof route.object_name === 'string' && route.object_name.length > 0 &&
+    route.state === 'active';
+  if (before.length !== 2 || observations.length !== 2 || firstRoutes.length !== 2 || lastRoutes.length !== 2 ||
+      ![0, 1].every(i => validRoute(firstRoutes[i]) && validRoute(lastRoutes[i])) ||
+      ![0, 1].every(i => observations[i]?.status === 'fulfilled') ||
+      ![0, 1].every(i => typeof before[i]?.registry?.schemaDigest === 'string' && before[i].registry.schemaDigest.length > 0) ||
+      observations.some(item => typeof item.value?.registry?.schemaDigest !== 'string' || !item.value.registry.schemaDigest))
+    return { complete: false };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return { complete: true, schemaUnchanged: before.every((row, i) => row.registry.schemaDigest === observations[i].value.registry.schemaDigest),
+    routesUnchanged: firstRoutes.every((route, i) => same(route, lastRoutes[i])) };
+}

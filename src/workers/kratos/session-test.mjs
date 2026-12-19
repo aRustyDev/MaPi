@@ -12,8 +12,8 @@ assert.equal(results.filter(Boolean).length, 1);
 assert.equal((await call('authenticate', scope, handle)).status, 'active');
 const timing = await call('timingCheck', scope, handle);
 assert.deepEqual([timing.active,timing.missing,timing.failed],['active','unauthenticated','unavailable']);
-assert.equal(timing.records.length,6);
-assert.deepEqual(timing.records.map(r => [r.boundary,r.observed,r.failed,r.rejected]), [[13,1,0,0],[14,1,0,0],[13,1,0,1],[14,0,0,0],[13,1,1,0],[14,0,0,0]]);
+assert.equal(timing.records.length,9);
+assert.deepEqual(timing.records.map(r => [r.boundary,r.observed,r.failed,r.rejected]), [[13,1,0,0],[14,1,0,0],[16,1,0,0],[13,1,0,1],[14,0,0,0],[16,0,0,0],[13,1,1,0],[14,0,0,0],[16,0,0,0]]);
 for (const record of timing.records) {
  assert.deepEqual(Object.keys(record).sort(), ['boundary','count','duration_ms','event','failed','observed','rejected','supported']);
  assert.equal(record.event,'mapi.kratos.timing.v1');

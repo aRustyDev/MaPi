@@ -16,7 +16,19 @@ export function isOAuthRoute(method, pathname, projectId) {
   return operations.get(pathname.slice(prefix.length))?.has(method) ?? false;
 }
 
-export async function handleOAuthIngress(request, object, projectId, origin, route) {
+export async function handleOAuthIngress(request, object, projectId, origin, route, observe) {
+  const started = Date.now();
+  let outcome = 'error';
+  try {
+    const response = await routeOAuthIngress(request, object, projectId, origin, route);
+    outcome = response.status < 400 ? 'success' : response.status === 401 || response.status === 403 ? 'denied' : response.status < 500 ? 'invalid_request' : 'unavailable';
+    return response;
+  } finally {
+    try { observe?.({ outcome, durationMs: Math.min(3600000, Math.max(0, Date.now() - started)) }); } catch {}
+  }
+}
+
+async function routeOAuthIngress(request, object, projectId, origin, route) {
   const url = new URL(request.url);
   if (!isOAuthRoute(request.method, url.pathname, projectId)) return new Response(null, { status: 404, headers: noStore });
   if (url.origin !== origin || url.search.length > 8192) return new Response(null, { status: 403, headers: noStore });

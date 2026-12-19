@@ -167,3 +167,19 @@ one at a time. Save each report separately. Pass the parsed reports as
 matched builds, full load, unchanged owners and one continuous registry in
 each arm. Run `node --test compare-registry.test.mjs` for drift controls.
 These samples can bracket a transition but cannot establish an eviction timer.
+
+The same before and after evidence requests also retain each synthetic route
+privately and emit only `durableRegistry`: whether both sampled active routes
+and the registry schema match. Missing samples fail the run. This describes
+only the two sampled routes and schema at the boundaries; it cannot establish
+that no intervening writes occurred. In particular, SQLite `total_changes()`
+is connection-local and cannot establish a no-write interval across registry
+reconstruction. These supplemental checks do not change the strict lifetime,
+owner, load, or comparison gates and add no requests during the offer window.
+
+For a negative control only, run the joined arm with `--reactors
+--authority-evidence --inject-route-drift`. After load drains, the local-only
+fixture increments one synthetic active route generation before the existing
+final snapshots. The report labels the injection, records route drift, and
+must fail; comparators reject injected reports outright. This is a deliberate
+write in disposable loopback storage and is not qualifying evidence.
