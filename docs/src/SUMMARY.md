@@ -24,6 +24,7 @@
   - [Keto scoped adapter local integration](reports/keto-scoped-local.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
   - [Keto Admin owner verification](reports/keto-owner-snapshot-local.md)
+  - [Keto Rust/Wasm first-tranche qualification](reports/keto-rust-wasm-first-tranche.md)
   - [Keto A1 owner commit authority map](reports/keto-a1-035a710.md)
   - [Keto A2 local owner commit verification](reports/keto-a2-05bd874.md)
   - [Keto A3 private staging provenance](reports/keto-a3-c701149.md)
