@@ -80,6 +80,7 @@ const grant = { issuer, grantId: "g", clientId: "client", userId: "user", subjec
 const request = { method: "POST", path: "/oauth2/token", headers: {}, body: "grant_type=refresh_token" };
 async function run(fault, phase, expected, lane = 0) {
   const calls = [], events = [], settlements = [];
+  let quarantineAcknowledged = null;
   let released = 0, denied = 0, quarantined = 0, reserved = 0;
   const response = await orchestrateToken({ issuer, request }, {
     preflight: () => ({ ...grant, ok: true, inactive: phase === "reuse", grantType: "refresh_token" }),
@@ -104,7 +105,11 @@ async function run(fault, phase, expected, lane = 0) {
     attemptStatus: () => ({ grant_id: "g", epoch: 1, state: "committed" }),
     responseDigest: () => "a".repeat(96),
     deny() { denied++; },
-    quarantineGrant() { quarantined++; return fault !== "quarantine"; },
+    quarantineGrant() {
+      quarantined++;
+      quarantineAcknowledged = fault !== "quarantine";
+      return quarantineAcknowledged;
+    },
     release() { released++; return "released"; },
   });
   const [session, result, registry, owner, status] = expected;
@@ -123,7 +128,7 @@ async function run(fault, phase, expected, lane = 0) {
     assert.deepEqual(response.headers["Cache-Control"], ["no-store"]);
     assert.deepEqual(JSON.parse(response.body), { error: status === 400 ? "invalid_grant" : "temporarily_unavailable" });
   }
-  const row = { fault, phase, status, ...calls.at(-1), released, denied, quarantined };
+  const row = { fault, phase, status, ...calls.at(-1), released, denied, quarantined, quarantineAcknowledged };
   if (!option) console.log(JSON.stringify(row));
   return { ...row, lane, stages: calls.map((call, i) => ({
     slot: 2 * lane + i, phase: events[i].phase, settlement: settlements[i], ...call,

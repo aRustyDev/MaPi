@@ -61,7 +61,11 @@ export function unavailableByBoundary(rows) {
   for (const row of rows) {
     if (row.status !== 503) continue;
     const key = boundary(row.stages.at(-1));
-    counts[key] = (counts[key] || 0) + 1;
+    // Active Session evidence alone does not identify a failed quarantine.
+    // Keep historical rows without an acknowledgement unattributed.
+    const cause = key === 'active' && row.quarantineAcknowledged === false
+      ? 'quarantine-unconfirmed' : key;
+    counts[cause] = (counts[cause] || 0) + 1;
   }
   return counts;
 }
