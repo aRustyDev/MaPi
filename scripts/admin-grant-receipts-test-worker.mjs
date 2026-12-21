@@ -144,6 +144,11 @@ async function churnCycle(env, { project, actor, delegate, cycle }) {
   must(created.status === 201, `create ${cycle}: HTTP ${created.status}`);
   const { id } = await created.json();
   const revoked = await requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id });
+  // A lost revoke reply at the boundary must not duplicate its audit.
+  if (cycle === 99 || cycle === 100) {
+    const replay = await requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id });
+    must(replay.status === 204, `revoke ${cycle}: replay HTTP ${replay.status}`);
+  }
   const audit = await env.NEXTGEN_APPLICATION.getByName('churn').exactAudit(project.projectId, id);
   must(revoked.status === 204, `revoke ${cycle}: HTTP ${revoked.status}, creates ${audit.creates}, revokes ${audit.revokes}`);
   must(audit.creates === 1 && audit.revokes === 1, `revoke ${cycle}: exact grant audit`);
