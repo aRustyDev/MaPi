@@ -42,17 +42,24 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
       });
     }
     // Queue seven overlapping callers locally before the durable grant read.
-    // Two unresolved replies are correct if the first closure was lost.
-    for (const [scenario, unresolved] of [["queued",1],["quarantine-fault",2]]) {
+    // A write failure leaves two unresolved replies. A lost acknowledgement
+    // leaves one because the next independent read sees the committed fence.
+    // Closed grants still require an acknowledged quarantine on each reuse.
+    for (const [scenario, reuseChecks, lostReplies, unresolved] of [
+      ["queued", 1, 0, 1],
+      ["quarantine-fault", 2, 0, 2],
+      ["quarantine-reply-lost", 1, 1, 1],
+      ["quarantine-replies-lost", 1, 7, 7],
+    ]) {
       assert.deepEqual(await probe(scenario), {
-        before:pending, after:closed, reuseChecks:unresolved, tokenResponses:0,
+        before:pending, after:closed, reuseChecks, lostReplies, tokenResponses:0,
         statuses:[400, ...Array(unresolved).fill(503), ...Array(7-unresolved).fill(400)],
       });
     }
     await runtime.dispose();
     runtime = start();
-    for (const scenario of ["lost","late","overlap","staggered","queued","quarantine-fault"]) assert.deepEqual(await probe(scenario, true), closed);
-    for (const scenario of ["queued", "quarantine-fault"]) {
+    for (const scenario of ["lost","late","overlap","staggered","queued","quarantine-fault","quarantine-reply-lost", "quarantine-replies-lost"]) assert.deepEqual(await probe(scenario, true), closed);
+    for (const scenario of ["queued", "quarantine-fault", "quarantine-reply-lost", "quarantine-replies-lost"]) {
       assert.deepEqual(await probe(scenario, "replay"), {
         checks: 0, invokes: 0, statuses: Array(7).fill(400), tokenResponses: 0, after: closed,
       });
