@@ -151,3 +151,16 @@ test('narrowed sweep rejects changed boots, mixed inputs and overlapping windows
   assert.throws(() => compareNarrowed({...rows,nine:{...rows.nine,duringLoadObserver:{attempts:1}}}));
   assert.throws(() => compareNarrowed({...rows,eleven:{...rows.eleven,runtime:{workerd:'other'}}}));
 });
+
+test('both owner slots must be present in offline continuity evidence', () => {
+  for (const missing of [[0],[1],[0,1]]) {
+    const rows = inputs();
+    for (const index of missing) delete rows.quiet.ownerEvidence[index];
+    for (const samples of [rows,JSON.parse(JSON.stringify(rows))]) {
+      const quiet = compareRegistry(samples).find(row => row.name === 'quiet');
+      assert.equal(quiet.complete,true);
+      assert.equal(quiet.passed,false);
+      for (const index of missing) assert.equal(quiet.owners[index],'invalid');
+    }
+  }
+});
