@@ -98,8 +98,12 @@ function compareArms(samples, arms, requireLifetime) {
       op.attempted === expected && op.achieved === expected && op.errors === 0 && op.skipped === 0 &&
       op.retries === 0 && equal(row.statuses, { 200: expected }) && equal(row.successful, [seconds * 70, seconds * 30]) &&
       equal(row.attempts, row.successful) && (!observed || equal(row.duringLoadObserver, { attempts: 8, failures: 0 }));
-    assert.equal(row.ownerEvidence.length, 2, name);
-    const owners = row.ownerEvidence.map((owner, index) => {
+    assert.ok(Array.isArray(row.ownerEvidence) && row.ownerEvidence.length === 2, name);
+    // A sparse array skips both map and every. Examine both required slots
+    // explicitly, even on historical reports without a lifetime field.
+    const owners = [0,1].map(index => {
+      if (!Object.hasOwn(row.ownerEvidence,index) || !row.ownerEvidence[index]) return 'invalid';
+      const owner = row.ownerEvidence[index];
       if (owner.observationUnavailable || owner.changes !== 0 || owner.auditEvents !== 0 || owner.starts !== (control ? 0 : row.successful[index])) return 'invalid';
       if (owner.stableStateAndExpectedStarts === true && !owner.mismatch && !owner.registryMismatch) return 'stable';
       if (owner.stableStateAndExpectedStarts === false && equal(owner.mismatch, { registry: true, owner: false }) &&

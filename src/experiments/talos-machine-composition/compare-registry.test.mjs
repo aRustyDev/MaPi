@@ -81,6 +81,19 @@ test('an unavailable observation or absent reactor evidence never passes', () =>
   assert.throws(() => compareRegistry(rows));
 });
 
+test('both owner slots must be present in offline continuity evidence', () => {
+  for (const missing of [[0],[1],[0,1]]) {
+    const rows = inputs();
+    for (const index of missing) delete rows.quiet.ownerEvidence[index];
+    for (const samples of [rows,JSON.parse(JSON.stringify(rows))]) {
+      const quiet = compareRegistry(samples).find(row => row.name === 'quiet');
+      assert.equal(quiet.complete,true);
+      assert.equal(quiet.passed,false);
+      for (const index of missing) assert.equal(quiet.owners[index],'invalid');
+    }
+  }
+});
+
 test('require the passive observation on every arm for current runs', () => {
   const rows = inputs();
   const compare = () => compareRegistry(rows, { requireLifetime: true });
