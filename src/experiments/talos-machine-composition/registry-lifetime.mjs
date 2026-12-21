@@ -25,10 +25,14 @@ export function durableRegistryInvariants(before, observations, firstRoutes, las
     typeof route.project_id === 'string' && route.project_id.length > 0 &&
     typeof route.object_name === 'string' && route.object_name.length > 0 &&
     route.state === 'active';
-  if (before.length !== 2 || observations.length !== 2 || firstRoutes.length !== 2 || lastRoutes.length !== 2 ||
-      ![0, 1].every(i => validRoute(firstRoutes[i]) && validRoute(lastRoutes[i])) ||
-      ![0, 1].every(i => observations[i]?.status === 'fulfilled') ||
-      ![0, 1].every(i => typeof before[i]?.registry?.schemaDigest === 'string' && before[i].registry.schemaDigest.length > 0) ||
+  const pair = rows => Array.isArray(rows) && rows.length === 2 &&
+    [0, 1].every(i => Object.hasOwn(rows, i));
+  const distinctRoutes = routes => routes.every(validRoute) &&
+    routes[0].project_id !== routes[1].project_id && routes[0].object_name !== routes[1].object_name;
+  if (![before, observations, firstRoutes, lastRoutes].every(pair) ||
+      !distinctRoutes(firstRoutes) || !distinctRoutes(lastRoutes) ||
+      observations.some(item => item?.status !== 'fulfilled') ||
+      before.some(row => typeof row?.registry?.schemaDigest !== 'string' || !row.registry.schemaDigest) ||
       observations.some(item => typeof item.value?.registry?.schemaDigest !== 'string' || !item.value.registry.schemaDigest))
     return { complete: false };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
