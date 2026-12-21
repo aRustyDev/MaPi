@@ -6,11 +6,11 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { attribution, replyEvidence, unavailableByBoundary } from "./h13-attribution.mjs";
+import { attribution, boundary, replyEvidence, unavailableByBoundary } from "./h13-attribution.mjs";
 import { orchestrateToken } from "./token-orchestration.js";
 
 const [root, option] = process.argv.slice(2);
-assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && ["--correlate", "--paired", "--isolated"].includes(option))), "pass a checkout containing the pinned issuer and Session sources");
+assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && ["--correlate", "--paired", "--isolated", "--single-fault"].includes(option))), "pass a checkout containing the pinned issuer and Session sources");
 async function pinned(path, expected) {
   const text = await readFile(join(root, path), "utf8");
   assert.equal(createHash("sha256").update(text).digest("hex"), expected, "unreviewed " + path);
@@ -171,6 +171,30 @@ async function isolated() {
     lanesPerRun: cases.length, released: 0, results }));
 }
 
+// Keep the other seven lanes healthy. This separates failures introduced by
+// a reuse fault from those already present in the lost-commit control.
+async function singleFault() {
+  const cases = injectedCases();
+  const results = [];
+  for (const [changed, [fault, phase, expected]] of cases.entries()) {
+    const rows = await Promise.all(cases.map(([, stage], lane) => lane === changed
+      ? run(fault, phase, expected, lane)
+      : run("healthy", stage, ["active", "active", 1, 1, stage === "post_commit" ? 200 : 400], lane)));
+    const unavailable = rows.filter(row => row.status === 503).length;
+    const released = rows.filter(row => row.released).length;
+    assert.equal(unavailable, Number(expected[4] === 503));
+    assert.equal(released, Number(phase !== "post_commit"));
+    assert.equal(rows[changed].released, 0);
+    assert.equal(rows[changed].quarantined, 1);
+    results.push({ lane: changed, fault, phase, unavailable, released,
+      quarantineAcknowledged: rows[changed].quarantineAcknowledged,
+      terminalAuthority: boundary(rows[changed].stages.at(-1)),
+      replies: replyEvidence(rows.flatMap(row => row.stages)) });
+  }
+  console.log(JSON.stringify({ scope: "local-single-fault", servingVersionsVerified: false,
+    lanesPerRun: cases.length, results }));
+}
+
 async function correlate() {
   const cases = injectedCases();
   const rows = await Promise.all(cases.map((args, lane) => run(...args, lane)));
@@ -204,6 +228,7 @@ async function paired() {
 
 try {
   if (option === "--correlate") await correlate();
+  else if (option === "--single-fault") await singleFault();
   else if (option === "--paired") await paired();
   else if (option === "--isolated") await isolated();
   else {
