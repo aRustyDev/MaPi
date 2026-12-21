@@ -39,6 +39,7 @@ The [ADR extraction inventory](../../../../docs/reports/talos/adr-extraction.md)
 | [ADR 0015 · Project key custody and epoch changes](0015-project-key-custody-and-epochs.md) | MVP recovery drill, W-007 and W-008 |
 | [ADR 0016 · Selection of compatible release compositions](0016-compatible-release-selection.md) | MVP rehearsal and W-008 |
 | [ADR 0017 · Independent telemetry and diagnostic archive](0017-independent-telemetry-and-diagnostic-archive.md) | W-006 and W-008 |
+| [ADR 0018 · Registry lifetime and durable authorization](0018-registry-continuity.md) | W-005-D and W-006 |
 
 <!-- OBS-v1 -->
 ## Worker observability acceptance
