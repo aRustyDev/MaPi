@@ -25,3 +25,31 @@ test('aborting during a synchronous SQLite statement does not interrupt that sta
     db.close();
   }
 });
+
+test('a canceled write can be rolled back at the transaction boundary after synchronous execution', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec("CREATE TABLE sessions(id TEXT PRIMARY KEY, active INTEGER); INSERT INTO sessions VALUES ('neighbor',1)");
+    let attempts = 0;
+    const controller = new AbortController();
+    db.function('cancel_during_write', () => {
+      attempts++;
+      controller.abort();
+      return 1;
+    });
+    // AbortSignal alone left a real row visible in the transaction. A caller
+    // must check cancellation before commit, even after a successful write.
+    db.exec("BEGIN; INSERT INTO sessions VALUES ('retry',cancel_during_write())");
+    assert.equal(controller.signal.aborted,true);
+    const count = () => db.prepare('SELECT count(*) AS n FROM sessions').get().n;
+    assert.equal(count(),2);
+    if (controller.signal.aborted) db.exec('ROLLBACK');
+    assert.equal(count(),1);
+    assert.equal(db.prepare("SELECT active FROM sessions WHERE id='neighbor'").get().active,1);
+    db.exec("BEGIN; INSERT INTO sessions VALUES ('retry',1); COMMIT");
+    assert.equal(attempts,1);
+    assert.equal(count(),2);
+  } finally {
+    db.close();
+  }
+});
