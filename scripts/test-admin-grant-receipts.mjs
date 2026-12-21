@@ -89,6 +89,11 @@ async function verifyChurn() {
   for (let cycle = 1; cycle <= 100; cycle++) {
     const result = await post('/churn/cycle', { ...churn, cycle });
     if (cycle >= 98) console.log(JSON.stringify(result));
+    // Keep the same persistent owner state and caller across the boundary.
+    if (cycle === 99) {
+      await stop();
+      await start();
+    }
   }
 }
 
