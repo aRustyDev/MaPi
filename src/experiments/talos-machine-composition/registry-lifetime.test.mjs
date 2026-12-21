@@ -36,6 +36,16 @@ test('durable route and schema comparison remains separate from continuity', () 
   const after = before.map(value => ({ status: 'fulfilled', value: structuredClone(value) }));
   assert.deepEqual(durableRegistryInvariants(before, after, routes, structuredClone(routes)),
     { complete: true, schemaUnchanged: true, routesUnchanged: true });
+  // A repeated observation of a single project or owner is not a pair.
+  for (const field of ['project_id','object_name']) {
+    const duplicate = [routes[0],{...routes[1],[field]:routes[0][field]}];
+    assert.deepEqual(durableRegistryInvariants(before, after, duplicate, routes), { complete: false });
+    assert.deepEqual(durableRegistryInvariants(before, after, routes, duplicate), { complete: false });
+  }
+  for (const invalid of [null, {}, [null, null], [,after[1]]]) {
+    assert.deepEqual(durableRegistryInvariants(before, invalid, routes, routes), { complete: false });
+    assert.deepEqual(durableRegistryInvariants(before, after, invalid, routes), { complete: false });
+  }
   const changed = structuredClone(routes); changed[0].generation++;
   assert.deepEqual(durableRegistryInvariants(before, after, routes, changed),
     { complete: true, schemaUnchanged: true, routesUnchanged: false });
