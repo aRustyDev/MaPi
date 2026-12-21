@@ -59,6 +59,14 @@ export function unavailableByBoundary(rows) {
   attribution(rows);
   const counts = {};
   for (const row of rows) {
+    // Older evidence may omit the acknowledgement. When present, require
+    // the actual boolean and agreement with the final observed call.
+    if (row.quarantineAcknowledged !== undefined && typeof row.quarantineAcknowledged !== 'boolean')
+      throw Error('invalid quarantine acknowledgement');
+    for (const field of ['registry','owner','session','result']) {
+      if (Object.hasOwn(row,field) && row[field] !== row.stages.at(-1)[field])
+        throw Error('contradictory terminal authority evidence');
+    }
     if (row.status !== 503) continue;
     const key = boundary(row.stages.at(-1));
     // Active Session evidence alone does not identify a failed quarantine.

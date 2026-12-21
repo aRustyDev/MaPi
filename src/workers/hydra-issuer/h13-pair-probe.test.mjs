@@ -98,4 +98,14 @@ test('unavailable counts use one terminal response per validated lane', () => {
   rows[6].quarantineAcknowledged = true;
   assert.equal(unavailableByBoundary(rows).active, 1);
   assert.throws(() => unavailableByBoundary(rows.slice(1)));
+  for (const quarantineAcknowledged of [null,'false',0,1]) {
+    const malformed = structuredClone(rows);
+    malformed[6].quarantineAcknowledged = quarantineAcknowledged;
+    assert.throws(() => unavailableByBoundary(malformed), /invalid quarantine/);
+  }
+  for (const change of [{registry:0},{owner:0},{session:'inactive'},{result:'unavailable'}]) {
+    const crossed = structuredClone(rows);
+    Object.assign(crossed[6],change);
+    assert.throws(() => unavailableByBoundary(crossed), /contradictory terminal/);
+  }
 });
