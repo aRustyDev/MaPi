@@ -53,3 +53,33 @@ test('a canceled write can be rolled back at the transaction boundary after sync
     db.close();
   }
 });
+
+test('an explicit SQLite callback guard stops work at the next row and requires rollback', () => {
+  const db = new DatabaseSync(':memory:');
+  const controller = new AbortController();
+  let visits = 0;
+  try {
+    db.exec("CREATE TABLE sessions(id INTEGER PRIMARY KEY); INSERT INTO sessions VALUES (0)");
+    db.function('guarded_id', id => {
+      visits++;
+      controller.signal.throwIfAborted();
+      if (id === 1) controller.abort();
+      return id;
+    });
+    db.exec('BEGIN; INSERT INTO sessions VALUES (-1)');
+    assert.throws(() => db.exec(`WITH RECURSIVE numbers(n) AS (
+      VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 64
+    ) INSERT INTO sessions SELECT guarded_id(n) FROM numbers`), error => error === controller.signal.reason);
+    assert.equal(visits, 2);
+    // SQLite rolls back the failing statement. The earlier write in this
+    // transaction still needs an explicit rollback before the connection is reused.
+    const ids = () => db.prepare('SELECT id FROM sessions ORDER BY id').all().map(row => row.id);
+    assert.deepEqual(ids(), [-1, 0]);
+    db.exec('ROLLBACK');
+    assert.deepEqual(ids(), [0]);
+    db.exec('BEGIN; INSERT INTO sessions VALUES (1); COMMIT');
+    assert.deepEqual(ids(), [0, 1]);
+  } finally {
+    db.close();
+  }
+});
