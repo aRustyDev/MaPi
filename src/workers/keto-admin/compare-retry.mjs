@@ -127,6 +127,11 @@ export function shortlist(report, pins, patch, baseInput, candidateInput, observ
     assert.ok(input instanceof Uint8Array && input.byteLength > 0);
     assert.equal(createHash('sha256').update(input).digest('hex'), pins.baselineInputSha256);
   }
+  // The frozen decision must describe the same controls as the rebuilt pair.
+  // Identical binaries alone cannot establish the tested retry policy.
+  for (const key of ['scope','unchangedCursorCases','exhaustionLimit','outageRows']) {
+    assert.equal(report[key], pins[key], 'frozen comparison controls changed');
+  }
   assert.equal(report.scope, 'local-only');
   assert.equal(report.unchangedCursorCases, 30);
   assert.equal(report.exhaustionLimit, 3);

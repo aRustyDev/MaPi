@@ -136,6 +136,14 @@ test('candidate selection requires the reviewed patch, packages and binding pins
   const empty = Buffer.alloc(0);
   const emptyPins = {...pins,patchSha256:createHash('sha256').update(empty).digest('hex')};
   assert.throws(() => shortlist(report,emptyPins,empty,input,input,head));
+  for (const [name, value] of Object.entries({
+    scope:'hosted',unchangedCursorCases:29,exhaustionLimit:4,outageRows:1,
+  })) {
+    for (const changed of [value, undefined]) {
+      assert.throws(() => shortlist(report,{...pins,[name]:changed},patch,input,input,head),
+        /frozen comparison controls changed/);
+    }
+  }
   const selected = shortlist(report,pins,patch,input,Buffer.from(input),head);
   assert.equal(selected.baselineInputSha256,pins.baselineInputSha256);
   for (const invalid of [undefined,Buffer.alloc(0),Buffer.from('drift')]) {
