@@ -57,7 +57,7 @@ export class Race extends DurableObject {
     let committed, resume;
     const atFence = new Promise(resolve => { committed = resolve; });
     const proceed = new Promise(resolve => { resume = resolve; });
-    let reuseChecks = 0;
+    let reuseChecks = 0, lostReplies = 0;
     const call = (inactive, reuseReply = "inactive") => {
       let checks = 0;
       return orchestrateToken({ issuer: identity.issuer, request }, {
@@ -86,7 +86,15 @@ export class Race extends DurableObject {
         deny: (...args) => denyAttempt(storage, ...args),
         quarantineGrant: grant => {
           if (scenario === "quarantine-fault" && reuseChecks === 1) throw Error("injected storage failure");
-          return quarantineGrant(storage, grant);
+          const result = quarantineGrant(storage, grant);
+          // The write commits, but its caller never sees the acknowledgement.
+          // Only the next contender's durable read may establish closure.
+          if (inactive && (scenario === "quarantine-replies-lost" ||
+              (scenario === "quarantine-reply-lost" && lostReplies === 0))) {
+            lostReplies++;
+            throw Error("lost reply");
+          }
+          return result;
         },
         release: (id, grant, epoch) => releaseAttemptDecision(storage, id, grant, epoch, () => true),
       });
@@ -103,7 +111,7 @@ export class Race extends DurableObject {
     // A same-grant contender waits for its predecessor, then performs its own
     // preflight and durable read. Never share a denial or mint result. A lost
     // quarantine must leave the next contender able to recheck the authority.
-    const queued = scenario === "queued" || scenario === "quarantine-fault";
+    const queued = ["queued", "quarantine-fault", "quarantine-reply-lost", "quarantine-replies-lost"].includes(scenario);
     if (queued) {
       let tail = Promise.resolve();
       const admit = () => {
@@ -118,7 +126,7 @@ export class Race extends DurableObject {
     }
     resume();
     const results = [await pending, ...reuse];
-    return { before, after: this.snapshot(), ...(queued ? {reuseChecks} : {}), statuses: results.map(r => r.status),
+    return { before, after: this.snapshot(), ...(queued ? {reuseChecks, lostReplies} : {}), statuses: results.map(r => r.status),
       tokenResponses: results.filter(r => Object.hasOwn(JSON.parse(r.body), "access_token")).length };
   }
 }
