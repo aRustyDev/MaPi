@@ -41,15 +41,17 @@ export function compareRetry(main, patched) {
   assert.notEqual(base.packages[owner],candidate.packages[owner]);
   assert.deepEqual({...base.packages,[owner]:candidate.packages[owner]},candidate.packages);
   const expected = [
-    ['contention first page',200,2,2],
-    ['contention old continuation',409,0,2],
-    ['contention revoked viewer',404,0,undefined],
-    ['contention exhausted',503,0,3],
+    ['contention first page',200,2,2,undefined],
+    ['contention old continuation',409,0,2,undefined],
+    ['contention revoked viewer',404,0,undefined,undefined],
+    ['contention exhausted',503,0,undefined,3],
   ];
   for (const index of [0,2]) {
     const rows = candidate.suites[index];
     const checks = rows.filter(row => row.label?.startsWith('contention '));
-    assert.deepEqual(checks.map(row => [row.label,row.status,row.rows,row.decisions ?? row.attempts]),
+    // Authorization decisions and the retry budget are different witnesses.
+    // A matching number in the wrong counter cannot establish either one.
+    assert.deepEqual(checks.map(row => [row.label,row.status,row.rows,row.decisions,row.attempts]),
       expected.slice(0, index === 0 ? 3 : 4));
     assert.deepEqual(checks[0].members,['A','B']);
     assert.equal(checks[1].wire,'mapi.admin_list_restart');

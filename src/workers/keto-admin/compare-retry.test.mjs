@@ -46,6 +46,15 @@ test('denial, reauthorization and exhaustion are enforced independently', () => 
   ]) assert.throws(()=>compareRetry(main,patched.replace(from,to)));
 });
 
+test('retry attempts cannot substitute for authorization decisions or mask exhaustion', () => {
+  const main = log(false), patched = log(true);
+  for (const [from,to] of [
+    ['"decisions":2','"attempts":2'],
+    ['"attempts":3','"decisions":3'],
+    ['"attempts":3','"decisions":3,"attempts":4'],
+  ]) assert.throws(()=>compareRetry(main,patched.replace(from,to)));
+});
+
 test('CLI failure never prints private input, assertion diffs or paths', t => {
   const dir = mkdtempSync(join(tmpdir(),'private-retry-'));
   t.after(() => rmSync(dir,{recursive:true,force:true}));
