@@ -54,6 +54,7 @@ function compareArms(samples, arms, requireLifetime) {
   // historical rows with current reports, or infer continuity from polling.
   const hasRecovery = Object.hasOwn(short, 'postDrain');
   const hasLifetime = Object.hasOwn(short, 'registryLifetime');
+  const hasDurableRegistry = Object.hasOwn(short, 'durableRegistry');
   assert.ok(!requireLifetime || hasLifetime, 'missing registry lifetime');
   assert.match(short.source.revision, /^[0-9a-f]{40}$/);
   assert.equal(short.source.trackedOrUntrackedChanges, false);
@@ -68,6 +69,7 @@ function compareArms(samples, arms, requireLifetime) {
     const row = samples[name];
     assert.equal(row.environment, 'loopback-workerd', name);
     assert.equal(row.qualified, false, name);
+    assert.equal(row.injectedRouteDrift, undefined, name + ' injected route drift');
     for (const k of ['source', 'artifacts', 'runtime', 'matrix']) assert.deepEqual(row[k], short[k], name + ' ' + k);
     assert.deepEqual(row.projectKeys, [7000, 3000], name);
     assert.equal(row.rate, 100, name);
@@ -94,7 +96,9 @@ function compareArms(samples, arms, requireLifetime) {
     const recoveryOK = !hasRecovery || (control && !observed && equal(row.postDrain, {
       allowed: 2, foreign: 401, withdrawn: 403, neighbor: 200, deniedStateUnchanged: true,
     }));
-    const complete = recoveryOK && matrixOK && row.load.interrupted === false && op.offered === expected &&
+    assert.equal(Object.hasOwn(row, 'durableRegistry'), hasDurableRegistry, name + ' durable registry evidence');
+    const durableOK = !hasDurableRegistry || equal(row.durableRegistry, { complete: true, schemaUnchanged: true, routesUnchanged: true });
+    const complete = recoveryOK && durableOK && matrixOK && row.load.interrupted === false && op.offered === expected &&
       op.attempted === expected && op.achieved === expected && op.errors === 0 && op.skipped === 0 &&
       op.retries === 0 && equal(row.statuses, { 200: expected }) && equal(row.successful, [seconds * 70, seconds * 30]) &&
       equal(row.attempts, row.successful) && (!observed || equal(row.duringLoadObserver, { attempts: 8, failures: 0 }));

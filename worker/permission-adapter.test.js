@@ -66,3 +66,27 @@ test('does not release a decision after cancellation', async () => {
   assert.equal(await pending, 'unavailable');
   assert.equal(await check(caller, target, { signal: controller.signal }), 'unavailable');
 });
+
+test('bounded observations distinguish foreign scope, backend denial and recovery', async () => {
+  const events = [];
+  let calls = 0, decision = 'allow';
+  const check = createPermissionAdapter({
+    actions: ['read'],
+    decide: () => { calls++; return decision; },
+    observe: event => events.push(event),
+  });
+  assert.equal(await check(caller, target), 'allow');
+  assert.equal(await check(caller, { ...target, projectId: 'private-foreign-project' }), 'deny');
+  assert.equal(calls, 1);
+  decision = 'deny';
+  assert.equal(await check(caller, target), 'deny');
+  decision = 'allow';
+  assert.equal(await check(caller, target), 'allow');
+  assert.deepEqual(events.map(({ outcome, stage }) => [outcome, stage]), [
+    ['allow', 'backend'], ['deny', 'scope'], ['deny', 'backend'], ['allow', 'backend'],
+  ]);
+  assert.ok(events.every(e => Number.isInteger(e.durationMs) && e.durationMs >= 0 && e.durationMs <= 3600000));
+  assert.doesNotMatch(JSON.stringify(events), /tenant|project|alice|resource/);
+  const failedObserver = createPermissionAdapter({ actions: ['read'], decide: () => 'allow', observe: () => { throw Error('sink failure'); } });
+  assert.equal(await failedObserver(caller, target), 'allow');
+});

@@ -164,3 +164,22 @@ test('narrowed sweep rejects changed boots, mixed inputs and overlapping windows
   assert.throws(() => compareNarrowed({...rows,nine:{...rows.nine,duringLoadObserver:{attempts:1}}}));
   assert.throws(() => compareNarrowed({...rows,eleven:{...rows.eleven,runtime:{workerd:'other'}}}));
 });
+
+test('active joined-arm durable defects cannot pass or disappear in a mixed series', () => {
+  const rows = inputs();
+  for (const row of Object.values(rows)) row.durableRegistry = { complete: true, schemaUnchanged: true, routesUnchanged: true };
+  assert.ok(compareRegistry(rows).every(row => row.passed));
+  for (const defect of [
+    { complete: true, schemaUnchanged: true, routesUnchanged: false },
+    { complete: true, schemaUnchanged: false, routesUnchanged: true },
+    { complete: false },
+  ]) {
+    rows.joined.durableRegistry = defect;
+    assert.equal(compareRegistry(rows).find(row => row.name === 'joined').passed, false);
+  }
+  rows.joined.injectedRouteDrift = true;
+  assert.throws(() => compareRegistry(rows), /joined injected route drift/);
+  delete rows.joined.injectedRouteDrift;
+  delete rows.joined.durableRegistry;
+  assert.throws(() => compareRegistry(rows), /joined durable registry evidence/);
+});

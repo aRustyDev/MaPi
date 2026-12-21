@@ -21,3 +21,27 @@ test('missing scope or mismatched route fails before owner access',async()=>{
 test('named controls resolve only a scoped current route',async()=>{
  const env=environment();const result=await control(env,1,'t','p','issue',true);assert.equal(result[0].projectId,'proj_b');assert.deepEqual(result.slice(1),['t','p','issue',true]);assert.equal((await reconcile(env,1,'t'))[0].origin,origins[1]);await assert.rejects(reconcile(env,2,'t'));
 });
+
+test('bounded observation covers success, owner outage and recovery without private data',async(t)=>{
+ const events=[], spans=[]; const original=console.log;
+ t.after(()=>{console.log=original;});
+ console.log=value=>events.push(JSON.parse(value));
+ const env=environment(); env.MAPI_TALOS_ADMIN_OBSERVE='1';
+ const ctx={tracing:{getActiveSpan:()=>({setAttribute:(key,value)=>spans.push([key,value])})}};
+ const path='/v2alpha1/admin/issuedApiKeys';
+ const sentinel='private-sentinel';
+ const request=()=>req(path,{headers:{origin:origins[0],cookie:sentinel,'x-zitadel-csrf':sentinel},body:JSON.stringify({sentinel})});
+ assert.equal((await handleLifecycle(request(),env,ctx)).status,201);
+ const getOwner=env.NEXTGEN_APPLICATION.getByName;
+ env.NEXTGEN_APPLICATION.getByName=()=>({talosLifecycle:async()=>{throw Error(sentinel);}});
+ assert.equal((await handleLifecycle(request(),env,ctx)).status,503);
+ env.NEXTGEN_APPLICATION.getByName=getOwner;
+ assert.equal((await handleLifecycle(request(),env,ctx)).status,201);
+ assert.deepEqual(events.map(({stage,outcome})=>({stage,outcome})),[
+  {stage:'owner',outcome:'success'},{stage:'owner',outcome:'unavailable'},{stage:'owner',outcome:'success'}]);
+ assert.ok(events.every(e=>Number.isFinite(e.duration_ms)&&e.duration_ms>=0));
+ assert.equal(spans.length,9);
+ assert.doesNotMatch(JSON.stringify({events,spans}),/private-sentinel|issuedApiKeys|session|csrf/);
+ ctx.tracing.getActiveSpan=()=>{throw Error(sentinel);}; console.log=()=>{throw Error(sentinel);};
+ assert.equal((await handleLifecycle(request(),env,ctx)).status,201);
+});

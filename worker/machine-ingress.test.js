@@ -82,7 +82,9 @@ test('opt-in timing reports bounded stages without request or authority data', a
   assert.equal(log.mock.callCount(), 0);
   env.MAPI_MACHINE_TIMING = '1';
   assert.equal((await handleMachineIngress(request('Bearer good'), env)).status, 200);
-  const event = JSON.parse(log.mock.calls[0].arguments[0]);
+  const permission = JSON.parse(log.mock.calls[0].arguments[0]);
+  assert.deepEqual({ ...permission, durationMs: 0 }, { event: 'mapi.permission.decision', outcome: 'allow', stage: 'backend', durationMs: 0 });
+  const event = JSON.parse(log.mock.calls[1].arguments[0]);
   assert.equal(event.event, 'mapi.machine.timing');
   assert.equal(event.outcome, 'allow');
   assert.deepEqual(Object.keys(event.ms), ['credentials', 'maintenance', 'registry', 'tenant', 'verification', 'scope', 'permission', 'owner_gate']);

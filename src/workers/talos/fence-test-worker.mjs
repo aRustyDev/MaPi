@@ -16,6 +16,8 @@ export default { async fetch(req,env) {
   if(input.op==='commit') return Response.json(await obj.commitPreparedLifecycle(input.intent,input.request));
   if(input.op==='resolve') return Response.json(await obj.resolvePreparedLifecycle(input.intent));
   if(input.op==='verify') return Response.json(await obj.fixtureVerify(input.project,input.token,input.credential));
+  if(input.op==='machineVerify') return Response.json(await obj.verifyMachine(input.input));
+  if(input.op==='machineGeneration') return Response.json(await obj.checkMachineGeneration(input.input));
   if(input.op==='detail') return Response.json(await obj.fixtureDetail(input.project,input.token,input.id));
   if(input.op==='audit') return Response.json(await obj.fixtureAudit(input.project,input.token,input.id));
   if(input.op==='raw') return Response.json(await obj.call('talos_request',input.request));
