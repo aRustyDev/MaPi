@@ -183,3 +183,21 @@ test('active joined-arm durable defects cannot pass or disappear in a mixed seri
   delete rows.joined.durableRegistry;
   assert.throws(() => compareRegistry(rows), /joined durable registry evidence/);
 });
+
+test('a zero total cannot hide late, partial or mixed skip accounting', () => {
+  const rows = inputs();
+  for (const row of Object.values(rows)) {
+    row.load.operations.verify.skips = { late: 0, stopped: 0, serialized: 0, capacity: 0 };
+  }
+  assert.ok(compareRegistry(rows).every(row => row.passed));
+  const op = rows.quiet.load.operations.verify;
+  const valid = op.skips;
+  for (const reason of Object.keys(valid)) {
+    op.skips = { ...valid, [reason]: 1 };
+    assert.equal(compareRegistry(rows)[1].complete, false);
+    delete op.skips[reason];
+    assert.equal(compareRegistry(rows)[1].complete, false);
+  }
+  delete op.skips;
+  assert.throws(() => compareRegistry(rows), /quiet skip breakdown/);
+});
