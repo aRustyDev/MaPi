@@ -26,20 +26,31 @@ try {
  const results=await Promise.all(pending);
  for(const response of results){ assert.equal(response.status,204); const sample=verifierObservation(response.headers); assert.equal(sample.observed,1); assert(sample.wait_ms>=0); }
  const final=verifierSnapshot(await (await fetch(origin+'/telemetry')).json()); assert.equal(final.pendingVerification,0); assert(final.pendingVerificationPeak>0);
- // Cancel a queued comparison while other comparisons occupy the single slot.
- // The aborted caller must not strand the slot or the pending counter.
- const neighbors=Array.from({length:8},()=>post('/compare',{password:'synthetic-password',hash}));
- const aborter=new AbortController();
- const cancelled=fetch(origin+'/compare',{method:'POST',body:JSON.stringify({password:'synthetic-password',hash}),signal:aborter.signal});
- let queued=false;
- for(let i=0;i<100;i++){ const snapshot=verifierSnapshot(await (await fetch(origin+'/telemetry')).json()); if(snapshot?.pendingVerification>=8){queued=true;break;} await delay(5); }
- assert(queued,'expected queued comparisons before cancellation');
- aborter.abort();
- await assert.rejects(cancelled, error=>error.name==='AbortError');
- for(const response of await Promise.all(neighbors)) assert.equal(response.status,204);
- for(let i=0;i<100;i++){ const snapshot=verifierSnapshot(await (await fetch(origin+'/telemetry')).json()); if(snapshot?.pendingVerification===0)break; await delay(5); }
- assert.equal(verifierSnapshot(await (await fetch(origin+'/telemetry')).json()).pendingVerification,0);
- assert.equal((await post('/compare',{password:'synthetic-password',hash})).status,204);
+ // Issue two abortable calls with each batch. With one active slot and all
+ // other calls observed waiting, at least one canceled caller is queued.
+ // Check the live count again with a smaller batch, not a historical peak.
+ const waitForPending=async count=>{
+   for(let i=0;i<100;i++){
+     const sample=verifierSnapshot(await (await fetch(origin+'/telemetry')).json());
+     if(sample?.pendingVerification===count) return sample;
+     await delay(5);
+   }
+   assert.fail('expected live verifier queue depth '+count);
+ };
+ for (const count of [8,4]) {
+   const neighbors=Array.from({length:count},()=>post('/compare',{password:'synthetic-password',hash}));
+   const aborter=new AbortController();
+   const cancelled=Array.from({length:2},()=>fetch(origin+'/compare',{
+     method:'POST',body:JSON.stringify({password:'synthetic-password',hash}),signal:aborter.signal,
+   }));
+   await waitForPending(count+1);
+   aborter.abort();
+   await Promise.all(cancelled.map(call=>assert.rejects(call,error=>error.name==='AbortError')));
+   for(const response of await Promise.all(neighbors)) assert.equal(response.status,204);
+   const drained=await waitForPending(0);
+   assert.ok(drained.pendingVerificationPeak>=count+1);
+   assert.equal((await post('/compare',{password:'synthetic-password',hash})).status,204);
+ }
  const wrong=await post('/compare',{password:'synthetic-wrong',hash}); assert.equal(wrong.status,401); assert.equal(verifierObservation(wrong.headers).observed,1);
  assert.equal(verifierObservation(new Headers({'x-mapi-verifier-wait-ns':'synthetic-secret','x-mapi-verifier-peak':'2'})).observed,0);
  assert.equal(verifierSnapshot({pendingVerification:0,pendingVerificationPeak:0,secret:'synthetic-secret'}),null);
