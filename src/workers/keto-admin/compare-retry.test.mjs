@@ -6,7 +6,7 @@ import { mkdirSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareRetry, readback, shortlist } from './compare-retry.mjs';
+import { compareRetry, readback, shortlist, checkRestartEvidence } from './compare-retry.mjs';
 
 function log(patched) {
   const lines = ['phase1-owner.js','phase1-owner.wasm','evaluator-worker.js','reactor.wasm']
@@ -159,5 +159,18 @@ test('candidate selection requires the reviewed patch, packages and binding pins
     const changed = structuredClone(report);
     changed[key][Object.keys(changed[key])[0]] = '0'.repeat(64);
     assert.throws(() => shortlist(changed,pins,patch,input,input,head));
+  }
+});
+
+test('restart proof requires both sides of cycle 99 and a fresh denial without exposing raw rows', () => {
+  const row = cycle => ({ cycle, create:201, revoke:204, audit:{creates:1, revokes:1}, fresh:404 });
+  const lines = [row(98),row(99),{restart:99, sameGrant:true,...row(99)},row(100)].map(r => JSON.stringify(r));
+  assert.equal(checkRestartEvidence(lines.join('\n') + '\n').fresh,404);
+  const valid = lines.join('\n');
+  for (const bad of [lines.slice(1).join('\n'), lines.toReversed().join('\n'), valid+'\n'+lines[3],
+    valid.replace('true','false'), valid.replace('"revokes":1','"revokes":2'),
+    valid.replace('404','200'), valid.replace('404','200,"fresh":404'),
+    valid.replace('404','404,"id":"private"')]) {
+    assert.throws(() => checkRestartEvidence(bad), error => error.message === 'invalid local grant restart evidence');
   }
 });
