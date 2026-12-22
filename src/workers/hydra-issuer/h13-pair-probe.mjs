@@ -10,7 +10,7 @@ import { attribution, boundary, replyEvidence, unavailableByBoundary } from "./h
 import { orchestrateToken } from "./token-orchestration.js";
 
 const [root, option] = process.argv.slice(2);
-assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && ["--correlate", "--paired", "--isolated", "--single-fault"].includes(option))), "pass a checkout containing the pinned issuer and Session sources");
+assert.ok(root && (process.argv.length === 3 || (process.argv.length === 4 && ["--correlate", "--paired", "--isolated", "--single-fault", "--shared-fence"].includes(option))), "pass a checkout containing the pinned issuer and Session sources");
 async function pinned(path, expected) {
   const text = await readFile(join(root, path), "utf8");
   assert.equal(createHash("sha256").update(text).digest("hex"), expected, "unreviewed " + path);
@@ -67,9 +67,16 @@ export default {
   },
 };
 `;
+const shared = option === "--shared-fence" ? [{
+  name: "h13-shared", compatibilityDate: "2026-11-18",
+  serviceBindings: { AUTHORITY: "h13-pair" },
+  durableObjects: { TEST: { className: "Race", useSQLite: true } },
+  modules: await Promise.all(["h13-shared-fence-worker.mjs", "token-orchestration.js", "issuer-fence.js"]
+    .map(async path => ({ path, type: "ESModule", contents: await readFile(new URL(path, import.meta.url), "utf8") }))),
+}] : [];
 const runtime = new Miniflare(convertV4MiniflareOptions({
   host: "127.0.0.1", port: 0, telemetry: { enabled: false },
-  workers: [{ name: "h13-pair", compatibilityDate: "2026-11-18", modules: [
+  workers: [...shared, { name: "h13-pair", compatibilityDate: "2026-11-18", modules: [
     { type: "ESModule", path: "probe.js", contents: probe },
     { type: "ESModule", path: "session.js", contents: sessionSource },
   ] }],
@@ -226,8 +233,45 @@ async function paired() {
     unavailable: 0, released: 1, servingVersionsVerified: false }));
 }
 
+// Rotate the original faults across contenders. A committed closure prevents
+// subsequent Session calls. Never count a suppressed call as an observed fault.
+async function sharedFence() {
+  const [first, ...reuses] = injectedCases();
+  const results = [];
+  for (let i = 0; i < reuses.length; i++) {
+    const order = [first, ...reuses.slice(i), ...reuses.slice(0, i)];
+    const faults = order.map(([fault]) => fault);
+    const reply = await runtime.dispatchFetch("http://localhost/", {
+      method:"POST", body:JSON.stringify({scenario:"receipt-pinned-" + i, faults}),
+    });
+    assert.equal(reply.status, 200);
+    const row = await reply.json();
+    assert.deepEqual(row.before, {attempt:"committed", open:true, neighbor:true, pending:0, released:0});
+    assert.deepEqual(row.after, {attempt:"denied", open:false, neighbor:true, pending:1, released:0});
+    assert.equal(row.tokenResponses, 0);
+    assert.equal(row.schedules, 7 + row.lostReplies);
+    assert.equal(row.lostReplies, Number(faults[1] === "quarantine"));
+    assert.equal(row.reuseChecks, 1 - row.lostReplies);
+    assert.deepEqual(row.statuses, [503, row.lostReplies ? 400 : order[1][2][4], ...Array(6).fill(400)]);
+    assert.deepEqual(row.authority.map(r => r.slot), row.reuseChecks ? [0, 2, 1] : [0, 1]);
+    assert.equal(row.authority[0].result, "active");
+    assert.equal(row.authority.at(-1).settlement, "rejected");
+    if (row.reuseChecks) {
+      const {session, result, registry, owner} = row.authority[1];
+      assert.deepEqual([session, result, registry, owner], order[1][2].slice(0,4));
+    }
+    const unavailable = row.statuses.filter(s => s === 503).length;
+    results.push({firstReuse:faults[1], unavailable, withinLimit:unavailable <= 1,
+      released:row.after.released, reuseChecks:row.reuseChecks, lostReplies:row.lostReplies,
+      authority:row.authority.map(r => ({slot:r.slot, boundary:boundary(r), settlement:r.settlement}))});
+  }
+  console.log(JSON.stringify({scope:"local-shared-grant", servingVersionsVerified:false, results}));
+  if (results.some(row => !row.withinLimit)) process.exitCode = 1;
+}
+
 try {
-  if (option === "--correlate") await correlate();
+  if (option === "--shared-fence") await sharedFence();
+  else if (option === "--correlate") await correlate();
   else if (option === "--single-fault") await singleFault();
   else if (option === "--paired") await paired();
   else if (option === "--isolated") await isolated();

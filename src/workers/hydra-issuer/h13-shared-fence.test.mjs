@@ -56,14 +56,40 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
         statuses:[400, ...Array(unresolved).fill(503), ...Array(7-unresolved).fill(400)],
       });
     }
+    // All seven callers are concurrent, without the queued control's tail.
+    // Only a subsequent independent read of a closed binding can skip Session.
+    const receipts = [
+      // case, committed status, first reuse status, checks, lost replies, permits
+      ["receipt-overlap", 400, 503, 1, 0, 0],
+      ["receipt-lost", 400, 400, 0, 1, 0],
+      ["receipt-all-lost", 400, 400, 0, 7, 0],
+      ["receipt-read-fault", 400, 503, 0, 7, 0],
+      ["receipt-active", 400, 400, 1, 0, 1],
+      ["receipt-final", 503, 400, 1, 0, 0],
+      // Two independent failed authority checks stay unavailable.
+      ["receipt-both", 503, 503, 1, 0, 0],
+      ["receipt-no-wakeup", 400, 503, 0, 0, 0],
+    ];
+    for (const [scenario, final, first, reuseChecks, lostReplies, reuseInvokes] of receipts) {
+      const remaining = ["receipt-no-wakeup","receipt-read-fault"].includes(scenario) ? 503 : 400;
+      const schedules = 7 + (scenario === "receipt-read-fault" ? 0 : lostReplies);
+      assert.deepEqual(await probe(scenario), {
+        before:pending, after:closed, reuseChecks, lostReplies, reuseInvokes, schedules, tokenResponses:0,
+        statuses:[final, first, ...Array(6).fill(remaining)],
+      }, scenario);
+    }
     await runtime.dispose();
     runtime = start();
     for (const scenario of ["lost","late","overlap","staggered","queued","quarantine-fault","quarantine-reply-lost", "quarantine-replies-lost"]) assert.deepEqual(await probe(scenario, true), closed);
-    for (const scenario of ["queued", "quarantine-fault", "quarantine-reply-lost", "quarantine-replies-lost"]) {
+    for (const scenario of ["queued", "quarantine-fault", "quarantine-reply-lost", "quarantine-replies-lost", ...receipts.map(r => r[0])]) {
       assert.deepEqual(await probe(scenario, "replay"), {
         checks: 0, invokes: 0, statuses: Array(7).fill(400), tokenResponses: 0, after: closed,
       });
     }
+    assert.deepEqual(await probe("receipt-lost", "controls"), {
+      prior:{state:"closed", pending:true}, done:{state:"closed", pending:false},
+      stale:null, missing:null, wakes:1, after:{...closed,pending:0},
+    });
     assert.deepEqual(await probe("healthy", true), healthy);
   } finally {
     try { await runtime?.dispose(); } finally { await rm(directory, {recursive:true, force:true}); }

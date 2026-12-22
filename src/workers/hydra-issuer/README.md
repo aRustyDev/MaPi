@@ -49,3 +49,22 @@ The local wrapper also samples the transport promise when the Issuer returns.
 The injected lanes must show two rejected replies and one still pending.
 The count comes from settlement handlers and excludes injected labels.
 A pending promise alone cannot identify a deployed deadline or root cause.
+
+### Shared grant receipt experiment
+
+Run `node --test src/workers/hydra-issuer/h13-shared-fence.test.mjs` from
+the repository root. The local issuer can opt into `claimRefreshReuse`
+and `confirmRefreshClosure` for authenticated inactive refresh tokens.
+The first claim closes the exact grant and queues cleanup in one transaction.
+The scheduler must confirm a wakeup for pending work. A lost reply permits
+one read of the matching closed grant and cleanup epoch. That read cannot
+mint, invoke a reuse handler or create a missing receipt. Keep the existing
+path for hosts without this integration.
+
+Append `--shared-fence` to the pinned adapter probe above to rotate all
+seven first contenders against a lost post-commit reply. It emits actual
+authority calls, suppresses duplicate work only after durable closure and
+exits 1 if any case exceeds the H13 budget. Keep `--correlate` as the
+original independent-transport control. The shared test uses a real SQLite
+Durable Object and simulated wakeups. Serving deployment, alarm execution
+and hosted attribution require their own evidence.

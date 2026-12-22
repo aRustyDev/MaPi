@@ -51,7 +51,20 @@ export async function orchestrateToken({ issuer, request }, deps) {
   try { p = await deps.preflight(structuredClone(request)); } catch { return unavailable(); }
   if (!validPreflight(p)) return invalid();
   let grant;
-  try { grant = await deps.lookupGrant(p.grantId); } catch { return unavailable(); }
+  const claimReuse = p.inactive && p.grantType === "refresh_token" && deps.claimRefreshReuse;
+  try {
+    if (claimReuse) {
+      const key = Object.freeze({issuer, grantId: p.grantId, clientId: p.clientId, subject: p.subject});
+      let result;
+      try { result = await deps.claimRefreshReuse(key); }
+      catch {
+        return await deps.confirmRefreshClosure?.(key) === true ? invalid() : unavailable();
+      }
+      if (result?.state === "closed") return invalid();
+      if (result?.state !== "claimed" || !matches(issuer, p, result.grant)) return unavailable();
+      grant = result.grant;
+    } else grant = await deps.lookupGrant(p.grantId);
+  } catch { return unavailable(); }
   if (!matches(issuer, p, grant)) {
     if (p.inactive && !(await quarantine(deps, p))) return unavailable();
     return invalid();
@@ -61,7 +74,7 @@ export async function orchestrateToken({ issuer, request }, deps) {
   if (p.inactive) {
     // An inactive credential represents reuse. Quarantine its exact grant even
     // if the live authority is unavailable; this also covers host uncertainty.
-    if (!(await quarantine(deps, p))) return unavailable();
+    if (!claimReuse && !(await quarantine(deps, p))) return unavailable();
     if (initial === "unavailable") return unavailable();
     if (initial !== "active") return invalid();
     const reusePermit = { grantId: p.grantId, clientId: p.clientId, subject: p.subject, epoch: grant.epoch };

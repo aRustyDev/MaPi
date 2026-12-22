@@ -178,6 +178,51 @@ export function quarantineGrant(storage, identity) {
   });
 }
 
+// Only for an authenticated, inactive refresh credential. Close the grant
+// before yielding to Session so contenders cannot all see an open binding.
+// The existing cleanup row is the durable denial receipt, never a mint permit.
+export function claimRefreshReuse(storage, identity, scheduleCleanup) {
+  return refreshReuse(storage, identity, scheduleCleanup, true);
+}
+
+// A failed acknowledgement gets one independent read. Never retry the write
+// or grant permission to run the reuse handler from this repair path.
+export async function confirmRefreshClosure(storage, identity, scheduleCleanup) {
+  const result = await refreshReuse(storage, identity, scheduleCleanup, false);
+  return result?.state === "closed";
+}
+
+async function refreshReuse(storage, identity, scheduleCleanup, mayClaim) {
+  if (!identity || ![identity.issuer, identity.grantId, identity.clientId, identity.subject].every(id) ||
+      typeof scheduleCleanup !== "function") throw new TypeError("invalid reuse claim");
+  const { issuer, grantId, clientId, subject } = identity;
+  const result = storage.transactionSync(() => {
+    const sql = storage.sql;
+    const [row] = sql.exec(`SELECT g.closed, g.epoch, j.done FROM mapi_grant_binding g
+      JOIN mapi_session_fence f ON f.session_id = g.session_id AND f.issuer = g.issuer
+        AND f.project_id = g.project_id AND f.subject = g.subject AND f.route_generation = g.route_generation
+      LEFT JOIN mapi_grant_cleanup j ON j.grant_id = g.grant_id AND j.epoch = g.epoch
+      WHERE g.grant_id = ? AND g.issuer = ? AND g.client_id = ? AND g.subject = ?
+        AND (f.epoch = g.epoch OR (f.closed = 1 AND f.epoch = g.epoch + 1))`,
+      grantId, issuer, clientId, subject).toArray();
+    if (!row || !Number.isSafeInteger(row.epoch) || row.epoch < 1) return null;
+    if (row.closed) {
+      if (row.done !== 0 && row.done !== 1) return null;
+      return { state: "closed", pending: row.done === 0 };
+    }
+    if (!mayClaim) return null;
+    const grant = grantIdentity(storage, grantId);
+    if (!grant || row.done !== null) return null;
+    sql.exec("UPDATE mapi_grant_binding SET closed = 1 WHERE grant_id = ? AND epoch = ?", grantId, grant.epoch);
+    sql.exec("INSERT INTO mapi_grant_cleanup (grant_id, epoch) VALUES (?, ?)", grantId, grant.epoch);
+    return { state: "claimed", grant, pending: true };
+  });
+  // Repair a missed wakeup on readback too. A failed scheduling operation
+  // cannot acknowledge closure. The next caller must read SQL independently.
+  if (result?.pending && await scheduleCleanup() !== true) return null;
+  return result;
+}
+
 // Called inside the same synchronous transaction as the token-free Fosite
 // reuse handler. The permit is derived from the validated stored credential,
 // never from an HTTP header; exact grant identity and a pending cleanup job
