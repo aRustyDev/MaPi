@@ -44,10 +44,32 @@ export async function wireCollision(directory, mode) {
   // Exercise both calls within one DO, holding only the final authority
   // decision. Never log the refresh credential, code, response or grant.
   await writeFile(join(directory, 'collision-worker.mjs'), `
+    import { Issuer } from './worker.js';
     import { AccessReceiptHydraIssuer } from './access-receipt-hydra-worker.mjs';
     import original from './access-receipt-hydra-worker.mjs';
     const issuer = 'https://issuer.example/oauth/example';
     export class CollisionIssuer extends AccessReceiptHydraIssuer {
+      // The base fixture suppresses automatic alarms. Drive the pinned
+      // issuer's real handler explicitly and inspect only aggregate state.
+      async drain(id, fault) {
+        const sql = this.ctx.storage.sql;
+        const read = () => ({
+          ...this.grantAudit(id),
+          tokens: ['access','refresh'].reduce((n, suffix) => n + sql.exec(
+            'SELECT COUNT(*) AS n FROM hydra_oauth2_' + suffix + ' WHERE request_id = ?', id).one().n, 0),
+          done: sql.exec('SELECT COUNT(*) AS n FROM mapi_grant_cleanup WHERE grant_id = ? AND done = 1', id).one().n,
+        });
+        const before = read();
+        // Abort after deleting credential rows but before marking this job.
+        if (fault) sql.exec("CREATE TRIGGER reject_done BEFORE UPDATE OF done ON mapi_grant_cleanup WHEN NEW.done = 1 BEGIN SELECT RAISE(ABORT, 'fixture cleanup rollback'); END");
+        let failed = false;
+        try { await Issuer.prototype.alarm.call(this); }
+        catch (e) {
+          if (!fault || !String(e).includes('fixture cleanup rollback')) throw e;
+          failed = true;
+        } finally { if (fault) sql.exec('DROP TRIGGER reject_done'); }
+        return {before, after:read(), failed};
+      }
       async collide(req) {
         let calls = 0, release;
         const paused = new Promise(resolve => { release = resolve; });
@@ -74,6 +96,7 @@ export async function wireCollision(directory, mode) {
     }
     export default { async fetch(req, env) {
       const {op,args} = await req.clone().json();
+      if (op === 'drain') return Response.json(await env.ISSUER.getByName(issuer).drain(...args));
       if (op !== 'collide') return original.fetch(req, env);
       return Response.json(await env.ISSUER.getByName(issuer).collide(args[0]));
     }};
@@ -109,6 +132,25 @@ export async function verifyCollision({mode, rpc, authorize, identity, restart, 
   await restart();
   assert.deepEqual(await rpc('grantAudit', grant.grantId), audit);
   await checkNeighbor();
+  if (mode === 'candidate') {
+    const failed = await rpc('drain', grant.grantId, true);
+    assert.ok(failed.failed && failed.before.tokens > 0);
+    assert.deepEqual(failed.before, {...audit, tokens:failed.before.tokens, done:0});
+    assert.deepEqual(failed.after, failed.before, 'cleanup failure leaked partial deletion');
+    await checkNeighbor();
+    await restart();
+    const repaired = await rpc('drain', grant.grantId, false);
+    assert.equal(repaired.failed, false);
+    assert.deepEqual(repaired.before, failed.before);
+    assert.deepEqual(repaired.after, {...audit, pending:0, done:1, tokens:0});
+    await restart();
+    const duplicate = await rpc('drain', grant.grantId, false);
+    assert.deepEqual(duplicate, {before:repaired.after, after:repaired.after, failed:false});
+    await checkNeighbor();
+    console.log(JSON.stringify({event:'hydra.local.cleanup',trace,rolledBack:failed.failed,
+      pendingBefore:failed.before.pending, pendingAfter:repaired.after.pending,
+      completed:duplicate.after.done, remaining:duplicate.after.tokens, neighbor:true}));
+  }
   const retry = await rpc('orchestrate',refresh,['active','active']);
   assert.equal(retry.status,400);
   assert.doesNotMatch(retry.body, /"(access_token|refresh_token|id_token)"/);
