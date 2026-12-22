@@ -13,6 +13,10 @@ The first product scope is MaPi Admin grant creation, grant deletion and adminis
 
 The [six proposed ADR gates in dependency order](delivery-roadmap/index.md#gate-adr-dependencies) link the wider-delivery comparison, browser admission, parallel receipt and roster tests, release-pair qualification, and diagnostic sign-off to their owners and evidence. The [closure matrix](delivery-roadmap/adr-closure-matrix.md) maps each gate to verified results, outstanding tests, approvals and existing issues.
 
+## Wasm runtime selection
+
+The first-tranche Rust/Wasm candidate passed local correctness on the existing private split Admin owner and the enrolled grant and roster policies. Keep the measured input pins and evidence with the candidate. Hosted composition, capacity, and wider adoption remain open under their existing owners. [First-tranche qualification](../../../docs/src/reports/keto-rust-wasm-first-tranche.md)
+
 ## Open cleanup gaps
 
 Reviewed December 8, 2026 against live GitHub issue assignments and comments, the project storage decision, and the Keto ADR register. The project approval covers SQLite Durable Objects for the synthetic Prototype and private-staging MVP. @aRustyDev owns the still-open wider adoption decision. The reviewed records leave cleanup custody and the production retention schedule open. [Private-staging approval](https://github.com/aRustyDev/MaPi/issues/150#issuecomment-7401790842) · [Wider adoption #150](https://github.com/aRustyDev/MaPi/issues/150) · [Plan ADR register](adrs/README.md)

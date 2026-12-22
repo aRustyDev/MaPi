@@ -128,3 +128,12 @@ just -f src/experiments/keto-sqlite-do/.justfile verify-bounded-read-local basel
 
 The [D2 handoff](../../../docs/src/reports/keto-d2-ca2b4b1.md) records the exact
 fixture case, accepted responses, row comparisons, and evidence paths.
+
+### Rust private Admin evaluator
+
+The separate Rust arm compiles only the two enrolled Admin policies. It runs
+behind the existing private evaluator protocol with the same Nextgen Owner.
+`just -f src/experiments/keto-sqlite-do/.justfile rust-admin` builds the
+candidate using Rust 1.100.0, the Wasm target and wasm-bindgen CLI 0.2.129.
+See the [matched first-tranche evidence](../../../docs/src/reports/keto-rust-wasm-first-tranche.md)
+for fixture commands, measurements and remaining hosted gates.
