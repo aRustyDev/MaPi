@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewContinuity} from './continuity-review.mjs';
+import {reviewContinuity, reviewArchive} from './continuity-review.mjs';
 
 const pin = {
   source: { revision: '1'.repeat(40), trackedOrUntrackedChanges: false },
@@ -78,4 +78,44 @@ test('a changed runtime, missing durable evidence or reordered windows is invali
     const rows=series(); mutate(rows);
     assert.throws(()=>reviewContinuity(rows,pin));
   }
+});
+
+function archiveFixture() {
+  const rows = series();
+  const anchors = [], entries = [];
+  for (const [name, sample] of Object.entries(rows)) {
+    for (const project of [0, 1]) {
+      const anchor = {project, release:pin.source.revision, ownerBoot:String(project + 2).repeat(64),
+        generation:7, auditHead:121 + project};
+      anchors.push(anchor);
+      entries.push({name, start:sample.loadStartedAt, end:sample.loadDrainedAt, before:{...anchor}, after:{...anchor}});
+    }
+  }
+  const pages = [0,4,8].map((offset, i) => ({
+    entries:entries.slice(offset, offset+4), next:i < 2 ? String(i+1) : null,
+  }));
+  return {rows,anchors,pages};
+}
+
+test('a complete independent archive can corroborate a local series without authorizing W-006', async () => {
+  const {rows,anchors,pages} = archiveFixture();
+  assert.deepEqual(await reviewArchive(rows,pin,anchors,cursor => pages[Number(cursor)]),
+    {checked:12, pages:3, hostedQualified:false});
+  assert.equal(reviewContinuity(rows,pin).filter(v => v.strict).length,2);
+});
+for (const [reason, change] of Object.entries({
+  'early end': p => p[0].next = null,
+  'repeated continuation': p => p[1].next = '1',
+  'unavailable page': p => p[1] = null,
+  'duplicate owner': p => p[1].entries[1] = p[1].entries[0],
+  'changed generation': p => p[1].entries[1].after.generation++,
+  'release drift': p => p[1].entries[1].before.release = 'f'.repeat(40),
+  'lifecycle write': p => p[1].entries[1].after.auditHead++,
+  'restarted owner': p => p[1].entries[1].after.ownerBoot = 'b'.repeat(64),
+  'crossed time': p => p[1].entries[1].start = p[0].entries[0].start,
+  'private detail': p => p[2].entries[0].body = 'fixture',
+})) test('reject archive with ' + reason, async () => {
+  const {rows,anchors,pages} = archiveFixture();
+  change(pages);
+  await assert.rejects(reviewArchive(rows,pin,anchors,cursor => pages[Number(cursor)]), assert.AssertionError);
 });
