@@ -254,6 +254,25 @@ an object restart. Keep the separate PostgreSQL control with `test-local`.
 These checks cover transaction boundaries. A synchronous SQLite instruction
 can still finish before the signal is delivered.
 
+### Packed login at the last write
+
+Run the same local browser commands with the updated host files. The SQLite
+probe uses a local binding and synthetic request to cancel synchronously
+after the packed guest has inserted both rows. It checks the private
+credential snapshot inside the object, returns only booleans and verifies
+the session and device counts from the browser harness.
+
+On PostgreSQL a synthetic AFTER INSERT trigger waits for a separate local
+connection. The test confirms an uncommitted session and device, stops
+Chromium navigation and explicitly aborts the caller binding. Both Workers
+must acknowledge the signal before the harness releases its barrier. Check
+the logged row deltas, neighboring session, credential, retry and restart.
+The explicit bridge is a fixture. To test native disconnect propagation,
+run `KRATOS_NATIVE_DISCONNECT=true just -f .justfile test-local /path/to/local-build`.
+This control disables the bridge. Missing acknowledgments or any persisted
+writes fail the control. Always use an isolated database. The probe has no
+hosted mode.
+
 ### Local SQLite cancellation and read limits
 
 Run `node --test sqlite-interrupt.test.mjs sqlite-abort-capability.test.mjs workerd-sqlite-rollback.test.mjs` here with the repository dependencies installed. The SQLite host checks cancellation while decoding each SELECT row. The synthetic fixture caps a result at 1,024 rows to exercise bounded decoding and rollback. Row 1,025 rejects the entire read and fences the transaction even if the guest reports success. The limit applies only to the local fixture. A materialized SQLite query can still do work before yielding its first row. Keep native interruption and the mixed 0010 hosted preflight open.

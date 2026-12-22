@@ -41,8 +41,8 @@ async function dispatchRequest(request, env, admin = false) {
     verifier: env.KRATOS_VERIFIER, dial: (hostname, port) => connect({ hostname, port }),
     signal: request.signal, telemetry: env.KRATOS_TIMINGS === 'true',
     abortBeforeDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-abort-before-device') === '1',
-  }); } catch (error) {
-    console.error('Kratos request failed:', error.message);
+  }); } catch {
+    console.error('Kratos request failed');
     return new Response('Kratos runtime unavailable', { status: 503 });
   }
   const headers = new Headers();
@@ -80,6 +80,19 @@ export class KratosSQLite extends DurableObject {
     // rows. Bound local decoding, including RETURNING inside a transaction.
     // This is cooperative cancellation, never a native SQLite interrupt.
     const bounded = this.env.KRATOS_FIXTURE === 'true';
+    // Only the isolated local browser harness supplies this binding. The
+    // injection tests the synchronous host guard, not a network disconnect.
+    const late = bounded && this.env.LOCAL_COMMIT_PROBE === 'true' &&
+      input.method === 'POST' && input.path?.split('?')[0] === '/self-service/login' &&
+      input.headers?.['x-mapi-fixture-abort-at-commit']?.[0] === '1';
+    const controller = late ? new AbortController() : undefined;
+    if (late) signal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    const before = late ? this.counts() : undefined;
+    const credentials = () => JSON.stringify(storage.sql.exec(
+      'SELECT id, config FROM identity_credentials ORDER BY id').toArray());
+    const original = late ? credentials() : undefined;
+    if (late) this.lastGuard = undefined;
+    let interrupted = false;
     let resultFailed = false;
     let insideTransaction = false;
     const checkReadRow = index => {
@@ -89,6 +102,7 @@ export class KratosSQLite extends DurableObject {
         throw new Error('Kratos fixture read limit exceeded');
       }
     };
+    const counts = () => this.counts();
     const sqlite = {
       sql(request) {
         signal?.throwIfAborted();
@@ -114,16 +128,35 @@ export class KratosSQLite extends DurableObject {
           } finally {
             insideTransaction = outer;
           }
+          if (late && !outer && counts().every((value, i) => value === before[i] + 1)) {
+            interrupted = true;
+            controller.abort();
+          }
           // A synchronous step can finish after cancellation. Reject the
           // transaction before returning control to the SQLite commit.
           signal?.throwIfAborted();
         });
       },
     };
-    return invokeKratos({ module, input, signal, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
-      abortBeforeDevice: this.env.KRATOS_FIXTURE === 'true' && input.headers?.['x-mapi-fixture-abort-before-device']?.[0] === '1',
-      publicURL: this.env.KRATOS_PUBLIC_URL, uiURL: this.env.KRATOS_UI_URL,
-      schema, secret: this.env.KRATOS_SECRET, verifier: this.env.KRATOS_VERIFIER, sqlite, telemetry: this.env.KRATOS_TIMINGS === 'true' });
+    try {
+      return await invokeKratos({ module, input, signal, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
+        abortBeforeDevice: bounded && input.headers?.['x-mapi-fixture-abort-before-device']?.[0] === '1',
+        publicURL: this.env.KRATOS_PUBLIC_URL, uiURL: this.env.KRATOS_UI_URL,
+        schema, secret: this.env.KRATOS_SECRET, verifier: this.env.KRATOS_VERIFIER, sqlite, telemetry: this.env.KRATOS_TIMINGS === 'true' });
+    } finally {
+      if (late) {
+        this.lastGuard = {
+          bothWritesObserved: interrupted, aborted: signal.aborted,
+          rolledBack: counts().every((value, i) => value === before[i]),
+          credentialUnchanged: original !== '[]' && original === credentials(),
+        };
+      }
+    }
+  }
+
+  commitCheck() {
+    if (this.env.KRATOS_FIXTURE !== 'true' || this.env.LOCAL_COMMIT_PROBE !== 'true') throw new Error('fixture disabled');
+    return this.lastGuard ?? null;
   }
 
   initialize(fixture) {
@@ -165,6 +198,10 @@ export class KratosSQLite extends DurableObject {
 }
 
 export class KratosFixture extends WorkerEntrypoint {
+  commitCheck() {
+    if (this.env.KRATOS_FIXTURE !== 'true' || this.env.LOCAL_COMMIT_PROBE !== 'true') throw new Error('fixture disabled');
+    return this.env.KRATOS_SQLITE.getByName('fixture').commitCheck();
+  }
   initialize(fixture) {
     if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
     return this.env.KRATOS_SQLITE.getByName('fixture').initialize(fixture);
@@ -191,4 +228,12 @@ export class KratosAdmin extends WorkerEntrypoint {
   fetch(request) { return dispatch(request, this.env, true); }
 }
 
-export default { fetch(request, env) { return dispatch(request, env); } };
+export default {
+  fetch(request, env, ctx) {
+    if (env.KRATOS_FIXTURE === 'true' && env.LOCAL_COMMIT_PROBE === 'true' && env.OBS &&
+        request.method === 'POST' && new URL(request.url).pathname === '/self-service/login') {
+      request.signal.addEventListener('abort', () => ctx.waitUntil(env.OBS.fetch('http://probe/')), { once: true });
+    }
+    return dispatch(request, env);
+  },
+};
