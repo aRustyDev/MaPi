@@ -1,6 +1,7 @@
 // Loopback entry only. Exercise the real ingress, owner and private Wasm
 // evaluator. No client selects a fault or supplies a cancellation identifier.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setSnapshotFailure } from './owner-snapshot/split-owner-host.mjs';
 import app, { NextgenApplication as Owner } from '../../../worker/phase1-owner.js';
 import { isAdminManagementRoute } from '../../../worker/management-proxy.js';
 export { ProjectRegistry } from '../../../worker/phase1-owner.js';
@@ -20,12 +21,20 @@ async function evaluate(binding, url, init) {
   signal.throwIfAborted();
   metrics.dispatches++;
   const start = performance.now();
-  const response = await binding.fetch(url, { ...init, signal });
+  const hop = crypto.randomUUID();
+  const headers = new Headers(init.headers);
+  headers.set('x-keto-local-hop', hop);
+  const response = await binding.fetch(url, { ...init, headers, signal });
   const bytes = await response.arrayBuffer();
   metrics.elapsedMs = performance.now() - start;
   if (!response.ok || response.headers.get('x-keto-local-evaluated') !== '1') {
     throw Error('private evaluator incomplete');
   }
+  if (response.headers.get('x-keto-local-hop') !== hop) throw Error('private hop mismatch');
+  metrics.hop = hop;
+  const duration = response.headers.get('x-keto-local-ms');
+  if (!duration || !Number.isFinite(Number(duration))) throw Error('private timing missing');
+  metrics.evaluatorMs = Number(duration);
   metrics.completed = true;
   const allowed = JSON.parse(new TextDecoder().decode(bytes)).allowed;
   if (mode === 'held' && allowed === true) {
@@ -49,6 +58,12 @@ export class NextgenApplication extends Owner {
     super(ctx, { ...env, MAPI_KETO_EVALUATOR: {
       fetch: (url, init) => evaluate(env.MAPI_KETO_EVALUATOR, url, init),
     } });
+    // This existing fixture hook runs immediately before snapshotWithRevision.
+    // Count admissions independently of the downstream binding, even on error.
+    setSnapshotFailure(ctx.storage.sql, () => {
+      const state = invocation.getStore();
+      if (state) state.metrics.snapshotReads++;
+    });
   }
 
   async handleRequest(request, route, mode, signal, cancel) {
@@ -63,7 +78,7 @@ export class NextgenApplication extends Owner {
     ];
     const start = performance.now();
     const before = snapshot();
-    const metrics = { mode, dispatches:0 };
+    const metrics = { mode, snapshotReads:0, dispatches:0 };
     const result = await invocation.run({ mode, signal, cancel, metrics },
       () => super.handleRequest(request, route));
     metrics.deltas = snapshot().map((value,i) => value - before[i]);
@@ -78,9 +93,12 @@ export default {
   async fetch(request, env) {
     if (!isAdminManagementRoute(request.method, new URL(request.url).pathname)) return app.fetch(request, env);
     const trace = crypto.randomUUID();
+    const started = performance.now();
     const spans = [];
+    let ownerLookups = 0;
     const namespace = {
       getByName(name) {
+        ownerLookups++;
         const owner = env.NEXTGEN_APPLICATION.getByName(name);
         return {
           status: (...args) => owner.status(...args),
@@ -95,14 +113,13 @@ export default {
               spans.push(metrics);
               // A denied or unauthenticated request cannot be used as a
               // successful fault probe. Preserve the authoritative denial.
-              if (mode === 'recovery' && request.method === 'DELETE' && result.status === 204) {
-                // Withhold this acknowledgment only after the durable mutation.
-                // Resolve the identical keyed intent, never a new operation.
+              if (mode === 'recovery' && request.method === 'DELETE' && result.status === 204 &&
+                  metrics.deltas[1] === 1 && metrics.deltas[2] === 1) {
+                // Only a novel, committed revoke loses its reply. A fresh GET
+                // must run through ingress before the client retries this key.
+                metrics.withheld = true;
                 control.abort();
-                const retry = await owner.handleRequest(body, route, 'reconcile',
-                  AbortSignal.any([request.signal]));
-                spans.push(retry.metrics);
-                return retry.result;
+                return { status:503, headers:{}, body:null };
               }
               if (mode === 'recovery' || result.status !== 503) return result;
               if (!metrics.empty || metrics.deltas.some(Boolean) ||
@@ -115,7 +132,11 @@ export default {
     const response = await app.fetch(request, { ...env, NEXTGEN_APPLICATION:namespace });
     if (request.signal.aborted) return new Response(null, {status:503});
     const outgoing = new Response(response.body, response);
-    outgoing.headers.set('x-keto-local-trace', JSON.stringify({trace, method:request.method, spans}));
+    outgoing.headers.set('x-keto-local-trace', JSON.stringify({
+      trace, method:request.method, ownerLookups, decisionMs:performance.now() - started, spans,
+      snapshotReads:spans.reduce((n,s) => n+s.snapshotReads, 0),
+      dispatches:spans.reduce((n,s) => n+s.dispatches, 0),
+    }));
     return outgoing;
   },
 };

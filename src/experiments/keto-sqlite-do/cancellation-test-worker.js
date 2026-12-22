@@ -1,4 +1,4 @@
-import { exercise } from './cancellation-cases.js';
+import { exercise, sampleArm } from './cancellation-cases.js';
 import handler from './staging-worker.js';
 import { nativeProbe } from './native-probe.js';
 export { KetoGraph } from './cancellation-graph.js';
@@ -19,6 +19,9 @@ export default {
   async fetch(requestIn, env, ctx) {
     const path = new URL(requestIn.url).pathname;
     if (path.startsWith('/native/')) return nativeProbe(requestIn, ctx);
+    if (path === '/sample' && ['sync','restart'].includes(env.KETO_LOCAL_SAMPLE)) {
+      return sampleArm(env);
+    }
     if (path === '/safety') {
       try { return Response.json(await exercise(env)); }
       catch (error) {

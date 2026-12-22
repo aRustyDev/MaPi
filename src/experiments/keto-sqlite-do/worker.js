@@ -108,15 +108,31 @@ export class KetoGraph extends DurableObject {
     try {
       if (fault === "read") throw new Error("injected storage failure");
       const input = encoder.encode(JSON.stringify({ policy, check }));
+      // The opt-in loopback subclass can instrument the import and discard a
+      // one-shot instance at a checkpoint. Never expose this on ordinary DOs.
+      const local = this.#generation && observation;
+      const start = local && performance.now();
       let reader;
       const reactor = instantiateReactor(wasm, (memory) => {
-        reader = tupleReader(this.ctx.storage.sql, memory, signal, this.#generation && observation);
-        return { read_tuples: reader.read };
+        reader = tupleReader(this.ctx.storage.sql, memory, signal, local);
+        return { read_tuples: local?.wrapRead ? local.wrapRead(reader, this.#generation) : reader.read };
       });
       const pointer = reactor.keto_alloc(input.length);
       new Uint8Array(reactor.memory.buffer, pointer, input.length).set(input);
-      const result = reactor.keto_check();
-      if (this.#generation && observation) observation.memory = reactor.memory.buffer.byteLength;
+      const entered = local && performance.now();
+      let result;
+      try {
+        result = reactor.keto_check();
+      } catch (error) {
+        local?.onTrap?.(error);
+        return { status: 503 };
+      } finally {
+        if (local) {
+          local.initMs += entered - start;
+          local.invokeMs += performance.now() - entered;
+          local.memory = Math.max(local.memory, reactor.memory.buffer.byteLength);
+        }
+      }
       if (signal?.aborted || reader.failed() || result > 1) throw new Error("evaluation failed");
       const answer = { status: 200, allowed: result === 1 };
       if (this.#generation && answer.allowed) answer.generation = this.#generation;

@@ -92,7 +92,15 @@ decisions. Run `node src/experiments/keto-sqlite-do/test-cancellation-local.mjs 
 separately. It exits nonzero if any incoming disconnect is missed, even if
 the authoritative receipt survives. After the mixed fixture build below,
 use `node src/experiments/keto-sqlite-do/verify-mixed-product-local.mjs cancellation`
-for private Admin list, grant, revoke, lost reply and audit checks.
+for private Admin list, grant, revoke, lost reply and audit checks. A fresh
+delegate read must deny before reconciliation. The foreign-scope checks
+retain the trusted routing decision and count protected admissions.
+
+Run `node src/experiments/keto-sqlite-do/test-cancellation-local.mjs --interrupt`
+separately for strict queued interruption. A withheld late result alone
+fails this check. Run `node src/experiments/keto-sqlite-do/compare-cancellation-local.mjs`
+to compare three pairs of fresh synchronous and cooperative runtimes.
+The latter arm is limited to the local fixture.
 The [K19 report](../../../docs/src/reports/keto-k19-cancellation-local.md)
 covers the loopback-only configuration, failure matrix and remaining limits.
 

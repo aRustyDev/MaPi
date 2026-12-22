@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createMixedProductFixture, loopbackOrigin } from './mixed-product-fixture.mjs';
 
-function relays() {
+function relays(interruptedRevoke = false, stale = false) {
+  let pendingKey;
   const adminRelay = 'http://127.0.0.1:12345';
   const graphRelay = 'http://127.0.0.1:12346';
   const graphs = new Map();
@@ -106,13 +107,20 @@ function relays() {
       return Response.json({ id }, { status: 201 });
     }
     assert.equal(method, 'DELETE');
-    project.grants.get(path.split('/').at(-1)).revoked = true;
+    const revoked = project.grants.get(path.split('/').at(-1));
+    if (interruptedRevoke && !pendingKey) {
+      pendingKey = headers.get('idempotency-key');
+      revoked.revoked = !stale;
+      return status(503);
+    }
+    if (interruptedRevoke) assert.equal(headers.get('idempotency-key'), pendingKey);
+    revoked.revoked = true;
     return status(204);
   }
 
   const fixture = createMixedProductFixture({
     adminRelay, graphRelay, operatorToken: 'owner-test-token', controlToken: 'control-test-token',
-    tuplesPerGraph: 25000, fetchRequest,
+    tuplesPerGraph: 25000, fetchRequest, interruptedRevoke,
   });
   return {
     fixture, graphs, mutations, adminCalls,
@@ -155,6 +163,33 @@ test('drives both private adapters and checks seed counts, mutation order, and a
   assert.equal(result.acknowledgeLatency.revoke.count, 1);
   assert.equal(result.acknowledgeLatency.all.count, 2);
   assert.ok(!JSON.stringify(result).includes('test-token'));
+});
+
+test('withheld revoke requires the same delegate before, between and after keyed DELETEs', async () => {
+  const { fixture, adminCalls } = relays(true);
+  await fixture.prepareAdmin();
+  await fixture.operations.mutation();
+  await fixture.operations.mutation();
+  const calls = adminCalls.slice(-5);
+  assert.deepEqual(calls.map(c => c.method), ['GET','DELETE','GET','DELETE','GET']);
+  assert.equal(calls[0].userId, calls[2].userId);
+  assert.equal(calls[0].userId, calls[4].userId);
+  assert.notEqual(calls[0].userId, calls[1].userId);
+  assert.equal(fixture.report().preRetryDenied, 1);
+});
+
+test('a pre-retry allow or unavailable read fails before reconciliation can mask it', async () => {
+  for (const stale of [true, false]) {
+    const { fixture, mutations, loseFreshRead } = relays(true, stale);
+    await fixture.prepareAdmin();
+    await fixture.operations.mutation();
+    if (!stale) loseFreshRead();
+    await assert.rejects(fixture.operations.mutation(), /response/);
+    assert.equal(fixture.report().postRevokeAllows, Number(stale));
+    assert.equal(fixture.report().productRevocationProbeFailed, 1);
+    assert.deepEqual(mutations, ['POST', 'DELETE']);
+    assert.equal(fixture.operations.mutationAvailable(), false);
+  }
 });
 
 test('stops product mutations after an ambiguous failure', async () => {

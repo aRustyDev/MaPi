@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { publicationProbe, reviewAdmin, safeCapture } from './cancellation-review.mjs';
 import { createMixedProductFixture } from './mixed-product-fixture.mjs';
 import {
   controlledStopMs, fixtureAlias, localDurationMs, localMaxOutstanding, localRates,
@@ -38,6 +39,8 @@ const report = {
   stages: {},
 };
 const children = new Set();
+let unsafeLog = false;
+let logBytes = 0;
 let fixture, stage = 'configuration';
 
 async function localPort() {
@@ -77,12 +80,23 @@ async function start(configs, store, ready, reusePort) {
   const child = spawn(process.execPath, [
     resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local',
     '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector),
+    ...(cancellation ? ['--log-level', 'error'] : []),
     '--persist-to', resolve(scratch, store), ...configs.flatMap((config) => ['--config', config]),
   ], {
-    cwd: root, stdio: 'ignore',
+    cwd: root, stdio: cancellation ? ['ignore','pipe','pipe'] : 'ignore',
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: resolve(scratch, store + '.log') },
   });
   children.add(child);
+  if (cancellation) {
+    for (const stream of [child.stdout, child.stderr]) {
+      let tail = '';
+      stream.setEncoding('utf8').on('data', chunk => {
+        logBytes += Buffer.byteLength(chunk);
+        try { safeCapture(tail + chunk); } catch { unsafeLog = true; }
+        tail = (tail + chunk).slice(-64);
+      });
+    }
+  }
   for (let i = 0; i < 160; i++) {
     if (child.exitCode !== null || child.signalCode !== null) break;
     try {
@@ -158,20 +172,24 @@ try {
   const native = await start([relay, nativeOwner, ownerControl], 'admin', '/ready');
   const graphWorker = await start([graphRelay, graph], 'graph', '/health');
   const traces = [];
-  async function observe(url, init) {
+  const sink = publicationProbe();
+  async function observe(url, init, operation) {
     const response = await fetch(url, init);
     const raw = response.headers.get('x-keto-local-trace');
     if (raw) {
-      assert.doesNotMatch(raw, /bearer|cookie|credential|principal|secret|session|@|https?:/i);
+      safeCapture(raw);
+      if (/principal|secret|session/i.test(raw)) throw Error('unsafe trace');
       const row = JSON.parse(raw);
       assert.match(row.trace, /^[a-f0-9-]{36}$/);
-      traces.push({ ...row, status:response.status });
+      const trace = { ...row, operation, status:response.status };
+      traces.push(trace);
+      sink.observe(trace);
     }
     return response;
   }
   if (cancellation) report.traces = traces;
   fixture = createMixedProductFixture({
-    fetchRequest: cancellation ? observe : fetch,
+    fetchRequest: cancellation ? observe : fetch, interruptedRevoke:cancellation,
     adminRelay: native.origin, graphRelay: graphWorker.origin, tuplesPerGraph: localTuplesPerGraph,
     operatorToken: owner.MAPI_OPERATOR_TOKEN, controlToken: control.MAPI_OPERATOR_TOKEN,
   });
@@ -188,30 +206,10 @@ try {
 
   if (cancellation) {
     stage = 'private evaluation cancellation';
-    traces.length = 0;
     await fixture.operations.adminList();
     await fixture.operations.mutation();
     await fixture.operations.mutation();
-    assert.equal(new Set(traces.map(row => row.trace)).size, 4);
-    assert.deepEqual(traces.slice(0,3).map(row => row.spans[2].deltas), [[0,0,0],[1,1,1],[0,1,1]]);
-    assert.equal(traces[2].spans[3].status, 204);
-    assert.deepEqual(traces[2].spans[3].deltas, [0,0,0]);
-    assert.deepEqual(traces.map(row => row.method), ['GET','POST','DELETE','GET']);
-    for (const row of traces.slice(0,3)) {
-      const [deadline, held, recovery] = row.spans;
-      const modes = ['deadline','held','recovery'];
-      if (row.method === 'DELETE') modes.push('reconcile');
-      assert.deepEqual(row.spans.map(s => s.mode), modes);
-      for (const sample of [deadline, held]) {
-        assert.equal(sample.status, 503);
-        assert.equal(sample.empty, true);
-        assert.deepEqual(sample.deltas, [0,0,0]);
-      }
-      assert.ok(deadline.expired && deadline.dispatches === 0);
-      assert.ok(held.observed && held.completed && held.dispatches === 1);
-      assert.ok(recovery.completed && recovery.dispatches === 1 && recovery.status === row.status);
-    }
-    assert.ok([403,404].includes(traces[3].status));
+    assert.equal(fixture.report().preRetryDenied, 1);
     report.stages[stage] = 'passed';
   } else {
     stage = 'mixed load';
@@ -243,6 +241,24 @@ try {
   stage = 'audit and cold project verification';
   await fixture.verifyAudit();
   const outcomes = fixture.report();
+  if (cancellation) {
+    report.observations = reviewAdmin(traces);
+    report.sink = sink.verify();
+    assert.throws(() => safeCapture('redaction-sentinel'), /unsafe local capture/);
+    for (const change of [
+      rows => rows.splice(12, 2, rows[13], rows[12]),
+      rows => rows[12].status = 200,
+      rows => rows[13].spans[2].deltas[1]++,
+      rows => rows[4].spans.push(rows[0].spans[2]),
+      rows => rows[11].spans[2].withheld = false,
+      rows => rows[6].decisionMs = null,
+    ]) {
+      const changed = structuredClone(traces);
+      change(changed);
+      assert.throws(() => reviewAdmin(changed), assert.AssertionError);
+    }
+    report.observations.negativeControls = 6;
+  }
   assert.equal(outcomes.acknowledgedSeedRows, scopes.length * localTuplesPerGraph);
   assert.equal(outcomes.postRevokeAllows, 0);
   assert.equal(outcomes.productRevocationProbeFailed, 0);
@@ -263,6 +279,11 @@ try {
   }
   await Promise.all([...children].map(stop));
   await rm(scratch, { force: true, recursive: true });
+  if (cancellation) {
+    delete report.fixtureResult?.run;
+    report.diagnostics = { logBytes, unsafeLog };
+    if (unsafeLog) process.exitCode = 1;
+  }
   await writeFile(evidencePath, JSON.stringify(report) + '\n', { mode: 0o600 });
   console.log(JSON.stringify(report));
 }

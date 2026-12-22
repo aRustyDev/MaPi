@@ -16,7 +16,73 @@ macOS arm64, Node 26.14.0, Go 1.26.9, Wrangler 4.165.0, Miniflare
 2026-11-18. D1 and D2 are the local mixed and bounded-read experiments.
 They provide no hosted placement, throughput, headroom or D3 launch evidence.
 
-## Findings
+## Wave 1I follow-up
+
+The follow-up builds on signed candidate
+`dce7b00bc004c1f393e7b7dfca7fe4258f6e0dfe`. Use the same pinned inputs
+and isolated build below. The earlier results remain the baseline. This
+experiment leaves shared ingress, generated owner code and D3 unchanged.
+
+### Within the revocation interval
+
+The owner withholds the 204 only when a successful revoke adds both an
+audit record and a receipt. In cancellation mode the fixture requires a
+successful delegate list before DELETE. It then expects an empty 503,
+a fresh delegate denial, an identical keyed DELETE returning 204 without
+any extra effect, and another fresh denial. A 200 or a 503 on that first
+read fails the run before reconciliation. The control checks the grant's
+exact create and revoke audits and the neighboring project.
+
+The 17-request loopback run included two valid foreign targets rejected
+with 403 before owner handling, two wrong sessions rejected with 401 and
+delegate responses of 200, 404 and 404 in order. Keep routing lookups
+separate from snapshot admission and private evaluation. The 37 owner
+attempts included 11 injected deadlines and 22 completed private calls.
+Each private service invocation echoes an opaque hop reference. The sink
+probe drops one diagnostic on the withheld reply. Later observations and
+audit readback must still succeed. Unavailable or empty diagnostic streams
+cannot establish automatic provider redaction.
+
+### One yield with a fresh reactor
+
+The synchronous arm discards the one-shot Wasm instance by throwing from
+the tuple import when it observes cancellation. An injected abort stopped
+after one query. A callback queued at the same point ran after eight SQL
+queries and the raw reactor decision. The outer boundary suppressed the
+allow. Run the strict queued diagnostic separately and preserve exit 1
+when this happens. Snapshot list, create and delete each have a separate
+synchronous interruption and recovery test.
+
+The opt-in read-only arm discards the first instance after one successful
+SQL callback. It yields once and checks the signal and graph generation
+before starting one fresh evaluation of the same input. The SQL call,
+row and 65,536-byte query-input budgets span both attempts. No transaction
+or decision crosses the yield. RPC abort, deadline, queued cancellation,
+revoke and revoke followed by restore all prevented restart in local tests.
+RPC fault tests use a bounded barrier. The queued timer uses the ordinary
+yield. A healthy depth-three check needed nine queries instead of eight.
+A change after the last freshness sample remains outside this assurance.
+
+```sh
+K=src/experiments/keto-sqlite-do
+node --test "$K/authority-observation.test.mjs" "$K/mixed-product-fixture.test.mjs"
+node "$K/test-reactor.mjs"
+node "$K/test-scoped-local.mjs"
+node "$K/compare-cancellation-local.mjs"
+node "$K/test-cancellation-local.mjs" --interrupt
+```
+
+The comparison alternates the launch order across three pairs of isolated
+runtimes. Each arm records its first evaluation and ten warm calls per
+round. An exploratory run measured warm median RPC latency of 61 ms for
+synchronous execution and 120 ms with a restart. Keep restart opt-in.
+Report local timing, host callbacks and maximum individual linear memory
+separately. CPU and RSS samples cover the local workerd process tree.
+They cannot establish isolate headroom. The experiment leaves arbitrary
+CPU preemption, native disconnect handling, deployed telemetry, placement,
+capacity and operator authorization open.
+
+## Original findings
 
 The previous transport check printed an unobserved incoming abort and still
 exited successfully after verifying a committed graph. That result is valid

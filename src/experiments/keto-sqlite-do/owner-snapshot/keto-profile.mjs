@@ -3,7 +3,7 @@
 import { instantiateReactor } from '../wasi.js';
 import { decisionPolicy } from './keto-policy.mjs';
 const enc = new TextEncoder(), dec = new TextDecoder();
-export function evaluateSnapshot(wasm, snapshot, action = 'create') {
+export function evaluateSnapshot(wasm, snapshot, action = 'create', onTupleRead) {
   const p = JSON.parse(snapshot);
   if (p.version !== 1 || p.user.length !== 1 || p.user[0][0] !== p.principal || p.user[0][1] !== 'active') return false;
   const project = p.route.projectId, tuples = [];
@@ -21,6 +21,9 @@ export function evaluateSnapshot(wasm, snapshot, action = 'create') {
   }
   if (tuples.length > 200) throw Error('tuple budget exceeded');
   const reactor = instantiateReactor(wasm, memory => ({read_tuples(ptr,n,out,capacity) {
+    // A local interruption must escape the import, not become a valid
+    // empty result. The caller discards this one-shot instance on failure.
+    onTupleRead?.();
     try {
       const q=JSON.parse(dec.decode(new Uint8Array(memory(),ptr,n)));
       // A direct User subject has a terminal, explicitly empty relation.
