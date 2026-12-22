@@ -87,12 +87,17 @@ async function verifyChurn() {
   assert.ok(split, 'The churn diagnostic requires the split owner');
   const churn = await post('/churn/start');
   for (let cycle = 1; cycle <= 100; cycle++) {
-    const result = await post('/churn/cycle', { ...churn, cycle });
+    const { id, ...result } = await post('/churn/cycle', { ...churn, cycle });
     if (cycle >= 98) console.log(JSON.stringify(result));
     // Keep the same persistent owner state and caller across the boundary.
     if (cycle === 99) {
       await stop();
       await start();
+      assert.ok(id, 'missing pre-restart grant');
+      const { id: retried, ...after } = await post('/churn/cycle', { ...churn, cycle, retryId: id });
+      assert.ok(retried === id, 'restart replaced the grant');
+      assert.deepEqual(after, result);
+      console.log(JSON.stringify({ restart: cycle, sameGrant: true, ...after }));
     }
   }
 }

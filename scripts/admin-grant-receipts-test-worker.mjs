@@ -139,10 +139,13 @@ async function startChurn(env) {
   return { project: { projectId: project.projectId, origin: project.origin }, actor, delegate };
 }
 
-async function churnCycle(env, { project, actor, delegate, cycle }) {
+async function churnCycle(env, { project, actor, delegate, cycle, retryId }) {
   const created = await requestGrant(env, project, actor, `grant-${cycle}`, { user: delegate.user });
   must(created.status === 201, `create ${cycle}: HTTP ${created.status}`);
   const { id } = await created.json();
+  // A restarted owner must return the original create receipt. A new
+  // grant with the same user would make the revoke retry meaningless.
+  if (retryId !== undefined) must(id === retryId, 'grant changed after restart');
   const revoked = await requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id });
   // A lost revoke reply at the boundary must not duplicate its audit.
   if (cycle === 99 || cycle === 100) {
@@ -156,7 +159,7 @@ async function churnCycle(env, { project, actor, delegate, cycle }) {
     { headers: { cookie: delegate.cookie } });
   const fresh = await handleManagementApp(page, env, noRoute);
   must(fresh.status === 404, `revoke ${cycle}: fresh delegate list HTTP ${fresh.status}`);
-  return { cycle, create: created.status, revoke: revoked.status, audit, fresh: fresh.status };
+  return { id, cycle, create: created.status, revoke: revoked.status, audit, fresh: fresh.status };
 }
 
 async function responseDigest(response) {
