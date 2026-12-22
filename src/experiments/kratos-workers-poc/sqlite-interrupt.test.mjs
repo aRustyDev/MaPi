@@ -72,6 +72,26 @@ const guest = `
       const result = JSON.parse(sqlite.sql(JSON.stringify({statement,args:[],query:false})));
       if (result.changes !== 1) throw Error("fixture write did not run");
     }
+    if (input === 'bounded') {
+      const read = n => JSON.parse(sqlite.sql(JSON.stringify({
+        statement:'WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM series WHERE n < '+n+') SELECT n FROM series',
+        query:true, args:[],
+      })));
+      const allowed = read(1024);
+      if (allowed.rows?.length !== 1024 || Number(allowed.rows[1023][0].integer) !== 1024) throw Error('missing bounded results');
+      try {
+        sqlite.transaction(() => {
+          write("INSERT INTO sessions VALUES ('s',1)");
+          const rejected = read(1025);
+          if (rejected.rows || rejected.error?.message !== 'Kratos fixture read limit exceeded') throw Error('partial or incorrect read');
+          return true; // Even a guest ignoring the error must roll back.
+        });
+      } catch (error) {
+        if (error.message !== 'Kratos transaction rejected') throw error;
+        return false;
+      }
+      throw Error('committed after read failure');
+    }
     try {
       sqlite.transaction(() => {
         write("INSERT INTO sessions VALUES ('s',1)");
@@ -117,7 +137,7 @@ test('interrupted SQLite writes roll back together and a retried session survive
   try {
     assert.deepEqual((await run('setup')).counts, [0,0]);
     assert.deepEqual(await run('rpc-abort'), {status:499, counts:[0,0]});
-    for (const op of ['interrupt','throw','late-abort']) assert.deepEqual((await run(op)).counts,[0,0]);
+    for (const op of ['interrupt','throw','late-abort','bounded']) assert.deepEqual((await run(op)).counts,[0,0]);
     const accepted = await run('commit');
     assert.deepEqual(accepted.counts,[1,1]);
     assert.deepEqual(await run('restart'), { interrupted:true });

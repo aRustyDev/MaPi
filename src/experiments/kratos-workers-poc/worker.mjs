@@ -76,20 +76,36 @@ export class KratosSQLite extends DurableObject {
     signal?.throwIfAborted();
     const storage = this.ctx.storage;
     const dateColumns = new Set(JSON.parse(storage.kv.get('mapi:date-columns') || '[]'));
+    // A materialized SELECT can finish inside workerd before yielding any
+    // rows. Bound the local fixture's JS decoding and reject partial results.
+    // This is cooperative cancellation, never a native SQLite interrupt.
+    const bounded = this.env.KRATOS_FIXTURE === 'true';
+    let readFailed = false;
+    const checkReadRow = index => {
+      signal?.throwIfAborted();
+      if (bounded && index >= 1024) {
+        readFailed = true;
+        throw new Error('Kratos fixture read limit exceeded');
+      }
+    };
     const sqlite = {
       sql(request) {
         signal?.throwIfAborted();
         try {
-          const result = execute(storage, JSON.parse(request));
+          const result = execute(storage, JSON.parse(request), checkReadRow);
+          signal?.throwIfAborted();
           result.types = result.columns?.map(column => dateColumns.has(column) ? 'datetime' : '');
           return stringifySQLResponse(result);
         }
-        catch (error) { return JSON.stringify({ error: sqliteError(error) }); }
+        catch (error) {
+          signal?.throwIfAborted();
+          return JSON.stringify({ error: sqliteError(error) });
+        }
       },
       transaction(callback) {
         return storage.transactionSync(() => {
           signal?.throwIfAborted();
-          if (callback() !== true) throw new Error('Kratos transaction rejected');
+          if (callback() !== true || readFailed) throw new Error('Kratos transaction rejected');
           // A synchronous step can finish after cancellation. Reject the
           // transaction before returning control to the SQLite commit.
           signal?.throwIfAborted();
