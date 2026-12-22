@@ -140,14 +140,22 @@ async function startChurn(env) {
 }
 
 async function churnCycle(env, { project, actor, delegate, cycle, retryId }) {
-  const listAsDelegate = () => handleManagementApp(
+  // Return only bounded status and timing data to the loopback driver.
+  const spans = [];
+  async function observe(step, action) {
+    const start = performance.now();
+    const result = await action();
+    spans.push({ step, status: result.status, elapsedMs: performance.now() - start });
+    return result;
+  }
+  const listAsDelegate = () => observe('delegate', () => handleManagementApp(
     new Request(new URL(`/api/v1/projects/${project.projectId}/admins`, project.origin),
       { headers: { cookie: delegate.cookie } }),
-    env, noRoute);
+    env, noRoute));
   if (retryId !== undefined) {
     must((await listAsDelegate()).status === 404, 'restart restored revoked access');
   }
-  const created = await requestGrant(env, project, actor, `grant-${cycle}`, { user: delegate.user });
+  const created = await observe('create', () => requestGrant(env, project, actor, `grant-${cycle}`, { user: delegate.user }));
   must(created.status === 201, `create ${cycle}: HTTP ${created.status}`);
   const { id } = await created.json();
   // A restarted owner must return the original create receipt. A new
@@ -157,10 +165,10 @@ async function churnCycle(env, { project, actor, delegate, cycle, retryId }) {
     // A repeated revoke could hide a transient regrant by the create retry.
     must((await listAsDelegate()).status === 404, 'receipt retry restored revoked access');
   }
-  const revoked = await requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id });
+  const revoked = await observe('revoke', () => requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id }));
   // A lost revoke reply at the boundary must not duplicate its audit.
   if (cycle === 99 || cycle === 100) {
-    const replay = await requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id });
+    const replay = await observe('replay', () => requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id }));
     must(replay.status === 204, `revoke ${cycle}: replay HTTP ${replay.status}`);
   }
   const audit = await env.NEXTGEN_APPLICATION.getByName('churn').exactAudit(project.projectId, id);
@@ -168,7 +176,7 @@ async function churnCycle(env, { project, actor, delegate, cycle, retryId }) {
   must(audit.creates === 1 && audit.revokes === 1, `revoke ${cycle}: exact grant audit`);
   const fresh = await listAsDelegate();
   must(fresh.status === 404, `revoke ${cycle}: fresh delegate list HTTP ${fresh.status}`);
-  return { id, cycle, create: created.status, revoke: revoked.status, audit, fresh: fresh.status };
+  return { id, cycle, create: created.status, revoke: revoked.status, audit, fresh: fresh.status, spans };
 }
 
 async function responseDigest(response) {

@@ -80,6 +80,24 @@ async function post(path, data) {
   });
   const result = await response.json();
   assert.equal(response.status, 200, result.error);
+  if (path === '/churn/cycle') {
+    const { spans } = result;
+    delete result.spans; // timings vary across restarts, durable receipts must not
+    const expected = [
+      ...(data.retryId ? [['delegate',404]] : []), ['create',201],
+      ...(data.retryId ? [['delegate',404]] : []), ['revoke',204],
+      ...(data.cycle >= 99 ? [['replay',204]] : []), ['delegate',404],
+    ];
+    assert.deepEqual(spans.map(s => [s.step, s.status]), expected);
+    const trace = crypto.randomUUID();
+    for (const [i, span] of spans.entries()) {
+      const { step, status, elapsedMs } = span;
+      assert.deepEqual(span, { step, status, elapsedMs });
+      assert.ok(Number.isFinite(elapsedMs) && elapsedMs >= 0);
+      console.log(JSON.stringify({ event: 'keto.local.grant', trace, sequence: i + 1,
+        step, status, elapsedMs, retried: Boolean(data.retryId) }));
+    }
+  }
   return result;
 }
 
