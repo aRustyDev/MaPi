@@ -53,6 +53,7 @@ export class Race extends DurableObject {
         if (!bindGrant(storage, identity, id)) throw Error("bind failed");
       }
     });
+    const readback = scenario.startsWith("readback-");
     // Pause after the receipt commits. Withhold final approval until all
     // same-grant reuse calls have finished, even in the late-allow control.
     let committed, resume;
@@ -125,10 +126,23 @@ export class Race extends DurableObject {
           if (scenario === "quarantine-fault" && reuseChecks === 1) throw Error("injected storage failure");
           const result = quarantineGrant(storage, grant);
           // The write commits, but its caller never sees the acknowledgement.
-          // Only the next contender's durable read may establish closure.
-          if (inactive && (scenario === "quarantine-replies-lost" ||
+          // The baseline leaves confirmation to the next contender.
+          if (inactive && (readback || scenario === "quarantine-replies-lost" ||
               (scenario === "quarantine-reply-lost" && lostReplies === 0))) {
             lostReplies++;
+            // Local recovery experiment. A missing grant alone says nothing
+            // about closure. Require the exact issuer, credential and matching
+            // cleanup epoch before acknowledging this already-committed write.
+            if (readback) {
+              if (scenario === "readback-unavailable") throw Error("read failed");
+              const client = scenario === "readback-foreign" ? "other-client" : grant.clientId;
+              const rows = storage.sql.exec(`SELECT 1 FROM mapi_grant_binding g
+                JOIN mapi_grant_cleanup c ON g.grant_id=c.grant_id AND g.epoch=c.epoch
+                WHERE g.issuer=? AND g.grant_id=? AND g.subject=? AND g.client_id=?
+                  AND g.closed=1 AND c.done=0`,
+                identity.issuer, grant.grantId, grant.subject, client).toArray();
+              return rows.length === 1;
+            }
             throw Error("lost reply");
           }
           return result;
@@ -148,7 +162,7 @@ export class Race extends DurableObject {
     // A same-grant contender waits for its predecessor, then performs its own
     // preflight and durable read. Never share a denial or mint result. A lost
     // quarantine must leave the next contender able to recheck the authority.
-    const queued = ["queued", "quarantine-fault", "quarantine-reply-lost", "quarantine-replies-lost"].includes(scenario);
+    const queued = readback || ["queued", "quarantine-fault", "quarantine-reply-lost", "quarantine-replies-lost"].includes(scenario);
     if (queued) {
       let tail = Promise.resolve();
       const admit = () => {
