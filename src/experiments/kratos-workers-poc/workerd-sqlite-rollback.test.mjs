@@ -10,7 +10,8 @@ export class SqlFixture extends DurableObject {
     const sql = this.ctx.storage.sql;
     sql.exec('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY)');
     const url = new URL(request.url);
-    if (url.pathname === '/cursor') {
+    if (url.pathname === '/cursor' || url.pathname === '/guarded') {
+      const guarded = url.pathname === '/guarded';
       // Signal after the first row, while the cursor still has results.
       // This probes iteration only. It cannot interrupt a synchronous step.
       const controller = new AbortController();
@@ -23,6 +24,8 @@ export class SqlFixture extends DurableObject {
           for (const row of cursor) {
             if (row.n !== ++visited) throw Error('unexpected cursor order');
             if (visited === 1) controller.abort();
+            // Cooperative iteration only. The statement has already yielded.
+            if (guarded) controller.signal.throwIfAborted();
           }
           controller.signal.throwIfAborted();
         });
@@ -67,6 +70,10 @@ const mf = new Miniflare(convertV4MiniflareOptions({
 try {
   const cursor = await mf.dispatchFetch('http://localhost/cursor?id=cursor').then(r => r.json());
   assert.deepEqual(cursor, { visited: 64, rolledBack: true, rows: [] });
+  const guarded = await mf.dispatchFetch('http://localhost/guarded?id=guarded').then(r => r.json());
+  assert.deepEqual(guarded, { visited: 1, rolledBack: true, rows: [] });
+  const guardedRetry = await mf.dispatchFetch('http://localhost/commit?id=guarded').then(r => r.json());
+  assert.deepEqual(guardedRetry.rows, [{ id: 'committed' }]);
   const retry = await mf.dispatchFetch('http://localhost/commit?id=cursor').then(r => r.json());
   assert.deepEqual(retry.rows, [{ id: 'committed' }]);
   const [cancel, neighbor] = await Promise.all([
@@ -78,7 +85,7 @@ try {
   const resumed = await mf.dispatchFetch('http://localhost/commit?id=cancel').then(r => r.json());
   assert.deepEqual(resumed.rows, [{ id: 'committed' }]);
   assert.equal(typeof cancel.interrupt, 'string');
-  console.log(JSON.stringify({ rollback: true, neighbor: true, cursorRows: cursor.visited,
+  console.log(JSON.stringify({ rollback: true, neighbor: true, cursorRows: cursor.visited, guardedRows: guarded.visited,
     sqlInterruptProperty: cancel.interrupt, scope: 'workerd-local-synthetic' }));
 } finally {
   await mf.dispose();
