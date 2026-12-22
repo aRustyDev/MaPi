@@ -149,3 +149,39 @@ for (const [reason, change] of Object.entries({
   change(pages);
   await assert.rejects(reviewArchive(rows,pin,anchors,cursor => pages[Number(cursor)]), assert.AssertionError);
 });
+
+import {reviewSeries} from './decision-series.mjs';
+
+function decisions() {
+  return Object.fromEntries(Object.keys(series()).map(name => {
+    const trace = crypto.randomUUID();
+    return [name, ['allow','neighbor','withdraw','foreign','withdrawn','neighbor','restore','restored','retire','retired']
+      .map((step,i) => ({event:'talos.local.decision', trace, step, sequence:i+1,
+        status:[200,200,204,401,403,200,204,200,204,403][i],elapsedMs:0}))];
+  }));
+}
+
+test('post-drain recovery cannot repair a missed offer or promote the hosted gate', () => {
+  const samples = series(), events = decisions();
+  const fresh = reviewSeries(samples, pin, events);
+  assert.ok(fresh.localComplete && !fresh.hostedQualified);
+  assert.ok(!JSON.stringify(fresh).includes(events.short[0].trace));
+  const op = samples.ten.load.operations.verify;
+  op.skips.late++; op.skipped++; op.achieved--; op.attempted--;
+  assert.equal(reviewSeries(samples,pin,events).localComplete, false);
+  op.skips.late--;
+  assert.throws(() => reviewSeries(samples,pin,events));
+});
+for (const [kind, change] of Object.entries({
+  missing: rows => rows.ten.pop(),
+  duplicate: rows => rows.repeat = rows.quiet,
+  reordered: rows => rows.nine.reverse(),
+  crossed: rows => rows.ten[2].trace = rows.short[0].trace,
+  retired: rows => rows.eleven.at(-1).status = 200,
+  leaked: rows => rows.short[0].subject = 'sentinel',
+  duration: rows => rows.repeat[2].elapsedMs = -1,
+})) test('reject ' + kind + ' post-drain evidence', () => {
+  const events = decisions();
+  change(events);
+  assert.throws(() => reviewSeries(series(),pin,events));
+});
