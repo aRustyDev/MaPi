@@ -185,3 +185,23 @@ for (const [kind, change] of Object.entries({
   change(events);
   assert.throws(() => reviewSeries(series(),pin,events));
 });
+
+test('late and capacity losses remain distinct after a successful post-drain matrix', () => {
+  const samples = series();
+  for (const [name,late,capacity] of [['short',41,123], ['repeat',4,0]]) {
+    const row = samples[name];
+    const op = row.load.operations.verify;
+    op.skips.late = late;
+    op.skips.capacity = capacity;
+    op.skipped = late + capacity;
+    op.achieved = op.attempted = op.offered - op.skipped;
+    row.successful[0] -= op.skipped;
+    row.attempts[0] -= op.skipped;
+    row.statuses[200] = op.achieved;
+  }
+  const result = reviewSeries(samples,pin,decisions());
+  assert.deepEqual(result.totals, {offered:6500, achieved:6332, skipped:168, errors:0,
+    skips:{late:45,capacity:123,serialized:0,stopped:0}, decisions:60});
+  assert.equal(result.localComplete,false);
+  assert.equal(result.hostedQualified,false);
+});

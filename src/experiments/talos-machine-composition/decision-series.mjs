@@ -41,5 +41,15 @@ export function reviewSeries(samples, pin, events) {
     return {...row, offered, achieved, errors, skipped, skips,
       decisions:reviewDecisions(events[row.name],seen)};
   });
-  return {windows, localComplete: windows.every(w => w.proposed), hostedQualified:false};
+  // Preserve each reason across all six intervals. The post-drain
+  // decisions cannot compensate for unoffered, skipped or failed load.
+  const totals = {offered:0, achieved:0, skipped:0, errors:0,
+    skips:{late:0,capacity:0,serialized:0,stopped:0}, decisions:0};
+  for (const window of windows) {
+    for (const key of ['offered','achieved','skipped','errors']) totals[key] += window[key];
+    for (const key of Object.keys(totals.skips)) totals.skips[key] += window.skips[key];
+    totals.decisions += window.decisions.length;
+  }
+  assert.equal(totals.offered, totals.achieved + totals.errors + totals.skipped);
+  return {windows, totals, localComplete: windows.every(w => w.proposed), hostedQualified:false};
 }
