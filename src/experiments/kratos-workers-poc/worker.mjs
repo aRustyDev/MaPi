@@ -18,7 +18,56 @@ const accountRoutes = new Set([
   'GET /self-service/settings/browser', 'GET /self-service/settings/flows', 'POST /self-service/settings',
 ]);
 
-async function dispatchRequest(request, env, admin = false) {
+// Only the local matrix binds PROBE. Request data cannot select a barrier.
+// The private observer holds a checkpoint but cannot manufacture an abort.
+function loginProbe(env, input, signal, storage) {
+  if (!input.probeId || !env.PROBE || env.KRATOS_FIXTURE !== 'true') return;
+  const post = (step, data) => env.PROBE.fetch('http://probe/' + step, {
+    method:'POST', headers:{'x-trace':input.probeId}, body:JSON.stringify(data ?? {}),
+  });
+  const pending = [];
+  const staged = Boolean(storage && env.LOCAL_STAGED_LOGIN === 'true');
+  let phase = 'start', wasmBytes = 0;
+  const snapshot = () => JSON.stringify([
+    storage.sql.exec('SELECT id, state, updated_at FROM identities ORDER BY id').toArray(),
+    storage.sql.exec('SELECT id, config FROM identity_credentials ORDER BY id').toArray(),
+  ]);
+  const initial = staged ? snapshot() : null;
+  const phases = staged || !storage ? ['before','between','precommit','committed'] : ['before','committed'];
+  return {
+    staged,
+    fenceId:env.COMMIT_FENCE ? input.probeId : undefined,
+    note(name) { pending.push(post(name).catch(() => null)); },
+    memory(bytes) { wasmBytes = bytes; },
+    async checkpoint(step) {
+      if (signal.aborted || phase === 'refused' || phases.shift() !== step ||
+          (step === 'committed' && staged && phase !== 'publishing')) {
+        phase = 'refused';
+        return false;
+      }
+      phase = 'refused';
+      if (step === 'committed' && storage) await storage.sync();
+      const result = await post(step);
+      if (!result.ok || signal.aborted) return false;
+      phase = step;
+      return true;
+    },
+    publishing() {
+      if (!staged) return false;
+      if (phase === 'refused' || phase === 'publishing') throw Error('stale publication');
+      if (phase !== 'precommit') return false;
+      if (snapshot() !== initial) throw Error('login authority changed');
+      phase = 'publishing';
+      return true;
+    },
+    async drain(openSockets) {
+      await Promise.all(pending);
+      await post('drained', {openSockets, wasmBytes});
+    },
+  };
+}
+
+async function dispatchRequest(request, env, admin = false, ctx) {
   const url = new URL(request.url);
   const route = `${request.method} ${url.pathname}`;
   const emailFlows = env.KRATOS_EMAIL_FLOWS === 'true' && Boolean(env.KRATOS_POSTGRES) && !env.KRATOS_SQLITE;
@@ -34,17 +83,39 @@ async function dispatchRequest(request, env, admin = false) {
   const input = { method: request.method, path: url.pathname + url.search, headers: Object.fromEntries([...request.headers].map(([key, value]) => [key, [value]])), body, admin, emailFlows,
     fixture: env.KRATOS_FIXTURE === 'true',
     faultDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-device-fault') === '1' };
-  try { result = env.KRATOS_SQLITE ? await env.KRATOS_SQLITE.getByName('fixture').handle(input, request.signal) : await invokeKratos({
+  if (input.fixture && env.PROBE && route === 'POST /self-service/login') {
+    const id = await (await env.PROBE.fetch('http://probe/open')).text();
+    if (!/^[a-f0-9-]{36}$/.test(id)) return new Response(null,{status:503});
+    input.probeId = id;
+    if (env.COMMIT_FENCE) {
+      const armed = await env.COMMIT_FENCE.fetch('http://fence/arm',{method:'POST',body:id});
+      if (!armed.ok) return new Response(null,{status:503});
+      // This is driven only by the real Worker signal. A committed row is
+      // terminal, including if cancellation arrives after a lost reply.
+      const cancel = () => ctx.waitUntil(env.COMMIT_FENCE.fetch('http://fence/cancel',
+        {method:'POST',body:id}).then(async response => {
+          const state = await response.text();
+          const step = state === 'canceled' ? 'fence-canceled' :
+            state === 'committed' ? 'fence-committed' : 'fence-missing';
+          await env.PROBE.fetch('http://probe/'+step,{method:'POST',headers:{'x-trace':id}});
+        }));
+      if (request.signal.aborted) cancel();
+      else request.signal.addEventListener('abort',cancel,{once:true});
+    }
+  }
+  const signal = input.probeId ? AbortSignal.any([request.signal, AbortSignal.timeout(20000)]) : request.signal;
+  try { result = env.KRATOS_SQLITE ? await env.KRATOS_SQLITE.getByName('fixture').handle(input, signal) : await invokeKratos({
     module, input,
     dsn: env.KRATOS_POSTGRES.connectionString, publicURL: env.KRATOS_PUBLIC_URL,
     uiURL: env.KRATOS_UI_URL, schema, secret: env.KRATOS_SECRET,
     verifier: env.KRATOS_VERIFIER, dial: (hostname, port) => connect({ hostname, port }),
-    signal: request.signal, telemetry: env.KRATOS_TIMINGS === 'true',
+    signal, probe:loginProbe(env, input, signal), telemetry: env.KRATOS_TIMINGS === 'true',
     abortBeforeDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-abort-before-device') === '1',
   }); } catch {
     console.error('Kratos request failed');
     return new Response('Kratos runtime unavailable', { status: 503 });
   }
+  if (input.probeId && signal.aborted) return new Response(null, {status:499});
   const headers = new Headers();
   for (const [name, values] of Object.entries(result.headers || {})) for (const value of values) headers.append(name, value);
   if (env.KRATOS_FIXTURE === 'true' && result.faultTriggered) headers.set('x-mapi-fixture-fault-triggered', '1');
@@ -56,10 +127,10 @@ async function dispatchRequest(request, env, admin = false) {
   return new Response(bodyless ? null : result.body || null, { status: result.status, headers });
 }
 
-async function dispatch(request, env, admin = false) {
+async function dispatch(request, env, admin = false, ctx) {
   const observations = timing(env.KRATOS_TIMINGS === 'true', [2]);
   try {
-    const response = await observations.measure(2, () => dispatchRequest(request, env, admin));
+    const response = await observations.measure(2, () => dispatchRequest(request, env, admin, ctx));
     if (response.status >= 500) observations.fail(2); else if (response.status >= 400) observations.reject(2);
     return response;
   }
@@ -79,6 +150,7 @@ export class KratosSQLite extends DurableObject {
       signal?.addEventListener('abort', () => this.ctx.waitUntil(this.env.OBS_SQLITE.fetch('http://probe/')), { once: true });
     }
     const storage = this.ctx.storage;
+    const probe = loginProbe(this.env, input, signal, storage);
     const dateColumns = new Set(JSON.parse(storage.kv.get('mapi:date-columns') || '[]'));
     // A materialized SELECT can finish inside workerd before yielding any
     // rows. Bound local decoding, including RETURNING inside a transaction.
@@ -126,11 +198,16 @@ export class KratosSQLite extends DurableObject {
         return storage.transactionSync(() => {
           signal?.throwIfAborted();
           const outer = insideTransaction;
+          const publication = !outer && probe?.publishing();
+          const initialCounts = !outer && probe?.staged ? counts() : null;
           insideTransaction = true;
           try {
             if (callback() !== true || resultFailed) throw new Error('Kratos transaction rejected');
           } finally {
             insideTransaction = outer;
+          }
+          if (initialCounts && !counts().every((n,i) => n === initialCounts[i] + Number(publication))) {
+            throw Error('unexpected staged write count');
           }
           if (late && !outer && counts().every((value, i) => value === before[i] + 1)) {
             interrupted = true;
@@ -143,7 +220,7 @@ export class KratosSQLite extends DurableObject {
       },
     };
     try {
-      return await invokeKratos({ module, input, signal, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
+      return await invokeKratos({ module, input, signal, probe, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
         abortBeforeDevice: bounded && input.headers?.['x-mapi-fixture-abort-before-device']?.[0] === '1',
         publicURL: this.env.KRATOS_PUBLIC_URL, uiURL: this.env.KRATOS_UI_URL,
         schema, secret: this.env.KRATOS_SECRET, verifier: this.env.KRATOS_VERIFIER, sqlite, telemetry: this.env.KRATOS_TIMINGS === 'true' });
@@ -158,6 +235,18 @@ export class KratosSQLite extends DurableObject {
     }
   }
 
+  async witness() {
+    if (!this.env.PROBE || this.env.KRATOS_FIXTURE !== 'true') throw Error('local observer disabled');
+    const storage = this.ctx.storage;
+    await storage.sync();
+    const data = storage.sql.exec('SELECT id, config FROM identity_credentials ORDER BY id').toArray();
+    const original = JSON.stringify(data);
+    const credential = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(original)))).join('-');
+    const pairs = storage.sql.exec('SELECT s.id, s.active, count(d.id) AS devices FROM sessions s LEFT JOIN session_devices d ON s.id=d.session_id GROUP BY s.id ORDER BY s.id').toArray();
+    return {sessions:pairs.length, devices:this.counts()[1], complete:pairs.every(p => p.devices === 1),
+      credential:data.length > 0 ? credential : null,
+      ids:pairs.map(p => p.id), active:pairs.filter(p => p.active).map(p => p.id)};
+  }
   commitCheck() {
     if (this.env.KRATOS_FIXTURE !== 'true' || this.env.LOCAL_COMMIT_PROBE !== 'true') throw new Error('fixture disabled');
     return this.lastGuard ?? null;
@@ -237,6 +326,13 @@ export default {
     if (env.KRATOS_FIXTURE === 'true' && env.LOCAL_COMMIT_PROBE === 'true' && env.OBS &&
         request.method === 'POST' && new URL(request.url).pathname === '/self-service/login') {
       request.signal.addEventListener('abort', () => ctx.waitUntil(env.OBS.fetch('http://probe/')), { once: true });
+      if (env.PROBE) {
+        // Retain the local observer across disconnection until the guest
+        // reports its cleanup. Never restart work or detach it from signal.
+        const action = dispatch(request, env, false, ctx);
+        ctx.waitUntil(action.then(() => {}, () => {}));
+        return action;
+      }
     }
     return dispatch(request, env);
   },

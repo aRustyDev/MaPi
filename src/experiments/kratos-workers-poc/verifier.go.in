@@ -81,6 +81,13 @@ func main() {
 			_, _ = w.Write(encoded)
 			return
 		}
+		if timings && os.Getenv("KRATOS_LOCAL_COMPARE_EVENTS") == "true" {
+			println("compare-start")
+			defer func() {
+				if r.Context().Err() != nil { println("compare-canceled") }
+				println("compare-end")
+			}()
+		}
 		if hash.Compare(r.Context(), []byte(input.Password), []byte(input.Hash)) != nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
