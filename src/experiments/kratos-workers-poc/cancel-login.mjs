@@ -102,7 +102,7 @@ export async function cancelLogin({ browser, base, password, disconnects, port, 
 // SQLite's synchronous commit cannot yield to the network. Stop the real
 // browser while the private comparison is in flight, then separately test
 // the last synchronous guard. Do not conflate these two boundaries.
-export async function cancelAtComparison({ browser, base, password, disconnects, comparison, trace }) {
+export async function cancelAtComparison({ browser, base, password, disconnects, comparison, nativeProbe, trace }) {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -116,12 +116,19 @@ export async function cancelAtComparison({ browser, base, password, disconnects,
     const start = performance.now();
     await (await context.newCDPSession(page)).send('Page.stopLoading');
     await stopped;
-    await eventually(() => ['caller','engine','sqlite'].every(k => disconnects.has(k)),
-      'request abort missing before SQLite login');
+    try {
+      await eventually(() => ['caller','engine','sqlite'].every(k => disconnects.has(k)),
+        'request abort missing before SQLite login');
+    } finally {
+      console.log(JSON.stringify({ event:'kratos.local.sqlite.propagation', trace,
+        mode:nativeProbe ? 'native' : 'socket', caller:disconnects.has('caller'),
+        engine:disconnects.has('engine'), sqlite:disconnects.has('sqlite'),
+        elapsedMs:Math.ceil(performance.now() - start) }));
+    }
     comparison.release.resolve();
     assert.equal((await context.request.get(base + '/sessions/whoami')).status(), 401);
     console.log(JSON.stringify({ event: 'kratos.local.login.sqlite', trace,
-      mode: 'socket', caller: true, engine: true, sqlite: true, elapsedMs: Math.ceil(performance.now() - start) }));
+      mode: nativeProbe ? 'native' : 'socket', caller: true, engine: true, sqlite: true, elapsedMs: Math.ceil(performance.now() - start) }));
   } finally {
     comparison.release.resolve();
     await context.close();
