@@ -1,0 +1,19 @@
+{
+  ".mapi/hydra-issuer/issuer.wasm": "eb027e757685928b278bfc786b9f14e126fb5ecc09f7b7807a2f224cbc9ae289",
+  "src/experiments/hydra-sqlite-do/schema.json": "3d55335aab3171b19d004c96ffc216c714ec634cd45c965bf11ba3056f8f169a",
+  "src/experiments/hydra-sqlite-do/sql.js": "112a10b8012b1f2bf873eb7c826da4699aad3981ce61bd563058c487013999d0",
+  "src/experiments/hydra-sqlite-do/wasi.js": "46cf39c04eaf642447d6dbc7a8e334e663a86a15cb36a5d5d7ed85e182734187",
+  "src/workers/hydra-issuer/access-receipt-hydra-worker.mjs": "eb82ffa38c3fd266b269935de9b2291ce6bfa2873015b6e6f918c906b0116b0c",
+  "src/workers/hydra-issuer/access-receipt.js": "b5cf316a934aa2484d9fc60ba7ea774fbf88e4b3aeaf065cb5156918b080d229",
+  "src/workers/hydra-issuer/authorization-orchestration.js": "3dca710e6d8dec8ceb2ab91a8116b0dbd9cf955ca5318000d1422f9a20580fba",
+  "src/workers/hydra-issuer/authorization-receipt.js": "84e4d7f3cb7de1f68cde6be9dab2c0b01064da5b6c777cf556d19450e4223ace",
+  "src/workers/hydra-issuer/discovery-profile.js": "461af1aaef418c85201e3e58bf711705e838ed97c29d604058de133cf600f17a",
+  "src/workers/hydra-issuer/grant-cleanup.js": "36a9d3f13470ddd4f6617847bc7ca9c7e69d6c61eca06900c51efad417ff6a6f",
+  "src/workers/hydra-issuer/grant-revoke.js": "1b84d322fd8177d36cb1170981d790668ee2788c31e512340baff5a14781e5ff",
+  "src/workers/hydra-issuer/hook-test-worker.mjs": "caced773fdcaf3217e55c06a1b1b37265eb85c4bd519d7b3d97d0a1a941623ce",
+  "src/workers/hydra-issuer/schema-version.js": "75567bd6096ae6724f9ddc90650f8b1d24331d36d8ca845c84db756f64bedcf6",
+  "src/workers/hydra-issuer/service-boundary.js": "5d6b12f31151fe2985b6709799b9e704d79e18fbc4a347a4f6f7de1464a2500b",
+  "src/workers/hydra-issuer/token-response-digest.js": "e6d449344851d638a3e1a453a1216827db03fe2f65d1b154077b8d81f919a0ef",
+  "src/workers/hydra-issuer/worker.js": "4d338a51849323e7236cbeb3fd40021de0c3e02387e8ad7350a02c9674da77d8",
+  "worker/hydra-client.js": "d2cd00a339daca1d20b3b26e042ec420be3658521bf3ca8cc57eb63ed727cb0c"
+}
