@@ -83,3 +83,25 @@ the reuse as a denial before another Session dispatch. The committed caller
 still needs its own final decision. An unavailable reply already in flight
 stays unavailable. Check the observed call slots separately from the seven
 configured fault orderings. Retain the original probes as controls.
+
+### H13 local Wasm collision
+
+From the repository root with locked dependencies installed, point
+`MAPI_H13_WASM_REFERENCE` at the private checkout containing the exact
+[harness inputs](h13-reference.json). Run both modes serially.
+
+```sh
+for mode in reference candidate; do
+  MAPI_H13_WASM_CONTROL="$mode" MAPI_H13_WASM_REFERENCE="$REFERENCE" \
+    WRANGLER_SEND_METRICS=false node src/workers/hydra-issuer/access-receipt-hydra.test.mjs || exit 1
+done
+```
+
+The test copies only pinned reference dependencies into fresh local storage.
+The candidate adds both closure callbacks to the disposable issuer and
+confirms the scheduled alarm by reading it back. The reference should
+produce two unavailable replies. The candidate should produce one
+unavailable reply and one invalid grant, with no token disclosure, a durable
+denial and a usable neighboring grant. A separate invalid S256 verifier
+must fail. The Session decisions and alarm handler are controlled fixtures.
+Serving wiring and an actual cleanup drain need separate evidence.

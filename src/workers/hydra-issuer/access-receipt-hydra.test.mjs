@@ -1,6 +1,8 @@
+import { prepareReference, wireCollision, verifyCollision } from "./h13-wasm-control.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
+import { constants } from "node:fs";
 import { once } from "node:events";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -21,23 +23,36 @@ let server;
 async function copyFiles(source, target, suffixes) {
   await mkdir(target, { recursive: true });
   for (const entry of await readdir(source, { withFileTypes: true })) {
-    if (entry.isFile() && suffixes.some(suffix => entry.name.endsWith(suffix))) await copyFile(resolve(source, entry.name), resolve(target, entry.name));
+    if (entry.isFile() && suffixes.some(suffix => entry.name.endsWith(suffix))) {
+      await copyFile(resolve(source, entry.name), resolve(target, entry.name), constants.COPYFILE_EXCL);
+    }
   }
 }
 try {
-  await Promise.all([
-    copyFiles("src/workers/hydra-issuer", configDir, [".js", ".mjs"]),
-    copyFiles("src/experiments/hydra-sqlite-do", experimentDir, [".js", ".json"]),
-    copyFiles("worker", resolve(dir, "worker"), [".js"]),
-  ]);
-  await mkdir(resolve(dir, ".mapi/hydra-issuer"), { recursive: true });
-  await copyFile(issuerWasm, resolve(dir, ".mapi/hydra-issuer/issuer.wasm"));
-  const wasmHash = createHash("sha256").update(await readFile(issuerWasm)).digest("hex");
+  const collision = process.env.MAPI_H13_WASM_CONTROL;
+  const reference = process.env.MAPI_H13_WASM_REFERENCE;
+  let wasmHash;
+  if (collision && reference) {
+    wasmHash = await prepareReference(resolve(reference), dir);
+    await copyFile("worker/request-body.js", resolve(dir, "worker/request-body.js"), constants.COPYFILE_EXCL);
+    await copyFiles("src/workers/hydra-issuer", configDir, [".js", ".mjs"]);
+  } else {
+    await Promise.all([
+      copyFiles("src/workers/hydra-issuer", configDir, [".js", ".mjs"]),
+      copyFiles("src/experiments/hydra-sqlite-do", experimentDir, [".js", ".json"]),
+      copyFiles("worker", resolve(dir, "worker"), [".js"]),
+    ]);
+    await mkdir(resolve(dir, ".mapi/hydra-issuer"), { recursive: true });
+    await copyFile(issuerWasm, resolve(dir, ".mapi/hydra-issuer/issuer.wasm"));
+    wasmHash = createHash("sha256").update(await readFile(issuerWasm)).digest("hex");
+  }
+  if (collision) await wireCollision(configDir, collision);
+  const issuerClass = collision ? "CollisionIssuer" : "AccessReceiptHydraIssuer";
   const config = resolve(configDir, "access-receipt-test.wrangler.jsonc");
-  await writeFile(config, JSON.stringify({ name: "mapi-access-receipt-hydra-test", main: "access-receipt-hydra-worker.mjs",
+  await writeFile(config, JSON.stringify({ name: "mapi-access-receipt-hydra-test", main: collision ? "collision-worker.mjs" : "access-receipt-hydra-worker.mjs",
     compatibility_date: "2026-11-18", workers_dev: false,
-    durable_objects: { bindings: [{ name: "ISSUER", class_name: "AccessReceiptHydraIssuer" }] },
-    migrations: [{ tag: "v1", new_sqlite_classes: ["AccessReceiptHydraIssuer"] }],
+    durable_objects: { bindings: [{ name: "ISSUER", class_name: issuerClass }] },
+    migrations: [{ tag: "v1", new_sqlite_classes: [issuerClass] }],
     vars: { MAPI_HYDRA_NEW_ISOLATED_NAMESPACE: "1", HYDRA_SYSTEM_SECRET: "fixture-system-secret-0123456789abcdef", HYDRA_COOKIE_SECRET: "fixture-cookie-secret-0123456789abcdef" },
   }));
   const envFile = resolve(dir, "empty.env"); await writeFile(envFile, "");
@@ -131,6 +146,10 @@ try {
   assert.equal(await rpc("closeTest", identity), 2);
   assert.equal((await rpc("snapshot", refreshLink.hash)).released, null);
   assert.equal((await rpc("snapshot", neighborLink.hash)).released.grantId, neighborPreflight.grantId);
+  if (collision) await verifyCollision({
+    mode:collision, rpc, authorize, identity, restart:async () => { await stop(); start(); },
+    checkNeighbor:async () => assert.equal((await rpc("snapshot", neighborLink.hash)).released.grantId, neighborPreflight.grantId),
+  });
   const pendingIdentity = { ...identity, sessionId: "session-c" };
   const pendingRequest = await authorize(pendingIdentity), pendingPreflight = await rpc("run", pendingRequest, true);
   assert.equal(pendingPreflight.ok, true);
