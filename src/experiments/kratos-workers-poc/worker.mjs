@@ -77,14 +77,15 @@ export class KratosSQLite extends DurableObject {
     const storage = this.ctx.storage;
     const dateColumns = new Set(JSON.parse(storage.kv.get('mapi:date-columns') || '[]'));
     // A materialized SELECT can finish inside workerd before yielding any
-    // rows. Bound the local fixture's JS decoding and reject partial results.
+    // rows. Bound local decoding, including RETURNING inside a transaction.
     // This is cooperative cancellation, never a native SQLite interrupt.
     const bounded = this.env.KRATOS_FIXTURE === 'true';
-    let readFailed = false;
+    let resultFailed = false;
+    let insideTransaction = false;
     const checkReadRow = index => {
       signal?.throwIfAborted();
       if (bounded && index >= 1024) {
-        readFailed = true;
+        resultFailed = true;
         throw new Error('Kratos fixture read limit exceeded');
       }
     };
@@ -92,7 +93,8 @@ export class KratosSQLite extends DurableObject {
       sql(request) {
         signal?.throwIfAborted();
         try {
-          const result = execute(storage, JSON.parse(request), checkReadRow);
+          const result = execute(storage, JSON.parse(request), checkReadRow,
+            bounded && insideTransaction ? checkReadRow : undefined);
           signal?.throwIfAborted();
           result.types = result.columns?.map(column => dateColumns.has(column) ? 'datetime' : '');
           return stringifySQLResponse(result);
@@ -105,7 +107,13 @@ export class KratosSQLite extends DurableObject {
       transaction(callback) {
         return storage.transactionSync(() => {
           signal?.throwIfAborted();
-          if (callback() !== true || readFailed) throw new Error('Kratos transaction rejected');
+          const outer = insideTransaction;
+          insideTransaction = true;
+          try {
+            if (callback() !== true || resultFailed) throw new Error('Kratos transaction rejected');
+          } finally {
+            insideTransaction = outer;
+          }
           // A synchronous step can finish after cancellation. Reject the
           // transaction before returning control to the SQLite commit.
           signal?.throwIfAborted();

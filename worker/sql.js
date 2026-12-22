@@ -315,7 +315,7 @@ function adaptSearchEntriesMigration(statement) {
   return statement.slice(0, start) + "\nSELECT * FROM (" + first + ")\nUNION ALL\nSELECT * FROM (" + second + ")" + statement.slice(end);
 }
 
-export function execute(storage, { statement, args, query }, checkReadRow) {
+export function execute(storage, { statement, args, query }, checkReadRow, checkReturningRow) {
   statement = adaptSearchEntriesMigration(statement);
   const bound = bind(statement, args);
   const values = bound.values;
@@ -371,13 +371,21 @@ export function execute(storage, { statement, args, query }, checkReadRow) {
   const raw = storage.sql.exec(prepared, ...values).raw();
   const decode = row => columns.map((_column, index) => isReturning
     ? decodeReturning(row[index], unified) : wide ? decodePacked(row[index]) : decodePair(row[index * 2], row[index * 2 + 1]));
-  // Opt-in only for reads. A RETURNING statement may already have written
-  // rows. Keep its existing transaction and error handling intact.
-  if (!checkReadRow || isReturning) return { columns, rows: raw.toArray().map(decode) };
+  // Only opt into a write guard inside a transaction that will roll back
+  // on failure. SQLite can stage the entire write before the first row.
+  const checkRow = isReturning ? checkReturningRow : checkReadRow;
+  if (!checkRow) return { columns, rows: raw.toArray().map(decode) };
   const rows = [];
   for (const row of raw) {
-    checkReadRow(rows.length);
-    rows.push(decode(row));
+    try {
+      checkRow(rows.length);
+      rows.push(decode(row));
+    } catch (error) {
+      // A pending write cursor can prevent workerd from releasing the
+      // savepoint. Finish it without decoding or retaining any more rows.
+      if (isReturning) for (const _ of raw) { /* drain */ }
+      throw error;
+    }
   }
   return { columns, rows };
 }
