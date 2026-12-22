@@ -128,3 +128,14 @@ just -f src/experiments/keto-sqlite-do/.justfile verify-bounded-read-local basel
 
 The [D2 handoff](../../../docs/src/reports/keto-d2-ca2b4b1.md) records the exact
 fixture case, accepted responses, row comparisons, and evidence paths.
+
+After both D1 and both D2 runs, use Node 24 or later from the repository root
+to reconcile their revision, owner builds, policy, cold-control results and
+mutation counts. Supply the independently verified clean source commit.
+
+```sh
+node src/experiments/keto-sqlite-do/review-capacity-local.mjs "$TESTED_REVISION"
+```
+
+The summary omits fixture identifiers. It keeps interrupted runs separate
+and grants no D3 capacity or hosted approval.
