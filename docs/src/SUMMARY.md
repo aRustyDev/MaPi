@@ -73,3 +73,4 @@
 - [Talos MVP stage dispatch](reports/talos-stage-dispatch.md)
 - [Talos machine project status candidate](reports/talos-machine-route.md)
 - [Talos machine staging preparation](reports/talos-machine-staging-preparation.md)
+- [Talos Registry continuity evaluation](reports/talos-registry-continuity.md)

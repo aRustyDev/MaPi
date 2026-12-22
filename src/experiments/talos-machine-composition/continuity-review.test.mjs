@@ -205,3 +205,60 @@ test('late and capacity losses remain distinct after a successful post-drain mat
   assert.equal(result.localComplete,false);
   assert.equal(result.hostedQualified,false);
 });
+
+import { localQualification } from './local-qualification.mjs';
+import { recoveryProbe } from './continuity-recovery.mjs';
+
+async function localSeries() {
+  const samples = series(), events = decisions(), codes = {};
+  for (const [name, row] of Object.entries(samples)) {
+    codes[name] = row.registryLifetime === 'same-instance' ? 0 : 1;
+    row.load.offerWindowMs = row.load.durationMs;
+    const op = row.load.operations.verify;
+    Object.assign(op, {successfulLatency:{count:op.achieved}, failures:{}});
+    row.readback = {stable:true,owners:2,alarmsAbsent:true,auditRows:[7006,3006],pages:[28,12]};
+    let issued = false, revoked = false, boot = 1;
+    row.restartProbe = await recoveryProbe({
+      control: async (_, action) => {
+        if (action === 'revoke') { revoked = true; return {status:204}; }
+        const result = {status:201,body:{status:201,keyId:'fixture',...(!issued ? {secret:'sentinel'} : {})}};
+        issued = true;
+        return result;
+      },
+      snapshot:async () => [0,1].map(i => ({owner:{bootId:boot + '-' + i,schemaDigest:'schema',auditEvents:1}})),
+      grant:async () => 204, restart:async () => { boot++; }, keys:[['a'],['b']],
+      status:async (_,token) => revoked && token === 'sentinel' ? 401 : 200,
+      readAudit: () => ({head:revoked ? 9 : 7, digest:revoked ? 'next' : 'initial'}),
+    });
+    assert.ok(!JSON.stringify(row.restartProbe).includes('sentinel'));
+  }
+  return {samples,events,codes,pin};
+}
+
+test('strict process, authority and complete traffic are independent gates',async () => {
+  const input=await localSeries();
+  const result=localQualification(input);
+  assert.equal(result.localPass,true);
+  assert.equal(result.hostedQualified,false);
+  assert.deepEqual(result.windows.map(row => row.lifetime),[true,true,false,false,false,false]);
+  const row=input.samples.nine, op=row.load.operations.verify;
+  op.skips.late++; op.skipped++; op.attempted--; op.achieved--; op.successfulLatency.count--;
+  row.successful[0]--; row.attempts[0]--; row.statuses[200]--; input.codes.nine=1;
+  const nine=localQualification(input).windows[1];
+  assert.ok(nine.lifetime && nine.authorization && !nine.traffic && !nine.localPass && nine.exitMatches);
+});
+for (const [reason,change] of Object.entries({
+  'no independent readback': input => delete input.samples.ten.readback,
+  'incomplete pagination': input => input.samples.ten.readback.pages[1]--,
+  'restart result missing': input => delete input.samples.short.restartProbe,
+  'stale permission': input => input.samples.ten.restartProbe.falseAllows++,
+  'reused trace': input => input.samples.ten.restartProbe.trace = input.events.short[0].trace,
+  'unexpected extra field': input => input.samples.ten.restartProbe.spans[0].secret = 'sentinel',
+  'wrong strict exit': input => input.codes.ten = 0,
+  'undeclared failure': input => input.samples.nine.load.operations.verify.failures = {transport:1},
+  'missing successful latency': input => input.samples.eleven.load.operations.verify.successfulLatency.count--,
+  'revocation proof incomplete': input => { for (const row of Object.values(input.samples)) row.matrix.heldDeniedAfterRevoke--; },
+})) test('local qualification rejects ' + reason,async () => {
+  const input=await localSeries(); change(input);
+  assert.equal(localQualification(input).localPass,false);
+});

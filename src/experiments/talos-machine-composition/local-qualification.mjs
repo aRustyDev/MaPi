@@ -33,8 +33,8 @@ export function localQualification({samples, pin, events, codes}) {
     const code = codes[w.name];
     if (![0,1].includes(code)) throw Error('Missing strict exit');
     const lifetime = w.consistent && w.lifetime === 'same-instance';
-    const traffic = row.load.offerWindowMs === row.load.durationMs && !row.load.interrupted &&
-      op.offered === row.load.durationMs / 10 && op.achieved === op.offered && !op.retries &&
+    const traffic = row.load.offerWindowMs === row.load.durationMs && row.load.interrupted === false &&
+      op.offered === row.load.durationMs / 10 && op.achieved === op.offered && op.retries === 0 &&
       op.successfulLatency?.count === op.achieved && equal(op.failures,{}) &&
       w.accounted && equal(row.statuses,{200:op.offered}) &&
       equal(row.attempts, row.successful) && equal(row.successful,[op.offered * 7 / 10,op.offered * 3 / 10]);
@@ -42,7 +42,9 @@ export function localQualification({samples, pin, events, codes}) {
     const recovered = validRecovery(row.restartProbe) && !seen.has(row.restartProbe.trace);
     if (recovered) seen.add(row.restartProbe.trace);
     const m = row.matrix;
-    const admission = m.allowed === 2 && m.deniedBeforeRevoke === 12 &&
+    const admission = m.projects === 2 && m.authorityEvidence?.projects === 2 &&
+      equal(m.measuredStores,['mapi-owners','mapi-registry','talos-projects','keto-graphs']) &&
+      m.allowed === 2 && m.deniedBeforeRevoke === 12 &&
       m.freshDeniedAfterRevoke === 8 && m.heldDeniedAfterRevoke === 2 && m.injectedDependencyFailures === 4 &&
       m.rejectedHandlerStarts === 0 && m.rejectedSQLiteChanges === 0 && m.rejectedAuditEvents === 0 &&
       m.authorityEvidence?.bootAndSchemaStable === true && m.authorityEvidence.alarmScheduledStable === true &&

@@ -43,3 +43,7 @@ The workstream passes when each required stage has a reviewed pass for the same 
 **Downstream** [W-006-A](../../phase/0006-capacity-and-redaction/prompts/goal-a-prepare-capacity-evidence.md), [W-006-B](../../phase/0006-capacity-and-redaction/prompts/goal-b-run-exact-full-profile.md), [W-006-C](../../phase/0006-capacity-and-redaction/prompts/goal-c-collect-redaction-and-runtime.md).
 
 [Workstream specification](SPEC.md) · [Orchestrator prompt](PROMPT.md) · [Run notes](NOTES.md)
+
+## Wave 1I · 2026-12-22
+
+[Registry continuity evaluation and preflight](../../../../../docs/src/reports/talos-registry-continuity.md) on `codex/wave1i-talos-continuity` measured `71dab94a560565e89da6911baadf4585515a6c22`. Both owner readbacks and post-drain recovery passed all six local windows. The strict lifetime check passed two and complete traffic passed four. Keep all earlier losses and review obligations. Hold W-005-D for independent protected archive pagination and both live owners on the exact deployment, including the successor commitment. No hosted run or release was authorized.

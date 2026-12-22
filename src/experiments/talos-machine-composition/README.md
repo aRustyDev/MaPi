@@ -186,4 +186,50 @@ write in disposable loopback storage and is not qualifying evidence.
 
 ### Registry continuity review
 
-Run `node --test src/experiments/talos-machine-composition/{compare-registry,registry-lifetime,continuity-review}.test.mjs` from the repository root with shell brace expansion. The [ADR 0018 diagnostic](../../../.agents/plans/talos/adrs/0018-registry-continuity.md) compares six isolated, unpolled reports (5, 9, 10, 11, 15 and 15 seconds) against a separately recorded source, runtime and artifact pin. It preserves the strict comparator. The proposed verdict cannot authorize a deployment.
+Run `node --test src/experiments/talos-machine-composition/{compare-registry,registry-lifetime,continuity-review}.test.mjs` from the repository root with shell brace expansion. The [ADR 0018 diagnostic](../../../.agents/plans/talos/adrs/0018-registry-continuity.md) compares six isolated, unpolled reports (5, 9, 10, 11, 15 and 15 seconds) against a separately recorded source, runtime and artifact pin. It preserves the strict comparator. The accepted criterion requires independent evidence before a deployment can qualify.
+
+## Wave 1I independent local readback
+
+Test whether Registry reconstruction preserves the two active owners and the
+local authorization state. See the [results and hosted limits](../../../docs/src/reports/talos-registry-continuity.md).
+Use the prerequisites above in a clean, isolated checkout. Compare all three
+Wasm hashes and the baseline, policy and schema to the supplied fixture pins
+before starting. Use a private home, scratch directory and no credentials.
+
+```sh
+umask 077
+out=$(mktemp -d)
+fixture=src/experiments/talos-machine-composition
+for arm in short-5 nine-9 ten-10 eleven-11 quiet-15 repeat-15
+do
+  name=${arm%-*}
+  code=0
+  node "$fixture/capacity-local.mjs" "${arm#*-}" "$out/$name.json" \
+    --reactors --authority-evidence --talos-only --post-drain --continuity \
+    > "$out/$name.log" 2>&1 || code=$?
+  printf '%s %s\n' "$name" "$code" >> "$out/exits"
+  test -s "$out/$name.json" || exit 1
+done
+node --test "$fixture"/{continuity-readback,continuity-review,keeper-review}.test.mjs
+```
+
+Use separate output files for every attempt. Preserve each strict process
+exit verbatim even when only the Registry changed. The two independent
+read-only SQLite scans are outside the measured interval. No polling, idle
+observer or during-load hold is permitted here. The deliberate workerd
+restart follows all strict samples and post-drain requests. It must change
+both owner boot IDs and retain the revoked credential denial. A restart
+inside the measured interval is a failure. Simulated acknowledgment and
+notification loss exercise the caller and local audit reader only.
+
+The review input is one JSON object. Supply a separately recorded
+`pin` with `source`, `runtime` and `artifacts`, plus `samples` (reports),
+`codes` (integer exits) and `events` (ordered `talos.local.decision` log
+events), each keyed by the six arm names. Keep only the labeled events.
+Substitute a distinct random UUIDv4 per trace group, preserving its equality
+and checking uniqueness before redaction. Do the same for each restart trace.
+Verify private captures, temporary stores and processes are retired after
+readback. Run `node src/experiments/talos-machine-composition/local-qualification.mjs INPUT.json`.
+Exit 1 retains an incomplete or failed series. An absent supplemental proof
+cannot pass. The keeper tests use injected offline readers and synthetic
+signatures. They cannot authorize a serving version, reader or workload.
