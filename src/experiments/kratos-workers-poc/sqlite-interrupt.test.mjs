@@ -72,6 +72,30 @@ const guest = `
       const result = JSON.parse(sqlite.sql(JSON.stringify({statement,args:[],query:false})));
       if (result.changes !== 1) throw Error("fixture write did not run");
     }
+    if (input === 'returning' || input === 'returning-tail') {
+      // The guest ignores an overflow after the first 1,024 writes. The
+      // enclosing savepoint must still be usable and roll both tables back.
+      try {
+        sqlite.transaction(() => {
+          write("INSERT INTO session_devices VALUES ('device')");
+          const returning = n => JSON.parse(sqlite.sql(JSON.stringify({
+            statement: "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i < "+n+
+              ") INSERT INTO sessions SELECT CAST(i AS TEXT),1 FROM ids RETURNING id",
+            query:true, args:[],
+          })));
+          if (returning(1024).rows?.length !== 1024) throw Error('missing allowed writes');
+          const cleared = JSON.parse(sqlite.sql(JSON.stringify({statement:'DELETE FROM sessions',args:[],query:false})));
+          if (cleared.changes !== 1024) throw Error('unexpected write count');
+          const rejected = returning(input === 'returning' ? 1025 : 1088);
+          if (rejected.rows || rejected.error?.message !== 'Kratos fixture read limit exceeded') throw Error('unexpected overflow');
+          return true;
+        });
+      } catch (error) {
+        if (error.message !== 'Kratos transaction rejected') throw error;
+        return false;
+      }
+      throw Error('committed partial returning results');
+    }
     if (input === 'bounded') {
       const read = n => JSON.parse(sqlite.sql(JSON.stringify({
         statement:'WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM series WHERE n < '+n+') SELECT n FROM series',
@@ -137,7 +161,7 @@ test('interrupted SQLite writes roll back together and a retried session survive
   try {
     assert.deepEqual((await run('setup')).counts, [0,0]);
     assert.deepEqual(await run('rpc-abort'), {status:499, counts:[0,0]});
-    for (const op of ['interrupt','throw','late-abort','bounded']) assert.deepEqual((await run(op)).counts,[0,0]);
+    for (const op of ['interrupt','throw','late-abort','bounded','returning','returning-tail']) assert.deepEqual((await run(op)).counts,[0,0]);
     const accepted = await run('commit');
     assert.deepEqual(accepted.counts,[1,1]);
     assert.deepEqual(await run('restart'), { interrupted:true });
