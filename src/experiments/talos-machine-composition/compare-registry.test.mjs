@@ -118,6 +118,8 @@ test('unpolled duration sweep requires distinct windows and holds both changed b
       loadStartedAt:new Date(start).toISOString(),loadDrainedAt:new Date(start + seconds * 1000).toISOString()};
   }
   assert.ok(compareQuiet(rows).every(row => row.passed));
+  const shortRepeat = {...rows.repeat, loadDrainedAt:new Date(Date.parse(rows.repeat.loadDrainedAt)-1).toISOString()};
+  assert.throws(() => compareQuiet({...rows,repeat:shortRepeat}), /truncated load window: repeat/);
   rows.eleven.registryLifetime = 'reconstructed';
   for (const owner of rows.eleven.ownerEvidence) Object.assign(owner,{stableStateAndExpectedStarts:false,
     mismatch:{registry:true,owner:false},registryMismatch:{boot:true,changes:false,schema:false}});
@@ -136,6 +138,8 @@ test('post-drain recovery cannot mask a failed window or be mixed with historica
       loadStartedAt:new Date(start).toISOString(),loadDrainedAt:new Date(start+seconds*1000).toISOString()};
   }
   assert.ok(compareNarrowed(rows).every(row => row.passed));
+  const shortTen = {...rows.ten, loadDrainedAt:new Date(Date.parse(rows.ten.loadDrainedAt)-1).toISOString()};
+  assert.throws(() => compareNarrowed({...rows,ten:shortTen}), /truncated load window: ten/);
   for (const change of [{allowed:1},{foreign:200},{withdrawn:200},{neighbor:403},{deniedStateUnchanged:false}]) {
     const broken = structuredClone(rows);
     Object.assign(broken.ten.postDrain, change);

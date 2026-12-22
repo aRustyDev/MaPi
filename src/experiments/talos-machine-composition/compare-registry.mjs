@@ -21,28 +21,24 @@ export function compareRegistry(samples, { requireLifetime = false } = {}) {
 // Unpolled duration sweep. Require a second, distinct 15 second window.
 // Preserve the full control matrix and reject any mixed build or observer.
 export function compareQuiet(samples) {
-  const plan = [['short',5], ['nine',9], ['eleven',11], ['quiet',15], ['repeat',15]];
-  let previous = -Infinity;
-  for (const [name] of plan) {
-    const row = samples[name];
-    const start = Date.parse(row.loadStartedAt);
-    const end = Date.parse(row.loadDrainedAt);
-    assert.ok(start > previous && end > start, name + ' missing or overlapping window');
-    previous = end;
-  }
-  return compareArms(samples, plan.map(([name, seconds]) => [name, seconds, true, false]), true);
+  return compareWindows(samples, [['short',5], ['nine',9], ['eleven',11], ['quiet',15], ['repeat',15]]);
 }
 
 // Narrow the observed transition with the same unpolled, non-overlapping
 // controls. The result does not assert a universal eviction interval.
 export function compareNarrowed(samples) {
-  const plan = [['short',5], ['nine',9], ['ten',10], ['eleven',11]];
+  return compareWindows(samples, [['short',5], ['nine',9], ['ten',10], ['eleven',11]]);
+}
+
+function compareWindows(samples, plan) {
   let previous = -Infinity;
-  for (const [name] of plan) {
+  for (const [name, seconds] of plan) {
     const row = samples[name];
     const start = Date.parse(row.loadStartedAt);
     const end = Date.parse(row.loadDrainedAt);
     assert.ok(start > previous && end > start, name + ' missing or overlapping window');
+    // A full request count alone cannot establish the quiet interval.
+    assert.ok(end - start >= seconds * 1000, 'truncated load window: ' + name);
     previous = end;
   }
   return compareArms(samples, plan.map(([name, seconds]) => [name, seconds, true, false]), true);
