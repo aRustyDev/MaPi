@@ -307,3 +307,19 @@ for up to six seconds. No driver abort or socket bridge is attached. A
 missing acknowledgment at the PostgreSQL device barrier or during SQLite
 comparison fails the test. A private verifier interruption cannot prove
 preemption inside a synchronous SQLite statement.
+
+### Isolated cancellation matrix
+
+The [Wave 1I report](../../../docs/src/reports/kratos-workers-poc.md#wave-1i-browser-cancellation) separates the unchanged listener, HTTP/2 stream cancellation, PostgreSQL publication fence and SQLite intent staging. Use the locked dependencies and **rebuild** the packed guest as above. Use an empty local environment with Docker, Playwright and OpenSSL 3 available, no hosted settings or credentials, and the five fixture ports free. Run serially from this directory. Set `BUILD` to the absolute path of that build.
+
+```sh
+node --test cancellation-verdict.test.mjs cancellation-ingress.test.mjs
+just -f .justfile test-cancellation "$BUILD" h2-fenced
+just -f .justfile test-cancellation "$BUILD" h2-staged
+just -f .justfile test-cancellation "$BUILD" h2-sqlite
+just -f .justfile test-cancellation "$BUILD" h2-postgres
+```
+
+Run each command separately. Repeat each profile with `direct-` in place of `h2-`. The direct profiles and the unfenced PostgreSQL COMMIT control are expected to expose failures. The Node runner returns 1 on failure or 2 for unresolved ordering alone. Inspect each `kratos.local.matrix`, `restart`, `recovery` and `revocation` record even on nonzero exit. A committed control describes persistence after a late navigation stop. Check its propagation flag separately.
+
+Only the HTTP/2 arm generates an ephemeral TLS certificate. Chromium trusts its key for one launch. The proxy rejects HTTP/1 login, opens a separate upstream connection per request and resets only the canceled login stream's upstream. The driver only stops Chromium navigation and holds or releases the named checkpoint. There is no cancellation endpoint. The optional PostgreSQL binding and its tables and triggers belong exclusively to the disposable Compose database. SQLite staging only supports one new session with one device. Never aim these recipes at a shared fixture.

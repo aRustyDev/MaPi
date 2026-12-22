@@ -21,3 +21,7 @@ Record nondeterministic outcomes and failed attempts before retrying. A run on a
 Keep the bounded feasibility handoff available to private staging. If disconnect propagation, SQLite interruption or runtime measurements lack evidence, return the precise W-002 gap. Compare a pinned native Container control if the Wasm seam misses the agreed gate.
 
 [#213](https://github.com/aRustyDev/MaPi/issues/213) · [#144](https://github.com/aRustyDev/MaPi/issues/144) · [#49](https://github.com/aRustyDev/MaPi/issues/49)
+
+### Wave 1I local cancellation
+
+Reproduce direct disconnection, isolate caller ingress, then compare per-stream HTTP/2 cancellation and storage-specific publication guards. Check durable state at each barrier before a single retry, restart and scoped revoke. The [bounded results](../../../../../docs/src/reports/kratos-workers-poc.md#wave-1i-browser-cancellation) leave direct ingress and the unfenced PostgreSQL COMMIT race open. Keep native SQLite interruption, mixed capacity, 0011 and #458 independent.
