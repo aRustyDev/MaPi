@@ -74,6 +74,10 @@ export class KratosSQLite extends DurableObject {
 
   async handle(input, signal) {
     signal?.throwIfAborted();
+    if (this.env.KRATOS_FIXTURE === 'true' && this.env.LOCAL_COMMIT_PROBE === 'true' &&
+        this.env.OBS_SQLITE && input.method === 'POST' && input.path.split('?')[0] === '/self-service/login') {
+      signal?.addEventListener('abort', () => this.ctx.waitUntil(this.env.OBS_SQLITE.fetch('http://probe/')), { once: true });
+    }
     const storage = this.ctx.storage;
     const dateColumns = new Set(JSON.parse(storage.kv.get('mapi:date-columns') || '[]'));
     // A materialized SELECT can finish inside workerd before yielding any

@@ -276,3 +276,17 @@ hosted mode.
 ### Local SQLite cancellation and read limits
 
 Run `node --test sqlite-interrupt.test.mjs sqlite-abort-capability.test.mjs workerd-sqlite-rollback.test.mjs` here with the repository dependencies installed. The SQLite host checks cancellation while decoding each SELECT row. The synthetic fixture caps a result at 1,024 rows to exercise bounded decoding and rollback. Row 1,025 rejects the entire read and fences the transaction even if the guest reports success. The limit applies only to the local fixture. A materialized SQLite query can still do work before yielding its first row. Keep native interruption and the mixed 0010 hosted preflight open.
+
+### Loopback HTTP disconnect comparison
+
+Run both local recipes with `KRATOS_SOCKET_BRIDGE=true` and the same packed
+guest as the direct-listener control. The loopback listener monitors the
+browser socket. Each POST gets an opaque one-use wait handle stripped before
+forwarding to the private engine. Neither the driver nor the browser supplies
+an abort signal. Run `node --test disconnect-bridge.test.mjs` to verify
+isolation across concurrent requests, duplicate watchers and stale handles.
+
+Compare PostgreSQL at the held device insert and SQLite while the password
+comparison is awaiting its reply. The SQLite synchronous guard retains its
+separate injection test. Keep the direct workerd result separate and require
+real ingress proof before using this result for a hosted cancellation gate.
