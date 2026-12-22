@@ -43,6 +43,11 @@ test('boot-only changes have a separate proposed verdict, never hosted qualifica
   assert.deepEqual(rows.map(r=>r.strict),[true,true,false,false,false,false]);
   assert.ok(rows.every(r=>r.proposed && !r.hostedQualified));
 });
+test('a full count cannot compensate for a truncated quiet interval',()=>{
+  const rows=series();
+  rows.repeat.loadDrainedAt=new Date(Date.parse(rows.repeat.loadStartedAt)+1000).toISOString();
+  assert.throws(()=>reviewContinuity(rows,pin),/truncated load window: repeat/);
+});
 test('reject a coherent but different build',()=>{
   const other=structuredClone(pin);
   other.source.revision='2'.repeat(40);
