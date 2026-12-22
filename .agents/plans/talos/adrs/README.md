@@ -1,6 +1,6 @@
 # Talos plan architecture decisions
 
-Plan decisions are recorded here. Approved project-wide decisions are promoted to the project ADR register (local source: `docs/src/adrs/README.md`).
+Plan decisions are recorded here. Approved project decisions are linked to the [Talos project records](../../../../docs/src/adrs/talos/).
 
 Each record identifies its decision scope. W-series stages own qualification and release status. [Stage dispatch index](../phase/INDEX.md) · [ADR review and open decisions](../../../../docs/reports/talos/adr-review.md)
 
@@ -10,6 +10,7 @@ Each record identifies its decision scope. W-series stages own qualification and
 | --- | --- | --- |
 | [ADR 0001 · Pinned OSS runtime and project-owned SQLite](../../../../docs/src/adrs/talos/0001-private-runtime-and-project-storage.md) | [W-001](../phase/0001-provenance-and-wire-contract/PLAN.md) | Owner-approved for private synthetic staging |
 | [ADR 0008 · Qualification tied to the serving deployment](../../../../docs/src/adrs/talos/0008-exact-candidate-qualification.md) | [W-005](../phase/0005-hosted-admission/PLAN.md), [W-006](../phase/0006-capacity-and-redaction/PLAN.md) | Owner-approved private staging workload. Exact deployment evidence is a plan requirement. |
+| [ADR 0018 · Registry lifetime and durable authorization](../../../../docs/src/adrs/talos/0018-registry-continuity.md) | W-005-D and W-006 | Accepted 2026-12-22. [Independent evidence still required](0018-registry-continuity.md). |
 
 ## Plan decisions
 
@@ -39,7 +40,6 @@ The [ADR extraction inventory](../../../../docs/reports/talos/adr-extraction.md)
 | [ADR 0015 · Project key custody and epoch changes](0015-project-key-custody-and-epochs.md) | MVP recovery drill, W-007 and W-008 |
 | [ADR 0016 · Selection of compatible release compositions](0016-compatible-release-selection.md) | MVP rehearsal and W-008 |
 | [ADR 0017 · Independent telemetry and diagnostic archive](0017-independent-telemetry-and-diagnostic-archive.md) | W-006 and W-008 |
-| [ADR 0018 · Registry lifetime and durable authorization](0018-registry-continuity.md) | W-005-D and W-006 |
 
 <!-- OBS-v1 -->
 ## Worker observability acceptance

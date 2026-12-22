@@ -68,6 +68,7 @@
 - [Talos local reactor memory profile](reports/talos-local-memory-profile.md)
 - [Talos private staging smoke](reports/talos-private-staging.md)
 - [Talos prototype qualification](reports/talos-prototype.md)
+- [Talos Registry continuity decision](adrs/talos/0018-registry-continuity.md)
 - [Talos admission runner preparation](reports/talos-admission-runner.md)
 - [Talos MVP stage dispatch](reports/talos-stage-dispatch.md)
 - [Talos machine project status candidate](reports/talos-machine-route.md)
