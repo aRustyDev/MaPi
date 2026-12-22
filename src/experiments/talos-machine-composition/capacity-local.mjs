@@ -20,8 +20,8 @@ import { startCapacityObserver } from './capacity-observer.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const [seconds = '120', output, ...options] = process.argv.slice(2);
 if (!/^\d{1,4}$/.test(seconds) || +seconds < 1 || +seconds > 1800 || !output ||
-    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--post-drain', '--observe-during-load', '--authority-evidence', '--inject-route-drift'].includes(option)) || new Set(options).size !== options.length) {
-  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--post-drain] [--observe-during-load] [--authority-evidence] [--inject-route-drift]');
+    options.some(option => !['--reactors', '--held-load', '--noop', '--talos-only', '--keto-only', '--idle-sample', '--post-drain', '--continuity', '--observe-during-load', '--authority-evidence', '--inject-route-drift'].includes(option)) || new Set(options).size !== options.length) {
+  throw Error('Usage: node capacity-local.mjs <1–1800 seconds> <new evidence file> [--reactors] [--held-load | --noop | --talos-only | --keto-only] [--idle-sample] [--post-drain] [--continuity] [--observe-during-load] [--authority-evidence] [--inject-route-drift]');
 }
 const mode = options.includes('--reactors');
 const heldLoad = options.includes('--held-load');
@@ -34,6 +34,9 @@ const observeDuringLoad = options.includes('--observe-during-load');
 const authorityEvidence = options.includes('--authority-evidence');
 if (heldLoad && noop) throw Error('--noop cannot be combined with --held-load');
 const postDrain = options.includes('--post-drain');
+const continuity = options.includes('--continuity');
+if (continuity && !postDrain) throw Error('Continuity requires the unpolled post-drain profile');
+const localFlags = continuity ? { MAPI_LOCAL_CONTINUITY: '1' } : {};
 const injectRouteDrift = options.includes('--inject-route-drift');
 if (injectRouteDrift && (controlMode || !mode || !authorityEvidence || heldLoad || idleSample || observeDuringLoad || postDrain)) {
   throw Error('Route drift injection requires unpolled joined reactors with authority evidence');
@@ -83,7 +86,7 @@ async function writeConfigs(scopes) {
   });
   const configs = [
     common('app', 'src/experiments/talos-machine-composition/capacity-worker.mjs', {
-      MAPI_MASTER_KEY: master, MAPI_OPERATOR_TOKEN: operator, MAPI_APP_ORIGIN: origins[0], MAPI_LOCAL_TEST: '1',
+      ...localFlags, MAPI_MASTER_KEY: master, MAPI_OPERATOR_TOKEN: operator, MAPI_APP_ORIGIN: origins[0], MAPI_LOCAL_TEST: '1',
       MAPI_MACHINE_ENABLED: '1', MAPI_MACHINE_EVIDENCE: '1', TALOS_MACHINE_FIXTURES: allowed,
       ...(authorityEvidence ? { MAPI_CAPACITY_AUTHORITY_EVIDENCE: '1' } : {}),
       ...(injectRouteDrift ? { MAPI_CAPACITY_INJECT_ROUTE_DRIFT: '1', MAPI_CAPACITY_ORIGINS: JSON.stringify(scopes.map((scope, index) => ({ ...scope, origin: origins[index] }))) } : {}),
@@ -93,7 +96,7 @@ async function writeConfigs(scopes) {
       rpc('MAPI_MACHINE_TENANTS', 'tenant'), rpc('GRANTS', 'keto', 'FixtureControl'),
       rpc('HOLD_CONTROL', 'hold', 'HoldControl'), rpc('OUTAGE_CONTROL', 'outage', 'OutageControl'),
     ]),
-    common('talos', authorityEvidence ? 'src/experiments/talos-machine-composition/authority-talos-worker.mjs' : 'src/workers/talos/worker.mjs', { TALOS_HMAC: hmac, TALOS_REACTOR_OBSERVATION: mode ? '1' : '0' }, [binding('PROJECTS', 'TalosProject')]),
+    common('talos', authorityEvidence ? 'src/experiments/talos-machine-composition/authority-talos-worker.mjs' : 'src/workers/talos/worker.mjs', { ...localFlags, TALOS_HMAC: hmac, TALOS_REACTOR_OBSERVATION: mode ? '1' : '0' }, [binding('PROJECTS', 'TalosProject')]),
     common('keto', authorityEvidence ? 'src/experiments/talos-machine-composition/authority-keto-worker.mjs' : 'src/experiments/keto-sqlite-do/machine-staging/worker.js', {
       MAPI_KETO_FIXTURES: allowed, MAPI_KETO_LIFECYCLE_DIAGNOSTICS: mode ? '1' : '0',
     }, [binding('GRAPH', 'MachineGraph')]),
@@ -183,14 +186,16 @@ async function ready() {
 
 const control = (route, operation, input) => call(0, `/__fixture/${route}`, { method: 'POST', fixture: true, data: { operation, input } });
 const machine = (index, token, headers) => call(index, pathname, { token, headers, timeoutMs: 10_000 });
-async function evidence(index, timeoutMs = 30_000, constructions, routes) {
-  const result = await call(index, '/__fixture/evidence', { fixture: true, timeoutMs });
+async function evidence(index, timeoutMs = 30_000, constructions, routes, boundary) {
+  const result = await call(index, '/__fixture/evidence', { fixture: true, timeoutMs,
+    headers: boundary ? { 'x-continuity-boundary': '1' } : {} });
   ensure(result.status === 200 && result.body?.owner && result.body?.registry, 'Missing owner or registry evidence');
   // Keep the strict comparator's input and the held-admission matrix intact.
   const { fixtureConstruction, ...registry } = result.body.registry;
   ensure(typeof fixtureConstruction === 'string' && fixtureConstruction.length > 0, 'Missing fixture constructor');
   if (constructions) constructions[index] = fixtureConstruction;
-  const { fixtureRoute, ...rest } = result.body;
+  const { fixtureRoute, boundary: extra, ...rest } = result.body;
+  if (boundary) boundary[index] = { ...extra, registry, owner: rest.owner, route: fixtureRoute };
   if (routes) routes[index] = fixtureRoute;
   return { ...rest, registry };
 }
@@ -265,9 +270,18 @@ try {
   const preparedMs = Date.now() - prepare;
   console.log(`Prepared ${projectKeys.join(' / ')} local keys in ${preparedMs} ms.`);
 
+  // The two SQLite reads are outside the strict RPC bracket. They never
+  // invoke a Worker, keep it resident or supply an authorization decision.
+  const reader = continuity ? await import('./continuity-readback.mjs') : null;
+  const firstBoundary = continuity ? [] : null, lastBoundary = continuity ? [] : null;
+  function readBoundary() {
+    try { return reader.readStores(state, scopes, origins, projectKeys); }
+    catch { return null; } // Keep raw SQL and path errors private. Fail the supplemental verdict.
+  }
+  const firstStores = continuity ? readBoundary() : null;
   step = 'timed load';
   const firstConstruction = [], lastConstruction = [], firstRoutes = [], lastRoutes = [];
-  const before = await Promise.all(keys.map((_, index) => evidence(index, 30_000, firstConstruction, firstRoutes)));
+  const before = await Promise.all(keys.map((_, index) => evidence(index, 30_000, firstConstruction, firstRoutes, firstBoundary)));
   const starts = structuredClone(reactors);
   const successful = [0, 0];
   const attempts = [0, 0];
@@ -313,11 +327,25 @@ try {
     step = 'inject local route drift after load';
     ensure((await control('registry-drift', null, { fixture: 0 })).status === 204, 'Local route drift injection failed');
   }
-  const observations = await Promise.allSettled(keys.map((_, index) => evidence(index, 30_000, lastConstruction, lastRoutes)));
+  const observations = await Promise.allSettled(keys.map((_, index) => evidence(index, 30_000, lastConstruction, lastRoutes, lastBoundary)));
   const ownerEvidence = observations.map((observation, index) => {
     if (observation.status !== 'fulfilled') return { stableStateAndExpectedStarts: false, observationUnavailable: true };
     return capacityEvidence(before[index], observation.value, noop ? 0 : successful[index]);
   });
+  const lifetime = registryLifetime(firstConstruction, lastConstruction, ownerEvidence);
+  let readback;
+  if (continuity) {
+    const lastStores = readBoundary();
+    try {
+      for (const i of [0, 1]) {
+        firstBoundary[i].store = firstStores[i];
+        lastBoundary[i].store = lastStores[i];
+      }
+      readback = reader.checkBoundaries(firstBoundary, lastBoundary, lifetime);
+    } catch {
+      readback = { stable: false, beforeReadable: !!firstStores, afterReadable: !!lastStores };
+    }
+  }
   // Capture the original, strict lifetime verdict before any fresh request.
   // Exercise the full app after the isolated load, never as a keepalive.
   let recovery;
@@ -357,6 +385,22 @@ try {
     }
     ensure(await status('retired', 0, a) === 403, 'Recovery grant still live');
   }
+  let restartProbe;
+  if (continuity) {
+    step = 'separate post-drain restart probe';
+    const { recoveryProbe, ProbeFailure } = await import('./continuity-recovery.mjs');
+    try {
+      restartProbe = await recoveryProbe({control, grant, keys,
+        status: async (index, key) => machineStatus(await machine(index, key)),
+        snapshot: () => Promise.all([evidence(0),evidence(1)]),
+        readAudit: count => reader.readStores(state, scopes, origins, projectKeys, count)[0].authority,
+        restart: async () => { await stop(); start(); await ready(); },
+      });
+    } catch (error) {
+      // Keep the strict report and exit code even if this separate probe fails.
+      restartProbe = { failed: true, reason: error instanceof ProbeFailure ? error.message : 'probe unavailable' };
+    }
+  }
   let idle;
   if (idleSample) {
     const idleStartedAt = new Date().toISOString();
@@ -374,7 +418,7 @@ try {
     artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
     ...(postDrain ? { postDrain: recovery } : {}),
-    registryLifetime: registryLifetime(firstConstruction, lastConstruction, ownerEvidence),
+    registryLifetime: lifetime, ...(continuity ? { readback, restartProbe } : {}),
     durableRegistry,
     ...(injectRouteDrift ? { injectedRouteDrift: true } : {}),
     ...(observer ? { duringLoadObserver: observerCounts } : {}),

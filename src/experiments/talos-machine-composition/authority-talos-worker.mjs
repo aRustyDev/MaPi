@@ -11,5 +11,10 @@ export class TalosProject extends Base {
     if (result.status === 204) this.#revokeCheckpoint = this.ctx.storage.sql.exec('SELECT total_changes() AS count').one().count;
     return result;
   }
+  async continuityEvidence() {
+    if (this.env.MAPI_LOCAL_CONTINUITY !== '1') throw Error('Disabled');
+    return { ...await authorityEvidence(this.ctx.storage, this.#observationBoot),
+      project: this.ctx.id.name, alarm: await this.ctx.storage.getAlarm() };
+  }
   async evidence() { return { ...await authorityEvidence(this.ctx.storage, this.#observationBoot), revokeCheckpoint: this.#revokeCheckpoint }; }
 }
