@@ -140,12 +140,23 @@ async function startChurn(env) {
 }
 
 async function churnCycle(env, { project, actor, delegate, cycle, retryId }) {
+  const listAsDelegate = () => handleManagementApp(
+    new Request(new URL(`/api/v1/projects/${project.projectId}/admins`, project.origin),
+      { headers: { cookie: delegate.cookie } }),
+    env, noRoute);
+  if (retryId !== undefined) {
+    must((await listAsDelegate()).status === 404, 'restart restored revoked access');
+  }
   const created = await requestGrant(env, project, actor, `grant-${cycle}`, { user: delegate.user });
   must(created.status === 201, `create ${cycle}: HTTP ${created.status}`);
   const { id } = await created.json();
   // A restarted owner must return the original create receipt. A new
   // grant with the same user would make the revoke retry meaningless.
-  if (retryId !== undefined) must(id === retryId, 'grant changed after restart');
+  if (retryId !== undefined) {
+    must(id === retryId, 'grant changed after restart');
+    // A repeated revoke could hide a transient regrant by the create retry.
+    must((await listAsDelegate()).status === 404, 'receipt retry restored revoked access');
+  }
   const revoked = await requestGrant(env, project, actor, `revoke-${cycle}`, { grantId: id });
   // A lost revoke reply at the boundary must not duplicate its audit.
   if (cycle === 99 || cycle === 100) {
@@ -155,9 +166,7 @@ async function churnCycle(env, { project, actor, delegate, cycle, retryId }) {
   const audit = await env.NEXTGEN_APPLICATION.getByName('churn').exactAudit(project.projectId, id);
   must(revoked.status === 204, `revoke ${cycle}: HTTP ${revoked.status}, creates ${audit.creates}, revokes ${audit.revokes}`);
   must(audit.creates === 1 && audit.revokes === 1, `revoke ${cycle}: exact grant audit`);
-  const page = new Request(new URL(`/api/v1/projects/${project.projectId}/admins`, project.origin),
-    { headers: { cookie: delegate.cookie } });
-  const fresh = await handleManagementApp(page, env, noRoute);
+  const fresh = await listAsDelegate();
   must(fresh.status === 404, `revoke ${cycle}: fresh delegate list HTTP ${fresh.status}`);
   return { id, cycle, create: created.status, revoke: revoked.status, audit, fresh: fresh.status };
 }
