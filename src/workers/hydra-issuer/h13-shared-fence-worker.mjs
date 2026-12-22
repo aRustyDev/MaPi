@@ -5,11 +5,11 @@ import { orchestrateToken } from "./token-orchestration.js";
 import {
   initializeFence, bindGrant, grantIdentity, reserveAttemptInTransaction,
   commitAttempt, attemptStatus, denyAttempt, quarantineGrant, pendingCleanup,
-  releaseAttemptDecision,
+  releaseAttemptDecision, claimRefreshReuse, confirmRefreshClosure, cleanupGrant, quarantinedReuseAllowed,
 } from "./issuer-fence.js";
 
 const identity = {
-  issuer: "https://issuer.invalid", projectId: "p", subject: "user",
+  issuer: "https://issuer.example.test/oauth/project", projectId: "project", subject: "user",
   clientId: "client", sessionId: "session", routeGeneration: 1,
 };
 const request = { method: "POST", path: "/oauth2/token", headers: {}, body: "grant_type=refresh_token" };
@@ -28,12 +28,13 @@ export class Race extends DurableObject {
 
   // Reissue after an actual runtime restart. No in-memory queue survives.
   // The persisted grant must reject every contender without calling Session.
-  async replayClosed() {
+  async replayClosed(useReceipt) {
     const storage = this.ctx.storage;
     let checks = 0, invokes = 0;
     const replay = () => orchestrateToken({ issuer: identity.issuer, request }, {
       preflight: () => ({ ...identity, grantId: "g", ok: true, inactive: true, grantType: "refresh_token" }),
       lookupGrant: id => grantIdentity(storage, id),
+      ...(useReceipt && {claimRefreshReuse: key => claimRefreshReuse(storage, key, () => true)}),
       verify: () => { checks++; return "active"; },
       quarantineGrant: grant => quarantineGrant(storage, grant),
       invoke: () => { invokes++; throw Error("unexpected mint"); },
@@ -44,7 +45,7 @@ export class Race extends DurableObject {
       after: this.snapshot() };
   }
 
-  async run(scenario) {
+  async run(scenario, faults) {
     const storage = this.ctx.storage;
     storage.transactionSync(() => {
       initializeFence(storage);
@@ -57,25 +58,61 @@ export class Race extends DurableObject {
     let committed, resume;
     const atFence = new Promise(resolve => { committed = resolve; });
     const proceed = new Promise(resolve => { resume = resolve; });
-    let reuseChecks = 0, lostReplies = 0;
-    const call = (inactive, reuseReply = "inactive") => {
+    let reuseChecks = 0, lostReplies = 0, schedules = 0, reuseInvokes = 0;
+    const receipts = scenario.startsWith("receipt-");
+    const schedule = () => {
+      schedules++;
+      return scenario !== "receipt-no-wakeup";
+    };
+    const authority = [];
+    const check = async (fault, value, slot) => {
+      const reply = await this.env.AUTHORITY.fetch("http://fixture/", {
+        method:"POST", body:JSON.stringify({fault, identity:value, slot}),
+      });
+      const row = await reply.json();
+      if (!reply.ok || row.slot !== slot) throw Error("uncorrelated authority result");
+      authority.push(row);
+      return row.result;
+    };
+    const call = (inactive, reuseReply = "inactive", lane = 0) => {
       let checks = 0;
       return orchestrateToken({ issuer: identity.issuer, request }, {
         preflight: () => ({ ...identity, grantId: "g", ok: true, inactive, grantType: "refresh_token" }),
         lookupGrant: id => grantIdentity(storage, id),
-        async verify() {
+        ...(receipts && {
+          async claimRefreshReuse(key) {
+            const result = await claimRefreshReuse(storage, key, schedule);
+            if (scenario === "receipt-all-lost" || scenario === "receipt-read-fault" ||
+                ((scenario === "receipt-lost" || faults?.[lane] === "quarantine") && result?.state === "claimed")) {
+              lostReplies++;
+              throw Error("lost claim acknowledgement");
+            }
+            return result;
+          },
+          confirmRefreshClosure(key) {
+            if (scenario === "receipt-read-fault") throw Error("unavailable receipt");
+            return confirmRefreshClosure(storage, key, schedule);
+          },
+        }),
+        async verify(value) {
           if (inactive) {
             reuseChecks++;
-            return reuseReply;
+            return faults ? check(faults[lane], value, lane * 2) : reuseReply;
           }
-          if (++checks === 1) return "active";
+          if (++checks === 1) return faults ? check("healthy", value, 0) : "active";
           committed();
           await proceed;
-          return scenario === "lost" ? "unavailable" : "active";
+          if (faults) return check(faults[0], value, 1);
+          return ["lost", "receipt-both", "receipt-final"].includes(scenario) ? "unavailable" : "active";
         },
         attemptId: () => "a",
         reserve: () => true, // defer the actual reservation to the transaction below
-        invoke: (_, fence) => storage.transactionSync(() => {
+        invoke: (_, fence, permit) => storage.transactionSync(() => {
+          if (permit) {
+            if (!quarantinedReuseAllowed(storage, permit)) throw Error("stale reuse");
+            reuseInvokes++;
+            return {status: 400, body: '{"error":"invalid_grant"}'};
+          }
           const { grantId, attemptId, kind, epoch } = fence;
           if (!reserveAttemptInTransaction(storage, grantId, attemptId, kind, epoch) ||
               !commitAttempt(storage, attemptId, grantId, epoch)) throw Error("failed mint");
@@ -121,21 +158,48 @@ export class Race extends DurableObject {
       };
       reuse.push(...await Promise.all(Array.from({length:7}, admit)));
     } else if (scenario !== "healthy") {
-      const reply = ["staggered", "overlap"].includes(scenario) ? "unavailable" : "inactive";
-      reuse.push(...await Promise.all(Array.from({length: 7 - reuse.length}, () => call(true, reply))));
+      const reply = ["staggered", "overlap", "receipt-overlap", "receipt-both"].includes(scenario)
+        ? "unavailable" : scenario === "receipt-active" ? "active" : "inactive";
+      reuse.push(...await Promise.all(Array.from({length: 7 - reuse.length}, (_, i) => call(true, reply, i + 1))));
     }
     resume();
     const results = [await pending, ...reuse];
-    return { before, after: this.snapshot(), ...(queued ? {reuseChecks, lostReplies} : {}), statuses: results.map(r => r.status),
+    if (receipts && results.some(r => r.headers["Cache-Control"]?.[0] !== "no-store" ||
+        r.body !== JSON.stringify({error: r.status === 400 ? "invalid_grant" : "temporarily_unavailable"}))) {
+      throw Error("unexpected public denial");
+    }
+    return { before, after: this.snapshot(), ...(queued || receipts ? {reuseChecks, lostReplies} : {}),
+      ...(receipts ? {schedules, reuseInvokes} : {}), ...(faults ? {authority} : {}), statuses: results.map(r => r.status),
       tokenResponses: results.filter(r => Object.hasOwn(JSON.parse(r.body), "access_token")).length };
+  }
+
+  async receiptControls() {
+    const storage = this.ctx.storage;
+    const key = { issuer: identity.issuer, grantId: "g", subject: identity.subject, clientId: identity.clientId };
+    let wakes = 0;
+    const claim = override => claimRefreshReuse(storage, {...key, ...override}, () => { wakes++; return true; });
+    if (await confirmRefreshClosure(storage, {...key, grantId:"other"}, () => true)) throw Error("open neighbor");
+    for (const override of [{grantId:"missing"}, {issuer:"other"}, {clientId:"other"}, {subject:"other"}]) {
+      if (await claim(override) !== null) throw Error("crossed receipt");
+    }
+    const sql = storage.sql;
+    const prior = await claim({});
+    if (!cleanupGrant(storage, "g", 1, () => true)) throw Error("cleanup failed");
+    const done = await claim({});
+    sql.exec("UPDATE mapi_grant_cleanup SET epoch=2 WHERE grant_id='g'");
+    const stale = await claim({});
+    sql.exec("DELETE FROM mapi_grant_cleanup WHERE grant_id='g'");
+    const missing = await claim({});
+    return {prior, done, stale, missing, wakes, after:this.snapshot()};
   }
 }
 
 export default {
   async fetch(request, env) {
-    const {scenario, read} = await request.json();
+    const {scenario, read, faults} = await request.json();
     const stub = env.TEST.getByName(scenario);
-    if (read === "replay") return Response.json(await stub.replayClosed());
-    return Response.json(read ? await stub.snapshot() : await stub.run(scenario));
+    if (read === "replay") return Response.json(await stub.replayClosed(scenario.startsWith("receipt-")));
+    if (read === "controls") return Response.json(await stub.receiptControls());
+    return Response.json(read ? await stub.snapshot() : await stub.run(scenario, faults));
   },
 };
