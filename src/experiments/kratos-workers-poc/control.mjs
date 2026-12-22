@@ -44,6 +44,11 @@ let runtime;
 let restartRuntime;
 let postgresPort;
 const disconnects = new Set();
+const bridgeMode = process.env.KRATOS_SOCKET_BRIDGE === 'true';
+if (bridgeMode && (hostedBase || !workerBuild || process.env.KRATOS_NATIVE_DISCONNECT === 'true'))
+  throw Error('Socket bridge requires a standalone local Worker fixture');
+const bridge = bridgeMode ? (await import('./disconnect-bridge.mjs')).disconnectBridge() : null;
+let comparison;
 // Browser steps are serial. Start a new opaque correlation for each form,
 // keeping the credential and URL out of the verifier observation channel.
 let loginTrace;
@@ -51,6 +56,10 @@ async function observeComparison(request) {
   const { status, elapsedMs } = await request.json();
   assert.ok([204, 401].includes(status));
   assert.ok(Number.isFinite(elapsedMs) && elapsedMs >= 0);
+  if (comparison && status === 204) {
+    comparison.entered = true;
+    await comparison.release.promise;
+  }
   if (loginTrace) console.log(JSON.stringify({ event: 'kratos.local.compare',
     trace: loginTrace, status, elapsedMs }));
   return new Response(null, { status: 204 });
@@ -150,21 +159,27 @@ async function run() {
       // Route Chromium directly to the caller socket. Miniflare's development
       // proxy can outlive a disconnected navigation. The private Worker
       // and verifier bindings still execute in workerd.
-      { name: 'kratos-local-caller', unsafeDirectSockets: [{ host: '127.0.0.1', port: 4456 }], compatibilityDate: '2026-11-25', compatibilityFlags: ['request_signal_passthrough'], modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env, ctx) { try {
+      { name: 'kratos-local-caller', unsafeDirectSockets: [{ host: '127.0.0.1', port: bridge ? 0 : 4456 }], compatibilityDate: '2026-11-25', compatibilityFlags: ['request_signal_passthrough'], modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env, ctx) { try {
         if (req.method === 'POST' && new URL(req.url).pathname === '/self-service/login') {
           const controller = new AbortController();
           const signal = AbortSignal.any([req.signal, controller.signal]);
           signal.addEventListener('abort', () => ctx.waitUntil(env.OBS.fetch('http://probe/')), {once:true});
           // The local test driver may explicitly cancel the binding after
           // Chromium stops. The native control has no such callback.
-          if (env.CANCEL) ctx.waitUntil(env.CANCEL.fetch('http://probe/').then(r => {
-            if (r.status === 409) controller.abort();
-          }));
+          if (env.CANCEL) {
+            const headers = new Headers(req.headers);
+            const id = headers.get('x-local-disconnect');
+            headers.delete('x-local-disconnect');
+            req = new Request(req, {headers});
+            ctx.waitUntil(env.CANCEL.fetch('http://probe/', {headers: id ? {'x-local-disconnect': id} : {}}).then(r => {
+              if (r.status !== 204) controller.abort();
+            }, () => controller.abort()));
+          }
           try { return await env.PUBLIC.fetch(req, { signal }); }
           catch (error) { if (signal.aborted) return new Response(null, {status:499}); throw error; }
         }
-        const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/commit-check') return Response.json(await env.FIXTURE.commitCheck()); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req, { signal: AbortSignal.any([req.signal]) }); } catch (error) { console.error('local caller failed'); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { OBS: observeAbort('caller'), ...(!nativeDisconnect && !sqliteMode && { CANCEL: waitForInterruption }), PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
-      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { compatibilityFlags: ['enable_abortsignal_rpc'], durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { OBS: observeAbort('engine'), KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', LOCAL_COMMIT_PROBE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
+        const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/commit-check') return Response.json(await env.FIXTURE.commitCheck()); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req, { signal: AbortSignal.any([req.signal]) }); } catch (error) { console.error('local caller failed'); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { OBS: observeAbort('caller'), ...(bridge ? { CANCEL: bridge.watch } : !nativeDisconnect && !sqliteMode && { CANCEL: waitForInterruption }), PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
+      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { compatibilityFlags: ['enable_abortsignal_rpc'], durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { OBS: observeAbort('engine'), ...(bridge && sqliteMode && { OBS_SQLITE: observeAbort('sqlite') }), KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', LOCAL_COMMIT_PROBE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
       { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', serviceBindings: { SAMPLE: observeComparison },
         modules: [{ type: 'ESModule', path: 'verifier.mjs', contents: `export default {
           async fetch(req, env) {
@@ -182,7 +197,9 @@ async function run() {
       await runtime?.dispose();
       runtime = new Miniflare(runtimeOptions(enableEmailFlows));
       await runtime.ready;
-      assert.equal((await runtime.unsafeGetDirectURL('kratos-local-caller')).origin, base);
+      const target = await runtime.unsafeGetDirectURL('kratos-local-caller');
+      if (bridge) await bridge.listen(target);
+      else assert.equal(target.origin, base);
     };
     await restartRuntime();
     if (sqliteMode) {
@@ -326,6 +343,20 @@ async function run() {
         assert.deepEqual(await counts(), beforeAbort, 'canceled transaction must leave no partial session or device');
         await canceled.close();
         if (sqliteMode) {
+          if (bridge) {
+            const { cancelAtComparison } = await import('./cancel-login.mjs');
+            loginTrace = crypto.randomUUID();
+            disconnects.clear();
+            comparison = { entered: false, release: Promise.withResolvers() };
+            try {
+              await cancelAtComparison({ browser, base, password, disconnects, comparison, trace: loginTrace });
+              assert.deepEqual(await counts(), beforeAbort);
+            } finally {
+              comparison.release.resolve();
+              comparison = undefined;
+              loginTrace = undefined;
+            }
+          }
           const late = await login(password, false, 'commit');
           try {
             const check = await fixtureFetch('/__fixture/commit-check');
@@ -341,10 +372,10 @@ async function run() {
           const { cancelLogin } = await import('./cancel-login.mjs');
           loginTrace = crypto.randomUUID();
           disconnects.clear();
-          if (!nativeDisconnect) interruption = Promise.withResolvers();
+          if (!nativeDisconnect && !bridge) interruption = Promise.withResolvers();
           try {
             await cancelLogin({ browser, base, password, disconnects, port: postgresPort,
-              dbPassword: env.FIXTURE_DATABASE_PASSWORD, interruption, trace: loginTrace });
+              dbPassword: env.FIXTURE_DATABASE_PASSWORD, interruption, bridgeMode, trace: loginTrace });
           } finally {
             loginTrace = undefined;
             interruption?.resolve(false);
@@ -441,4 +472,5 @@ try { await run(); } finally {
   ui.close();
   compose('down', '-v', '--remove-orphans');
   await rm(fixtureDir, { recursive: true, force: true });
+  await bridge?.close();
 }

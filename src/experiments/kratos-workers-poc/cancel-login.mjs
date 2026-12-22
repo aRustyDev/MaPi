@@ -13,7 +13,7 @@ async function eventually(check, label) {
   throw Error(label);
 }
 
-export async function cancelLogin({ browser, base, password, disconnects, port, dbPassword, interruption, trace }) {
+export async function cancelLogin({ browser, base, password, disconnects, port, dbPassword, interruption, bridgeMode, trace }) {
   assert.equal(base, 'http://127.0.0.1:4456');
   assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
   const db = new pg.Client({ host: '127.0.0.1', port, database: 'kratos', user: 'kratos',
@@ -72,7 +72,7 @@ export async function cancelLogin({ browser, base, password, disconnects, port, 
           'request abort missing at Worker boundary');
       } catch (error) { missing = error; }
       console.log(JSON.stringify({ event: 'kratos.local.login.propagation', trace,
-        mode: interruption ? 'explicit' : 'native',
+        mode: bridgeMode ? 'socket' : interruption ? 'explicit' : 'native',
         caller: disconnects.has('caller'), engine: disconnects.has('engine') }));
       // Release only our own fixture barrier. Wait for the real transaction
       // to exit before checking the outcome from the stock login harness.
@@ -96,5 +96,34 @@ export async function cancelLogin({ browser, base, password, disconnects, port, 
       await db.query('SELECT pg_advisory_unlock_all()');
       await db.query('DROP TRIGGER IF EXISTS fixture_device ON session_devices; DROP FUNCTION IF EXISTS fixture_hold_device()');
     } finally { await db.end(); }
+  }
+}
+
+// SQLite's synchronous commit cannot yield to the network. Stop the real
+// browser while the private comparison is in flight, then separately test
+// the last synchronous guard. Do not conflate these two boundaries.
+export async function cancelAtComparison({ browser, base, password, disconnects, comparison, trace }) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(base + '/self-service/login/browser');
+    await page.locator('input[name=identifier]').fill('fixture@example.invalid');
+    await page.locator('input[name=password]').fill(password);
+    const stopped = page.waitForEvent('requestfailed', r => r.method() === 'POST' &&
+      new URL(r.url()).pathname === '/self-service/login');
+    await page.locator('button').click({ noWaitAfter: true });
+    await eventually(() => comparison.entered, 'private comparison not reached');
+    const start = performance.now();
+    await (await context.newCDPSession(page)).send('Page.stopLoading');
+    await stopped;
+    await eventually(() => ['caller','engine','sqlite'].every(k => disconnects.has(k)),
+      'request abort missing before SQLite login');
+    comparison.release.resolve();
+    assert.equal((await context.request.get(base + '/sessions/whoami')).status(), 401);
+    console.log(JSON.stringify({ event: 'kratos.local.login.sqlite', trace,
+      mode: 'socket', caller: true, engine: true, sqlite: true, elapsedMs: Math.ceil(performance.now() - start) }));
+  } finally {
+    comparison.release.resolve();
+    await context.close();
   }
 }
