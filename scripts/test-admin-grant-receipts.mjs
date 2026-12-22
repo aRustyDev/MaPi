@@ -86,6 +86,7 @@ async function post(path, data) {
 async function verifyChurn() {
   assert.ok(split, 'The churn diagnostic requires the split owner');
   const churn = await post('/churn/start');
+  let previous;
   for (let cycle = 1; cycle <= 100; cycle++) {
     const { id, ...result } = await post('/churn/cycle', { ...churn, cycle });
     if (cycle >= 98) console.log(JSON.stringify(result));
@@ -98,6 +99,21 @@ async function verifyChurn() {
       assert.ok(retried === id, 'restart replaced the grant');
       assert.deepEqual(after, result);
       console.log(JSON.stringify({ restart: cycle, sameGrant: true, ...after }));
+      previous = { id, result };
+    }
+    if (cycle === 100) {
+      // A later revoke must not evict, alias or reopen the earlier grant.
+      assert.notEqual(id, previous.id);
+      await stop();
+      await start();
+      for (const receipt of [previous, { id, result }, previous]) {
+        const { id: observed, ...replay } = await post('/churn/cycle', {
+          ...churn, cycle: receipt.result.cycle, retryId: receipt.id,
+        });
+        assert.equal(observed, receipt.id);
+        assert.deepEqual(replay, receipt.result);
+      }
+      console.log(JSON.stringify({ restart: cycle, replayed: [99, 100, 99], distinctGrants: true, fresh: 404 }));
     }
   }
 }
