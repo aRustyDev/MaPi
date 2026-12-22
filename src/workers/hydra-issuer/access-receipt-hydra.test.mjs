@@ -28,9 +28,11 @@ async function copyFiles(source, target, suffixes) {
     }
   }
 }
-try {
+async function run() {
+  const automatic = process.env.MAPI_H13_AUTOMATIC === "1";
   const collision = process.env.MAPI_H13_WASM_CONTROL;
   const reference = process.env.MAPI_H13_WASM_REFERENCE;
+  if (automatic) assert.ok(reference && collision === "candidate", "automatic requires pinned candidate inputs");
   let wasmHash;
   if (collision && reference) {
     wasmHash = await prepareReference(resolve(reference), dir);
@@ -46,10 +48,13 @@ try {
     await copyFile(issuerWasm, resolve(dir, ".mapi/hydra-issuer/issuer.wasm"));
     wasmHash = createHash("sha256").update(await readFile(issuerWasm)).digest("hex");
   }
-  if (collision) await wireCollision(configDir, collision);
-  const issuerClass = collision ? "CollisionIssuer" : "AccessReceiptHydraIssuer";
+  if (automatic) {
+    const { wireAutomatic } = await import("./h13-automatic-recovery.mjs");
+    await wireAutomatic(configDir);
+  } else if (collision) await wireCollision(configDir, collision);
+  const issuerClass = automatic ? "AutomaticIssuer" : collision ? "CollisionIssuer" : "AccessReceiptHydraIssuer";
   const config = resolve(configDir, "access-receipt-test.wrangler.jsonc");
-  await writeFile(config, JSON.stringify({ name: "mapi-access-receipt-hydra-test", main: collision ? "collision-worker.mjs" : "access-receipt-hydra-worker.mjs",
+  await writeFile(config, JSON.stringify({ name: "mapi-access-receipt-hydra-test", main: automatic ? "h13-automatic-worker.mjs" : collision ? "collision-worker.mjs" : "access-receipt-hydra-worker.mjs",
     compatibility_date: "2026-11-18", workers_dev: false,
     durable_objects: { bindings: [{ name: "ISSUER", class_name: issuerClass }] },
     migrations: [{ tag: "v1", new_sqlite_classes: [issuerClass] }],
@@ -57,9 +62,12 @@ try {
   }));
   const envFile = resolve(dir, "empty.env"); await writeFile(envFile, "");
   const port = await freePort(), inspector = await freePort();
+  const runtimeEnv = automatic ? {
+    PATH: process.env.PATH, HOME: dir, TMPDIR: dir, CI: "true", CLOUDFLARE_TELEMETRY_DISABLED: "1",
+  } : process.env;
   function start() {
     server = spawn(process.execPath, [resolve(root, "node_modules/wrangler/bin/wrangler.js"), "dev", "--local", "--config", config, "--env-file", envFile, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector), "--persist-to", resolve(dir, "state")],
-      { cwd: root, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_LOG_PATH: resolve(dir, "wrangler.log") } });
+      { cwd: root, stdio: ["ignore", "ignore", "inherit"], env: { ...runtimeEnv, WRANGLER_SEND_METRICS: "false", WRANGLER_LOG_PATH: resolve(dir, "wrangler.log") } });
   }
   async function stop() {
     if (server && server.exitCode === null && server.signalCode === null) { const done = once(server, "exit"); server.kill("SIGTERM"); await done; }
@@ -121,6 +129,10 @@ try {
     return { hash, attempt: state.row.attempt_id };
   }
   start(); await rpc("seed");
+  if (automatic) {
+    const { qualify } = await import("./h13-automatic-recovery.mjs");
+    return qualify({ rpc, authorize, identity, tokens, verifyLink, restart: async () => { await stop(); start(); } });
+  }
   const codeRequest = await authorize(identity);
   const preflight = await rpc("run", codeRequest, true); assert.equal(preflight.ok, true);
   const beforeFault = await rpc("counts");
@@ -175,6 +187,10 @@ try {
   assert.ok((await rpc("snapshot", neighborLink.hash)).released, "substitution quarantine must spare neighboring grant");
   console.log(`Real Hydra access linkage passed code, refresh, link-fault rollback, restart, scoped close, missing-link and substituted-token release denial. Wasm SHA-256: ${wasmHash}`);
   await stop();
+}
+
+try {
+  await run();
 } finally {
   if (server && server.exitCode === null && server.signalCode === null) { const done = once(server, "exit"); server.kill("SIGTERM"); await done; }
   await rm(dir, { recursive: true, force: true });
