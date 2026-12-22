@@ -68,3 +68,12 @@ exits 1 if any case exceeds the H13 budget. Keep `--correlate` as the
 original independent-transport control. The shared test uses a real SQLite
 Durable Object and simulated wakeups. Serving deployment, alarm execution
 and hosted attribution require their own evidence.
+
+Use `--concurrent-fence` with the same pinned sources to exercise
+`claimConcurrentRefreshReuse`. After the authenticated claim and wakeup,
+this local option reads the closed binding, same-epoch cleanup and any
+committed refresh awaiting a final decision. An exact overlap can terminate
+the reuse as a denial before another Session dispatch. The committed caller
+still needs its own final decision. An unavailable reply already in flight
+stays unavailable. Check the observed call slots separately from the seven
+configured fault orderings. Retain the original probes as controls.
