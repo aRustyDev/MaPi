@@ -323,19 +323,39 @@ try {
   let recovery;
   if (postDrain) {
     step = 'post-drain authorization checks';
-    const status = async (fixture, key) => machineStatus(await machine(fixture, key));
+    // This is a caller trace of post-drain checks. Keep the measured load
+    // window and its strict registry verdict independent of these samples.
+    const trace = randomUUID();
+    let sequence = 0;
+    async function observe(step, run) {
+      const start = performance.now();
+      let status = 0;
+      try { status = await run(); return status; }
+      finally {
+        console.log(JSON.stringify({ event: 'talos.local.decision', trace, sequence: ++sequence,
+          step, status, elapsedMs: performance.now() - start }));
+      }
+    }
+    const status = (step, fixture, key) => observe(step, async () => machineStatus(await machine(fixture, key)));
     const [a, b] = keys.map(group => group[0]);
     const snapshot = () => Promise.all([evidence(0), evidence(1)]);
-    ensure(await status(0, a) === 200 && await status(1, b) === 200, 'Fresh allowed requests failed');
-    ensure(await grant(0, false) === 204, 'Local grant withdrawal failed');
+    ensure(await status('allow', 0, a) === 200 && await status('neighbor', 1, b) === 200, 'Fresh allowed requests failed');
+    ensure(await observe('withdraw', () => grant(0, false)) === 204, 'Local grant withdrawal failed');
     const deniedBefore = await snapshot();
-    const foreign = await status(0, b);
-    const withdrawn = await status(0, a);
+    const foreign = await status('foreign', 0, b);
+    const withdrawn = await status('withdrawn', 0, a);
     const deniedAfter = await snapshot();
-    const neighbor = await status(1, b);
+    const neighbor = await status('neighbor', 1, b);
     ensure(foreign === 401 && withdrawn === 403 && neighbor === 200, 'Unexpected post-drain decision');
     ensure(isDeepStrictEqual(deniedBefore, deniedAfter), 'Denied calls changed authority or owner evidence');
     recovery = { allowed: 2, foreign, withdrawn, neighbor, deniedStateUnchanged: true };
+    try {
+      ensure(await observe('restore', () => grant(0, true)) === 204, 'Recovery grant failed');
+      ensure(await status('restored', 0, a) === 200, 'Same principal did not recover');
+    } finally {
+      ensure(await observe('retire', () => grant(0, false)) === 204, 'Recovery cleanup failed');
+    }
+    ensure(await status('retired', 0, a) === 403, 'Recovery grant still live');
   }
   let idle;
   if (idleSample) {
