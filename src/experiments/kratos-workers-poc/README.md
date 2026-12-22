@@ -323,3 +323,13 @@ just -f .justfile test-cancellation "$BUILD" h2-postgres
 Run each command separately. Repeat each profile with `direct-` in place of `h2-`. The direct profiles and the unfenced PostgreSQL COMMIT control are expected to expose failures. The Node runner returns 1 on failure or 2 for unresolved ordering alone. Inspect each `kratos.local.matrix`, `restart`, `recovery` and `revocation` record even on nonzero exit. A committed control describes persistence after a late navigation stop. Check its propagation flag separately.
 
 Only the HTTP/2 arm generates an ephemeral TLS certificate. Chromium trusts its key for one launch. The proxy rejects HTTP/1 login, opens a separate upstream connection per request and resets only the canceled login stream's upstream. The driver only stops Chromium navigation and holds or releases the named checkpoint. There is no cancellation endpoint. The optional PostgreSQL binding and its tables and triggers belong exclusively to the disposable Compose database. SQLite staging only supports one new session with one device. Never aim these recipes at a shared fixture.
+
+### Comparing clean builds
+
+Build twice with the same pinned inputs into separate output directories, then
+run `just -f .justfile compare-builds <first> <second>`. The comparison fails
+if an artifact is missing or differs. It covers the raw Go Wasm, optimized
+unpacked Wasm, packed Wasm, encoded memory and manifest, and both verifier
+binaries. Keep both builds and the comparison output as evidence. Go's
+`-trimpath` removes transient build paths; it does not establish equivalence
+with earlier builds or replace independent verification of the inputs.
