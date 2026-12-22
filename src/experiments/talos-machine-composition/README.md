@@ -183,3 +183,7 @@ fixture increments one synthetic active route generation before the existing
 final snapshots. The report labels the injection, records route drift, and
 must fail; comparators reject injected reports outright. This is a deliberate
 write in disposable loopback storage and is not qualifying evidence.
+
+### Registry continuity review
+
+Run `node --test src/experiments/talos-machine-composition/{compare-registry,registry-lifetime,continuity-review}.test.mjs` from the repository root with shell brace expansion. The [ADR 0018 diagnostic](../../../.agents/plans/talos/adrs/0018-registry-continuity.md) compares six isolated, unpolled reports (5, 9, 10, 11, 15 and 15 seconds) against a separately recorded source, runtime and artifact pin. It preserves the strict comparator. The proposed verdict cannot authorize a deployment.
