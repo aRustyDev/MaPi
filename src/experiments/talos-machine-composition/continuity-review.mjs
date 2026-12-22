@@ -15,6 +15,9 @@ export function reviewContinuity(samples, pin) {
     const start = Date.parse(row.loadStartedAt);
     const end = Date.parse(row.loadDrainedAt);
     assert.ok(start > previous && end > start, 'overlapping or missing sample: ' + name);
+    // A count-only fixture can claim a full quiet interval while its
+    // recorded drain precedes the end of the offered load.
+    assert.ok(end - start >= row.load.durationMs, 'truncated load window: ' + name);
     previous = end;
     const {passed, complete, owners} = strict.get(name);
     const exact = ['source','runtime','artifacts'].every(k => equal(row[k],pin[k]));
