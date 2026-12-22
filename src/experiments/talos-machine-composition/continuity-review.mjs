@@ -38,3 +38,44 @@ export function reviewContinuity(samples, pin) {
       consistent, durable, recovered, hostedQualified: false };
   });
 }
+
+// Offline ADR 0018 witness. Each project supplies its independently recorded
+// authority snapshot bracketing the exact window. Require complete ordered
+// archive pages, including unchanged audit high-water marks between snapshots.
+// The caller must obtain its pins separately from the archive being examined.
+export async function reviewArchive(samples, pin, anchors, readPage) {
+  const windows = reviewContinuity(samples, pin);
+  assert.equal(anchors.length, order.length * 2, 'two owner anchors per window');
+  let index = 0, cursor = null;
+  const seen = new Set();
+  do {
+    const page = await readPage(cursor);
+    assert.ok(Array.isArray(page?.entries) && page.entries.length > 0, 'missing archive page');
+    for (const entry of page.entries) {
+      const window = windows[Math.floor(index / 2)];
+      assert.ok(window?.proposed, 'incomplete sample or extra archive record');
+      const anchor = anchors[index];
+      const sample = samples[window.name];
+      assert.deepEqual(Object.keys(anchor).sort(), ['auditHead','generation','ownerBoot','project','release']);
+      assert.equal(anchor.project, index % 2);
+      assert.equal(anchor.release, pin.source.revision);
+      assert.match(anchor.ownerBoot, /^[0-9a-f]{64}$/);
+      assert.ok(Number.isSafeInteger(anchor.generation) && anchor.generation > 0);
+      assert.ok(Number.isSafeInteger(anchor.auditHead) && anchor.auditHead >= 0);
+      // Match both independent observations, including the exact release,
+      // generation, boot and audit cursor. Never log archive contents.
+      assert.ok(equal(entry, {
+        name: window.name, start: sample.loadStartedAt, end: sample.loadDrainedAt,
+        before: anchor, after: anchor,
+      }), 'archive does not match the pinned window and owner');
+      index++;
+    }
+    cursor = page.next;
+    if (cursor !== null) {
+      assert.ok(typeof cursor === 'string' && cursor.length > 0 && !seen.has(cursor), 'invalid archive continuation');
+      seen.add(cursor);
+    }
+  } while (cursor !== null);
+  assert.equal(index, anchors.length, 'truncated archive');
+  return { checked: index, pages: seen.size + 1, hostedQualified: false };
+}
