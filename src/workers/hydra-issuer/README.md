@@ -65,7 +65,13 @@ Append `--shared-fence` to the pinned adapter probe above to rotate all
 seven first contenders against a lost post-commit reply. It emits actual
 authority calls, suppresses duplicate work only after durable closure and
 exits 1 if any case exceeds the H13 budget. Keep `--correlate` as the
-original independent-transport control. The shared test uses a real SQLite
+original independent-transport control. The shared path captures overlap with
+a committed refresh in the transaction closing the exact grant, then checks
+the durable closure again after scheduling. Only that collision or completed
+cleanup can end the first claim as a denial before Session dispatch. A separate
+code-mint control still exercises the independent reuse call. Its injected
+double failures must remain visible. Neither control establishes serving
+parity. The shared test uses a real SQLite
 Durable Object and simulated wakeups. Serving deployment, alarm execution
 and hosted attribution require their own evidence.
 

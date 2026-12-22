@@ -182,7 +182,7 @@ export function quarantineGrant(storage, identity) {
 // before yielding to Session so contenders cannot all see an open binding.
 // The existing cleanup row is the durable denial receipt, never a mint permit.
 export function claimRefreshReuse(storage, identity, scheduleCleanup) {
-  return refreshReuse(storage, identity, scheduleCleanup, true);
+  return claimWithClosureCheck(storage, identity, scheduleCleanup, true);
 }
 
 // Opt-in collision fast path for an authenticated inactive refresh. A different
@@ -191,7 +191,14 @@ export function claimRefreshReuse(storage, identity, scheduleCleanup) {
 // Never reinterpret an authority failure after dispatch, or settle that mint
 // here. Its own final check and synchronous release fence still apply.
 export async function claimConcurrentRefreshReuse(storage, identity, scheduleCleanup) {
-  const result = await claimRefreshReuse(storage, identity, scheduleCleanup);
+  return claimWithClosureCheck(storage, identity, scheduleCleanup, false);
+}
+
+// Capture overlap at the close itself. A rotation can settle while the wakeup
+// awaits I/O. Never rely on a later attempt alone, or a disappeared cleanup.
+// Keep the post-wakeup-only probe as a separate comparison.
+async function claimWithClosureCheck(storage, identity, scheduleCleanup, snapshot) {
+  const result = await refreshReuse(storage, identity, scheduleCleanup, true);
   if (result?.state !== "claimed") return result;
   const { issuer, clientId, subject, epoch, sessionId, projectId, routeGeneration } = result.grant;
   const [receipt] = storage.sql.exec(`SELECT j.done, EXISTS (
@@ -202,9 +209,11 @@ export async function claimConcurrentRefreshReuse(storage, identity, scheduleCle
     WHERE g.grant_id = ? AND g.issuer = ? AND g.client_id = ? AND g.subject = ?
       AND g.epoch = ? AND g.session_id = ? AND g.project_id = ? AND g.route_generation = ?
       AND g.closed = 1`, identity.grantId, issuer, clientId, subject, epoch, sessionId, projectId, routeGeneration).toArray();
-  if (!receipt) return null;
-  if (receipt.done === 1 || receipt.rotating === 1) return { state: "closed", pending: receipt.done === 0 };
-  return result;
+  if (!receipt || ![0, 1].includes(receipt.done)) return null;
+  if (receipt.done === 1 || (snapshot ? result.overlap : receipt.rotating === 1)) {
+    return { state: "closed", pending: receipt.done === 0 };
+  }
+  return { state: "claimed", grant: result.grant, pending: true };
 }
 
 // A failed acknowledgement gets one independent read. Never retry the write
@@ -237,7 +246,10 @@ async function refreshReuse(storage, identity, scheduleCleanup, mayClaim) {
     if (!grant || row.done !== null) return null;
     sql.exec("UPDATE mapi_grant_binding SET closed = 1 WHERE grant_id = ? AND epoch = ?", grantId, grant.epoch);
     sql.exec("INSERT INTO mapi_grant_cleanup (grant_id, epoch) VALUES (?, ?)", grantId, grant.epoch);
-    return { state: "claimed", grant, pending: true };
+    const overlap = sql.exec(`SELECT 1 FROM mapi_mint_attempt
+      WHERE grant_id = ? AND epoch = ? AND kind = 'refresh' AND state = 'committed'
+      LIMIT 1`, grantId, grant.epoch).toArray().length === 1;
+    return { state: "claimed", grant, pending: true, overlap };
   });
   // Repair a missed wakeup on readback too. A failed scheduling operation
   // cannot acknowledge closure. The next caller must read SQL independently.

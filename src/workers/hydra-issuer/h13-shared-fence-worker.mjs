@@ -62,6 +62,9 @@ export class Race extends DurableObject {
     let reuseChecks = 0, lostReplies = 0, schedules = 0, reuseInvokes = 0;
     const receipts = scenario.startsWith("receipt-");
     const concurrent = scenario.startsWith("receipt-concurrent-");
+    // A code mint must not suppress the independent refresh reuse RPC.
+    const code = scenario.startsWith("receipt-code-");
+    const mode = scenario.replace(/^receipt-code-/, "receipt-");
     const schedule = () => {
       schedules++;
       return !scenario.endsWith("-no-wakeup");
@@ -78,17 +81,18 @@ export class Race extends DurableObject {
     };
     const call = (inactive, reuseReply = "inactive", lane = 0) => {
       let checks = 0;
-      return orchestrateToken({ issuer: identity.issuer, request }, {
-        preflight: () => ({ ...identity, grantId: "g", ok: true, inactive, grantType: "refresh_token" }),
+      const grantType = code && !inactive ? "authorization_code" : "refresh_token";
+      return orchestrateToken({ issuer: identity.issuer, request: {...request, body:"grant_type=" + grantType} }, {
+        preflight: () => ({ ...identity, grantId: "g", ok: true, inactive, grantType }),
         lookupGrant: id => grantIdentity(storage, id),
         ...(receipts && {
           async claimRefreshReuse(key) {
             const claim = concurrent ? claimConcurrentRefreshReuse : claimRefreshReuse;
             const result = await claim(storage, key, schedule);
             if (scenario === "receipt-concurrent-lost" || scenario === "receipt-concurrent-read-fault" ||
-                scenario === "receipt-all-lost" || scenario === "receipt-read-fault" ||
-                ((scenario === "receipt-lost" || faults?.[lane] === "quarantine") &&
-                 (concurrent ? lane === 1 && result?.state === "closed" : result?.state === "claimed"))) {
+                mode === "receipt-all-lost" || mode === "receipt-read-fault" ||
+                ((mode === "receipt-lost" || faults?.[lane] === "quarantine") &&
+                 lane === 1 && result?.state === (code ? "claimed" : "closed"))) {
               lostReplies++;
               throw Error("lost claim acknowledgement");
             }
@@ -108,7 +112,7 @@ export class Race extends DurableObject {
           committed();
           await proceed;
           if (faults) return check(faults[0], value, 1);
-          return ["lost", "receipt-both", "receipt-final", "receipt-concurrent-final"].includes(scenario) ? "unavailable" : "active";
+          return ["lost", "receipt-both", "receipt-final", "receipt-concurrent-final"].includes(mode) ? "unavailable" : "active";
         },
         attemptId: () => "a",
         reserve: () => true, // defer the actual reservation to the transaction below
@@ -176,8 +180,8 @@ export class Race extends DurableObject {
       };
       reuse.push(...await Promise.all(Array.from({length:7}, admit)));
     } else if (scenario !== "healthy") {
-      const reply = ["staggered", "overlap", "receipt-overlap", "receipt-both"].includes(scenario)
-        ? "unavailable" : scenario === "receipt-active" ? "active" : "inactive";
+      const reply = ["staggered", "overlap", "receipt-overlap", "receipt-both"].includes(mode)
+        ? "unavailable" : mode === "receipt-active" ? "active" : "inactive";
       reuse.push(...await Promise.all(Array.from({length: 7 - reuse.length}, (_, i) => call(true, reply, i + 1))));
     }
     resume();
@@ -202,7 +206,9 @@ export class Race extends DurableObject {
     });
     if (kind === "released") releaseAttemptDecision(storage, "a", "g", 1, () => true);
     if (kind === "epoch") storage.sql.exec("UPDATE mapi_mint_attempt SET epoch=2");
-    const result = await claimConcurrentRefreshReuse(storage, {...identity, grantId:"g"}, () => {
+    const result = await claimRefreshReuse(storage, {...identity, grantId:"g"}, () => {
+      if (kind === "settled-during-wake") denyAttempt(storage, "a", "g", 1);
+      if (kind === "crossed-route") storage.sql.exec("UPDATE mapi_grant_binding SET route_generation=2 WHERE grant_id='g'");
       if (kind === "lost-cleanup") storage.sql.exec("DELETE FROM mapi_grant_cleanup");
       if (kind === "crossed-epoch") storage.sql.exec("UPDATE mapi_grant_cleanup SET epoch=2");
       return true;
