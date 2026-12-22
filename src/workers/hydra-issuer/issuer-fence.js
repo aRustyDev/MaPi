@@ -185,6 +185,28 @@ export function claimRefreshReuse(storage, identity, scheduleCleanup) {
   return refreshReuse(storage, identity, scheduleCleanup, true);
 }
 
+// Opt-in collision fast path for an authenticated inactive refresh. A different
+// mint is waiting for final Session approval. Close its grant first, then prove
+// both the closure and the overlapping rotation before starting another RPC.
+// Never reinterpret an authority failure after dispatch, or settle that mint
+// here. Its own final check and synchronous release fence still apply.
+export async function claimConcurrentRefreshReuse(storage, identity, scheduleCleanup) {
+  const result = await claimRefreshReuse(storage, identity, scheduleCleanup);
+  if (result?.state !== "claimed") return result;
+  const { issuer, clientId, subject, epoch, sessionId, projectId, routeGeneration } = result.grant;
+  const [receipt] = storage.sql.exec(`SELECT j.done, EXISTS (
+      SELECT 1 FROM mapi_mint_attempt a WHERE a.grant_id = g.grant_id AND a.epoch = g.epoch
+        AND a.state = 'committed' AND a.kind = 'refresh') AS rotating
+    FROM mapi_grant_binding g
+    JOIN mapi_grant_cleanup j ON j.grant_id = g.grant_id AND j.epoch = g.epoch
+    WHERE g.grant_id = ? AND g.issuer = ? AND g.client_id = ? AND g.subject = ?
+      AND g.epoch = ? AND g.session_id = ? AND g.project_id = ? AND g.route_generation = ?
+      AND g.closed = 1`, identity.grantId, issuer, clientId, subject, epoch, sessionId, projectId, routeGeneration).toArray();
+  if (!receipt) return null;
+  if (receipt.done === 1 || receipt.rotating === 1) return { state: "closed", pending: receipt.done === 0 };
+  return result;
+}
+
 // A failed acknowledgement gets one independent read. Never retry the write
 // or grant permission to run the reuse handler from this repair path.
 export async function confirmRefreshClosure(storage, identity, scheduleCleanup) {

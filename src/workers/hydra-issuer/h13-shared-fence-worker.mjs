@@ -5,7 +5,7 @@ import { orchestrateToken } from "./token-orchestration.js";
 import {
   initializeFence, bindGrant, grantIdentity, reserveAttemptInTransaction,
   commitAttempt, attemptStatus, denyAttempt, quarantineGrant, pendingCleanup,
-  releaseAttemptDecision, claimRefreshReuse, confirmRefreshClosure, cleanupGrant, quarantinedReuseAllowed,
+  releaseAttemptDecision, claimRefreshReuse, claimConcurrentRefreshReuse, confirmRefreshClosure, cleanupGrant, quarantinedReuseAllowed,
 } from "./issuer-fence.js";
 
 const identity = {
@@ -61,9 +61,10 @@ export class Race extends DurableObject {
     const proceed = new Promise(resolve => { resume = resolve; });
     let reuseChecks = 0, lostReplies = 0, schedules = 0, reuseInvokes = 0;
     const receipts = scenario.startsWith("receipt-");
+    const concurrent = scenario.startsWith("receipt-concurrent-");
     const schedule = () => {
       schedules++;
-      return scenario !== "receipt-no-wakeup";
+      return !scenario.endsWith("-no-wakeup");
     };
     const authority = [];
     const check = async (fault, value, slot) => {
@@ -82,16 +83,19 @@ export class Race extends DurableObject {
         lookupGrant: id => grantIdentity(storage, id),
         ...(receipts && {
           async claimRefreshReuse(key) {
-            const result = await claimRefreshReuse(storage, key, schedule);
-            if (scenario === "receipt-all-lost" || scenario === "receipt-read-fault" ||
-                ((scenario === "receipt-lost" || faults?.[lane] === "quarantine") && result?.state === "claimed")) {
+            const claim = concurrent ? claimConcurrentRefreshReuse : claimRefreshReuse;
+            const result = await claim(storage, key, schedule);
+            if (scenario === "receipt-concurrent-lost" || scenario === "receipt-concurrent-read-fault" ||
+                scenario === "receipt-all-lost" || scenario === "receipt-read-fault" ||
+                ((scenario === "receipt-lost" || faults?.[lane] === "quarantine") &&
+                 (concurrent ? lane === 1 && result?.state === "closed" : result?.state === "claimed"))) {
               lostReplies++;
               throw Error("lost claim acknowledgement");
             }
             return result;
           },
           confirmRefreshClosure(key) {
-            if (scenario === "receipt-read-fault") throw Error("unavailable receipt");
+            if (scenario.endsWith("-read-fault")) throw Error("unavailable receipt");
             return confirmRefreshClosure(storage, key, schedule);
           },
         }),
@@ -104,7 +108,7 @@ export class Race extends DurableObject {
           committed();
           await proceed;
           if (faults) return check(faults[0], value, 1);
-          return ["lost", "receipt-both", "receipt-final"].includes(scenario) ? "unavailable" : "active";
+          return ["lost", "receipt-both", "receipt-final", "receipt-concurrent-final"].includes(scenario) ? "unavailable" : "active";
         },
         attemptId: () => "a",
         reserve: () => true, // defer the actual reservation to the transaction below
@@ -187,11 +191,30 @@ export class Race extends DurableObject {
       tokenResponses: results.filter(r => Object.hasOwn(JSON.parse(r.body), "access_token")).length };
   }
 
+  async nonCollision(kind) {
+    const storage = this.ctx.storage;
+    storage.transactionSync(() => {
+      initializeFence(storage);
+      for (const id of ["g", "other"]) bindGrant(storage, identity, id);
+      const id = kind === "neighbor" ? "other" : "g";
+      reserveAttemptInTransaction(storage, id, "a", kind === "code" ? "code" : "refresh", 1);
+      if (kind !== "reserved") commitAttempt(storage, "a", id, 1);
+    });
+    if (kind === "released") releaseAttemptDecision(storage, "a", "g", 1, () => true);
+    if (kind === "epoch") storage.sql.exec("UPDATE mapi_mint_attempt SET epoch=2");
+    const result = await claimConcurrentRefreshReuse(storage, {...identity, grantId:"g"}, () => {
+      if (kind === "lost-cleanup") storage.sql.exec("DELETE FROM mapi_grant_cleanup");
+      if (kind === "crossed-epoch") storage.sql.exec("UPDATE mapi_grant_cleanup SET epoch=2");
+      return true;
+    });
+    return {state:result?.state ?? null, neighbor:!!grantIdentity(storage, "other")};
+  }
+
   async receiptControls() {
     const storage = this.ctx.storage;
     const key = { issuer: identity.issuer, grantId: "g", subject: identity.subject, clientId: identity.clientId };
     let wakes = 0;
-    const claim = override => claimRefreshReuse(storage, {...key, ...override}, () => { wakes++; return true; });
+    const claim = override => claimConcurrentRefreshReuse(storage, {...key, ...override}, () => { wakes++; return true; });
     if (await confirmRefreshClosure(storage, {...key, grantId:"other"}, () => true)) throw Error("open neighbor");
     for (const override of [{grantId:"missing"}, {issuer:"other"}, {clientId:"other"}, {subject:"other"}]) {
       if (await claim(override) !== null) throw Error("crossed receipt");
@@ -213,6 +236,7 @@ export default {
     const {scenario, read, faults} = await request.json();
     const stub = env.TEST.getByName(scenario);
     if (read === "replay") return Response.json(await stub.replayClosed(scenario.startsWith("receipt-")));
+    if (read === "noncollision") return Response.json(await stub.nonCollision(scenario));
     if (read === "controls") return Response.json(await stub.receiptControls());
     return Response.json(read ? await stub.snapshot() : await stub.run(scenario, faults));
   },

@@ -73,7 +73,18 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
     }
     // All seven callers are concurrent, without the queued control's tail.
     // Only a subsequent independent read of a closed binding can skip Session.
+    for (const kind of ["neighbor", "reserved", "released", "code", "epoch"]) {
+      assert.deepEqual(await probe(kind, "noncollision"), {state:"claimed", neighbor:true}, kind);
+    }
+    for (const kind of ["lost-cleanup", "crossed-epoch"]) {
+      assert.deepEqual(await probe(kind, "noncollision"), {state:null, neighbor:true}, kind);
+    }
     const receipts = [
+      ["receipt-concurrent-late", 400, 400, 0, 0, 0],
+      ["receipt-concurrent-final", 503, 400, 0, 0, 0],
+      ["receipt-concurrent-lost", 400, 400, 0, 7, 0],
+      ["receipt-concurrent-no-wakeup", 400, 503, 0, 0, 0],
+      ["receipt-concurrent-read-fault", 400, 503, 0, 7, 0],
       // case, committed status, first reuse status, checks, lost replies, permits
       ["receipt-overlap", 400, 503, 1, 0, 0],
       ["receipt-lost", 400, 400, 0, 1, 0],
@@ -86,8 +97,8 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
       ["receipt-no-wakeup", 400, 503, 0, 0, 0],
     ];
     for (const [scenario, final, first, reuseChecks, lostReplies, reuseInvokes] of receipts) {
-      const remaining = ["receipt-no-wakeup","receipt-read-fault"].includes(scenario) ? 503 : 400;
-      const schedules = 7 + (scenario === "receipt-read-fault" ? 0 : lostReplies);
+      const remaining = (scenario.endsWith("-no-wakeup") || scenario.endsWith("-read-fault")) ? 503 : 400;
+      const schedules = 7 + (scenario.endsWith("-read-fault") ? 0 : lostReplies);
       assert.deepEqual(await probe(scenario), {
         before:pending, after:closed, reuseChecks, lostReplies, reuseInvokes, schedules, tokenResponses:0,
         statuses:[final, first, ...Array(6).fill(remaining)],
