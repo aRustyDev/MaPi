@@ -315,7 +315,7 @@ function adaptSearchEntriesMigration(statement) {
   return statement.slice(0, start) + "\nSELECT * FROM (" + first + ")\nUNION ALL\nSELECT * FROM (" + second + ")" + statement.slice(end);
 }
 
-export function execute(storage, { statement, args, query }) {
+export function execute(storage, { statement, args, query }, checkReadRow) {
   statement = adaptSearchEntriesMigration(statement);
   const bound = bind(statement, args);
   const values = bound.values;
@@ -368,8 +368,17 @@ export function execute(storage, { statement, args, query }) {
     prepared = "WITH " + rowSource + "(" + aliases.join(", ") + ") AS MATERIALIZED (" + sql.trim() +
       "\n) SELECT " + aliases.map(wide ? packedColumn : columnPair).join(", ") + " FROM " + rowSource;
   }
-  const rows = storage.sql.exec(prepared, ...values).raw().toArray().map((row) =>
-    columns.map((_column, index) => isReturning ? decodeReturning(row[index], unified) : wide ? decodePacked(row[index]) : decodePair(row[index * 2], row[index * 2 + 1])));
+  const raw = storage.sql.exec(prepared, ...values).raw();
+  const decode = row => columns.map((_column, index) => isReturning
+    ? decodeReturning(row[index], unified) : wide ? decodePacked(row[index]) : decodePair(row[index * 2], row[index * 2 + 1]));
+  // Opt-in only for reads. A RETURNING statement may already have written
+  // rows. Keep its existing transaction and error handling intact.
+  if (!checkReadRow || isReturning) return { columns, rows: raw.toArray().map(decode) };
+  const rows = [];
+  for (const row of raw) {
+    checkReadRow(rows.length);
+    rows.push(decode(row));
+  }
   return { columns, rows };
 }
 

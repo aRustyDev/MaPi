@@ -253,3 +253,7 @@ A fresh login adds one session and one device, and its identity survives
 an object restart. Keep the separate PostgreSQL control with `test-local`.
 These checks cover transaction boundaries. A synchronous SQLite instruction
 can still finish before the signal is delivered.
+
+### Local SQLite cancellation and read limits
+
+Run `node --test sqlite-interrupt.test.mjs sqlite-abort-capability.test.mjs workerd-sqlite-rollback.test.mjs` here with the repository dependencies installed. The SQLite host checks cancellation while decoding each SELECT row. The synthetic fixture caps a result at 1,024 rows to exercise bounded decoding and rollback. Row 1,025 rejects the entire read and fences the transaction even if the guest reports success. The limit applies only to the local fixture. A materialized SQLite query can still do work before yielding its first row. Keep native interruption and the mixed 0010 hosted preflight open.
