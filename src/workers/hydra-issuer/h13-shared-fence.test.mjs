@@ -41,10 +41,25 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
         before:pending, after:closed, statuses:[400, ...reuse], tokenResponses:0,
       });
     }
+    // Read back an exact closed grant after every lost acknowledgement.
+    // Wrong-scope and unavailable evidence preserve the unresolved replies.
+    const readbacks = [["readback-exact", 1], ["readback-foreign", 7], ["readback-unavailable", 7]];
+    for (const [scenario, unresolved] of readbacks) {
+      assert.deepEqual(await probe(scenario), {
+        before:pending, after:closed, reuseChecks:1, lostReplies:7, tokenResponses:0,
+        statuses:[400, ...Array(unresolved).fill(503), ...Array(7-unresolved).fill(400)],
+      }, scenario);
+    }
+    await runtime.dispose();
+    runtime = start();
+    for (const [scenario] of readbacks) {
+      assert.deepEqual(await probe(scenario, "replay"), {
+        checks:0, invokes:0, statuses:Array(7).fill(400), tokenResponses:0, after:closed,
+      }, scenario);
+    }
     // Queue seven overlapping callers locally before the durable grant read.
     // A write failure leaves two unresolved replies. A lost acknowledgement
     // leaves one because the next independent read sees the committed fence.
-    // Closed grants still require an acknowledged quarantine on each reuse.
     for (const [scenario, reuseChecks, lostReplies, unresolved] of [
       ["queued", 1, 0, 1],
       ["quarantine-fault", 2, 0, 2],
