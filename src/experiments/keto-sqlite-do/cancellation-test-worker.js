@@ -84,6 +84,46 @@ export default {
       assert(conflict.status === 409, `receipt conflict ${conflict.status}`);
       const allowed = await handler.fetch(request(check, 'POST', { ...tuple, relation: 'view' }), env);
       assert(allowed.status === 200 && (await allowed.json()).allowed, 'committed grant missing');
+      // Observe the actual Wasm allow, then cancel before the ingress
+      // publishes it. Revocation commits while the older reply is withheld.
+      const trace = crypto.randomUUID();
+      const start = performance.now();
+      let lookups = 0;
+      const poison = { GRAPH: { getByName() { lookups++; throw new Error('unexpected graph lookup'); } } };
+      const invalid = new Request(request(check, 'POST', { ...tuple, relation: 'view' }));
+      invalid.headers.set('x-keto-fixture-project', 'foreign');
+      assert((await handler.fetch(invalid, poison)).status === 400, 'foreign selector');
+      assert((await handler.fetch(request(check, 'POST', tuple, controller.signal), poison)).status === 503, 'early abort');
+      assert(lookups === 0, 'pre-graph isolation');
+      const stale = new AbortController(), revoked = new AbortController();
+      const revoke = (action, signal) => new Request('https://private' + patch, {
+        method:'PATCH', headers:{ ...headers, 'idempotency-key':'revoke-loss' },
+        body:JSON.stringify(delta(action)), signal,
+      });
+      const measured = { GRAPH:{ getByName:name => ({ check:async (...args) => {
+        assert(name === 'staging-smoke', 'wrong graph');
+        const answer = await actual.check(...args);
+        assert(answer.status === 200 && answer.allowed, 'expected real allow');
+        const dropped = await handler.fetch(revoke('delete', revoked.signal), {
+          GRAPH:{ getByName:() => ({ patch:async (...params) => {
+            const outcome = await actual.patch(...params);
+            assert(outcome.status === 204, 'delete failed');
+            revoked.abort();
+            return outcome;
+          } }) },
+        });
+        assert(dropped.status === 503, 'revocation reply was not withheld');
+        stale.abort();
+        return answer;
+      } }) } };
+      const suppressed = await handler.fetch(request(check, 'POST', { ...tuple, relation:'view' }, stale.signal), measured);
+      assert(suppressed.status === 503 && !(await suppressed.text()), 'stale allow escaped');
+      assert((await handler.fetch(revoke('delete'), env)).status === 204, 'revocation did not converge');
+      assert((await handler.fetch(revoke('insert'), env)).status === 409, 'revocation conflict accepted');
+      const denied = await handler.fetch(request(check, 'POST', { ...tuple, relation:'view' }), env);
+      assert(denied.status === 200 && (await denied.json()).allowed === false, 'revoked grant survived');
+      const summary = { event:'keto.local.revocation', trace, lookups, stale:suppressed.status,
+        denied:true, elapsedMs:performance.now()-start };
       let release, started;
       const entered = new Promise(resolve => { started = resolve; });
       const inFlight = new AbortController();
@@ -104,7 +144,7 @@ export default {
       releaseDeadline({ status: 200, allowed: true });
       const deadlineResult = await deadlinePending;
       assert(deadlineResult.status === 503, `deadline released allow: ${deadlineResult.status}`);
-      return new Response('cancellation and deadline boundaries passed');
+      return Response.json(summary);
     } catch (error) { return new Response(String(error.stack || error), { status: 500 }); }
   },
 };

@@ -37,7 +37,12 @@ try {
   const response = await fetch(base, { signal: AbortSignal.timeout(15000) });
   const body = await response.text();
   assert.equal(response.status, 200, body);
-  console.log(body);
+  const sample = JSON.parse(body);
+  assert.match(sample.trace, /^[a-f0-9-]{36}$/);
+  assert.ok(Number.isFinite(sample.elapsedMs) && sample.elapsedMs >= 0);
+  assert.deepEqual(sample, { event:'keto.local.revocation', trace:sample.trace,
+    lookups:0, stale:503, denied:true, elapsedMs:sample.elapsedMs });
+  console.log(JSON.stringify(sample));
   const initial = await fetch(`${base}/transport/check`);
   assert.equal(initial.status, 200);
   assert.equal((await initial.json()).allowed, false, 'transport graph begins denied');
