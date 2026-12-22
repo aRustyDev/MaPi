@@ -103,6 +103,36 @@ test('a complete independent archive can corroborate a local series without auth
     {checked:12, pages:3, hostedQualified:false});
   assert.equal(reviewContinuity(rows,pin).filter(v => v.strict).length,2);
 });
+test('a shared hole in archive and owner pins cannot count as evidence', async () => {
+  const {rows, anchors, pages} = archiveFixture();
+  delete anchors[4];
+  delete pages[1].entries[0];
+  await assert.rejects(reviewArchive(rows, pin, anchors, async cursor => pages[Number(cursor)]),
+    /missing owner anchor/);
+});
+
+test('page reads cannot move owner or window pins or shorten the expected archive', async () => {
+  for (const fault of ['owner', 'time', 'short']) {
+    const {rows, anchors, pages} = archiveFixture();
+    await assert.rejects(reviewArchive(rows, pin, anchors, async cursor => {
+      if (cursor === '1') {
+        const record = pages[1].entries[0];
+        if (fault === 'owner') {
+          anchors[4].auditHead++;
+          record.before.auditHead++;
+          record.after.auditHead++;
+        } else if (fault === 'time') {
+          record.start = rows.ten.loadStartedAt = rows.short.loadStartedAt;
+        } else {
+          anchors.length = 8;
+          pages[1].next = null;
+        }
+      }
+      return pages[Number(cursor)];
+    }), /archive does not match|truncated archive/);
+  }
+});
+
 for (const [reason, change] of Object.entries({
   'early end': p => p[0].next = null,
   'repeated continuation': p => p[1].next = '1',
