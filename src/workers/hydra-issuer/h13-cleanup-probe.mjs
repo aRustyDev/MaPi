@@ -22,7 +22,7 @@ const startup = source.match(/^      const barrier = initializeMintSettlementBar
 const fixture = `
 import { DurableObject } from "cloudflare:workers";
 import { initializeFence, bindGrant, reserveAttemptInTransaction, commitAttempt, grantIdentity,
-  releaseAttemptDecision, attemptStatus, claimConcurrentRefreshReuse, confirmRefreshClosure, pendingCleanup } from "./issuer-fence.js";
+  releaseAttemptDecision, attemptStatus, claimRefreshReuse, confirmRefreshClosure, pendingCleanup } from "./issuer-fence.js";
 import { captureMintRecoveryCutoff, reconcileMintRecoveryBatch } from "./mint-recovery-cutoff.js";
 import { initializeMintSettlementBarrier, settleFencedMintRecoveryBatch } from "./mint-settlement-barrier.js";
 import { drainGrantCleanup } from "./grant-cleanup.js";
@@ -64,6 +64,9 @@ export class Probe extends Adapter {
       }
       s.sql.exec("CREATE TABLE probe(failures INTEGER, drains INTEGER)");
       s.sql.exec("INSERT INTO probe VALUES (0,0)");
+      // One opaque fixture reference crosses alarm retries and eviction.
+      s.sql.exec("CREATE TABLE sample (trace TEXT, step TEXT, elapsedMs REAL)");
+      s.sql.exec("INSERT INTO sample VALUES (?, 'seed', 0)", crypto.randomUUID());
       s.sql.exec("CREATE TRIGGER fail_last BEFORE DELETE ON hydra_oauth2_refresh BEGIN SELECT RAISE(ABORT,'cleanup fault'); END");
       if (!reserveAttemptInTransaction(s,"g","a","refresh",1) || !commitAttempt(s,"a","g",1)) throw Error("mint");
     });
@@ -76,7 +79,7 @@ export class Probe extends Adapter {
     const wake = async () => { await scheduleCleanup(s); return true; };
     // Supply the candidate hooks at the same private orchestration boundary.
     const options = {
-      claimRefreshReuse: key => claimConcurrentRefreshReuse(s, key, wake),
+      claimRefreshReuse: key => claimRefreshReuse(s, key, wake),
       confirmRefreshClosure: key => confirmRefreshClosure(s, key, wake),
     };
     this.hooks = options;
@@ -88,15 +91,23 @@ export class Probe extends Adapter {
   }
   async alarm() {
     const sql = this.ctx.storage.sql;
+    const start = performance.now();
+    const record = step => sql.exec("INSERT INTO sample SELECT trace, ?, ? FROM sample WHERE step='seed'",
+      step, performance.now() - start);
     try {
       await super.alarm();
       sql.exec("UPDATE probe SET drains=drains+1");
+      record("drained");
     } catch (error) {
       if (!error.message.includes("cleanup fault")) throw error;
       sql.exec("UPDATE probe SET failures=failures+1");
+      record("rollback");
       // Simulate losing the retry wakeup. Only the next cold constructor
       // should see the pending job and schedule the recovery alarm.
     }
+  }
+  samples() {
+    return this.ctx.storage.sql.exec("SELECT trace,step,elapsedMs FROM sample ORDER BY rowid").toArray();
   }
   repair() { this.ctx.storage.sql.exec("DROP TRIGGER fail_last"); }
   snapshot() {
@@ -111,6 +122,7 @@ export default {async fetch(req,env) {
   const stub = env.TEST.getByName("local");
   const op = new URL(req.url).pathname;
   if (op === "/seed") return Response.json(await stub.seed());
+  if (op === "/samples") return Response.json(await stub.samples());
   if (op === "/repair") {await stub.repair(); return Response.json(true);}
   if (op === "/replay") return Response.json(await stub.replay());
   return Response.json(await stub.snapshot());
@@ -157,6 +169,15 @@ try {
   assert.deepEqual(done,{...expected,failures:failed.failures,drains:done.drains,jobs:[{done:1}],rows:Array(5).fill(["neighbor"])});
   assert.deepEqual(await read("replay"),denied);
   assert.deepEqual(await read("snapshot"),done);
+  const samples = await read("samples");
+  assert.deepEqual(samples.map(row=>row.step),
+    ["seed", ...Array(done.failures).fill("rollback"), ...Array(done.drains).fill("drained")]);
+  assert.equal(new Set(samples.map(row=>row.trace)).size, 1);
+  for (const [i, {trace,step,elapsedMs}] of samples.entries()) {
+    assert.match(trace, /^[0-9a-f-]{36}$/);
+    assert.ok(Number.isFinite(elapsedMs) && elapsedMs >= 0);
+    console.log(JSON.stringify({event:"hydra.local.cleanup",trace,sequence:i+1,step,elapsedMs}));
+  }
   console.log(JSON.stringify({scope:"local-private-method",failures:failed.failures,drains:done.drains,
     denied:14,coldWakeup:true,lateRelease:false,neighborTables:5,hostedQualified:false}));
 } finally {

@@ -76,7 +76,8 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
     for (const kind of ["neighbor", "reserved", "released", "code", "epoch"]) {
       assert.deepEqual(await probe(kind, "noncollision"), {state:"claimed", neighbor:true}, kind);
     }
-    for (const kind of ["lost-cleanup", "crossed-epoch"]) {
+    assert.deepEqual(await probe("settled-during-wake", "noncollision"), {state:"closed", neighbor:true});
+    for (const kind of ["lost-cleanup", "crossed-epoch", "crossed-route"]) {
       assert.deepEqual(await probe(kind, "noncollision"), {state:null, neighbor:true}, kind);
     }
     const receipts = [
@@ -86,14 +87,16 @@ test("seven reuses close one persisted grant before a lost or late allow reply",
       ["receipt-concurrent-no-wakeup", 400, 503, 0, 0, 0],
       ["receipt-concurrent-read-fault", 400, 503, 0, 7, 0],
       // case, committed status, first reuse status, checks, lost replies, permits
-      ["receipt-overlap", 400, 503, 1, 0, 0],
+      ["receipt-code-overlap", 400, 503, 1, 0, 0],
+      ["receipt-overlap", 400, 400, 0, 0, 0],
       ["receipt-lost", 400, 400, 0, 1, 0],
       ["receipt-all-lost", 400, 400, 0, 7, 0],
       ["receipt-read-fault", 400, 503, 0, 7, 0],
-      ["receipt-active", 400, 400, 1, 0, 1],
-      ["receipt-final", 503, 400, 1, 0, 0],
+      ["receipt-code-active", 400, 400, 1, 0, 1],
+      ["receipt-code-final", 503, 400, 1, 0, 0],
       // Two independent failed authority checks stay unavailable.
-      ["receipt-both", 503, 503, 1, 0, 0],
+      ["receipt-code-both", 503, 503, 1, 0, 0],
+      ["receipt-both", 503, 400, 0, 0, 0],
       ["receipt-no-wakeup", 400, 503, 0, 0, 0],
     ];
     for (const [scenario, final, first, reuseChecks, lostReplies, reuseInvokes] of receipts) {

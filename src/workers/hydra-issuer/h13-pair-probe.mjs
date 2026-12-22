@@ -62,8 +62,9 @@ export default {
       pending.then(() => { settlement = "fulfilled"; }, () => { settlement = "rejected"; });
       return pending;
     } } };
+    const started = performance.now();
     const result = await issuer.verifyAuthority(identity);
-    return Response.json({ slot, session, owner, registry, result, settlement });
+    return Response.json({ slot, session, owner, registry, result, settlement, elapsedMs: performance.now() - started });
   },
 };
 `;
@@ -101,7 +102,8 @@ async function run(fault, phase, expected, lane = 0) {
       const reply = await runtime.dispatchFetch("http://localhost/", {
         method: "POST", body: JSON.stringify({ identity, fault: selected, slot }),
       });
-      const { slot: returned, settlement, ...trace } = await reply.json();
+      const { slot: returned, settlement, elapsedMs, ...trace } = await reply.json();
+      assert.ok(Number.isFinite(elapsedMs) && elapsedMs >= 0);
       settlements.push(settlement);
       assert.equal(returned, slot);
       calls.push(trace);
@@ -236,14 +238,14 @@ async function paired() {
 
 // Rotate the original faults across contenders. A committed closure prevents
 // subsequent Session calls. Never count a suppressed call as an observed fault.
-async function sharedFence() {
+async function sharedFence(code = false) {
   const [first, ...reuses] = injectedCases();
   const results = [];
   for (let i = 0; i < reuses.length; i++) {
     const order = [first, ...reuses.slice(i), ...reuses.slice(0, i)];
     const faults = order.map(([fault]) => fault);
     const reply = await runtime.dispatchFetch("http://localhost/", {
-      method:"POST", body:JSON.stringify({scenario:(concurrent ? "receipt-concurrent-pinned-" : "receipt-pinned-") + i, faults}),
+      method:"POST", body:JSON.stringify({scenario:(concurrent ? "receipt-concurrent-pinned-" : code ? "receipt-code-pinned-" : "receipt-pinned-") + i, faults}),
     });
     assert.equal(reply.status, 200);
     const row = await reply.json();
@@ -252,9 +254,9 @@ async function sharedFence() {
     assert.equal(row.tokenResponses, 0);
     assert.equal(row.schedules, 7 + row.lostReplies);
     assert.equal(row.lostReplies, Number(faults[1] === "quarantine"));
-    assert.equal(row.reuseChecks, concurrent ? 0 : 1 - row.lostReplies);
-    if (concurrent) assert.equal(row.reuseInvokes, 0);
-    assert.deepEqual(row.statuses, [503, concurrent || row.lostReplies ? 400 : order[1][2][4], ...Array(6).fill(400)]);
+    assert.equal(row.reuseChecks, code ? 1 - row.lostReplies : 0);
+    assert.equal(row.reuseInvokes, 0);
+    assert.deepEqual(row.statuses, [503, !code || row.lostReplies ? 400 : order[1][2][4], ...Array(6).fill(400)]);
     assert.deepEqual(row.authority.map(r => r.slot), row.reuseChecks ? [0, 2, 1] : [0, 1]);
     assert.equal(row.authority[0].result, "active");
     assert.equal(row.authority.at(-1).settlement, "rejected");
@@ -269,17 +271,27 @@ async function sharedFence() {
       rejected: 1 + Number(row.reuseChecks && faults[1] === "lost"),
       pending: Number(row.reuseChecks && faults[1] === "issuer-deadline"),
     });
+    const trace = crypto.randomUUID();
     const unavailable = row.statuses.filter(s => s === 503).length;
     results.push({firstReuse:faults[1], unavailable, withinLimit:unavailable <= 1,
       released:row.after.released, reuseChecks:row.reuseChecks, lostReplies:row.lostReplies, replies,
-      authority:row.authority.map(r => ({slot:r.slot, boundary:boundary(r), settlement:r.settlement}))});
+      trace, authority:row.authority.map(r => {
+        assert.ok(Number.isFinite(r.elapsedMs) && r.elapsedMs >= 0);
+        return {slot:r.slot, boundary:boundary(r), settlement:r.settlement, elapsedMs:r.elapsedMs};
+      })});
   }
-  console.log(JSON.stringify({scope:concurrent ? "local-concurrent-grant" : "local-shared-grant", servingVersionsVerified:false, results}));
-  if (results.some(row => !row.withinLimit)) process.exitCode = 1;
+  console.log(JSON.stringify({scope:concurrent ? "local-concurrent-grant" : code ? "local-code-control" : "local-shared-grant", servingVersionsVerified:false, results}));
+  // The separate code control injects two independent failures. Count them
+  // both. It must never be presented as a passing refresh collision.
+  if (code) assert.equal(results.filter(row => !row.withinLimit).length, 5);
+  else if (results.some(row => !row.withinLimit)) process.exitCode = 1;
 }
 
 try {
-  if (concurrent || option === "--shared-fence") await sharedFence();
+  if (concurrent || option === "--shared-fence") {
+    await sharedFence();
+    if (!concurrent) await sharedFence(true);
+  }
   else if (option === "--correlate") await correlate();
   else if (option === "--single-fault") await singleFault();
   else if (option === "--paired") await paired();
