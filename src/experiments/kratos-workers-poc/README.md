@@ -290,3 +290,20 @@ Compare PostgreSQL at the held device insert and SQLite while the password
 comparison is awaiting its reply. The SQLite synchronous guard retains its
 separate injection test. Keep the direct workerd result separate and require
 real ingress proof before using this result for a hosted cancellation gate.
+
+### Separate request disconnects from an explicit abort
+
+Run `node native-disconnect.mjs` here with the locked dependencies. This
+diagnostic starts private loopback listeners. The client waits for the
+Worker to consume the body and closes its socket before the handler
+returns. Check ordinary close and TCP reset separately, with and without
+signal passthrough. The explicit control aborts a joined signal. A missed
+native abort exits nonzero even when the explicit control passes.
+
+For the direct Chromium comparison, set both `KRATOS_NATIVE_DISCONNECT=true`
+and `KRATOS_NATIVE_PROBE=true` on the local `test-local` and `test-sqlite`
+recipes above. The probe pins request signals and holds only the observer
+for up to six seconds. No driver abort or socket bridge is attached. A
+missing acknowledgment at the PostgreSQL device barrier or during SQLite
+comparison fails the test. A private verifier interruption cannot prove
+preemption inside a synchronous SQLite statement.

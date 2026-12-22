@@ -48,6 +48,9 @@ const bridgeMode = process.env.KRATOS_SOCKET_BRIDGE === 'true';
 if (bridgeMode && (hostedBase || !workerBuild || process.env.KRATOS_NATIVE_DISCONNECT === 'true'))
   throw Error('Socket bridge requires a standalone local Worker fixture');
 const bridge = bridgeMode ? (await import('./disconnect-bridge.mjs')).disconnectBridge() : null;
+const nativeProbe = process.env.KRATOS_NATIVE_PROBE === 'true';
+if (nativeProbe && (hostedBase || !workerBuild || process.env.KRATOS_NATIVE_DISCONNECT !== 'true'))
+  throw Error('Native observation requires a direct local Worker');
 let comparison;
 // Browser steps are serial. Start a new opaque correlation for each form,
 // keeping the credential and URL out of the verifier observation channel.
@@ -73,6 +76,8 @@ async function waitForInterruption() {
 }
 function observeAbort(boundary) {
   return () => {
+    if (loginTrace) console.log(JSON.stringify({event:'kratos.local.abort', trace:loginTrace,
+      boundary, duplicate:disconnects.has(boundary)}));
     disconnects.add(boundary);
     return new Response(null, { status: 204 });
   };
@@ -159,10 +164,18 @@ async function run() {
       // Route Chromium directly to the caller socket. Miniflare's development
       // proxy can outlive a disconnected navigation. The private Worker
       // and verifier bindings still execute in workerd.
-      { name: 'kratos-local-caller', unsafeDirectSockets: [{ host: '127.0.0.1', port: bridge ? 0 : 4456 }], compatibilityDate: '2026-11-25', compatibilityFlags: ['request_signal_passthrough'], modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env, ctx) { try {
+      { name: 'kratos-local-caller', unsafeDirectSockets: [{ host: '127.0.0.1', port: bridge ? 0 : 4456 }], compatibilityDate: '2026-11-25', compatibilityFlags: ['request_signal_passthrough', ...(nativeProbe ? ['enable_request_signal'] : [])], modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env, ctx) { try {
         if (req.method === 'POST' && new URL(req.url).pathname === '/self-service/login') {
           const controller = new AbortController();
           const signal = AbortSignal.any([req.signal, controller.signal]);
+          // Register the telemetry lifetime before disconnect. The observer
+          // never owns cancellation and cannot resolve the database barrier.
+          let done;
+          if (${nativeProbe}) {
+            const observed = new Promise(resolve => { done = resolve; });
+            const timer = setTimeout(done, 6000);
+            ctx.waitUntil(observed.finally(() => clearTimeout(timer)));
+          }
           signal.addEventListener('abort', () => ctx.waitUntil(env.OBS.fetch('http://probe/')), {once:true});
           // The local test driver may explicitly cancel the binding after
           // Chromium stops. The native control has no such callback.
@@ -177,9 +190,10 @@ async function run() {
           }
           try { return await env.PUBLIC.fetch(req, { signal }); }
           catch (error) { if (signal.aborted) return new Response(null, {status:499}); throw error; }
+          finally { done?.(); }
         }
         const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/commit-check') return Response.json(await env.FIXTURE.commitCheck()); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req, { signal: AbortSignal.any([req.signal]) }); } catch (error) { console.error('local caller failed'); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { OBS: observeAbort('caller'), ...(bridge ? { CANCEL: bridge.watch } : !nativeDisconnect && !sqliteMode && { CANCEL: waitForInterruption }), PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
-      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { compatibilityFlags: ['enable_abortsignal_rpc'], durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { OBS: observeAbort('engine'), ...(bridge && sqliteMode && { OBS_SQLITE: observeAbort('sqlite') }), KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', LOCAL_COMMIT_PROBE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
+      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { compatibilityFlags: ['enable_abortsignal_rpc'], durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { OBS: observeAbort('engine'), ...((bridge || nativeProbe) && sqliteMode && { OBS_SQLITE: observeAbort('sqlite') }), KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', LOCAL_COMMIT_PROBE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
       { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', serviceBindings: { SAMPLE: observeComparison },
         modules: [{ type: 'ESModule', path: 'verifier.mjs', contents: `export default {
           async fetch(req, env) {
@@ -343,13 +357,13 @@ async function run() {
         assert.deepEqual(await counts(), beforeAbort, 'canceled transaction must leave no partial session or device');
         await canceled.close();
         if (sqliteMode) {
-          if (bridge) {
+          if (bridge || nativeProbe) {
             const { cancelAtComparison } = await import('./cancel-login.mjs');
             loginTrace = crypto.randomUUID();
             disconnects.clear();
             comparison = { entered: false, release: Promise.withResolvers() };
             try {
-              await cancelAtComparison({ browser, base, password, disconnects, comparison, trace: loginTrace });
+              await cancelAtComparison({ browser, base, password, disconnects, comparison, nativeProbe, trace: loginTrace });
               assert.deepEqual(await counts(), beforeAbort);
             } finally {
               comparison.release.resolve();
