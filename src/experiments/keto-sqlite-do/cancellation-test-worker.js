@@ -1,5 +1,7 @@
-import handler, { KetoGraph } from './staging-worker.js';
-export { KetoGraph };
+import { exercise } from './cancellation-cases.js';
+import handler from './staging-worker.js';
+import { nativeProbe } from './native-probe.js';
+export { KetoGraph } from './cancellation-graph.js';
 
 const headers = { 'content-type': 'application/json', 'idempotency-key': 'cancel-test' };
 const tuple = { namespace: 'File', object: 'design', relation: 'owners', subject_set: { namespace: 'User', object: 'alice' } };
@@ -14,15 +16,23 @@ let transportCommitted = false;
 let transportSignalAborted = false;
 function assert(value, message) { if (!value) throw new Error(message); }
 export default {
-  async fetch(requestIn, env) {
+  async fetch(requestIn, env, ctx) {
     const path = new URL(requestIn.url).pathname;
+    if (path.startsWith('/native/')) return nativeProbe(requestIn, ctx);
+    if (path === '/safety') {
+      try { return Response.json(await exercise(env)); }
+      catch (error) {
+        // Only bounded, known test names may leave the local runtime.
+        return new Response(error.name === 'CaseFailure' ? error.message : 'runtime failure', {status:500});
+      }
+    }
     if (path === "/health") return new Response("ok");
     if (path === "/transport/status") return Response.json({ committed: transportCommitted, aborted: transportSignalAborted });
     if (path === "/transport/release") { releaseTransport?.(); return new Response(null, { status: 204 }); }
     if (path === "/transport/hold") {
       const actual = env.GRAPH.getByName('staging-smoke');
       requestIn.signal.addEventListener('abort', () => { transportSignalAborted = true; });
-      const proxy = { GRAPH: { getByName: () => ({ patch: async (...args) => {
+      const proxy = { ...env, GRAPH: { getByName: () => ({ patch: async (...args) => {
         const result = await actual.patch(...args);
         assert(result.status === 204, `transport patch failed: ${result.status}`);
         transportCommitted = true;
@@ -145,6 +155,6 @@ export default {
       const deadlineResult = await deadlinePending;
       assert(deadlineResult.status === 503, `deadline released allow: ${deadlineResult.status}`);
       return Response.json(summary);
-    } catch (error) { return new Response(String(error.stack || error), { status: 500 }); }
+    } catch (error) { return new Response('cancellation assertion failed', { status: 500 }); }
   },
 };

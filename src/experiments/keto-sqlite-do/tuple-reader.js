@@ -4,7 +4,7 @@ const decoder = new TextDecoder();
 // Return a terminal empty page after any error. Keto's tuple-to-subject-set
 // path does not complete when its tuple manager returns an error; the sticky
 // flag makes the enclosing check fail closed regardless of the engine result.
-export function tupleReader(sql, memory) {
+export function tupleReader(sql, memory, signal, observation) {
   let calls = 0, totalRows = 0, failed = false;
   function empty(out, capacity) {
     if (capacity < 2) return -1;
@@ -14,6 +14,8 @@ export function tupleReader(sql, memory) {
   return {
     failed: () => failed,
     read(requestPointer, requestLength, outputPointer, outputLength) {
+      if (observation) observation.callbacks++;
+      if (signal?.aborted) failed = true;
       if (failed) return empty(outputPointer, outputLength);
       try {
         if (++calls > 512 || requestLength > 65536) throw new Error("read capacity exceeded");
@@ -32,6 +34,12 @@ export function tupleReader(sql, memory) {
         const rows = sql.exec(query + " LIMIT ?", ...args, Math.min(101, remaining + 1)).toArray();
         if (rows.length > 100 || rows.length > remaining) throw new Error("read capacity exceeded");
         totalRows += rows.length;
+        if (observation) {
+          observation.queries++;
+          observation.rows += rows.length;
+          observation.afterRead?.();
+        }
+        signal?.throwIfAborted();
         const bytes = encoder.encode(JSON.stringify(rows.map((row) => JSON.parse(row.tuple))));
         if (bytes.length > outputLength) throw new Error("read response too large");
         new Uint8Array(memory(), outputPointer, bytes.length).set(bytes);

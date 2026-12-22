@@ -26,8 +26,11 @@ function normalize(tuple) {
 }
 
 export class KetoGraph extends DurableObject {
+  #generation;
   constructor(ctx, env) {
     super(ctx, env);
+    // An object replacement invalidates all pending local decisions.
+    if (env.KETO_LOCAL_CANCELLATION === "1") this.#generation = crypto.randomUUID();
     this.observeAuthority = env.KETO_AUTHORITY_OBSERVE === "1";
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuples (key TEXT PRIMARY KEY, tuple TEXT NOT NULL)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tuple_mutation_receipts (operation_id TEXT PRIMARY KEY, body_digest TEXT NOT NULL)");
@@ -39,10 +42,14 @@ export class KetoGraph extends DurableObject {
       json_extract(tuple, '$.namespace'), json_extract(tuple, '$.object'), json_extract(tuple, '$.relation'),
       json_extract(tuple, '$.subject_set.namespace'), json_extract(tuple, '$.subject_set.object'), coalesce(json_extract(tuple, '$.subject_set.relation'), ''))`);
   }
-  async patch(body, fault, operationId = null) {
-    return observeMutation(this.observeAuthority, () => this.#patchMutation(body, fault, operationId));
+  current(generation) {
+    return this.#generation !== undefined && this.#generation === generation;
   }
-  async #patchMutation(body, fault, operationId = null) {
+  async patch(body, fault, operationId = null, signal, onStaged) {
+    return observeMutation(this.observeAuthority, () => this.#patchMutation(body, fault, operationId, signal, onStaged));
+  }
+  async #patchMutation(body, fault, operationId, signal, onStaged) {
+    if (signal?.aborted) return { status: 503 };
     let deltas;
     try {
       if (operationId !== null && (typeof operationId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(operationId))) {
@@ -58,6 +65,8 @@ export class KetoGraph extends DurableObject {
       const digest = operationId === null ? null :
         new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(deltas)))).toHex();
       const sql = this.ctx.storage.sql;
+      signal?.throwIfAborted();
+      let changed = false;
       const status = this.ctx.storage.transactionSync(() => {
         if (operationId !== null) {
           const [receipt] = sql.exec("SELECT body_digest FROM tuple_mutation_receipts WHERE operation_id = ?", operationId).toArray();
@@ -78,14 +87,21 @@ export class KetoGraph extends DurableObject {
         if (operationId !== null) {
           sql.exec("INSERT INTO tuple_mutation_receipts (operation_id, body_digest) VALUES (?, ?)", operationId, digest);
         }
+        // Synchronous guard after staging both the effect and its receipt.
+        // Throwing here rolls back both. Never infer rollback after sync.
+        if (this.#generation) onStaged?.();
+        signal?.throwIfAborted();
+        changed = true;
         return 204;
       });
+      if (changed && this.#generation) this.#generation = crypto.randomUUID();
       if (status !== 204) return { status };
       await this.ctx.storage.sync();
       return { status: fault === "lost-ack" ? 503 : 204 };
     } catch { return { status: 503 }; }
   }
-  check(body, fault) {
+  check(body, fault, signal, observation) {
+    if (signal?.aborted) return { status: 503 };
     let check;
     try { check = normalize(body); }
     catch { return { status: 400 }; }
@@ -94,14 +110,17 @@ export class KetoGraph extends DurableObject {
       const input = encoder.encode(JSON.stringify({ policy, check }));
       let reader;
       const reactor = instantiateReactor(wasm, (memory) => {
-        reader = tupleReader(this.ctx.storage.sql, memory);
+        reader = tupleReader(this.ctx.storage.sql, memory, signal, this.#generation && observation);
         return { read_tuples: reader.read };
       });
       const pointer = reactor.keto_alloc(input.length);
       new Uint8Array(reactor.memory.buffer, pointer, input.length).set(input);
       const result = reactor.keto_check();
-      if (reader.failed() || result > 1) throw new Error("evaluation failed");
-      return { status: 200, allowed: result === 1 };
+      if (this.#generation && observation) observation.memory = reactor.memory.buffer.byteLength;
+      if (signal?.aborted || reader.failed() || result > 1) throw new Error("evaluation failed");
+      const answer = { status: 200, allowed: result === 1 };
+      if (this.#generation && answer.allowed) answer.generation = this.#generation;
+      return answer;
     } catch { return { status: 503 }; }
   }
 }

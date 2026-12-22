@@ -16,7 +16,9 @@ import {
 import { aggregateProfile, runMixedLoad } from './mixed-scheduler.mjs';
 
 const mode = process.argv[2] ?? 'ordinary';
-assert.ok(process.argv.length <= 3 && ['ordinary', 'partial'].includes(mode), 'use ordinary or partial');
+const cancellation = mode === 'cancellation';
+assert.ok(process.argv.length <= 3 && ['ordinary', 'partial', 'cancellation'].includes(mode),
+  'use ordinary, partial or cancellation');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const admin = 'src/workers/keto-admin/';
 const keto = 'src/experiments/keto-sqlite-do/';
@@ -53,6 +55,13 @@ async function localConfig(path, vars = {}) {
   assert.equal(raw.preview_urls, false);
   assert.ok(!raw.routes);
   raw.main = resolve(dirname(originalPath), raw.main);
+  if (cancellation && path === admin + 'wrangler.split-staging.jsonc') {
+    raw.main = resolve(root, keto + 'cancellation-owner.js');
+    raw.compatibility_flags = ['nodejs_als', 'enable_abortsignal_rpc'];
+  }
+  if (cancellation && path === keto + 'owner-snapshot/wrangler.evaluator-staging.jsonc') {
+    raw.main = resolve(root, keto + 'cancellation-evaluator.js');
+  }
   for (const binding of raw.services ?? []) binding.remote = false;
   raw.vars = { ...raw.vars, ...vars };
   const local = resolve(scratch, report.configurations.length + '-' + basename(path));
@@ -148,7 +157,21 @@ try {
   await buildOwner(false);
   const native = await start([relay, nativeOwner, ownerControl], 'admin', '/ready');
   const graphWorker = await start([graphRelay, graph], 'graph', '/health');
+  const traces = [];
+  async function observe(url, init) {
+    const response = await fetch(url, init);
+    const raw = response.headers.get('x-keto-local-trace');
+    if (raw) {
+      assert.doesNotMatch(raw, /bearer|cookie|credential|principal|secret|session|@|https?:/i);
+      const row = JSON.parse(raw);
+      assert.match(row.trace, /^[a-f0-9-]{36}$/);
+      traces.push({ ...row, status:response.status });
+    }
+    return response;
+  }
+  if (cancellation) report.traces = traces;
   fixture = createMixedProductFixture({
+    fetchRequest: cancellation ? observe : fetch,
     adminRelay: native.origin, graphRelay: graphWorker.origin, tuplesPerGraph: localTuplesPerGraph,
     operatorToken: owner.MAPI_OPERATOR_TOKEN, controlToken: control.MAPI_OPERATOR_TOKEN,
   });
@@ -163,30 +186,59 @@ try {
   await fixture.seedGraphs();
   report.stages[stage] = 'passed';
 
-  stage = 'mixed load';
-  const controller = new AbortController();
-  const stopOffers = () => controller.abort();
-  const timer = mode === 'partial' ? setTimeout(stopOffers, controlledStopMs) : undefined;
-  process.once('SIGINT', stopOffers);
-  process.once('SIGTERM', stopOffers);
-  try {
-    const operations = aggregateProfile(fixture.operations);
-    for (const [name, rate] of Object.entries(localRates)) operations[name].rate = rate;
-    report.load = await runMixedLoad({ operations, durationMs: localDurationMs, maxOutstanding: localMaxOutstanding, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-    process.removeListener('SIGINT', stopOffers);
-    process.removeListener('SIGTERM', stopOffers);
+  if (cancellation) {
+    stage = 'private evaluation cancellation';
+    traces.length = 0;
+    await fixture.operations.adminList();
+    await fixture.operations.mutation();
+    await fixture.operations.mutation();
+    assert.equal(new Set(traces.map(row => row.trace)).size, 4);
+    assert.deepEqual(traces.slice(0,3).map(row => row.spans[2].deltas), [[0,0,0],[1,1,1],[0,1,1]]);
+    assert.equal(traces[2].spans[3].status, 204);
+    assert.deepEqual(traces[2].spans[3].deltas, [0,0,0]);
+    assert.deepEqual(traces.map(row => row.method), ['GET','POST','DELETE','GET']);
+    for (const row of traces.slice(0,3)) {
+      const [deadline, held, recovery] = row.spans;
+      const modes = ['deadline','held','recovery'];
+      if (row.method === 'DELETE') modes.push('reconcile');
+      assert.deepEqual(row.spans.map(s => s.mode), modes);
+      for (const sample of [deadline, held]) {
+        assert.equal(sample.status, 503);
+        assert.equal(sample.empty, true);
+        assert.deepEqual(sample.deltas, [0,0,0]);
+      }
+      assert.ok(deadline.expired && deadline.dispatches === 0);
+      assert.ok(held.observed && held.completed && held.dispatches === 1);
+      assert.ok(recovery.completed && recovery.dispatches === 1 && recovery.status === row.status);
+    }
+    assert.ok([403,404].includes(traces[3].status));
+    report.stages[stage] = 'passed';
+  } else {
+    stage = 'mixed load';
+    const controller = new AbortController();
+    const stopOffers = () => controller.abort();
+    const timer = mode === 'partial' ? setTimeout(stopOffers, controlledStopMs) : undefined;
+    process.once('SIGINT', stopOffers);
+    process.once('SIGTERM', stopOffers);
+    try {
+      const operations = aggregateProfile(fixture.operations);
+      for (const [name, rate] of Object.entries(localRates)) operations[name].rate = rate;
+      report.load = await runMixedLoad({ operations, durationMs: localDurationMs, maxOutstanding: localMaxOutstanding, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+      process.removeListener('SIGINT', stopOffers);
+      process.removeListener('SIGTERM', stopOffers);
+    }
+    // Persist elapsed and partial counters even if an audit check fails later.
+    await writeFile(evidencePath, JSON.stringify(report) + '\n', { mode: 0o600 });
+    for (const metrics of Object.values(report.load.operations)) {
+      assert.equal(metrics.offered, metrics.achieved + metrics.errors + metrics.skipped);
+      assert.equal(metrics.attempted, metrics.achieved + metrics.errors);
+      assert.ok(metrics.achieved > 0 && metrics.errors === 0 && metrics.retries === 0);
+    }
+    assert.equal(report.load.interrupted, mode === 'partial');
+    report.stages[stage] = 'passed';
   }
-  // Persist elapsed and partial counters even if an audit check fails later.
-  await writeFile(evidencePath, JSON.stringify(report) + '\n', { mode: 0o600 });
-  for (const metrics of Object.values(report.load.operations)) {
-    assert.equal(metrics.offered, metrics.achieved + metrics.errors + metrics.skipped);
-    assert.equal(metrics.attempted, metrics.achieved + metrics.errors);
-    assert.ok(metrics.achieved > 0 && metrics.errors === 0 && metrics.retries === 0);
-  }
-  assert.equal(report.load.interrupted, mode === 'partial');
-  report.stages[stage] = 'passed';
 
   stage = 'audit and cold project verification';
   await fixture.verifyAudit();
@@ -194,7 +246,7 @@ try {
   assert.equal(outcomes.acknowledgedSeedRows, scopes.length * localTuplesPerGraph);
   assert.equal(outcomes.postRevokeAllows, 0);
   assert.equal(outcomes.productRevocationProbeFailed, 0);
-  if (mode === 'ordinary') {
+  if (mode === 'ordinary' || cancellation) {
     assert.ok(outcomes.createAcknowledged && outcomes.revokeAcknowledged);
     assert.equal(outcomes.firstProductRevocationDenied, 1);
     assert.ok(outcomes.auditsVerified);

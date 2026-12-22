@@ -84,12 +84,17 @@ retained across local workerd restarts. It also checks that a policy missing the
 policy return unavailable. This exercises deployment-time bundle replacement,
 not a dynamic policy API or production activation.
 
-Run `just -f src/experiments/keto-sqlite-do/.justfile verify-cancellation` for
-the private staging handler with local workerd and temporary SQLite state. A
-pre-dispatch cancelled request leaves the graph and marker untouched. A
-separate simulated lost reply after a completed real transaction resolves via
-the existing operation ID; a held test double checks suppression of an allow
-after cancellation. This does not interrupt a dispatched Durable Object RPC.
+### Local cancellation
+
+Run `just -f src/experiments/keto-sqlite-do/.justfile verify-cancellation` to
+check safe effects, cooperative SQL cancellation and suppression of stale
+decisions. Run `node src/experiments/keto-sqlite-do/test-cancellation-local.mjs --native`
+separately. It exits nonzero if any incoming disconnect is missed, even if
+the authoritative receipt survives. After the mixed fixture build below,
+use `node src/experiments/keto-sqlite-do/verify-mixed-product-local.mjs cancellation`
+for private Admin list, grant, revoke, lost reply and audit checks.
+The [K19 report](../../../docs/src/reports/keto-k19-cancellation-local.md)
+covers the loopback-only configuration, failure matrix and remaining limits.
 
 ### Local mixed product fixture
 
