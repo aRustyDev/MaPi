@@ -262,9 +262,16 @@ async function sharedFence() {
       const {session, result, registry, owner} = row.authority[1];
       assert.deepEqual([session, result, registry, owner], order[1][2].slice(0,4));
     }
+    // Distinguish a pending issuer deadline from a second rejected reply.
+    // Count only observed calls. A skipped reuse contributes no settlement.
+    const replies = replyEvidence(row.authority);
+    assert.deepEqual(replies, {
+      rejected: 1 + Number(row.reuseChecks && faults[1] === "lost"),
+      pending: Number(row.reuseChecks && faults[1] === "issuer-deadline"),
+    });
     const unavailable = row.statuses.filter(s => s === 503).length;
     results.push({firstReuse:faults[1], unavailable, withinLimit:unavailable <= 1,
-      released:row.after.released, reuseChecks:row.reuseChecks, lostReplies:row.lostReplies,
+      released:row.after.released, reuseChecks:row.reuseChecks, lostReplies:row.lostReplies, replies,
       authority:row.authority.map(r => ({slot:r.slot, boundary:boundary(r), settlement:r.settlement}))});
   }
   console.log(JSON.stringify({scope:concurrent ? "local-concurrent-grant" : "local-shared-grant", servingVersionsVerified:false, results}));
