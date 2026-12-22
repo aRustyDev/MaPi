@@ -7,11 +7,32 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 // guest callback at the JS/Wasm seam to interrupt after either write.
 const load = path => readFile(new URL(path, import.meta.url), 'utf8');
 const fixture = `
-  export { KratosSQLite } from './worker.mjs';
+  import worker, {KratosSQLite as Engine} from './worker.mjs';
+  export class KratosSQLite extends Engine {
+    async entered() { await globalThis.entered.promise; }
+    async cancelBeforeCommit() {
+      const controller = new AbortController();
+      globalThis.cancelWrite = () => controller.abort();
+      try {
+        return await this.handle("late-abort", controller.signal);
+      } finally { delete globalThis.cancelWrite; }
+    }
+  }
   export default {
     async fetch(request, env) {
-      const owner = env.KRATOS_SQLITE.getByName("interrupt");
+      const owner = env.KRATOS_SQLITE.getByName("fixture");
       const op = new URL(request.url).pathname.slice(1);
+      if (op === "rpc-abort") {
+        const controller = new AbortController();
+        const pending = worker.fetch(new Request("http://localhost/sessions/whoami", {
+          signal: controller.signal,
+        }), {...env, KRATOS_PUBLIC_URL:"http://localhost", KRATOS_UI_URL:"http://localhost",
+          KRATOS_VERIFIER:{}, KRATOS_SECRET:"fixture-only"});
+        await Promise.race([owner.entered(), pending.then(() => { throw Error("guest never waited"); })]);
+        controller.abort();
+        const reply = await pending;
+        return Response.json({status:reply.status, counts:await owner.counts()});
+      }
       if (op === "setup") await owner.initialize({
         date_columns: [], tables: [],
         schema: ["CREATE TABLE sessions (id TEXT PRIMARY KEY, active INTEGER)",
@@ -24,14 +45,29 @@ const fixture = `
         }
         throw Error('expected the old stub to disconnect');
       } else if (op !== "read") {
-        const committed = await owner.handle(op);
+        const committed = op === "late-abort" ? await owner.cancelBeforeCommit() : await owner.handle(op);
         if (committed !== (op === "commit")) throw Error("unexpected transaction outcome");
       }
       return Response.json({ counts: await owner.counts(), instance: await owner.instance() });
     }
   };`;
 const guest = `
-  export function invokeKratos({input, sqlite}) {
+  globalThis.entered = Promise.withResolvers();
+  export async function invokeKratos({input, sqlite, signal}) {
+    if (input.path === '/sessions/whoami') {
+      if (!signal || signal.aborted) throw Error("missing live request signal");
+      const aborted = new Promise(resolve => signal.addEventListener("abort", resolve, {once:true}));
+      globalThis.entered.resolve();
+      await aborted;
+      let attempted = false;
+      try {
+        sqlite.transaction(() => { attempted = true; return true; });
+      } catch (error) {
+        if (error === signal.reason && !attempted) return {status:499};
+        throw error;
+      }
+      throw Error("canceled guest entered transaction");
+    }
     function write(statement) {
       const result = JSON.parse(sqlite.sql(JSON.stringify({statement,args:[],query:false})));
       if (result.changes !== 1) throw Error("fixture write did not run");
@@ -42,9 +78,12 @@ const guest = `
         if (input === 'interrupt') return false;
         write("INSERT INTO session_devices VALUES ('s')");
         if (input === 'throw') throw Error('fixture interruption');
+        // Even a successful guest return must not commit after cancellation.
+        if (input === 'late-abort') globalThis.cancelWrite();
         return true;
       });
     } catch (error) {
+      if (input === 'late-abort' && signal.aborted && error === signal.reason) return false;
       const expected = {interrupt:'Kratos transaction rejected',throw:'fixture interruption'};
       if (!Object.hasOwn(expected, input) || error.message !== expected[input]) throw error;
       return false;
@@ -52,17 +91,19 @@ const guest = `
     return true;
   }`;
 
-test('interrupted SQLite writes roll back together and a retried session survives a reset', async () => {
+test('interrupted SQLite writes roll back together and a retried session survives a reset', {timeout:15000}, async () => {
   const modules = {
     'index.mjs': fixture,
     'worker.mjs': await load('worker.mjs'), 'sql.js': await load('../../../worker/sql.js'),
     'wasm_exec.js': 'export {};', 'kratos.wasm': 'export default null;',
-    'runtime.mjs': guest, 'identity.schema.txt': "export default '{}';", 'telemetry.mjs': 'export function timing() {}',
+    'runtime.mjs': guest, 'identity.schema.txt': "export default '{}';",
+    'telemetry.mjs': await load('../../workers/kratos/telemetry.mjs'),
   };
   const mf = new Miniflare(convertV4MiniflareOptions({
     host:'127.0.0.1', port:0, telemetry:{ enabled:false }, workers:[{
       // Match the local workerd pin used by the capacity operator tests.
       name:'kratos-interrupt', compatibilityDate:'2026-11-25',
+      compatibilityFlags:['enable_abortsignal_rpc'],
       bindings:{ KRATOS_FIXTURE:'true' },
       durableObjects:{ KRATOS_SQLITE:{className:'KratosSQLite',useSQLite:true} },
       modules:Object.entries(modules).map(([path, contents]) => ({type:'ESModule',path,contents})),
@@ -75,7 +116,8 @@ test('interrupted SQLite writes roll back together and a retried session survive
   }
   try {
     assert.deepEqual((await run('setup')).counts, [0,0]);
-    for (const op of ['interrupt','throw']) assert.deepEqual((await run(op)).counts,[0,0]);
+    assert.deepEqual(await run('rpc-abort'), {status:499, counts:[0,0]});
+    for (const op of ['interrupt','throw','late-abort']) assert.deepEqual((await run(op)).counts,[0,0]);
     const accepted = await run('commit');
     assert.deepEqual(accepted.counts,[1,1]);
     assert.deepEqual(await run('restart'), { interrupted:true });

@@ -34,7 +34,7 @@ async function dispatchRequest(request, env, admin = false) {
   const input = { method: request.method, path: url.pathname + url.search, headers: Object.fromEntries([...request.headers].map(([key, value]) => [key, [value]])), body, admin, emailFlows,
     fixture: env.KRATOS_FIXTURE === 'true',
     faultDevice: env.KRATOS_FIXTURE === 'true' && request.headers.get('x-mapi-fixture-device-fault') === '1' };
-  try { result = env.KRATOS_SQLITE ? await env.KRATOS_SQLITE.getByName('fixture').handle(input) : await invokeKratos({
+  try { result = env.KRATOS_SQLITE ? await env.KRATOS_SQLITE.getByName('fixture').handle(input, request.signal) : await invokeKratos({
     module, input,
     dsn: env.KRATOS_POSTGRES.connectionString, publicURL: env.KRATOS_PUBLIC_URL,
     uiURL: env.KRATOS_UI_URL, schema, secret: env.KRATOS_SECRET,
@@ -72,11 +72,13 @@ export class KratosSQLite extends DurableObject {
     this.fixtureInstance = crypto.randomUUID();
   }
 
-  async handle(input) {
+  async handle(input, signal) {
+    signal?.throwIfAborted();
     const storage = this.ctx.storage;
     const dateColumns = new Set(JSON.parse(storage.kv.get('mapi:date-columns') || '[]'));
     const sqlite = {
       sql(request) {
+        signal?.throwIfAborted();
         try {
           const result = execute(storage, JSON.parse(request));
           result.types = result.columns?.map(column => dateColumns.has(column) ? 'datetime' : '');
@@ -86,11 +88,16 @@ export class KratosSQLite extends DurableObject {
       },
       transaction(callback) {
         return storage.transactionSync(() => {
+          signal?.throwIfAborted();
           if (callback() !== true) throw new Error('Kratos transaction rejected');
+          // A synchronous step can finish after cancellation. Reject the
+          // transaction before returning control to the SQLite commit.
+          signal?.throwIfAborted();
         });
       },
     };
-    return invokeKratos({ module, input, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
+    return invokeKratos({ module, input, signal, storage: 'sqlite', dsn: 'sqlite://file:kratos.db?_fk=true',
+      abortBeforeDevice: this.env.KRATOS_FIXTURE === 'true' && input.headers?.['x-mapi-fixture-abort-before-device']?.[0] === '1',
       publicURL: this.env.KRATOS_PUBLIC_URL, uiURL: this.env.KRATOS_UI_URL,
       schema, secret: this.env.KRATOS_SECRET, verifier: this.env.KRATOS_VERIFIER, sqlite, telemetry: this.env.KRATOS_TIMINGS === 'true' });
   }

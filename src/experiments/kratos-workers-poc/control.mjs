@@ -121,7 +121,7 @@ async function run() {
     modules.push({ type: 'CompiledWasm', path: 'kratos.wasm', contents: await readFile(join(workerBuild, 'kratos.wasm')) });
     const runtimeOptions = enableEmailFlows => convertV4MiniflareOptions({ host: '127.0.0.1', port: 4456, telemetry: { enabled: false }, workers: [
       { name: 'kratos-local-caller', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env) { try { const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req, { signal: AbortSignal.any([req.signal]) }); } catch (error) { console.error('local caller failed:', error.message); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
-      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
+      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { compatibilityFlags: ['enable_abortsignal_rpc'], durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
       { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', modules: [{ type: 'ESModule', path: 'verifier.mjs', contents: `export default { fetch(req) { return fetch(new Request('http://127.0.0.1:18473' + new URL(req.url).pathname, req)); } };` }] },
     ] });
     restartRuntime = async (enableEmailFlows = emailFlows) => {
@@ -176,7 +176,9 @@ async function run() {
       if (fault === 'device') assert.equal(submission.headers()['x-mapi-fixture-fault-triggered'], '1', 'device fault must occur inside session transaction');
       if (fault === 'cancel') {
         assert.equal(submission.headers()['x-mapi-fixture-abort-observed'], '1', 'Go must observe cancellation after session insertion and before device insertion');
-        assert.ok(Number(submission.headers()['x-mapi-fixture-abort-sockets']) >= 1, 'abort must close the request-owned PostgreSQL transport');
+        const sockets = submission.headers()['x-mapi-fixture-abort-sockets'];
+        if (sqliteMode) assert.equal(sockets, '0', 'SQLite must not open a PostgreSQL transport');
+        else assert.ok(Number(sockets) >= 1, 'abort must close the request-owned PostgreSQL transport');
       }
       return context;
     }
@@ -252,16 +254,19 @@ async function run() {
       assert.equal((await retry.request.get(`${base}/sessions/whoami`)).status(), 200);
       assert.deepEqual(await counts(), [beforeFault[0] + 1, beforeFault[1] + 1]);
       await retry.close();
-      if (workerBuild && !sqliteMode) {
+      if (workerBuild && !hostedBase) {
         const beforeAbort = await counts();
         const canceled = await login(password, false, 'cancel');
         assert.equal((await canceled.request.get(`${base}/sessions/whoami`)).status(), 401);
         assert.deepEqual(await counts(), beforeAbort, 'canceled transaction must leave no partial session or device');
         await canceled.close();
 
-        const currentCredential = await fetch(`${admin}/identities/${identity.id}?include_credential=password`);
-        assert.equal(currentCredential.status, 200);
-        assert.ok((await currentCredential.json()).credentials?.password?.config?.hashed_password === hash, 'cancellation must preserve the stored credential');
+        assert.equal((await b.request.get(`${base}/sessions/whoami`)).status(), 200);
+        if (!sqliteMode) {
+          const currentCredential = await fetch(`${admin}/identities/${identity.id}?include_credential=password`);
+          assert.equal(currentCredential.status, 200);
+          assert.ok((await currentCredential.json()).credentials?.password?.config?.hashed_password === hash, 'cancellation must preserve the stored credential');
+        }
 
         const fresh = await login();
         const whoAmI = () => fresh.request.get(`${base}/sessions/whoami`);
@@ -269,13 +274,17 @@ async function run() {
         assert.equal(initial.status(), 200);
         const sessionId = (await initial.json()).id;
         assert.deepEqual(await counts(), [beforeAbort[0] + 1, beforeAbort[1] + 1]);
-        await restartRuntime();
+        if (sqliteMode) {
+          const prior = await (await fixtureFetch('/__fixture/instance')).json();
+          assert.equal((await fixtureFetch('/__fixture/restart', { method: 'POST' })).status, 204);
+          assert.notEqual(await (await fixtureFetch('/__fixture/instance')).json(), prior);
+        } else await restartRuntime();
         const restored = await whoAmI();
         assert.equal(restored.status(), 200);
         assert.ok((await restored.json()).id === sessionId, 'restart must preserve the committed session');
         assert.deepEqual(await counts(), [beforeAbort[0] + 1, beforeAbort[1] + 1]);
         await fresh.close();
-        console.log('PASS PostgreSQL pre-commit cancellation, clean retry and committed session after Worker restart');
+        console.log('PASS ' + (sqliteMode ? 'SQLite DO' : 'PostgreSQL') + ' pre-commit cancellation, neighbor, clean retry and committed session after restart');
       }
     }
     const revoke = await fetch(`${revokeBase}/sessions/${session.id}`, { method: 'DELETE', headers: hostedBase ? { 'x-mapi-fixture-gate': hostedGate } : {} });

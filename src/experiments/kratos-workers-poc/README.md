@@ -235,3 +235,21 @@ and a healthy 401 from the other guest. Require HTTP 499 from the interrupted gu
 after one catalog read. An abort signal can reach the host while synchronous SQLite
 continues. This test does not attest a database interrupt or PostgreSQL
 cancellation.
+
+### SQLite request cancellation and commit boundary
+
+From this directory, run `node --test sqlite-interrupt.test.mjs sqlite-abort-capability.test.mjs workerd-sqlite-rollback.test.mjs`.
+The SQLite profile enables `enable_abortsignal_rpc` so the Engine can pass the
+caller signal into the Durable Object. The RPC control waits until the test
+guest is running, aborts the caller and verifies that the transaction cannot
+start. The late-abort control cancels after both writes and returns success
+from the test callback. Neither row may commit.
+
+Run `just -f .justfile test-sqlite /path/to/local-build` on a fresh build
+to exercise the packed guest with the native verifier and browser. The
+fixture-only cancellation hook must reach Go between session insertion and
+device insertion, leave both counts unchanged and preserve a neighbor.
+A fresh login adds one session and one device, and its identity survives
+an object restart. Keep the separate PostgreSQL control with `test-local`.
+These checks cover transaction boundaries. A synchronous SQLite instruction
+can still finish before the signal is delivered.
