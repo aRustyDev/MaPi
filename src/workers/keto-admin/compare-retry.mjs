@@ -154,3 +154,23 @@ export function shortlist(report, pins, patch, baseInput, candidateInput, observ
     scope:'local-comparison',
     requiresIndependentReview:true, hostedQualified:false};
 }
+
+// Keep the restart check separate from package identity. These bounded
+// summaries omit the private grant. The harness checks its identity in memory.
+export function checkRestartEvidence(text) {
+  const failure = () => { throw new Error('invalid local grant restart evidence'); };
+  if (typeof text !== 'string' || text.length > 4096) failure();
+  const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
+  const cycles = [98, 99, 99, 100];
+  if (lines.length !== cycles.length) failure();
+  for (const [i, line] of lines.entries()) {
+    // The producer uses canonical JSON.stringify output. Reject duplicate
+    // keys and unexpected private fields without including input in errors.
+    const expected = {
+      ...(i === 2 ? { restart: 99, sameGrant: true } : {}),
+      cycle: cycles[i], create: 201, revoke: 204, audit: { creates: 1, revokes: 1 }, fresh: 404,
+    };
+    if (line !== JSON.stringify(expected)) failure();
+  }
+  return { restart: 99, fresh: 404, auditedOnce: true, scope: 'local-only' };
+}
