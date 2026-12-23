@@ -20,7 +20,7 @@ export async function prepareReference(root, directory) {
   return hashes['.mapi/hydra-issuer/issuer.wasm'];
 }
 
-export async function wireCollision(directory, mode) {
+export async function wireIssuer(directory, mode) {
   assert.ok(['reference','candidate'].includes(mode));
   const file = join(directory, 'worker.js');
   const source = await readFile(file, 'utf8');
@@ -41,6 +41,10 @@ export async function wireCollision(directory, mode) {
       claimRefreshReuse: key => claimRefreshReuse(storage, key, wake),
       confirmRefreshClosure: key => confirmRefreshClosure(storage, key, wake),`));
   }
+}
+
+export async function wireCollision(directory, mode) {
+  await wireIssuer(directory, mode);
   // Exercise both calls within one DO, holding only the final authority
   // decision. Never log the refresh credential, code, response or grant.
   await writeFile(join(directory, 'collision-worker.mjs'), `

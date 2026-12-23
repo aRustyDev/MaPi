@@ -104,4 +104,35 @@ produce two unavailable replies. The candidate should produce one
 unavailable reply and one invalid grant, with no token disclosure, a durable
 denial and a usable neighboring grant. A separate invalid S256 verifier
 must fail. The Session decisions and alarm handler are controlled fixtures.
-Serving wiring and an actual cleanup drain need separate evidence.
+Only candidate mode calls the manual drain, including rollback, cold retry and a duplicate.
+The reference run establishes the collision and restart controls.
+
+### H13 automatic cleanup
+
+Use Node 26.14.0 and the repository lock with a populated offline npm cache.
+Set `MAPI_H13_WASM_REFERENCE` to the private root described above. Keep it
+outside the checkout, use an empty credential environment and run from the root.
+
+```sh
+npm ci --offline --ignore-scripts --no-audit --no-fund
+just -f src/workers/hydra-issuer/.justfile test-h13-automatic
+just -f src/workers/hydra-issuer/.justfile test-h13-backlog
+```
+
+Both commands require the candidate control and all 17 pinned files. The local
+Worker entry exists only in the temporary config. The fixture removes the empty
+override from the throwaway class and observes the inherited issuer handler.
+There is no RPC to invoke it. The short run checks runtime retries, loss of an
+acknowledgment, competing closures, late release and a missed wakeup. The last
+case uses a read to activate a cold constructor. The second command creates 130
+grants, quarantines one, then interrupts the remaining 128-grant session after
+32 completions. It delays just the first continuation by eight seconds to make
+shutdown deterministic. The ready probe bypasses the DO. Successful unattended
+recovery requires the original persisted deadline and full settlement before
+the first DO read. A late completion after activation cannot earn that result.
+
+Inspect the redacted JSON events, including runtime retry numbers, invocation
+times, queue age, completion counts and the independent admission traces.
+A missing, mismatched or ambiguous witness fails the command. Do not deploy
+the test entry point or transfer its private scratch files. See the
+[local qualification report](../../../docs/src/reports/hydra-h13-automatic-recovery.md).
