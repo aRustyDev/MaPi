@@ -17,26 +17,53 @@ async function freePort() {
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   return port;
 }
-let worker;
-let logs = '';
+let worker, workerClosed, workerFailed = false, unexpectedExit = false, stopping = false, summary;
+async function waitForWorkerClose() {
+  if (!workerClosed) return true;
+  let timer;
+  try {
+    return await Promise.race([
+      workerClosed.then(() => true),
+      new Promise(resolveTimeout => { timer = setTimeout(() => resolveTimeout(false), 5000); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+let stdout = '', stderr = '';
 try {
   const port = await freePort(), inspector = await freePort();
   const envFile = resolve(state, 'empty.env');
   writeFileSync(envFile, '');
-  worker = spawn(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', resolve(root, 'src/experiments/keto-sqlite-do/scoped-test.wrangler.jsonc'), '--env-file', envFile, '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', resolve(state, 'storage')], { env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  worker.stdout.on('data', (data) => { logs += data; });
-  worker.stderr.on('data', (data) => { logs += data; });
+  // The pinned local collector captures incoming URL queries. Keep it off until
+  // a reviewed capture path can enforce the project's redaction requirements.
+  worker = spawn(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', resolve(root, 'src/experiments/keto-sqlite-do/scoped-test.wrangler.jsonc'), '--env-file', envFile, '--var', 'KETO_INGRESS_OBSERVE:1', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', resolve(state, 'storage')], { env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_TELEMETRY_DISABLED: '1', CLOUDFLARE_CF_FETCH_ENABLED: 'false', X_LOCAL_OBSERVABILITY: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  workerClosed = new Promise(resolveClosed => {
+    worker.once('exit', () => { if (!stopping) unexpectedExit = true; });
+    worker.on('error', () => { workerFailed = true; });
+    worker.once('close', resolveClosed);
+  });
+  worker.stdout.on('data', (data) => { stdout += data; });
+  worker.stderr.on('data', (data) => { stderr += data; });
+  worker.stdout.on('error', () => { workerFailed = true; });
+  worker.stderr.on('error', () => { workerFailed = true; });
   const base = `http://127.0.0.1:${port}`;
   let ready = false;
   for (let n = 0; n < 200; n++) {
-    if (worker.exitCode !== null) throw new Error(`worker exited: ${logs}`);
+    if (worker.exitCode !== null) throw new Error('worker exited during startup');
     try { if ((await fetch(`${base}/health`)).ok) { ready = true; break; } } catch {}
     await delay(100);
   }
-  if (!ready) throw new Error(`worker did not start: ${logs}`);
+  if (!ready) throw new Error('worker did not start');
+  const witnesses = [];
   async function call(identity, path, body) {
     const response = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-identity': identity }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     const text = await response.text();
+    if (path === '/fixture/check') {
+      const trace = response.headers.get('x-keto-local-trace');
+      assert.match(trace ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      witnesses.push({ trace, identity, target: body.target, result: JSON.parse(text).decision });
+    }
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
   const target = (tenantId, projectId) => ({ tenantId, projectId, action: 'read', resourceType: 'file', resourceId: 'design' });
@@ -47,18 +74,127 @@ try {
   assert.deepEqual(await check('alpha', alpha), decision('allow'));
   assert.deepEqual(await check('beta', beta), decision('deny'));
   assert.deepEqual(await check('gamma', gamma), decision('deny'));
-  assert.deepEqual(await check('alpha', beta), decision('deny'));
+  assert.deepEqual(await check('alpha', { ...beta, resourceId: 'redaction-sentinel' }), decision('deny'));
   assert.deepEqual(await check('alpha', gamma), decision('deny'));
   assert.deepEqual(await check('alpha', { ...alpha, action: 'write' }), decision('deny'));
   assert.deepEqual(await check('alpha', { ...alpha, resourceType: 'unknown' }), decision('unavailable'));
   assert.deepEqual(await check('alpha', alpha, { fault: true }), decision('unavailable'));
+  assert.deepEqual(await check('alpha', alpha), decision('allow'), 'recovery after backend fault');
+  const malformed = await fetch(base + '/fixture/check', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-test-identity': 'alpha' },
+    body: '{redaction-sentinel', signal: AbortSignal.timeout(10000) });
+  assert.equal(malformed.status, 400);
   assert.equal((await call('delta', '/fixture/grant', { grant: true })).status, 204);
   assert.deepEqual(await check('delta', target('a:b', 'c')), decision('allow'));
   assert.deepEqual(await check('epsilon', target('a', 'b:c')), decision('deny'));
   assert.equal((await call('alpha', '/fixture/grant', { grant: false })).status, 204);
   assert.deepEqual(await check('alpha', alpha), decision('deny'), 'first check after acknowledged revoke');
-  console.log('Scoped local adapter and SQLite Durable Object fixture passed.');
+  // Close streams before validating the complete event sequence.
+  if (unexpectedExit || workerFailed || worker.exitCode !== null || worker.signalCode !== null) {
+    throw new Error('worker exited unexpectedly');
+  }
+  stopping = true;
+  if (!worker.kill('SIGTERM')) throw new Error('worker termination failed');
+  if (!await waitForWorkerClose()) throw new Error('worker close timed out');
+  if (workerFailed || unexpectedExit || (worker.exitCode !== null && ![0, 143].includes(worker.exitCode)) ||
+      (worker.signalCode !== null && worker.signalCode !== 'SIGTERM')) {
+    throw new Error('worker did not shut down cleanly');
+  }
+  if (stdout.includes('redaction-sentinel') || stderr.includes('redaction-sentinel')) {
+    throw new Error('unsafe local capture');
+  }
+  const lines = [stdout, stderr].flatMap((stream, index) =>
+    stream.split('\n').map(line => ({ line, index }))).map(({ line, index }) => {
+    const start = line.indexOf('{');
+    if (start < 0) {
+      if (line.includes('keto.') || line.includes('"event"')) throw new Error('malformed fixture observation');
+      return null;
+    }
+    const raw = line.slice(start);
+    let row;
+    try {
+      row = JSON.parse(raw);
+    } catch {
+      if (line.includes('keto.') || line.includes('"event"')) throw new Error('malformed fixture observation');
+      return null;
+    }
+    if (JSON.stringify(row) !== raw) throw new Error('malformed fixture observation');
+    const containsFixture = value => value && typeof value === 'object' &&
+      ((typeof value.event === 'string' && value.event.startsWith('keto.fixture.')) ||
+       Object.values(value).some(containsFixture));
+    if (typeof row.event !== 'string' || !row.event.startsWith('keto.fixture.')) {
+      if (containsFixture(row)) throw new Error('malformed fixture observation');
+      return null;
+    }
+    // A merged order across independent pipes cannot establish event order.
+    if (index !== 0) throw new Error('malformed fixture observation');
+    return row;
+  }).filter(Boolean);
+  assert.equal(new Set(witnesses.map(row => row.trace)).size, witnesses.length);
+  assert.equal(lines.filter(row => row.event === 'keto.fixture.ingress').length, witnesses.length);
+  const expectedDispatches = [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1];
+  const expectedStages = ['backend', 'backend', 'backend', 'scope', 'scope', 'scope',
+    'backend', 'backend', 'backend', 'backend', 'backend', 'backend'];
+  assert.equal(witnesses.length, expectedDispatches.length);
+  assert.equal(lines.length, witnesses.length + 2 * expectedDispatches.reduce((a, b) => a + b, 0));
+  for (const [index, witness] of witnesses.entries()) {
+    const events = lines.filter(row => row.trace === witness.trace);
+    const ingress = events.filter(row => row.event === 'keto.fixture.ingress');
+    const graph = events.filter(row => row.event === 'keto.fixture.graph');
+    assert.equal(ingress.length, 1, 'one ingress observation');
+    assert.deepEqual(Object.keys(ingress[0]).sort(),
+      ['dispatches', 'durationMs', 'event', 'lookups', 'outcome', 'stage', 'trace']);
+    assert.equal(ingress[0].outcome, witness.result);
+    assert.ok(Number.isFinite(ingress[0].durationMs) && ingress[0].durationMs >= 0 &&
+      ingress[0].durationMs <= 3600000);
+    assert.equal(ingress[0].stage, expectedStages[index]);
+    assert.equal(ingress[0].lookups, ingress[0].dispatches);
+    assert.equal(ingress[0].dispatches, expectedDispatches[index]);
+    const foreign = witness.identity === 'alpha' &&
+      (witness.target.tenantId !== 'tenant-a' || witness.target.projectId !== 'project-a');
+    if (foreign) {
+      assert.equal(ingress[0].stage, 'scope');
+      assert.equal(ingress[0].lookups, 0);
+      assert.equal(ingress[0].dispatches, 0);
+      assert.equal(graph.length, 0);
+    }
+    if (ingress[0].dispatches === 1) {
+      assert.deepEqual(graph.map(row => row.phase), ['dispatch', 'return']);
+      assert.deepEqual(Object.keys(graph[0]).sort(), ['event', 'phase', 'trace']);
+      assert.deepEqual(Object.keys(graph[1]).sort(), ['event', 'outcome', 'phase', 'trace']);
+      assert.equal(graph[1].outcome, witness.result === 'unavailable' ? 'unavailable' : 'completed');
+    } else {
+      assert.equal(graph.length, 0);
+    }
+  }
+  summary = { event: 'keto.fixture.summary', requests: witnesses.length,
+    ingress: lines.filter(row => row.event === 'keto.fixture.ingress').length,
+    graph: lines.filter(row => row.event === 'keto.fixture.graph').length,
+    redaction: 'passed' };
+} catch (error) {
+  if (error?.message === 'unsafe local capture') throw new Error('unsafe local capture');
+  throw new Error('scoped fixture validation failed');
 } finally {
-  if (worker && worker.exitCode === null && worker.signalCode === null) { const exited = once(worker, 'exit'); worker.kill('SIGTERM'); await exited; }
-  rmSync(state, { recursive: true, force: true });
+  let closed = false, cleanupFailed = false, unsafeCapture = false;
+  try {
+    if (worker && worker.exitCode === null && worker.signalCode === null) {
+      stopping = true;
+      worker.kill('SIGTERM');
+    }
+    closed = await waitForWorkerClose();
+    if (!closed && worker) {
+      worker.kill('SIGKILL');
+      closed = await waitForWorkerClose();
+    }
+    unsafeCapture = stdout.includes('redaction-sentinel') || stderr.includes('redaction-sentinel');
+  } catch {
+    cleanupFailed = true;
+  }
+  if (closed) {
+    try { rmSync(state, { recursive: true, force: true }); } catch { cleanupFailed = true; }
+  }
+  if (!closed || cleanupFailed) throw new Error(`fixture cleanup pending: ${state}`);
+  if (unsafeCapture) throw new Error('unsafe local capture');
 }
+console.log(JSON.stringify(summary));
+console.log('Scoped local adapter and SQLite Durable Object fixture passed.');

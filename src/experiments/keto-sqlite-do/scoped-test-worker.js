@@ -1,6 +1,20 @@
 // Local-only harness: fixture identities stand in for verified caller/routing state.
 import { createPermissionAdapter } from '../../../worker/permission-adapter.js';
-export { KetoGraph } from './worker.js';
+import { KetoGraph as Graph } from './worker.js';
+import { emitScopedObservation } from './scoped-observation.js';
+
+const emit = record => emitScopedObservation(value => console.log(JSON.stringify(value)), record);
+
+// This witness is confined to the synthetic local fixture.
+export class KetoGraph extends Graph {
+  async observedCheck(tuple, fault, trace) {
+    emit({ event: 'keto.fixture.graph', trace, phase: 'dispatch' });
+    const result = await super.check(tuple, fault);
+    emit({ event: 'keto.fixture.graph', trace, phase: 'return',
+      outcome: result.status === 200 ? 'completed' : 'unavailable' });
+    return result;
+  }
+}
 
 const identities = {
   alpha: { tenantId: 'tenant-a', projectId: 'project-a', principalId: 'alice' },
@@ -21,14 +35,14 @@ export default {
     if (!caller) return new Response(null, { status: 400 });
     let input;
     try { input = await request.json(); } catch { return new Response(null, { status: 400 }); }
-    const stub = env.GRAPH.getByName(graphName(caller));
+    const stub = () => env.GRAPH.getByName(graphName(caller));
     if (url.pathname === '/fixture/seed-policy' && request.method === 'POST') {
       const tuples = [
         owner('design', 'alice'),
         { ...owner('design', 'alice'), relation: 'viewers' },
         { ...owner('design', 'bob'), relation: 'viewers' },
       ];
-      const result = await stub.patch(tuples.map(relation_tuple => ({ action: 'insert', relation_tuple })), null);
+      const result = await stub().patch(tuples.map(relation_tuple => ({ action: 'insert', relation_tuple })), null);
       return new Response(null, { status: result.status });
     }
     if (url.pathname === '/fixture/seed-opl' && request.method === 'POST') {
@@ -38,26 +52,40 @@ export default {
         { namespace: 'Folder', object: 'root', relation: 'viewers', subject_set: { namespace: 'Group', object: 'staff', relation: 'members' } },
         { namespace: 'Group', object: 'staff', relation: 'members', subject_set: { namespace: 'User', object: 'alice' } },
       ];
-      const result = await stub.patch(tuples.map(relation_tuple => ({ action: 'insert', relation_tuple })), null);
+      const result = await stub().patch(tuples.map(relation_tuple => ({ action: 'insert', relation_tuple })), null);
       return new Response(null, { status: result.status });
     }
     if (url.pathname === '/fixture/grant' && request.method === 'POST') {
       const action = input.grant ? 'insert' : 'delete';
-      const result = await stub.patch([{ action, relation_tuple: owner('design', caller.principalId) }], null);
+      const result = await stub().patch([{ action, relation_tuple: owner('design', caller.principalId) }], null);
       return new Response(null, { status: result.status });
     }
     if (url.pathname !== '/fixture/check' || request.method !== 'POST') return new Response(null, { status: 404 });
+    const observing = env.KETO_INGRESS_OBSERVE === '1';
+    const trace = observing ? crypto.randomUUID() : '';
+    let lookups = 0, dispatches = 0, observation;
     const check = createPermissionAdapter({
       actions: ['read'],
+      observe: value => { observation = value; },
       decide: async ({ resourceType, resourceId, principalId, action }) => {
         if (resourceType !== 'file' || action !== 'read') return 'unavailable';
         const tuple = { ...owner(resourceId, principalId), relation: 'view' };
-        const result = await stub.check(tuple, input.fault ? 'read' : null);
+        lookups++;
+        const graph = stub();
+        dispatches++;
+        const result = observing ? await graph.observedCheck(tuple, input.fault ? 'read' : null, trace)
+          : await graph.check(tuple, input.fault ? 'read' : null);
         if (result.status !== 200 || typeof result.allowed !== 'boolean') return 'unavailable';
         return result.allowed ? 'allow' : 'deny';
       },
     });
     const decision = await check(caller, input.target, { signal: request.signal });
-    return Response.json({ decision }, { status: decision === 'unavailable' ? 503 : 200 });
+    if (observing) {
+      emit({ event: 'keto.fixture.ingress', trace,
+        outcome: observation.outcome, stage: observation.stage, durationMs: observation.durationMs,
+        lookups, dispatches });
+    }
+    return Response.json({ decision }, { status: decision === 'unavailable' ? 503 : 200,
+      headers: observing ? { 'x-keto-local-trace': trace } : {} });
   },
 };
