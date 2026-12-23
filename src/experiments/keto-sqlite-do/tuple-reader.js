@@ -4,8 +4,11 @@ const decoder = new TextDecoder();
 // Return a terminal empty page after any error. Keto's tuple-to-subject-set
 // path does not complete when its tuple manager returns an error; the sticky
 // flag makes the enclosing check fail closed regardless of the engine result.
-export function tupleReader(sql, memory) {
+export function tupleReader(sql, memory, signal, observation) {
+  // A local restart inherits the logical request's consumed budgets. Keep
+  // independent per-invocation caps even for a malformed observation.
   let calls = 0, totalRows = 0, failed = false;
+  const priorRows = observation?.rows ?? 0;
   function empty(out, capacity) {
     if (capacity < 2) return -1;
     new Uint8Array(memory(), out, 2).set([91, 93]);
@@ -14,9 +17,18 @@ export function tupleReader(sql, memory) {
   return {
     failed: () => failed,
     read(requestPointer, requestLength, outputPointer, outputLength) {
+      if (observation) observation.callbacks++;
+      if (signal?.aborted) failed = true;
       if (failed) return empty(outputPointer, outputLength);
       try {
         if (++calls > 512 || requestLength > 65536) throw new Error("read capacity exceeded");
+        if (observation) {
+          const limit = Math.min(observation.queryLimit ?? 512, 512);
+          if (observation.queries >= limit || observation.requestBytes + requestLength > 65536) {
+            throw Error('logical read budget');
+          }
+          observation.requestBytes += requestLength;
+        }
         const q = JSON.parse(decoder.decode(new Uint8Array(memory(), requestPointer, requestLength)));
         if (![q.namespace, q.object, q.relation].every((value) => typeof value === "string")) throw new Error("unbounded query");
         let query = `SELECT tuple FROM tuples WHERE json_extract(tuple, '$.namespace') = ? AND json_extract(tuple, '$.object') = ? AND json_extract(tuple, '$.relation') = ?`;
@@ -28,10 +40,16 @@ export function tupleReader(sql, memory) {
           query += ` AND json_extract(tuple, '$.subject_set.namespace') = ? AND json_extract(tuple, '$.subject_set.object') = ? AND coalesce(json_extract(tuple, '$.subject_set.relation'), '') = ?`;
           args.push(q.subject_set.namespace, q.subject_set.object, q.subject_set.relation || "");
         }
-        const remaining = 1000 - totalRows;
+        const remaining = 1000 - totalRows - Math.max(0, priorRows);
+        if (remaining < 0) throw Error('logical row budget');
         const rows = sql.exec(query + " LIMIT ?", ...args, Math.min(101, remaining + 1)).toArray();
         if (rows.length > 100 || rows.length > remaining) throw new Error("read capacity exceeded");
         totalRows += rows.length;
+        if (observation) {
+          observation.queries++;
+          observation.rows += rows.length;
+        }
+        signal?.throwIfAborted();
         const bytes = encoder.encode(JSON.stringify(rows.map((row) => JSON.parse(row.tuple))));
         if (bytes.length > outputLength) throw new Error("read response too large");
         new Uint8Array(memory(), outputPointer, bytes.length).set(bytes);

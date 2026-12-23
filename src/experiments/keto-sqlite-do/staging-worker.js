@@ -21,9 +21,17 @@ export default {
     // is dispatched, resolve an ambiguous mutation by retrying its operation ID.
     if (request.signal.aborted) return new Response(null, { status: 503 });
     const graph = env.GRAPH.getByName(name);
+    // Only the isolated sender has opted in to AbortSignal RPC. Keep the
+    // deployed call shape unchanged. Never take a cancellation token from HTTP.
+    const local = env.KETO_LOCAL_CANCELLATION === "1";
+    const signals = local ? [AbortSignal.any([request.signal])] : [];
     const result = request.method === "PATCH"
-      ? await graph.patch(body, undefined, request.headers.get("idempotency-key"))
-      : await graph.check(body);
+      ? await graph.patch(body, undefined, request.headers.get("idempotency-key"), ...signals)
+      : await graph.check(body, ...(local ? [undefined, ...signals] : []));
+    if (local && result.status === 200 && result.allowed &&
+        (request.signal.aborted || !await graph.current(result.generation))) {
+      return new Response(null, { status: 503 });
+    }
     if (request.signal.aborted) return new Response(null, { status: 503 });
     return result.status === 200 ? Response.json({ allowed: result.allowed }) : new Response(null, { status: result.status });
   },

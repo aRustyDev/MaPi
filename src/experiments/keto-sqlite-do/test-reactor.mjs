@@ -70,6 +70,26 @@ assert.equal(budgetReader.failed(), true);
 assert.equal(budgetReader.read(0, request.length, 1024, 200000), 2);
 assert.deepEqual(limits, [...Array(10).fill(101), 1]);
 
+// A fresh reader after a cooperative yield cannot reset the logical
+// budget. Spend the last permitted unit, then try another reader.
+for (const prior of [{queries:511}, {rows:999}, {requestBytes:65536-request.length}]) {
+  const counters = { rows:0, requestBytes:0, queries:0, callbacks:0, ...prior };
+  let reads = 0;
+  function newReader() {
+    return tupleReader({exec() {
+      reads++;
+      return { toArray: () => [row] };
+    }}, () => heap, undefined, counters);
+  }
+  assert.ok(newReader().read(0, request.length, 1024, 200000) > 2);
+  const fresh = newReader();
+  assert.equal(fresh.read(0, request.length, 1024, 200000), 2);
+  assert.equal(fresh.failed(), true);
+  assert.equal(reads, prior.rows ? 2 : 1); // one overflow lookahead for rows
+  assert.equal(counters.rows, (prior.rows ?? 0) + 1);
+}
+console.log('Fresh readers inherit the SQL, row and query byte budgets.');
+
 let overflowReader;
 const overflowReactor = instantiateReactor(module, (memory) => {
   overflowReader = tupleReader({ exec(_sql, ...args) {

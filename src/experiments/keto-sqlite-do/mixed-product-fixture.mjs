@@ -48,7 +48,7 @@ async function exactAdmins(response, expected) {
 
 // The same synthetic lanes identify the indexed graphs and the paired product
 // projects. Each service remains authoritative for its own fixtures.
-export function createMixedProductFixture({ adminRelay, graphRelay, operatorToken, controlToken, tuplesPerGraph, fetchRequest = fetch }) {
+export function createMixedProductFixture({ adminRelay, graphRelay, operatorToken, controlToken, tuplesPerGraph, fetchRequest = fetch, interruptedRevoke = false }) {
   const adminOrigin = loopbackOrigin(adminRelay);
   const graphOrigin = loopbackOrigin(graphRelay);
   if (adminOrigin === graphOrigin || [operatorToken, controlToken].some((token) => typeof token !== 'string' || !token) ||
@@ -73,7 +73,7 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
     return 'https://' + label + '-' + runId + '.keto-admin.invalid';
   }
 
-  async function send(origin, path, { method = 'GET', headers, json, body } = {}) {
+  async function send(origin, path, { method = 'GET', headers, json, body, operation } = {}) {
     const outgoing = new Headers(headers);
     if (json !== undefined) outgoing.set('content-type', 'application/json');
     try {
@@ -83,7 +83,7 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
         body: json === undefined ? body : JSON.stringify(json),
         redirect: 'manual',
         signal: AbortSignal.timeout(30000),
-      });
+      }, operation); // local observer metadata only, never sent as a header
     } catch (error) {
       throw new MixedLoadFailure(error?.name === 'TimeoutError' ? 'timeout' : 'transport');
     }
@@ -99,13 +99,13 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
     return grantPath + (grant ? '/' + encodeURIComponent(grant) : '') + '?project_id=' + encodeURIComponent(project.id);
   }
 
-  function projectAdminList(project, headers, projectId = project.id) {
-    return admin(project.scope, '/api/v1/projects/' + encodeURIComponent(projectId) + '/admins', { headers });
+  function projectAdminList(project, headers, operation, projectId = project.id) {
+    return admin(project.scope, '/api/v1/projects/' + encodeURIComponent(projectId) + '/admins', { headers, operation });
   }
 
   async function createGrant(project, userId, headers) {
     const response = requireStatus(await admin(project.scope, projectGrants(project), {
-      method: 'POST', headers, json: { relation: 'admin', user: { user_id: userId } },
+      method: 'POST', headers, operation:'grant', json: { relation: 'admin', user: { user_id: userId } },
     }), 201);
     const { id } = await response.json();
     if (typeof id !== 'string' || !id || id.length > 256) throw new Error('invalid grant locator');
@@ -203,28 +203,36 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
 
   async function verifyAdminReady() {
     for (const project of projects.values()) {
-      await exactAdmins(await projectAdminList(project, project.actor.headers), [[project.actor.id]]);
+      await exactAdmins(await projectAdminList(project, project.actor.headers,
+        project.scope === hot ? 'hot' : 'neighbor'), [[project.actor.id]]);
     }
     const project = projects.get(hot);
     for (const scope of [cold[0], cold[1]]) {
       const foreign = projects.get(scope);
-      await consumeStatus(await projectAdminList(project, project.actor.headers, foreign.id), 403, 404);
+      await consumeStatus(await projectAdminList(project, project.actor.headers,
+        scope === cold[0] ? 'foreign-project' : 'foreign-tenant', foreign.id), 403, 404);
       await consumeStatus(await projectAdminList(foreign, {
         ...foreign.actor.headers, cookie: project.actor.headers.cookie,
-      }), 401, 403, 404);
+      }, 'wrong-session'), 401, 403, 404);
     }
   }
 
-  async function adminList() {
+  async function adminList(operation = 'recovered') {
     const project = projects.get(hot);
     const revision = writeRevision;
     const overlapped = midWrite;
-    const response = await projectAdminList(project, project.actor.headers);
+    const response = await projectAdminList(project, project.actor.headers, operation);
     const baseline = [project.actor.id];
     const delegated = [project.actor.id, project.delegate.id];
     const expected = overlapped || midWrite || revision !== writeRevision || writeFailed
       ? [baseline, delegated] : [grantId ? delegated : baseline];
     await exactAdmins(response, expected);
+  }
+
+  async function delegateDenial(project, operation) {
+    const response = await projectAdminList(project, project.delegate.headers, operation);
+    if (response.status === 200) outcomes.postRevokeAllows++;
+    await consumeStatus(response, 403, 404);
   }
 
   async function mutation() {
@@ -243,7 +251,22 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
         }
       } else {
         const revoked = grantId;
-        requireStatus(await admin(hot, projectGrants(project, revoked), { method: 'DELETE', headers }), 204);
+        const remove = operation => admin(hot, projectGrants(project, revoked), { method: 'DELETE', headers, operation });
+        if (interruptedRevoke) {
+          // An already-invalid session cannot witness a loss of authority.
+          await exactAdmins(await projectAdminList(project, project.delegate.headers, 'delegate-before'),
+            [[project.actor.id, project.delegate.id]]);
+          const lost = requireStatus(await remove('withheld'), 503);
+          if ((await lost.arrayBuffer()).byteLength) throw new MixedLoadFailure('response');
+          try {
+            await delegateDenial(project, 'pre-retry');
+            outcomes.preRetryDenied = 1;
+          } catch (error) {
+            outcomes.productRevocationProbeFailed++;
+            throw error;
+          }
+        }
+        requireStatus(await remove(interruptedRevoke ? 'reconcile' : 'revoke'), 204);
         samples.revoke.push(performance.now() - started);
         outcomes.revokeAcknowledged++;
         grantId = undefined;
@@ -252,9 +275,7 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
         if (auditSamples.has(revoked)) auditSamples.get(revoked).revoked = 1;
         if (outcomes.firstProductRevocationDenied === 0) {
           try {
-            const response = await projectAdminList(project, project.delegate.headers);
-            if (response.status === 200) outcomes.postRevokeAllows++;
-            await consumeStatus(response, 403, 404);
+            await delegateDenial(project, 'post-retry');
             outcomes.firstProductRevocationDenied++;
           } catch {
             // The revoke already acknowledged. Stop subsequent writes while
@@ -284,9 +305,9 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
       }
       outcomes.auditsVerified++;
     }
-    await adminList();
+    await adminList('owner-after');
     const controlProject = projects.get(cold[1]);
-    await exactAdmins(await projectAdminList(controlProject, controlProject.actor.headers), [[controlProject.actor.id]]);
+    await exactAdmins(await projectAdminList(controlProject, controlProject.actor.headers, 'neighbor-after'), [[controlProject.actor.id]]);
   }
 
   async function checkIndexedRevocation() {

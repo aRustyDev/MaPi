@@ -1,4 +1,4 @@
-// Local copy of the shared scheduler at b3292e0; passive observations only.
+// Local scheduler with admission-time deadline checks and passive timing.
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const reasons = new Set(['response', 'decision', 'membership', 'timeout', 'transport', 'state']);
@@ -74,19 +74,28 @@ export async function runMixedLoad({ operations, durationMs, maxOutstanding = 16
           const scheduled = start + sequence * interval;
           const m = metrics[name];
           m.offered++;
-          const observation = observe ? { operation: name, sequence, scheduledMs: scheduled - start, offeredMs: clock.now() - start, queueDepth: Math.max(0, Math.floor((now - scheduled) / interval)), inFlight: active.size } : null;
-          const skipped = skipReason({
-            now, scheduled, interval, deadline,
+          const offered = clock.now();
+          const observation = observe ? { operation: name, sequence, scheduledMs: scheduled - start, wakeMs: now - start, offeredMs: offered - start, queueDepth: Math.max(0, Math.floor((offered - scheduled) / interval)), inFlight: active.size } : null;
+          // The loop wake can be stale after processing another slot or operation.
+          // Evaluate the deadline at actual admission, never backfill expired work.
+          const checked = clock.now();
+          if (observation) observation.checkedMs = checked - start;
+          let skipped = skipReason({
+            now: checked, scheduled, interval, deadline,
             atCapacity: active.size >= maxOutstanding,
             serialBusy: op.serial && running.has(name), available: op.available,
           });
+          // available() can consume the rest of this slot. Use the same
+          // timestamp for the final decision and the recorded admission.
+          const started = clock.now();
+          if (!skipped && (started >= deadline || started - scheduled >= interval)) skipped = 'late';
+          if (observation) observation.decisionMs = started - start;
           if (skipped) {
             m.skipped++;
             m.skips[skipped]++;
             if (observation) { observation.skipped = skipped; observe(observation); }
             continue;
           }
-          const started = clock.now();
           m.attempted++;
           if (observation) observation.admittedMs = started - start;
           if (op.serial) running.add(name);

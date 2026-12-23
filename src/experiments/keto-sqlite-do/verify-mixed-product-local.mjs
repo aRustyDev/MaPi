@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { publicationProbe, reviewAdmin, safeCapture } from './cancellation-review.mjs';
 import { createMixedProductFixture } from './mixed-product-fixture.mjs';
 import {
   controlledStopMs, fixtureAlias, localDurationMs, localMaxOutstanding, localRates,
@@ -16,7 +17,9 @@ import {
 import { aggregateProfile, runMixedLoad } from './mixed-scheduler.mjs';
 
 const mode = process.argv[2] ?? 'ordinary';
-assert.ok(process.argv.length <= 3 && ['ordinary', 'partial'].includes(mode), 'use ordinary or partial');
+const cancellation = mode === 'cancellation';
+assert.ok(process.argv.length <= 3 && ['ordinary', 'partial', 'cancellation'].includes(mode),
+  'use ordinary, partial or cancellation');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const admin = 'src/workers/keto-admin/';
 const keto = 'src/experiments/keto-sqlite-do/';
@@ -36,6 +39,8 @@ const report = {
   stages: {},
 };
 const children = new Set();
+let unsafeLog = false;
+let logBytes = 0;
 let fixture, stage = 'configuration';
 
 async function localPort() {
@@ -53,6 +58,13 @@ async function localConfig(path, vars = {}) {
   assert.equal(raw.preview_urls, false);
   assert.ok(!raw.routes);
   raw.main = resolve(dirname(originalPath), raw.main);
+  if (cancellation && path === admin + 'wrangler.split-staging.jsonc') {
+    raw.main = resolve(root, keto + 'cancellation-owner.js');
+    raw.compatibility_flags = ['nodejs_als', 'enable_abortsignal_rpc'];
+  }
+  if (cancellation && path === keto + 'owner-snapshot/wrangler.evaluator-staging.jsonc') {
+    raw.main = resolve(root, keto + 'cancellation-evaluator.js');
+  }
   for (const binding of raw.services ?? []) binding.remote = false;
   raw.vars = { ...raw.vars, ...vars };
   const local = resolve(scratch, report.configurations.length + '-' + basename(path));
@@ -68,12 +80,23 @@ async function start(configs, store, ready, reusePort) {
   const child = spawn(process.execPath, [
     resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local',
     '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector),
+    ...(cancellation ? ['--log-level', 'error'] : []),
     '--persist-to', resolve(scratch, store), ...configs.flatMap((config) => ['--config', config]),
   ], {
-    cwd: root, stdio: 'ignore',
+    cwd: root, stdio: cancellation ? ['ignore','pipe','pipe'] : 'ignore',
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: resolve(scratch, store + '.log') },
   });
   children.add(child);
+  if (cancellation) {
+    for (const stream of [child.stdout, child.stderr]) {
+      let tail = '';
+      stream.setEncoding('utf8').on('data', chunk => {
+        logBytes += Buffer.byteLength(chunk);
+        try { safeCapture(tail + chunk); } catch { unsafeLog = true; }
+        tail = (tail + chunk).slice(-64);
+      });
+    }
+  }
   for (let i = 0; i < 160; i++) {
     if (child.exitCode !== null || child.signalCode !== null) break;
     try {
@@ -148,7 +171,25 @@ try {
   await buildOwner(false);
   const native = await start([relay, nativeOwner, ownerControl], 'admin', '/ready');
   const graphWorker = await start([graphRelay, graph], 'graph', '/health');
+  const traces = [];
+  const sink = publicationProbe();
+  async function observe(url, init, operation) {
+    const response = await fetch(url, init);
+    const raw = response.headers.get('x-keto-local-trace');
+    if (raw) {
+      safeCapture(raw);
+      if (/principal|secret|session/i.test(raw)) throw Error('unsafe trace');
+      const row = JSON.parse(raw);
+      assert.match(row.trace, /^[a-f0-9-]{36}$/);
+      const trace = { ...row, operation, status:response.status };
+      traces.push(trace);
+      sink.observe(trace);
+    }
+    return response;
+  }
+  if (cancellation) report.traces = traces;
   fixture = createMixedProductFixture({
+    fetchRequest: cancellation ? observe : fetch, interruptedRevoke:cancellation,
     adminRelay: native.origin, graphRelay: graphWorker.origin, tuplesPerGraph: localTuplesPerGraph,
     operatorToken: owner.MAPI_OPERATOR_TOKEN, controlToken: control.MAPI_OPERATOR_TOKEN,
   });
@@ -163,38 +204,65 @@ try {
   await fixture.seedGraphs();
   report.stages[stage] = 'passed';
 
-  stage = 'mixed load';
-  const controller = new AbortController();
-  const stopOffers = () => controller.abort();
-  const timer = mode === 'partial' ? setTimeout(stopOffers, controlledStopMs) : undefined;
-  process.once('SIGINT', stopOffers);
-  process.once('SIGTERM', stopOffers);
-  try {
-    const operations = aggregateProfile(fixture.operations);
-    for (const [name, rate] of Object.entries(localRates)) operations[name].rate = rate;
-    report.load = await runMixedLoad({ operations, durationMs: localDurationMs, maxOutstanding: localMaxOutstanding, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-    process.removeListener('SIGINT', stopOffers);
-    process.removeListener('SIGTERM', stopOffers);
+  if (cancellation) {
+    stage = 'private evaluation cancellation';
+    await fixture.operations.adminList();
+    await fixture.operations.mutation();
+    await fixture.operations.mutation();
+    assert.equal(fixture.report().preRetryDenied, 1);
+    report.stages[stage] = 'passed';
+  } else {
+    stage = 'mixed load';
+    const controller = new AbortController();
+    const stopOffers = () => controller.abort();
+    const timer = mode === 'partial' ? setTimeout(stopOffers, controlledStopMs) : undefined;
+    process.once('SIGINT', stopOffers);
+    process.once('SIGTERM', stopOffers);
+    try {
+      const operations = aggregateProfile(fixture.operations);
+      for (const [name, rate] of Object.entries(localRates)) operations[name].rate = rate;
+      report.load = await runMixedLoad({ operations, durationMs: localDurationMs, maxOutstanding: localMaxOutstanding, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+      process.removeListener('SIGINT', stopOffers);
+      process.removeListener('SIGTERM', stopOffers);
+    }
+    // Persist elapsed and partial counters even if an audit check fails later.
+    await writeFile(evidencePath, JSON.stringify(report) + '\n', { mode: 0o600 });
+    for (const metrics of Object.values(report.load.operations)) {
+      assert.equal(metrics.offered, metrics.achieved + metrics.errors + metrics.skipped);
+      assert.equal(metrics.attempted, metrics.achieved + metrics.errors);
+      assert.ok(metrics.achieved > 0 && metrics.errors === 0 && metrics.retries === 0);
+    }
+    assert.equal(report.load.interrupted, mode === 'partial');
+    report.stages[stage] = 'passed';
   }
-  // Persist elapsed and partial counters even if an audit check fails later.
-  await writeFile(evidencePath, JSON.stringify(report) + '\n', { mode: 0o600 });
-  for (const metrics of Object.values(report.load.operations)) {
-    assert.equal(metrics.offered, metrics.achieved + metrics.errors + metrics.skipped);
-    assert.equal(metrics.attempted, metrics.achieved + metrics.errors);
-    assert.ok(metrics.achieved > 0 && metrics.errors === 0 && metrics.retries === 0);
-  }
-  assert.equal(report.load.interrupted, mode === 'partial');
-  report.stages[stage] = 'passed';
 
   stage = 'audit and cold project verification';
   await fixture.verifyAudit();
   const outcomes = fixture.report();
+  if (cancellation) {
+    report.observations = reviewAdmin(traces);
+    report.sink = sink.verify();
+    assert.throws(() => safeCapture('redaction-sentinel'), /unsafe local capture/);
+    for (const change of [
+      rows => rows.splice(12, 2, rows[13], rows[12]),
+      rows => rows[12].status = 200,
+      rows => rows[13].spans[2].deltas[1]++,
+      rows => rows[4].spans.push(rows[0].spans[2]),
+      rows => rows[11].spans[2].withheld = false,
+      rows => rows[6].decisionMs = null,
+    ]) {
+      const changed = structuredClone(traces);
+      change(changed);
+      assert.throws(() => reviewAdmin(changed), assert.AssertionError);
+    }
+    report.observations.negativeControls = 6;
+  }
   assert.equal(outcomes.acknowledgedSeedRows, scopes.length * localTuplesPerGraph);
   assert.equal(outcomes.postRevokeAllows, 0);
   assert.equal(outcomes.productRevocationProbeFailed, 0);
-  if (mode === 'ordinary') {
+  if (mode === 'ordinary' || cancellation) {
     assert.ok(outcomes.createAcknowledged && outcomes.revokeAcknowledged);
     assert.equal(outcomes.firstProductRevocationDenied, 1);
     assert.ok(outcomes.auditsVerified);
@@ -211,6 +279,11 @@ try {
   }
   await Promise.all([...children].map(stop));
   await rm(scratch, { force: true, recursive: true });
+  if (cancellation) {
+    delete report.fixtureResult?.run;
+    report.diagnostics = { logBytes, unsafeLog };
+    if (unsafeLog) process.exitCode = 1;
+  }
   await writeFile(evidencePath, JSON.stringify(report) + '\n', { mode: 0o600 });
   console.log(JSON.stringify(report));
 }

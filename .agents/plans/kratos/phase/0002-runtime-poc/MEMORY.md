@@ -26,3 +26,7 @@ Verify [0001](../0001-stock-contract/PLAN.md). Open [the stage plan](PLAN.md) an
 | Handoff | Completed and open criteria, verified rollback or cleanup, reviewer, next dependency |
 
 No new run was performed while writing this plan.
+
+### December 22 local handoff
+
+The dedicated worktree `/private/tmp/wave1i-kratos.CchbdsZJ/mapi` on `codex/wave1i-kratos-cancellation` uses base `020ce91a2bd862d516f3bc5ec86d539d8efd871c` and tested implementation `913644d41c6cd86841e4ac8469ab5d30183ed8a0`. The [Wave 1I report](../../../../../docs/src/reports/kratos-workers-poc.md#wave-1i-browser-cancellation) covers the local HTTP/2 and storage arms. The handoff adds documentation and a stream isolation control. Retain the local branch for independent reproduction. No hosted or two-lane work ran. Require independent review before credit and an explicit serving decision before adopting either opt-in path.
