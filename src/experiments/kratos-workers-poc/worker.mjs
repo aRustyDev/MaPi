@@ -25,7 +25,7 @@ function loginProbe(env, input, signal, storage) {
   const post = (step, data) => env.PROBE.fetch('http://probe/' + step, {
     method:'POST', headers:{'x-trace':input.probeId}, body:JSON.stringify(data ?? {}),
   });
-  const pending = [];
+  const pending = [], marks = [];
   const staged = Boolean(storage && env.LOCAL_STAGED_LOGIN === 'true');
   let phase = 'start', wasmBytes = 0;
   const snapshot = () => JSON.stringify([
@@ -38,6 +38,8 @@ function loginProbe(env, input, signal, storage) {
     staged,
     fenceId:env.COMMIT_FENCE ? input.probeId : undefined,
     note(name) { pending.push(post(name).catch(() => null)); },
+    // Synchronous transaction markers stay local until the transaction ends.
+    mark(name) { marks.push({name, ordinal:marks.length + 1}); },
     memory(bytes) { wasmBytes = bytes; },
     async checkpoint(step) {
       if (signal.aborted || phase === 'refused' || phases.shift() !== step ||
@@ -62,6 +64,7 @@ function loginProbe(env, input, signal, storage) {
     },
     async drain(openSockets) {
       await Promise.all(pending);
+      for (const mark of marks) await post(mark.name, {ordinal:mark.ordinal});
       await post('drained', {openSockets, wasmBytes});
     },
   };
@@ -195,10 +198,12 @@ export class KratosSQLite extends DurableObject {
         }
       },
       transaction(callback) {
-        return storage.transactionSync(() => {
+        let publication = false;
+        const result = storage.transactionSync(() => {
           signal?.throwIfAborted();
           const outer = insideTransaction;
-          const publication = !outer && probe?.publishing();
+          publication = !outer && probe?.publishing();
+          if (publication) probe.mark('sqlite-authorized');
           const initialCounts = !outer && probe?.staged ? counts() : null;
           insideTransaction = true;
           try {
@@ -213,10 +218,17 @@ export class KratosSQLite extends DurableObject {
             interrupted = true;
             controller.abort();
           }
+          // This local-only receipt is written in the same transaction as
+          // the staged session/device pair. A rollback removes it too.
+          if (publication) storage.sql.exec(
+            'INSERT INTO mapi_fixture_receipt (attempt) VALUES (?)', input.probeId);
           // A synchronous step can finish after cancellation. Reject the
           // transaction before returning control to the SQLite commit.
           signal?.throwIfAborted();
+          if (publication) probe.mark('sqlite-last-check');
         });
+        if (publication) probe.mark('sqlite-transaction-return');
+        return result;
       },
     };
     try {
@@ -245,7 +257,9 @@ export class KratosSQLite extends DurableObject {
     const pairs = storage.sql.exec('SELECT s.id, s.active, count(d.id) AS devices FROM sessions s LEFT JOIN session_devices d ON s.id=d.session_id GROUP BY s.id ORDER BY s.id').toArray();
     return {sessions:pairs.length, devices:this.counts()[1], complete:pairs.every(p => p.devices === 1),
       credential:data.length > 0 ? credential : null,
-      ids:pairs.map(p => p.id), active:pairs.filter(p => p.active).map(p => p.id)};
+      ids:pairs.map(p => p.id), active:pairs.filter(p => p.active).map(p => p.id),
+      receipts:storage.sql.exec('SELECT attempt FROM mapi_fixture_receipt ORDER BY attempt')
+        .toArray().map(row => row.attempt)};
   }
   commitCheck() {
     if (this.env.KRATOS_FIXTURE !== 'true' || this.env.LOCAL_COMMIT_PROBE !== 'true') throw new Error('fixture disabled');
@@ -255,6 +269,8 @@ export class KratosSQLite extends DurableObject {
   initialize(fixture) {
     if (this.env.KRATOS_FIXTURE !== 'true') throw new Error('fixture disabled');
     this.ctx.storage.transactionSync(() => {
+      if (this.env.PROBE) this.ctx.storage.sql.exec(
+        'CREATE TABLE IF NOT EXISTS mapi_fixture_receipt (attempt TEXT PRIMARY KEY)');
       this.ctx.storage.kv.put('mapi:date-columns', JSON.stringify(fixture.date_columns));
       for (const statement of fixture.schema) this.ctx.storage.sql.exec(statement);
       for (const table of fixture.tables) {
