@@ -3,6 +3,9 @@
   "main": "cancellation-test-worker.js",
   "compatibility_date": "2026-11-18",
   "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_flags": ["enable_abortsignal_rpc"],
+  "vars": { "KETO_LOCAL_CANCELLATION": "1" },
   "durable_objects": { "bindings": [{ "name": "GRAPH", "class_name": "KetoGraph" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KetoGraph"] }]
 }

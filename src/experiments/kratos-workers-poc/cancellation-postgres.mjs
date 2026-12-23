@@ -10,11 +10,11 @@ export async function postgresFence(port, password) {
     await db.query(`
       CREATE TABLE fixture_attempt (
         id uuid PRIMARY KEY, state text NOT NULL CHECK (state IN ('pending','canceled','committed')),
-        expires timestamptz NOT NULL DEFAULT clock_timestamp()+interval '20 seconds'
+        decision_xid text, expires timestamptz NOT NULL DEFAULT clock_timestamp()+interval '20 seconds'
       );
       CREATE FUNCTION fixture_publish() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        UPDATE fixture_attempt SET state='committed'
+        UPDATE fixture_attempt SET state='committed', decision_xid=pg_current_xact_id()::text
           WHERE id=nullif(current_setting('fixture.login_attempt',true),'')::uuid
             AND state='pending' AND expires>clock_timestamp();
         IF NOT FOUND THEN RAISE EXCEPTION 'publication refused'; END IF;
@@ -40,7 +40,7 @@ export async function postgresFence(port, password) {
         return new Response(null,{status:r.rowCount === 1 ? 204 : 409});
       }
       if (path !== '/cancel') return new Response(null,{status:404});
-      await db.query("UPDATE fixture_attempt SET state='canceled' WHERE id=$1 AND state='pending'",[id]);
+      await db.query("UPDATE fixture_attempt SET state='canceled', decision_xid=pg_current_xact_id()::text WHERE id=$1 AND state='pending'",[id]);
       const state = await read(id);
       return new Response(state ?? '', {status:state ? 200 : 404});
     },

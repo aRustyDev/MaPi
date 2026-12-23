@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { execFileSync } from 'node:child_process';
 import pg from 'pg';
-import { decide } from './cancellation-verdict.mjs';
+import { checkReceipt, checkSQLiteMarks, checkSQLiteReceipt, decide } from './cancellation-verdict.mjs';
 
 async function until(predicate, end) {
   while (performance.now() < end) {
@@ -44,6 +44,16 @@ async function authority({sqliteMode,fixtureFetch,restartRuntime,port,dbPassword
         complete:rows.every(r => r.devices === 1), ids:rows.map(r => r.id), active:rows.filter(r => r.active).map(r => r.id),
         credential:creds.rowCount ? JSON.stringify(creds.rows) : null};
     },
+    async receipt(id) {
+      // Read each terminal decision from a new connection after settlement.
+      const reader = new pg.Client({host:'127.0.0.1', port, user:'kratos', database:'kratos',
+        password:dbPassword, connectionTimeoutMillis:3000, statement_timeout:3000});
+      await reader.connect();
+      try {
+        const {rows} = await reader.query('SELECT state, decision_xid FROM fixture_attempt WHERE id=$1', [id]);
+        return rows[0] ?? null;
+      } finally { await reader.end(); }
+    },
     async hold() {
       await db.query(`CREATE FUNCTION fixture_deferred() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN PERFORM pg_advisory_xact_lock(78261223); RETURN NEW; END $$;
@@ -71,9 +81,9 @@ async function authority({sqliteMode,fixtureFetch,restartRuntime,port,dbPassword
 export function matrix(profile) {
   const h2 = profile.startsWith('h2-'), fenced = profile.endsWith('-fenced');
   let current;
-  function observe(step) {
+  function observe(step, details = {}) {
     if (!current) return;
-    current.events.push({step, ms:Math.ceil(performance.now()-current.start)});
+    current.events.push({step, ms:Math.ceil(performance.now()-current.start), ...details});
     if (step === current.hold) current.arrived.resolve(true);
   }
   function begin(hold) {
@@ -85,13 +95,17 @@ export function matrix(profile) {
     const a = current;
     if (step === 'open') return new Response(a?.id ?? '');
     if (!a || request.headers.get('x-trace') !== a.id) return new Response(null,{status:409});
-    if (!['fence-canceled','fence-committed','fence-missing','before','between','precommit','committed','go-canceled','host-canceled','drained'].includes(step))
+    if (!['fence-canceled','fence-committed','fence-missing','before','between','precommit','committed','go-canceled','host-canceled','drained','sqlite-authorized','sqlite-last-check','sqlite-transaction-return'].includes(step))
       return new Response(null,{status:400});
     if (step === 'drained') {
       const {openSockets,wasmBytes} = await request.json();
       a.resources = {openSockets,wasmBytes};
     }
-    observe(step);
+    const details = step.startsWith('sqlite-') ? await request.json() : {};
+    if (step.startsWith('sqlite-') && (!Number.isSafeInteger(details.ordinal) || details.ordinal < 1)) {
+      return new Response(null,{status:400});
+    }
+    observe(step,details);
     if (step === a.hold) {
       // A lost driver must never strand a guest or authorize publication.
       const timeout = setTimeout(() => a.release.resolve(false), Math.max(0,a.start+20000-performance.now()));
@@ -178,6 +192,11 @@ export function matrix(profile) {
           const elapsedMs = Math.ceil(performance.now()-a.start);
           if (race) await db.remove();
           const after = await db.read();
+          // This independent connection observes the durable fence decision; a
+          // transaction ID identifies the decision but is not a wall clock.
+          const receipt = fenced ? await db.receipt(a.id) : null;
+          const sqliteReceipt = profile.endsWith('-staged')
+            ? after.receipts?.includes(a.id) : undefined;
           const delta = after.sessions-before.sessions, devices = after.devices-before.devices;
           const added = after.ids.filter(id => !before.ids.includes(id));
           const unchanged = before.credential === after.credential && before.ids.every(id =>
@@ -190,10 +209,15 @@ export function matrix(profile) {
           const index = step => a.events.findIndex(e => e.step === step);
           const duringCompare = hold !== 'compare-start' || index('compare-end') > index('stop');
           const propagation = ack && ackMs <= 5000 && duringCompare;
-          const verdict = decide({hold,events:a.events,exact,bounded,browserDenied,healthyNeighbor,
+          const observedVerdict = decide({hold,events:a.events,exact,bounded,browserDenied,healthyNeighbor,
             replied,delta,active:after.active.includes(added[0]),propagation,stillHeld,fenced});
+          let verdict = fenced ? checkReceipt(observedVerdict, receipt) : observedVerdict;
+          if (profile.endsWith('-staged')) {
+            verdict = checkSQLiteReceipt(verdict, sqliteReceipt);
+            verdict = checkSQLiteMarks(verdict, a.events);
+          }
           log('matrix',{hold,trace:a.id,verdict,propagation,ackMs,halfClosed,stillHeld,
-            elapsedMs,bounded,drained,resources:a.resources,delta,devices,unchanged,exact,browserDenied,healthyNeighbor,replied,events:a.events});
+            elapsedMs,bounded,drained,resources:a.resources,delta,devices,unchanged,exact,browserDenied,healthyNeighbor,replied,receipt,sqliteReceipt,events:a.events});
           current = undefined;
           if (verdict === 'failed') process.exitCode = 1;
           if (verdict === 'unqualified' && !process.exitCode) process.exitCode = 2;
@@ -209,6 +233,10 @@ export function matrix(profile) {
             assert.ok(restored.complete && restored.credential === before.credential);
             assert.ok(restored.ids.join() === expected.ids.join(), 'session membership drifted');
             assert.ok(restored.active.join() === expected.active.join(), 'active membership drifted');
+            if (profile.endsWith('-staged')) {
+              assert.deepEqual(restored.receipts, expected.receipts, 'receipt membership drifted');
+            }
+            if (fenced) assert.deepEqual(await db.receipt(a.id), receipt, 'fence receipt drifted');
             if (retry) assert.ok(await healthy(retry.context) === retry.id && restored.active.includes(retry.id));
             assert.ok(await healthy(neighbor.context) === neighbor.id);
             assert.equal((await who(context)).status(),401);
