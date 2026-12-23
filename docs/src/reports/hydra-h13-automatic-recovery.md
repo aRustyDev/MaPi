@@ -33,3 +33,23 @@ Use the JSON event names `hydra.local.exchange` and `hydra.automatic` to join ob
 The [earlier availability failure](hydra-h13-local-reproduction-20261207.md) remains open. The independent injected transport control still returns seven unavailable responses against a limit of one. Both shared-refresh variants meet that limit in all seven orderings. Five of seven separate code-mint controls exceed it. A successful diagnostic command confirms the expected behavior of that control.
 
 The [Jobs decision](https://github.com/aRustyDev/MaPi/blob/020ce91a2bd862d516f3bc5ec86d539d8efd871c/docs/src/adrs/hydra/0010-cleanup-delivery-and-settlement.md) keeps the issuer authoritative. No Queue consumer, broker acknowledgment, DLQ, hosted alarm, real browser consent, serving authorization or independent revocation audit was qualified. Reproduce the fixture in a fresh checkout and compare both persisted and wire results before accepting the new evidence.
+
+## Independent wake after a missed primary alarm
+
+On December 23 the local fixture based on `e1b6239920dafd5141af5d9122bb900ac19e67e5`
+armed a one-shot, issuer-scoped watch before committing quarantine. The issuer serializes
+the arm with closure. A failed arm stops the operation before the injected commit.
+The primary schedule is deliberately absent. On restart the watch makes one private
+call to rediscover pending work. Only the issuer can settle its backlog. A constructor
+may arm the issuer alarm during this internal call. A late wake on an empty backlog
+schedules nothing.
+
+Use the same approved reference and automatic settings as above. Append
+`--missing-only` to the Node command for the isolated case. Add
+`--unarmed-control` for the negative control. No inspection is permitted
+between edge readiness and the end of the quiet window. Check the saved watch
+deadline, alarm start, issuer completion and first read in order, the five empty
+target tables, denied reuse, no extra settlement and both neighbors. The watch
+and issuer finished before inspection in two runs. Without the watch the
+first read found one pending job after twelve seconds. Settlement followed
+inspection. This fixture changes no deployed namespace or broker contract.
