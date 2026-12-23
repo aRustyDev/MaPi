@@ -20,6 +20,20 @@ const take=()=>projectSnapshot(db,route,'alice');
 const wasm=new WebAssembly.Module(readFileSync('.mapi/keto-sqlite-do/reactor.wasm'));
 const snapshot=take();
 assert.equal(evaluateSnapshot(wasm,snapshot),true);
+// Interrupt the actual snapshot reactor at the first host call. This
+// synchronous injection is separate from cancellation over a binding.
+for (const action of ['list','create','delete']) {
+  const abort = new AbortController();
+  let callbacks = 0;
+  assert.throws(() => evaluateSnapshot(wasm, snapshot, action, () => {
+    callbacks++;
+    abort.abort();
+    abort.signal.throwIfAborted();
+  }), error => error === abort.signal.reason);
+  assert.equal(callbacks, 1);
+  assert.equal(evaluateSnapshot(wasm, snapshot, action), true);
+  console.log(JSON.stringify({event:'keto.local.snapshot',action,callbacks,interrupted:true,recovered:true}));
+}
 const viewer = JSON.parse(snapshot);
 viewer.assignments = [viewer.assignments.find(assignment => assignment[2] === 'user')];
 viewer.assignments[0][5] = 'viewer';
