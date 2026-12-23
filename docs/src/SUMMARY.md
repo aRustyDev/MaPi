@@ -39,6 +39,7 @@
   - [Keto C3 hosted list qualification](reports/keto-c3-7cc2539.md)
   - [Keto SQLite Prototype qualification](reports/keto-prototype-qualification.md)
   - [Keto indexed local profiling](reports/keto-indexed-local-profile.md)
+  - [Keto K19 incoming cancellation](reports/keto-k19-cancellation-local.md)
   - [Keto D1 local mixed runner](reports/keto-d1-c73b75d.md)
   - [Keto D2 local indexed read cap](reports/keto-d2-ca2b4b1.md)
   - [Keto integrated Admin functional gate](reports/keto-integrated-admin-497b933.md)
