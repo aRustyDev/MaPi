@@ -1,7 +1,9 @@
 // Diagnostics must never alter the fixture's authorization result.
 export function emitScopedObservation(sink, record) {
   try {
-    sink(record);
+    // Consume a rejected asynchronous diagnostic without delaying the
+    // decision or emitting the rejection value into another sink.
+    Promise.resolve(sink(record)).catch(() => {});
   } catch {
     // The independent audit and underlying operation remain authoritative.
   }

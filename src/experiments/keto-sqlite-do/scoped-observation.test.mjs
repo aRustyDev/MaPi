@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { emitScopedObservation, persistScopedWitness } from './scoped-observation.js';
 
 test('an unavailable observation sink cannot interrupt a decision', () => {
@@ -8,6 +9,17 @@ test('an unavailable observation sink cannot interrupt a decision', () => {
   let received;
   emitScopedObservation(value => { received = value; }, record);
   assert.deepEqual(received, record);
+});
+
+test('asynchronously rejected diagnostics do not escape a strict process', () => {
+  const moduleUrl = new URL('./scoped-observation.js', import.meta.url).href;
+  const program = `import { emitScopedObservation } from ${JSON.stringify(moduleUrl)};\n` +
+    `emitScopedObservation(async () => { throw Error('private-sentinel'); }, {});\n` +
+    `await new Promise(resolve => setTimeout(resolve, 10));`;
+  const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', '--input-type=module', '-e', program],
+    { encoding: 'utf8', timeout: 2000 });
+  assert.equal(result.status, 0);
+  assert.doesNotMatch(result.stderr, /private-sentinel/);
 });
 
 test('witness write failures do not escape into the protected operation', async () => {
