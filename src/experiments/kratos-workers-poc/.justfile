@@ -35,3 +35,6 @@ cancellation-probe output:
 
 measure-guest-memory build:
     node measure-guest-memory.mjs '{{build}}'
+
+test-cancellation build profile:
+    node cancellation-run.mjs '{{build}}' '{{profile}}'

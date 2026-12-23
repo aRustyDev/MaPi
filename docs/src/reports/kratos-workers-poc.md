@@ -104,3 +104,33 @@ The local Worker tests cover the native engine route boundary, the fixed HTTPS V
 ```sh
 node --test src/workers/kratos/native-engine.test.mjs src/workers/kratos/capacity-traffic-native.test.mjs
 ```
+
+## Wave 1I browser cancellation
+
+On December 22 the local [W-002 investigation](https://github.com/aRustyDev/MaPi/issues/213) used base `020ce91a2bd862d516f3bc5ec86d539d8efd871c` after [#692](https://github.com/aRustyDev/MaPi/pull/692) and experiment `913644d41c6cd86841e4ac8469ab5d30183ed8a0`. The base guest matched all 17 Wave 1H digests. The instrumented guest was rebuilt from Kratos `9d7085948039ffb8960160d4979f71527b5cf4d5` using Go 1.26.9 and Binaryen 133. The fixture used macOS, Node 26.14.0, Playwright 1.65.1, Chromium 159.0.8154.6, Miniflare 5.20261118.0-beta and workerd 1.20261118.1 with compatibility date 2026-11-25. Only synthetic logins, private bindings and disposable local PostgreSQL 17 and SQLite DO stores were used.
+
+### Locate the first missing acknowledgment
+
+The unchanged Chromium navigation stop missed the caller and engine within 5,022 ms on PostgreSQL and 5,016 ms on SQLite. The PostgreSQL device barrier ended with zero row deltas. This does not prove cancellation. SQLite stopped at comparison. A minimal direct workerd listener after body consumption left both signals live after ordinary close in both passthrough settings. TCP reset aborted both. Explicit abort only reached the joined signal. The fixture bridge separately passed rollback and recovery controls.
+
+The first observable loss is at the direct HTTP ingress. The minimal reproduction excludes Go, SQL and Worker forwarding as necessary causes. [HTTP/1.1 connection teardown](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6) can include a half-close. The [macOS KJ write-disconnect watcher](https://github.com/capnproto/capnproto/blob/be8fbe7bc7ad6c5cc8106385a1919df7222b1e5e/c%2B%2B/src/kj/async-unix.c%2B%2B#L946-L955) and [workerd disconnect handling](https://github.com/cloudflare/workerd/blob/v1.20261118.1/src/workerd/io/worker-entrypoint.c%2B%2B#L441-L478) explain why a read ending alone need not trigger the request signal. The exact Chromium TCP sequence remains unknown. A point-in-time socket listing is insufficient to infer a FIN. Hosted ingress was not sampled.
+
+[HTTP/2 CANCEL](https://www.rfc-editor.org/rfc/rfc9113.html#section-7) supplies a per-stream decision. In the opt-in TLS arm, Chromium sent code 8 after Page.stopLoading. The local proxy reset that stream's dedicated upstream socket. The caller's actual request signal propagated through the [HTTP service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/), engine, [SQLite RPC signal](https://developers.cloudflare.com/workers/runtime-apis/rpc/lifecycle/) where applicable, Wasm host and Go context. A private verifier event marked comparison start and end. The comparison could finish before the abort arrived. No result was consumed after cancellation. The observer retains the local task for drain accounting. Neither its checkpoint reply nor a fixture abort caused this signal.
+
+### Local acceptance and limits
+
+| Arm | Result | Boundary |
+| --- | --- | --- |
+| Direct listener | Failed | The instrumented driver observed session and device publication after a canceled navigation without a Worker acknowledgment. A rejected WhoAmI alone misses this failure. |
+| HTTP/2, PostgreSQL without fence | Failed | Comparison, before, between and precommit stops rolled back. The backend still completed COMMIT with one session and device after the Go acknowledgment while a deferred trigger was blocked. |
+| HTTP/2, fenced PostgreSQL | Passed six selected cases | An independent connection durably canceled the armed attempt while COMMIT remained blocked. The deferred [constraint trigger](https://www.postgresql.org/docs/17/sql-createtrigger.html) could no longer claim it. The held case acknowledged in 22 ms. |
+| HTTP/2, synchronous SQLite | Passed three observable cases | Comparison, before writes and after commit. [transactionSync](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#transactionsync) has no asynchronous yield between physical writes. |
+| HTTP/2, staged SQLite | Passed five selected cases | The between and precommit stops act on private typed session and device intents. One synchronous transaction rechecks identity and credential state, writes the pair and checks counts. Native in-statement interruption remains unmeasured. |
+
+In the two opt-in remedy profiles, nine prepublication stops produced zero session and device deltas, unchanged credentials, no browser response and a denied WhoAmI. Each allowed one fresh successful retry. Both postcommit stops preserved one new active session and device without retry. Neighbor checks, restart readbacks and targeted revocation passed. Restart means replacement of the Worker runtime against the retained PostgreSQL database or eviction and reconstruction of the SQLite object. Every measured remedy stop acknowledged within 25 ms and drained within 444 ms. No tracked database socket remained. Maximum observed guest linear memory at return was 68,157,440 bytes. The two local Wrangler 4.165.0 dry runs measured 41,841,818 bytes each against 57,671,680. These are single-flight observations.
+
+### Decision and remaining risks
+
+Keep all new serving semantics opt-in. Signal forwarding cannot repair a missing ingress event. A deadline bounds abandoned work but cannot recover a commit that preceded it. Closing a socket cannot retract an accepted COMMIT. The PostgreSQL experiment adds a separate connection, per-attempt state, a 20-second expiry and a deferred decision in the same transaction. It would require production access design, schema ownership and retention. The SQLite path moves two cancellable checkpoints into memory and rejects existing sessions. It changes publication ordering. Neither path establishes cancellation inside the last non-yielding interval. Ambiguous ordering stays unqualified and receives no blind retry.
+
+Keep W-002 open for the direct path, serving ingress selection, final race and independent review. Keep native SQLite interruption, hosted startup, whole-isolate peak, verifier concurrency, the two-lane 0010 gate, 0011 and [#458](https://github.com/aRustyDev/MaPi/pull/458) separate. No shared contract or deployed route changed.

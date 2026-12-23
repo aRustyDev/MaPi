@@ -20,9 +20,21 @@ const emailFlows = process.env.KRATOS_TEST_EMAIL_FLOWS === 'true';
 if (emailFlows && (!workerBuild || hostedBase || sqliteMode)) throw new Error('Email flows require the local PostgreSQL Worker fixture');
 if (hostedBase && (!hostedGate || (!sqliteMode && !hostedPostgres))) throw new Error('hosted mode requires the gate and a configured storage backend');
 if (sqliteMode && !workerBuild && !hostedBase) throw new Error('SQLite mode requires a Worker build or hosted URL');
+const profile = process.env.KRATOS_MATRIX;
+if (profile && (hostedBase || hostedGate || hostedPostgres || !workerBuild || emailFlows ||
+    !/^(direct|h2)-(postgres|fenced|sqlite|staged)$/.test(profile) ||
+    sqliteMode !== !/(postgres|fenced)$/.test(profile) || process.env.KRATOS_NATIVE_PROBE !== 'true'))
+  throw Error('matrix requires an isolated local native probe');
+const matrix = profile && (await import('./cancellation-matrix.mjs')).matrix(profile);
+const tls = profile?.startsWith('h2-') && {
+  key:await readFile(join(process.env.KRATOS_MATRIX_TLS, 'loopback.key')),
+  cert:await readFile(join(process.env.KRATOS_MATRIX_TLS, 'loopback.crt')),
+};
+const ingress = tls && (await import('./cancellation-ingress.mjs')).cancellationIngress(tls, matrix.observe);
+const uiOrigin = tls ? 'https://127.0.0.1:4455' : 'http://127.0.0.1:4455';
 const workerMode = Boolean(workerBuild || hostedBase);
 const stockBase = 'http://127.0.0.1:4433';
-const base = hostedBase || (workerBuild ? 'http://127.0.0.1:4456' : stockBase);
+const base = hostedBase || (tls ? 'https://127.0.0.1:4456' : workerBuild ? 'http://127.0.0.1:4456' : stockBase);
 const admin = 'http://127.0.0.1:4434';
 const revokeBase = workerMode ? `${base}/__admin` : admin;
 const password = randomBytes(24).toString('hex');
@@ -42,7 +54,7 @@ const compose = (...args) => execFileSync('docker', [...composeArgs, ...args], {
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 let runtime;
 let restartRuntime;
-let postgresPort;
+let postgresPort, fence;
 const disconnects = new Set();
 const bridgeMode = process.env.KRATOS_SOCKET_BRIDGE === 'true';
 if (bridgeMode && (hostedBase || !workerBuild || process.env.KRATOS_NATIVE_DISCONNECT === 'true'))
@@ -78,6 +90,7 @@ function observeAbort(boundary) {
   return () => {
     if (loginTrace) console.log(JSON.stringify({event:'kratos.local.abort', trace:loginTrace,
       boundary, duplicate:disconnects.has(boundary)}));
+    if (matrix) matrix.observe(boundary);
     disconnects.add(boundary);
     return new Response(null, { status: 204 });
   };
@@ -92,7 +105,8 @@ function fixtureFetch(path, options = {}) {
   return runtime.dispatchFetch(`${base}${path}`, options);
 }
 
-const ui = createServer(async (req, res) => {
+const server = tls ? (await import('node:https')).createServer.bind(null, tls) : createServer;
+const ui = server(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1:4455');
     if (url.pathname === '/identity.schema.json') {
@@ -146,7 +160,14 @@ async function run() {
   const hash = (await credential.json()).credentials?.password?.config?.hashed_password;
   assert.ok(typeof hash === 'string' && hash.startsWith('$argon2id$'), 'stock identity must use Argon2id');
   if (workerBuild) {
-    verifier = spawn(join(workerBuild, 'kratos-verifier'), [], { env: { ...process.env, VERIFIER_ADDRESS: '127.0.0.1:18473' }, stdio: 'ignore' });
+    verifier = spawn(join(workerBuild, 'kratos-verifier'), [], { env: { ...process.env, VERIFIER_ADDRESS: '127.0.0.1:18473',
+      ...(matrix && {VERIFIER_TIMINGS:'true', KRATOS_LOCAL_COMPARE_EVENTS:'true'}) }, stdio:matrix ? ['ignore','ignore','pipe'] : 'ignore' });
+    if (matrix) {
+      const {createInterface} = await import('node:readline');
+      createInterface({input:verifier.stderr}).on('line', line => {
+        if (['compare-start','compare-end','compare-canceled'].includes(line)) matrix.observe(line);
+      });
+    }
     for (let i = 0; i < 50; i++) {
       try { if ((await fetch('http://127.0.0.1:18473/health')).status === 204) break; } catch {}
       if (i === 49) throw new Error('verifier did not become ready');
@@ -155,6 +176,10 @@ async function run() {
     const dbPort = execFileSync('docker', [...composeArgs, 'port', 'postgres', '5432'], { env, encoding: 'utf8' }).trim().split(':').at(-1);
     postgresPort = Number(dbPort);
     const dsn = `postgres://kratos:${env.FIXTURE_DATABASE_PASSWORD}@127.0.0.1:${dbPort}/kratos?sslmode=disable`;
+    if (profile?.endsWith('-fenced')) {
+      const { postgresFence } = await import('./cancellation-postgres.mjs');
+      fence = await postgresFence(postgresPort,env.FIXTURE_DATABASE_PASSWORD);
+    }
     const { Miniflare, convertV4MiniflareOptions } = await import('miniflare');
     const modules = await Promise.all(['worker.mjs', 'runtime.mjs', 'telemetry.mjs', 'wasm_exec.js', 'sql.js'].map(async path => ({ type: 'ESModule', path, contents: await readFile(join(workerBuild, path), 'utf8') })));
     modules.push({ type: 'Text', path: 'identity.schema.txt', contents: await readFile(join(workerBuild, 'identity.schema.txt'), 'utf8') });
@@ -164,7 +189,7 @@ async function run() {
       // Route Chromium directly to the caller socket. Miniflare's development
       // proxy can outlive a disconnected navigation. The private Worker
       // and verifier bindings still execute in workerd.
-      { name: 'kratos-local-caller', unsafeDirectSockets: [{ host: '127.0.0.1', port: bridge ? 0 : 4456 }], compatibilityDate: '2026-11-25', compatibilityFlags: ['request_signal_passthrough', ...(nativeProbe ? ['enable_request_signal'] : [])], modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env, ctx) { try {
+      { name: 'kratos-local-caller', unsafeDirectSockets: [{ host: '127.0.0.1', port: bridge || ingress ? 0 : 4456 }], compatibilityDate: '2026-11-25', compatibilityFlags: ['request_signal_passthrough', ...(nativeProbe ? ['enable_request_signal'] : [])], modules: [{ type: 'ESModule', path: 'caller.mjs', contents: `export default { async fetch(req, env, ctx) { try {
         if (req.method === 'POST' && new URL(req.url).pathname === '/self-service/login') {
           const controller = new AbortController();
           const signal = AbortSignal.any([req.signal, controller.signal]);
@@ -193,13 +218,15 @@ async function run() {
           finally { done?.(); }
         }
         const url = new URL(req.url); if (url.pathname === '/__fixture/init') { await env.FIXTURE.initialize(await req.json()); return new Response(null, {status:204}); } if (url.pathname === '/__fixture/sessions') return Response.json(await env.FIXTURE.sessionStates(await req.json())); if (url.pathname === '/__fixture/commit-check') return Response.json(await env.FIXTURE.commitCheck()); if (url.pathname === '/__fixture/counts') return Response.json(await env.FIXTURE.counts()); if (url.pathname === '/__fixture/instance') return Response.json(await env.FIXTURE.instance()); if (url.pathname === '/__fixture/restart') { try { await env.FIXTURE.restart(); } catch {} return new Response(null, {status:204}); } if (url.pathname.startsWith('/__admin/')) { url.pathname = url.pathname.slice('/__admin'.length); return await env.ADMIN.fetch(new Request(url, req)); } return await env.PUBLIC.fetch(req, { signal: AbortSignal.any([req.signal]) }); } catch (error) { console.error('local caller failed'); return new Response('local caller failed', { status: 500 }); } } };` }], serviceBindings: { OBS: observeAbort('caller'), ...(bridge ? { CANCEL: bridge.watch } : !nativeDisconnect && !sqliteMode && { CANCEL: waitForInterruption }), PUBLIC: 'kratos-local-engine', ADMIN: { name: 'kratos-local-engine', entrypoint: 'KratosAdmin' }, ...(sqliteMode ? { FIXTURE: { name: 'kratos-local-engine', entrypoint: 'KratosFixture' } } : {}) } },
-      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { compatibilityFlags: ['enable_abortsignal_rpc'], durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { OBS: observeAbort('engine'), ...((bridge || nativeProbe) && sqliteMode && { OBS_SQLITE: observeAbort('sqlite') }), KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: 'http://127.0.0.1:4455', KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', LOCAL_COMMIT_PROBE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
-      { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', serviceBindings: { SAMPLE: observeComparison },
+      { name: 'kratos-local-engine', compatibilityDate: '2026-11-25', modules, ...(sqliteMode ? { compatibilityFlags: ['enable_abortsignal_rpc'], durableObjects: { KRATOS_SQLITE: { className: 'KratosSQLite', useSQLite: true } } } : { hyperdrives: { KRATOS_POSTGRES: dsn } }), serviceBindings: { OBS: observeAbort('engine'), ...(matrix && {PROBE:matrix.probe}), ...(fence && {COMMIT_FENCE:fence.binding}), ...((bridge || nativeProbe) && sqliteMode && { OBS_SQLITE: observeAbort('sqlite') }), KRATOS_VERIFIER: 'kratos-local-verifier' }, bindings: { KRATOS_PUBLIC_URL: base, KRATOS_UI_URL: uiOrigin, LOCAL_STAGED_LOGIN:String(profile?.endsWith('staged') === true), KRATOS_SECRET: env.FIXTURE_COOKIE_SECRET, KRATOS_FIXTURE: 'true', LOCAL_COMMIT_PROBE: 'true', KRATOS_EMAIL_FLOWS: String(enableEmailFlows), KRATOS_TIMINGS: String(env.KRATOS_TIMINGS === 'true') } },
+      { name: 'kratos-local-verifier', compatibilityDate: '2026-11-25', serviceBindings: { SAMPLE: observeComparison, ...(matrix && { NOTICE:matrix.verifier }) },
         modules: [{ type: 'ESModule', path: 'verifier.mjs', contents: `export default {
-          async fetch(req, env) {
+          async fetch(req, env, ctx) {
             const path = new URL(req.url).pathname;
             const start = performance.now();
-            const response = await fetch(new Request('http://127.0.0.1:18473' + path, req));
+            if (env.NOTICE) req.signal.addEventListener('abort', () => ctx.waitUntil(env.NOTICE.fetch('http://probe/')), {once:true});
+            const response = await fetch(new Request('http://127.0.0.1:18473' + path, req),
+              env.NOTICE ? {signal:AbortSignal.any([req.signal])} : undefined);
             if (path === '/compare') await env.SAMPLE.fetch('http://probe/', {
               method: 'POST', body: JSON.stringify({ status: response.status, elapsedMs: performance.now() - start }),
             });
@@ -212,7 +239,8 @@ async function run() {
       runtime = new Miniflare(runtimeOptions(enableEmailFlows));
       await runtime.ready;
       const target = await runtime.unsafeGetDirectURL('kratos-local-caller');
-      if (bridge) await bridge.listen(target);
+      if (ingress) await ingress.listen(target);
+      else if (bridge) await bridge.listen(target);
       else assert.equal(target.origin, base);
     };
     await restartRuntime();
@@ -240,7 +268,7 @@ async function run() {
     const { provisionPostgres } = await import('./hosted-postgres.mjs');
     await provisionPostgres({ fixtureDir: hostedPostgres, port, password: runtimePassword, secret: env.FIXTURE_COOKIE_SECRET });
   }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(tls ? {args:['--ignore-certificate-errors-spki-list=' + process.env.KRATOS_MATRIX_SPKI]} : {});
   try {
     let contract;
     async function login(pass = password, removeCsrf = false, fault) {
@@ -256,7 +284,7 @@ async function run() {
       await page.locator('input[name=identifier]').fill('fixture@example.invalid');
       await page.locator('input[name=password]').fill(pass);
       if (removeCsrf) await page.locator('input[name=csrf_token]').evaluate(node => node.remove());
-      loginTrace = crypto.randomUUID();
+      loginTrace = matrix?.trace?.() ?? crypto.randomUUID();
       const started = performance.now();
       const [submission] = await Promise.all([page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/self-service/login'), page.locator('button').click()]);
       if (workerBuild && !hostedBase) {
@@ -277,6 +305,15 @@ async function run() {
         else assert.ok(Number(sockets) >= 1, 'abort must close the request-owned PostgreSQL transport');
       }
       return context;
+    }
+    if (matrix) {
+      const witness = async () => {
+        const ns = await runtime.getDurableObjectNamespace('KRATOS_SQLITE','kratos-local-engine');
+        return ns.get(ns.idFromName('fixture')).witness();
+      };
+      await matrix.run({browser, base, password, sqliteMode, fixtureFetch, restartRuntime, login, witness,
+        port:postgresPort, dbPassword:env.FIXTURE_DATABASE_PASSWORD, revokeBase});
+      return;
     }
     if (emailFlows) {
       const query = sql => execFileSync('docker', [...composeArgs, 'exec', '-T', 'postgres', 'psql', '-U', 'kratos', '-d', 'kratos', '-X', '-At', '-v', 'ON_ERROR_STOP=1'], { env, input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
@@ -483,8 +520,10 @@ async function run() {
 try { await run(); } finally {
   if (runtime) await runtime.dispose();
   if (verifier) verifier.kill();
+  await fence?.close();
   ui.close();
   compose('down', '-v', '--remove-orphans');
   await rm(fixtureDir, { recursive: true, force: true });
   await bridge?.close();
+  if (ingress) await ingress.close();
 }
