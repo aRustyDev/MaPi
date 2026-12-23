@@ -32,6 +32,13 @@ export default {
         (request.signal.aborted || !await graph.current(result.generation))) {
       return new Response(null, { status: 503 });
     }
+    // On the local cancellation profile, fence changes while the first
+    // authority reply was in flight. This second read cannot make RPC and
+    // response delivery atomic. Keep that remaining interval explicit.
+    if (local && result.status === 200 && result.allowed &&
+        (request.signal.aborted || !await graph.current(result.generation))) {
+      return new Response(null, { status: 503 });
+    }
     if (request.signal.aborted) return new Response(null, { status: 503 });
     return result.status === 200 ? Response.json({ allowed: result.allowed }) : new Response(null, { status: result.status });
   },
