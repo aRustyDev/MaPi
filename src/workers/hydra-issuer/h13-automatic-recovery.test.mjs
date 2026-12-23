@@ -58,3 +58,22 @@ test("a read, a replacement schedule or a partial drain cannot prove unattended 
   assert.equal(unattended(events, 50, 20, 60), false);
   assert.equal(unattended(events, 50, 51, 80), false);
 });
+
+import {verifyRediscovery} from "./h13-automatic-recovery.mjs";
+test("rediscovery requires an independent wake and one settlement before observation", () => {
+  const data = sample();
+  data.alarm = null;
+  data.events = [{ ...data.events[1], at: 5, finished: 6, sequence: 1, scenario: "missing-wakeup" }];
+  const watch = {next:null, event:{due:3, at:4, finished:5, backlog:1}};
+  verifyRediscovery(data, watch, 3, 1, 7);
+  for (const change of [
+    (s,w) => w.event = null, (s,w) => w.event.due++, (s,w) => w.next = 9,
+    (s,w) => w.event.at = 2, (s,w) => w.event.finished = 7, s => s.alarm = 9,
+    s => s.events[0].at = 3, s => s.events[0].finished = 7,
+    s => s.events[0].scenario = "ordinary", s => s.events.push(s.events[0]),
+  ]) {
+    const [s,w] = structuredClone([data,watch]);
+    change(s,w);
+    assert.throws(() => verifyRediscovery(s,w,3,1,7));
+  }
+});

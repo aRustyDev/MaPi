@@ -1,10 +1,39 @@
 // Disposable fixture entry only. No handler dispatch or public serving configuration.
+import { DurableObject } from "cloudflare:workers";
 import original, { AccessReceiptHydraIssuer } from "./access-receipt-hydra-worker.mjs";
-import { grantIdentity, quarantineGrant } from "./issuer-fence.js";
+import { grantIdentity, quarantineGrant, pendingCleanup } from "./issuer-fence.js";
 
 const issuer = "https://issuer.example/oauth/example";
 const tables = ["code", "pkce", "oidc", "access", "refresh"];
 const one = (sql, query, ...args) => sql.exec(query, ...args).one().n;
+
+// The issuer alone owns job state. Its independent, one-shot wake source
+// holds no grant, credential or routing input from a caller.
+export class CleanupWatch extends DurableObject {
+  async arm() {
+    if (this.ctx.id.name !== issuer) throw Error("unexpected cleanup scope");
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const storage = this.ctx.storage;
+      const due = Date.now() + 8000;
+      const current = await storage.getAlarm();
+      if (current === null || current > due) await storage.setAlarm(due);
+      return storage.getAlarm();
+    });
+  }
+
+  async alarm(info) {
+    if (this.ctx.id.name !== issuer) throw Error("unexpected cleanup scope");
+    const at = Date.now();
+    const target = this.env.ISSUER.getByName(issuer);
+    const backlog = await target.rediscover();
+    await this.ctx.storage.put("last", { at, due: info.scheduledTime,
+      retry: info.retryCount, finished: Date.now(), backlog });
+  }
+
+  async receipt() {
+    return { event: await this.ctx.storage.get("last"), next: await this.ctx.storage.getAlarm() };
+  }
+}
 
 export class AutomaticIssuer extends AccessReceiptHydraIssuer {
   configure(scenario, ids) {
@@ -82,11 +111,37 @@ export class AutomaticIssuer extends AccessReceiptHydraIssuer {
       events: storage.sql.exec("SELECT data FROM local_event ORDER BY rowid").toArray().map(r => JSON.parse(r.data)) };
   }
 
+  async rediscover() {
+    // A late or duplicate wake is harmless. Preserve an earlier alarm and
+    // leave bounded deletion and cursor advancement to the issuer handler.
+    const storage = this.ctx.storage;
+    const backlog = pendingCleanup(storage, 32).length;
+    if (backlog) {
+      const current = await storage.getAlarm();
+      const due = Date.now() + 1;
+      if (current === null || current > due) await storage.setAlarm(due);
+    }
+    return backlog;
+  }
+
   async closeTargets(scenario, ids, identity) {
     const before = this.configure(scenario, ids);
     if (scenario === "backlog") {
       await this.close(identity);
     } else if (scenario === "missing-wakeup") {
+      // Serialize pre-arming with the closure. Even an early wake must wait
+      // for this commit. Fail before writing if the independent arm fails.
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const watch = this.env.CLEANUP_WATCH.getByName(issuer);
+        const due = await watch.arm();
+        if (!Number.isSafeInteger(due)) throw Error("cleanup watch unavailable");
+        if (!quarantineGrant(this.ctx.storage, { grantId: ids[0], clientId: "fixture-client", subject: "alice" })) {
+          throw Error("failed to commit closure");
+        }
+        // Inject loss of the primary scheduler after durable closure.
+        return { before, scheduled: await this.ctx.storage.getAlarm(), due };
+      });
+    } else if (scenario === "unarmed-control") {
       // Crash boundary: the real closure transaction committed before the scheduler ran.
       if (!quarantineGrant(this.ctx.storage, { grantId: ids[0], clientId: "fixture-client", subject: "alice" })) {
         throw Error("failed to commit closure");
@@ -141,6 +196,8 @@ export default { async fetch(req, env) {
   const { op, args } = await req.clone().json();
   // Readiness must never instantiate the recovering DO.
   if (op === "ready") return Response.json(true);
+  if (op === "watchReceipt") return Response.json(await env.CLEANUP_WATCH.getByName(issuer).receipt());
+  if (op === "duplicateWake") return Response.json(await env.ISSUER.getByName(issuer).rediscover());
   if (op === "exchangeProbe") {
     const [origin, request, unavailable] = args;
     const start = Date.now();

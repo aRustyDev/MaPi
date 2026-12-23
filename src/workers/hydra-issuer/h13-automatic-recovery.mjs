@@ -66,6 +66,21 @@ export function unattended(events, persistedDue, readyAt, firstRead) {
     events.some(e => e.after.pending === 0 && e.finished < firstRead);
 }
 
+export function verifyRediscovery(snapshot, receipt, due, readyAt, firstRead) {
+  const wake = receipt.event;
+  assert.equal(receipt.next, null);
+  assert.ok(wake && Number.isSafeInteger(due) && wake.due === due);
+  assert.ok(readyAt < due && due <= wake.at && wake.at <= wake.finished && wake.finished < firstRead);
+  assert.ok(wake.backlog === 0 || wake.backlog === 1);
+  verifySettlement(snapshot, 1);
+  assert.equal(snapshot.alarm, null);
+  const [entry] = snapshot.events;
+  assert.equal(snapshot.events.length, 1);
+  assert.equal(entry.outcome, "settled");
+  assert.equal(entry.scenario, "missing-wakeup");
+  assert.ok(wake.at <= entry.at && entry.finished < firstRead);
+}
+
 function report(scenario, snapshot, extra = {}) {
   const events = snapshot.events;
   const first = events[0];
@@ -146,7 +161,8 @@ export async function qualify({ rpc, authorize, identity, tokens, verifyLink, re
   const same = await issue("session-a");
   const other = await issue("session-b");
   const backlog = process.argv.includes("--backlog");
-  for (const scenario of backlog ? [] : ["ordinary", "rollback", "lost-ack", "concurrent", "collision"]) {
+  const isolated = process.argv.includes("--missing-only");
+  for (const scenario of backlog || isolated ? [] : ["ordinary", "rollback", "lost-ack", "concurrent", "collision"]) {
     const target = await issue("session-a");
     let result;
     if (scenario === "collision") {
@@ -230,19 +246,35 @@ export async function qualify({ rpc, authorize, identity, tokens, verifyLink, re
     report("backlog", final, { autonomous, persistedAcrossSecondRestart: true });
   } else {
     const lost = await issue("session-a", true);
-    const armed = await rpc("closeTargets", "missing-wakeup", [lost.id]);
+    const scenario = process.argv.includes("--unarmed-control") ? "unarmed-control" : "missing-wakeup";
+    const armed = await rpc("closeTargets", scenario, [lost.id]);
     assert.equal(armed.scheduled, null);
     const before = await rpc("inspect");
     assert.equal(before.pending, 1);
     assert.equal(before.events.length, 0);
     await restart();
     await rpc("ready");
-    const cold = await until(s => s.done === 1 && s.events.length);
-    verifySettlement(cold, 1);
+    const readyAt = Date.now();
+    await wait(Math.max(0, (armed.due ?? readyAt + 8000) - readyAt) + 4000);
+    const firstRead = Date.now();
+    const cold = await rpc("inspect");
+    if (scenario === "unarmed-control") {
+      assert.equal(cold.pending, 1);
+      assert.equal(cold.events.length, 0);
+      const assisted = await until(s => s.done === 1 && s.events.length);
+      verifySettlement(assisted, 1);
+      report(scenario, assisted, { readyAt, firstRead, firstPending: cold.pending, autonomous: false });
+    } else {
+      const receipt = await rpc("watchReceipt");
+      verifyRediscovery(cold, receipt, armed.due, readyAt, firstRead);
+      assert.equal(await rpc("duplicateWake"), 0);
+      assert.deepEqual(await rpc("inspect"), cold);
+      report(scenario, cold, { readyAt, firstRead, watch: receipt.event, autonomous: true, duplicateEffects: 0 });
+    }
     await denied(lost);
     await neighbor(same);
     await neighbor(other);
-    report("missing-wakeup", cold, { constructorActivation: true });
+
   }
   tokens(await rpc("orchestrate", other.refresh, ["active", "active"]));
   console.log(JSON.stringify({ event: "hydra.automatic.summary", held, neighborRotated: true, hosted: false }));

@@ -53,11 +53,13 @@ async function run() {
     await wireAutomatic(configDir);
   } else if (collision) await wireCollision(configDir, collision);
   const issuerClass = automatic ? "AutomaticIssuer" : collision ? "CollisionIssuer" : "AccessReceiptHydraIssuer";
+  const bindings = [{ name: "ISSUER", class_name: issuerClass }];
+  if (automatic) bindings.push({ name: "CLEANUP_WATCH", class_name: "CleanupWatch" });
   const config = resolve(configDir, "access-receipt-test.wrangler.jsonc");
   await writeFile(config, JSON.stringify({ name: "mapi-access-receipt-hydra-test", main: automatic ? "h13-automatic-worker.mjs" : collision ? "collision-worker.mjs" : "access-receipt-hydra-worker.mjs",
     compatibility_date: "2026-11-18", workers_dev: false,
-    durable_objects: { bindings: [{ name: "ISSUER", class_name: issuerClass }] },
-    migrations: [{ tag: "v1", new_sqlite_classes: [issuerClass] }],
+    durable_objects: { bindings },
+    migrations: [{ tag: "v1", new_sqlite_classes: bindings.map(b => b.class_name) }],
     vars: { MAPI_HYDRA_NEW_ISOLATED_NAMESPACE: "1", HYDRA_SYSTEM_SECRET: "fixture-system-secret-0123456789abcdef", HYDRA_COOKIE_SECRET: "fixture-cookie-secret-0123456789abcdef" },
   }));
   const envFile = resolve(dir, "empty.env"); await writeFile(envFile, "");
