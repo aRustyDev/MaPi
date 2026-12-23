@@ -49,7 +49,7 @@ try {
   const envFile = resolve(state, 'empty.env');
   const args = process.argv.slice(2);
   const sample = args.length === 2 && args[0] === '--sample' && ['sync','restart'].includes(args[1]);
-  assert.ok(!args.length || sample || (args.length === 1 && ['--native', '--interrupt'].includes(args[0])));
+  assert.ok(!args.length || sample || (args.length === 1 && ['--native', '--interrupt', '--suspend', '--guarded'].includes(args[0])));
   writeFileSync(envFile, sample ? 'KETO_LOCAL_SAMPLE=' + args[1] : '');
   worker = spawn(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', resolve(root, 'src/experiments/keto-sqlite-do/cancellation-test.wrangler.jsonc'), '--env-file', envFile, '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', resolve(state, 'storage')], { env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
   worker.stdout.on('data', (data) => { logs += data; });
@@ -71,6 +71,15 @@ try {
     assert.equal(report.rows.length, 11);
     safeCapture(JSON.stringify(report));
     console.log(JSON.stringify({ ...report, before, after:runtimeUsage(worker.pid) }));
+  } else if (args[0] === '--suspend') {
+    const response = await fetch(base + '/suspension',{signal:AbortSignal.timeout(20000)});
+    const text = await response.text();
+    safeCapture(text);
+    assert.equal(response.status,200,text);
+    const report = JSON.parse(text);
+    assert.equal(report.spans.length,9);
+    assert.ok(report.spans.every(s => s.trace === report.trace && s.neighbor));
+    console.log(text);
   } else if (args[0] === '--interrupt') {
     const rows = await verifyGraph(base);
     const queued = rows.find(s => s.operation === 'queued');
@@ -79,9 +88,10 @@ try {
     console.log(JSON.stringify({event:'keto.local.queued', queued, normalQueries:normal.queries, pass}));
     if (!pass) process.exitCode = 1;
   } else if (args.length) {
-    const postCommit = await verifySettlement(base);
-    const transport = await nativeMatrix(base);
-    console.log(JSON.stringify({ event:'keto.local.native', postCommit, transport, pass:postCommit && transport }));
+    const guarded = args[0] === '--guarded';
+    const postCommit = await verifySettlement(base,guarded);
+    const transport = await nativeMatrix(base,guarded);
+    console.log(JSON.stringify({ event:guarded ? 'keto.local.guarded' : 'keto.local.native', postCommit, transport, pass:postCommit && transport }));
     if (!postCommit || !transport) process.exitCode = 1;
   } else {
     await verifySafety(base);
@@ -127,7 +137,7 @@ async function verifyGraph(base) {
   return spans;
 }
 
-async function verifySettlement(base) {
+async function verifySettlement(base,guarded=false) {
   const initial = await fetch(`${base}/transport/check`);
   assert.equal(initial.status, 200);
   assert.equal((await initial.json()).allowed, false, 'transport graph begins denied');
@@ -144,6 +154,8 @@ async function verifySettlement(base) {
   assert.ok(committed, 'transport transaction did not commit');
   // Allow workerd to detect a hold with no pending event before aborting.
   await delay(1000);
+  const armed = await (await fetch(base+'/transport/status')).json();
+  assert.equal(armed.joinedStop,false,'deadline fired before client abort');
   abort.abort();
   assert.deepEqual(await result, { kind: 'error', name: 'AbortError' }, 'held request must abort before any response');
   // Keep the hold armed for the same observation window as the socket matrix.
@@ -159,6 +171,7 @@ async function verifySettlement(base) {
   const observed = await (await fetch(`${base}/transport/status`)).json();
   assert.equal(observed.committed, true);
   console.log(JSON.stringify({ event:'keto.local.settlement', committed: observed.committed,
-    callerAborted: true, incomingObserved: observed.aborted, identical: replay.status, conflict: conflict.status }));
-  return observed.aborted === true;
+    callerAborted: true, incomingObserved: observed.aborted, joinedStop:observed.joinedStop, releasedStatus:observed.releasedStatus, identical: replay.status, conflict: conflict.status }));
+  assert.ok(observed.joinedStop && observed.releasedStatus === 503, 'postcommit response escaped');
+  return guarded || observed.aborted === true;
 }

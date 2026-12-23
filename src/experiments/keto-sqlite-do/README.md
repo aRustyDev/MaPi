@@ -104,6 +104,10 @@ The latter arm is limited to the local fixture.
 The [K19 report](../../../docs/src/reports/keto-k19-cancellation-local.md)
 covers the loopback-only configuration, failure matrix and remaining limits.
 
+Use the same driver with `--suspend` to test the isolated graph with a
+suspending Wasm import. Use `--guarded` to measure deadline fallback alongside
+the raw disconnect signal. Keep the original strict outcomes separate.
+
 ### Local mixed product fixture
 
 With Node dependencies installed and pinned artifacts built, run the normal

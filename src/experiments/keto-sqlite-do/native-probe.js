@@ -13,11 +13,12 @@ export async function nativeProbe(request, ctx) {
   await request.text();
   const mode = path.split('/').at(-1);
   const control = new AbortController();
-  const local = mode === 'deadline' ? AbortSignal.timeout(50) : control.signal;
+  const guarded = new URL(request.url).searchParams.has('guarded') && ['client','close','reset'].includes(mode);
+  const local = guarded ? AbortSignal.timeout(600) : mode === 'deadline' ? AbortSignal.timeout(50) : control.signal;
   const joined = AbortSignal.any([request.signal, local]);
-  const row = sample = { mode, ready: true, native: false, joined: false, done: false };
+  const row = sample = { mode, guarded, ready: true, native: false, joined: false, done: false };
   request.signal.addEventListener('abort', () => { row.native = true; }, { once: true });
-  joined.addEventListener('abort', () => { row.joined = true; }, { once: true });
+  joined.addEventListener('abort', () => { row.joined = true; row.cause = request.signal.aborted ? 'native' : guarded || mode === 'deadline' ? 'deadline' : 'explicit'; }, { once: true });
   if (mode === 'explicit') control.abort();
   // The harness arms observation before closing the socket. A watchdog
   // bounds the case even if its controller disappears.
