@@ -263,3 +263,43 @@ export async function exercise(env) {
   };
   return {event:'keto.local.cancellation',trace,spans,metrics};
 }
+
+// Same reactor and graph as the synchronous control. Exercise the live
+// suspending import, including RPC withdrawal while its Wasm stack is paused.
+export async function verifySuspension(env) {
+  const graph = env.GRAPH.getByName('suspending');
+  const cold = env.GRAPH.getByName('suspending-neighbor');
+  for (const owner of [graph,cold]) {
+    require((await owner.patch(change('insert'))).status === 204,'seed graph');
+  }
+  const spans = [];
+  const trace = crypto.randomUUID();
+  const reference = await graph.measured(check,'normal');
+  require(reference.status === 200 && reference.allowed && reference.queries > 4,'sync control');
+  for (const mode of ['healthy','queued','later','rpc','revoke','restore','budget','fault','recovered']) {
+    const abort = new AbortController();
+    const entered = async () => {
+      if (mode === 'rpc') { abort.abort(); return; }
+      require((await graph.patch(change('delete',chain.slice(-1)))).status === 204,'withdraw');
+      const fresh = await graph.check(check);
+      require(fresh.status === 200 && !fresh.allowed,'fresh denial');
+      if (mode === 'restore') require((await graph.patch(change('insert'))).status === 204,'restore');
+    };
+    const barrier = ['rpc','revoke','restore'].includes(mode);
+    const [row,neighbor] = await Promise.all([
+      graph.suspended(check,mode,abort.signal,barrier ? entered : undefined),cold.check(check),
+    ]);
+    const success = mode === 'healthy' || mode === 'recovered';
+    const cancelled = ['queued','later','rpc'].includes(mode);
+    require(neighbor.status === 200 && neighbor.allowed,'neighbor');
+    require(row.status === (success ? 200 : 503) && row.allowed === success,'suspend status '+mode);
+    require(row.cancelled === cancelled && row.restarts === 0 && row.memory > 0,'suspend cancellation '+mode);
+    require(row.queries === (success ? reference.queries : mode === 'later' ? 4 : 1),'query boundary '+mode);
+    require(row.suspensions === row.queries && row.traps === Number(mode === 'fault') &&
+      row.unwinds === Number(!success && mode !== 'fault'),'single invocation '+mode);
+    if (mode === 'queued' || mode === 'later') require(row.afterRequestQueries === 0,'extra read');
+    if (mode === 'revoke') require((await graph.patch(change('insert'))).status === 204,'re-seed');
+    spans.push({trace,role:'evaluation',operation:mode,neighbor:true,...row});
+  }
+  return {event:'keto.local.suspension',trace,normalQueries:reference.queries,spans};
+}

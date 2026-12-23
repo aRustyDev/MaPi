@@ -190,3 +190,28 @@ A different reviewer must repeat the local checks before OBS-v1 acceptance.
 Keep the hosted D3 hold, placement, capacity, resource custody and operator
 approvals separate. Revisit native cancellation on a changed runtime and
 measure actual interruption before accepting that gate.
+
+## Suspending tuple imports and a bounded ingress signal
+
+The December 23 local candidate builds on `a179114ead75e57bbcb1629de4af77c1793a89b5`.
+Run the same loopback driver with `--suspend` and `--guarded` in separate
+fresh profiles. The isolated graph uses WebAssembly JS Promise Integration
+to suspend a single live guest after each bounded SQL read. The host checks
+cancellation and the graph generation on both sides of the yield. Neither
+a transaction nor a cursor spans the yield. A stop discards the current
+invocation with an unavailable response. A missing runtime API fails closed.
+
+With the pinned eight-query graph, stops queued after reads one and four
+unwound there with zero further reads or restarts. RPC abort, grant withdrawal,
+change-back, budget exhaustion and a host trap withheld the decision. Both
+healthy reads used eight queries. All nine neighbor checks passed. A CPU-only
+loop and an in-progress SQL statement still have no preemption point.
+
+The guarded transport experiment joins a 600 ms local deadline to each
+disconnect probe. The local ingress separately applies a 1,500 ms deadline
+to the dispatch and release checks. A late postcommit response produced
+503 and same-key and conflicting retries yielded 204 and 409. A deadline
+bounds acceptance of a late result. It cannot force a stuck RPC to return or
+undo a committed mutation. Preserve `--native` and `--interrupt` as strict
+controls. Recheck native signal propagation on a changed runtime and measure
+the cost of suspending at each callback before selecting a serving profile.
