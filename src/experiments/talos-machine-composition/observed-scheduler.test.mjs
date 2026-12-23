@@ -24,3 +24,22 @@ test('passive observations preserve schedule, skips, and request timing', async 
     }
   }
 });
+
+test('an expired slot is rejected when time advances between wake and admission', async () => {
+  let calls = 0;
+  let now = 0;
+  const clock = {
+    now: () => { calls++; if (calls === 4) now = 10; return now; },
+    sleep: async delay => { now += delay; },
+  };
+  const rows = [];
+  let invoked = 0;
+  const result = await runMixedLoad({ durationMs: 10, clock,
+    observe: row => rows.push(row), operations: { verify: { rate: 100,
+      async run() { invoked++; } } } });
+  assert.equal(invoked, 0);
+  assert.equal(result.operations.verify.skips.late, 1);
+  assert.equal(rows[0].wakeMs, 0);
+  assert.equal(rows[0].checkedMs, 10);
+  assert.equal(rows[0].skipped, 'late');
+});
