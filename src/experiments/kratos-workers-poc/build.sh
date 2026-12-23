@@ -15,7 +15,9 @@ test "$(git -C "$upstream" rev-parse 'v26.2.0^{commit}')" = "$pin"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/kratos-wasm.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$scratch/source"
-git -C "$upstream" archive "$pin" | tar -x -C "$scratch/source"
+# macOS tar can close a pipe after the end markers, before git writes its padding.
+git -C "$upstream" archive --output="$scratch/source.tar" "$pin"
+tar -xf "$scratch/source.tar" -C "$scratch/source"
 source_dir="$scratch/source"
 go_root=$(GOTOOLCHAIN=go1.26.9 go env GOROOT)
 go_command="$go_root/bin/go"
@@ -164,6 +166,7 @@ verifier.mkdir()
 (verifier / 'main.go').write_text((experiment / 'verifier.go.in').read_text())
 PY
 
+python3 "$experiment/session-fence.py" "$source_dir"
 CGO_ENABLED=0 GOOS=js GOARCH=wasm "$go_command" -C "$source_dir" build -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos.wasm" ./cmd/mapi-kratos
 if [[ -n "${MAPI_KRATOS_WASM_OPT:-}" ]]; then
   "$MAPI_KRATOS_WASM_OPT" --version | grep -Eq 'version 133([ (]|$)'

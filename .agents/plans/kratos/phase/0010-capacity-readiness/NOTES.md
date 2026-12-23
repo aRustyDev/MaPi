@@ -53,3 +53,7 @@ The read-only Woven telemetry follow-up confirmed dataset access and empty histo
 Both stock and candidate versions passed a second offline build using the version-upload entry point. The readback checks explicit browser variables and native VPC routing bindings at the version level. Verify the uploaded versions and both restore targets before changing traffic in the authorized window. [Version readback and activation order](../../../../../docs/src/reports/kratos-isolated-origin-evaluation.md#inactive-version-and-serving-readback)
 
 The fresh approved window passed live isolation, stock and scoped lifecycle, warm telemetry and stock Argon2 verification. Parallel browser flows did not meet the hosted password latency and scheduled-work gates. It remains the last hosted observation. Sol owns the next candidate review and admission. Stage 0011 remains blocked. [Hosted preflight and restore](../../../../../docs/src/reports/kratos-isolated-origin-evaluation.md#december-5-hosted-two-flow-preflight)
+
+### Wave 1I local cancellation
+
+Reproduce direct disconnection, isolate caller ingress, then compare per-stream HTTP/2 cancellation and storage-specific publication guards. Check durable state at each barrier before a single retry, restart and scoped revoke. The [bounded results](../../../../../docs/src/reports/kratos-workers-poc.md#wave-1i-browser-cancellation) leave direct ingress and the unfenced PostgreSQL COMMIT race open. Keep native SQLite interruption, mixed capacity, 0011 and #458 independent.
