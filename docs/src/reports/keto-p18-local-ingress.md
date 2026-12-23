@@ -56,7 +56,7 @@ cancellation propagation or synchronous interruption.
 On the author's local synthetic loopback run, 12 decisions, 12 ingress records,
 16 graph records, 8 graph-journal rows, and 12 metric samples reconciled.
 Synthetic query, header and body markers were absent from the captured output
-and the literal post-shutdown state-file scan. Twelve focused Node tests passed.
+and the literal post-shutdown state-file scan. Thirteen focused Node tests passed.
 The local automatic collector remained disabled. The local test ran under a
 macOS outbound sandbox allowing only loopback, with metadata fetching disabled.
 

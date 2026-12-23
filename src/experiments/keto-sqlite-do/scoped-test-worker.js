@@ -1,7 +1,7 @@
 // Local-only harness: fixture identities stand in for verified caller/routing state.
 import { createPermissionAdapter } from '../../../worker/permission-adapter.js';
 import { KetoGraph as Graph } from './worker.js';
-import { emitScopedObservation } from './scoped-observation.js';
+import { emitScopedObservation, persistScopedWitness } from './scoped-observation.js';
 import { FRAME } from './scoped-record-parser.mjs';
 
 const emit = record => emitScopedObservation(value => console.log(FRAME + JSON.stringify(value)), record);
@@ -12,14 +12,18 @@ export class KetoGraph extends Graph {
     // Separate graph-owned journal, read directly after shutdown by the test
     // process. The journal contains only an opaque reference and counts.
     const sql = this.ctx.storage.sql;
-    sql.exec('CREATE TABLE IF NOT EXISTS local_access_witness (trace TEXT PRIMARY KEY, completed INTEGER NOT NULL, callbacks INTEGER NOT NULL, queries INTEGER NOT NULL)');
-    sql.exec('INSERT INTO local_access_witness VALUES (?, 0, 0, 0)', trace);
-    await this.ctx.storage.sync();
+    await persistScopedWitness(async () => {
+      sql.exec('CREATE TABLE IF NOT EXISTS local_access_witness (trace TEXT PRIMARY KEY, completed INTEGER NOT NULL, callbacks INTEGER NOT NULL, queries INTEGER NOT NULL)');
+      sql.exec('INSERT INTO local_access_witness VALUES (?, 0, 0, 0)', trace);
+      await this.ctx.storage.sync();
+    });
     emit({ event: 'keto.fixture.graph', trace, phase: 'dispatch' });
     const counts = { queries: 0, rows: 0, requestBytes: 0, callbacks: 0, memory: 0, initMs: 0, invokeMs: 0 };
     const result = await super.check(tuple, fault, undefined, counts);
-    sql.exec('UPDATE local_access_witness SET completed = 1, callbacks = ?, queries = ? WHERE trace = ?', counts.callbacks, counts.queries, trace);
-    await this.ctx.storage.sync();
+    await persistScopedWitness(async () => {
+      sql.exec('UPDATE local_access_witness SET completed = 1, callbacks = ?, queries = ? WHERE trace = ?', counts.callbacks, counts.queries, trace);
+      await this.ctx.storage.sync();
+    });
     emit({ event: 'keto.fixture.graph', trace, phase: 'return',
       outcome: result.status === 200 ? 'completed' : 'unavailable' });
     return result;
