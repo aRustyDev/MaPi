@@ -22,6 +22,8 @@ test('rejects truncated, escaped, duplicate and wrapped observation frames', () 
 test('rejects wrong stream and multiple frames on one line', () => {
   assert.throws(() => parseScopedRecords('', encoded), /invalid fixture frame/);
   assert.throws(() => parseScopedRecords(encoded + encoded, ''), /invalid fixture frame/);
+  assert.throws(() => parseScopedRecords(JSON.stringify(row) + encoded, ''), /invalid fixture frame/);
+  assert.throws(() => parseScopedRecords('{"\\u0065vent":"\\u006beto.fixture.graph"' + encoded, ''), /invalid fixture frame/);
 });
 
 test('rejects unframed observations including truncated escaped records', () => {

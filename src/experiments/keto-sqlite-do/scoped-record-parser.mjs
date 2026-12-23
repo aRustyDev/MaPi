@@ -15,7 +15,7 @@ export function parseScopedRecords(stdout, stderr) {
         if (decoded.includes('keto.fixture.')) throw new Error('unframed fixture observation');
         continue;
       }
-      if (index !== 0 || line.indexOf(FRAME, start + FRAME.length) !== -1) {
+      if (index !== 0 || start !== 0 || line.indexOf(FRAME, start + FRAME.length) !== -1) {
         throw new Error('invalid fixture frame');
       }
       const raw = line.slice(start + FRAME.length);

@@ -148,7 +148,7 @@ try {
     assert.deepEqual(Object.keys(ingress[0]).sort(),
       ['dispatches', 'durationMs', 'event', 'lookups', 'outcome', 'stage', 'trace']);
     assert.equal(ingress[0].outcome, witness.result);
-    assert.ok(Number.isFinite(ingress[0].durationMs) && ingress[0].durationMs >= 0 &&
+    assert.ok(Number.isSafeInteger(ingress[0].durationMs) && ingress[0].durationMs >= 0 &&
       ingress[0].durationMs <= 3600000);
     assert.equal(ingress[0].stage, expectedStages[index]);
     assert.equal(ingress[0].lookups, ingress[0].dispatches);
@@ -163,6 +163,7 @@ try {
     }
     if (ingress[0].dispatches === 1) {
       assert.deepEqual(graph.map(row => row.phase), ['dispatch', 'return']);
+      assert.ok(lines.indexOf(graph[0]) < lines.indexOf(graph[1]) && lines.indexOf(graph[1]) < lines.indexOf(ingress[0]));
       assert.deepEqual(Object.keys(graph[0]).sort(), ['event', 'phase', 'trace']);
       assert.deepEqual(Object.keys(graph[1]).sort(), ['event', 'outcome', 'phase', 'trace']);
       assert.equal(graph[1].outcome, witness.result === 'unavailable' ? 'unavailable' : 'completed');

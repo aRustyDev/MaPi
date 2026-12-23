@@ -20,5 +20,7 @@ test('rejects missing, duplicate, crossed, incomplete and malformed journal evid
     [entries[0], { ...entries[1], completed: 0 }],
     [entries[0], { ...entries[1], queries: -1 }],
     [entries[0], { ...entries[1], queries: 1, callbacks: 1 }],
+    [entries[0], { ...entries[1], callbacks: 1 }],
+    [{ ...entries[0], callbacks: 513, queries: 513 }, entries[1]],
   ]) assert.throws(() => validateGraphWitness(attempts, rows, [1, 0, 1]));
 });

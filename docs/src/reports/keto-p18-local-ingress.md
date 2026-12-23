@@ -67,3 +67,11 @@ capture safety. The samples do not establish native tracing, collector safety,
 an operational metric sink, or full OBS-v1. No independent review has been
 credited for this follow-up. Preserve the native interruption, final-release,
 D3 and hosted holds and obtain an independent review at the exact candidate.
+
+An independent review of `e48e8e1df249f729a660c06243b44aee4bb31547` found
+that injected unjournaled graph reads still passed the verifier, and identified
+framing, sequence and counter validation gaps. The follow-up requires the
+reserved frame to occupy the whole line, checks graph-to-ingress order and
+integer duration, and bounds query counters. The owner reran the 13 tests and
+the synthetic fixture successfully. These changes do not close the access gap;
+independent review of this follow-up is pending.
