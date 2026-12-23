@@ -1,3 +1,4 @@
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -10,7 +11,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { runMixedLoad, MixedLoadFailure } from '../keto-sqlite-do/mixed-scheduler.mjs';
+import { runMixedLoad, MixedLoadFailure } from './observed-scheduler.mjs';
 import { machineStatus, runHeldAdmission } from '../../workers/machine-held-app/run-admission.mjs';
 import { runCapacityHeldProbe } from './capacity-held.mjs';
 import { capacityEvidence } from './capacity-evidence.mjs';
@@ -289,15 +290,18 @@ try {
   const loadStartedAt = new Date().toISOString();
   const offerDeadline = performance.now() + +seconds * 1000;
   const observer = observeDuringLoad ? startCapacityObserver(index => evidence(index, 1500), { signal: shutdown.signal, deadline: offerDeadline }) : null;
-  const loadPromise = runMixedLoad({ durationMs: +seconds * 1000, maxOutstanding: 128, signal: shutdown.signal, operations: {
-    verify: { rate, async run({ sequence }) {
+  const slotObservations = [];
+  const loopDelay = monitorEventLoopDelay({ resolution: 10 });
+  loopDelay.enable();
+  const loadPromise = runMixedLoad({ observe: observation => slotObservations.push(observation), durationMs: +seconds * 1000, maxOutstanding: 128, signal: shutdown.signal, operations: {
+    verify: { rate, async run({ sequence, markSent }) {
       const slot = sequence % 10;
       const index = slot < 7 ? 0 : 1;
       const group = Math.floor(sequence / 10);
       const key = (index === 0 ? group * 7 + slot : group * 3 + slot - 7) % projectKeys[index];
       attempts[index]++;
       let result;
-      try { result = await machine(index, keys[index][key], noop ? { 'x-capacity-noop': '1', 'x-fixture-token': operator } : undefined); }
+      try { markSent(); result = await machine(index, keys[index][key], noop ? { 'x-capacity-noop': '1', 'x-fixture-token': operator } : undefined); }
       catch (error) { throw new MixedLoadFailure(error?.name === 'AbortError' ? 'timeout' : 'transport'); }
       statuses[result.status] = (statuses[result.status] ?? 0) + 1;
       if (result.status !== 200 || !isDeepStrictEqual(result.body, { ready: true })) throw new MixedLoadFailure('response');
@@ -318,6 +322,8 @@ try {
     successCount: fixture => successful[fixture],
   }))) : Promise.resolve(null);
   const [loadResult, probeResult] = await Promise.allSettled([timedLoad, probePromise]);
+  loopDelay.disable();
+  const clientTiming = { slots: slotObservations.sort((a, b) => a.sequence - b.sequence), eventLoopDelayNs: { min: loopDelay.min, max: loopDelay.max, mean: loopDelay.mean, p99: loopDelay.percentile(99) } };
   const observerCounts = observer ? await observer.stop() : null;
   if (probeResult.status === 'fulfilled' && probeResult.value) probeResult.value.forEach((result, fixture) => { if (result.cleanup) probes[fixture].needsRetirement = false; });
   if (loadResult.status !== 'fulfilled' || probeResult.status !== 'fulfilled') throw Error('Load or probe failed');
@@ -415,7 +421,7 @@ try {
   const durableRegistry = durableRegistryInvariants(before, observations, firstRoutes, lastRoutes);
   const report = { qualified: false, environment: 'loopback-workerd', ...(noop ? { measurementScope: `loopback-${controlMode}-control` } : {}), source,
     runtime: { node: process.version, platform: process.platform, architecture: process.arch, ...versions },
-    artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, statuses, attempts, successful, ownerEvidence,
+    artifacts: inputArtifacts, projectKeys, preparedMs, rate, matrix, loadStartedAt, loadDrainedAt, load, clientTiming, statuses, attempts, successful, ownerEvidence,
     ...(heldLoad ? { heldLoad: heldResults } : {}),
     ...(postDrain ? { postDrain: recovery } : {}),
     registryLifetime: lifetime, ...(continuity ? { readback, restartProbe } : {}),

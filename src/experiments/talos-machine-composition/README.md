@@ -233,3 +233,15 @@ readback. Run `node src/experiments/talos-machine-composition/local-qualificatio
 Exit 1 retains an incomplete or failed series. An absent supplemental proof
 cannot pass. The keeper tests use injected offline readers and synthetic
 signatures. They cannot authorize a serving version, reader or workload.
+
+### Passive client timing (Wave 1J)
+
+The capacity driver records per-slot scheduled, offered, admitted, sent and
+completed monotonic offsets, backlog depth, in-flight count and client service
+interval, plus a Node event-loop delay histogram. Skipped slots keep their
+reason and are never retried. The copied scheduler is pinned to the shared
+scheduler at the Wave 1J parent and adds observation only; it keeps the
+original 100/s schedule, deadlines and 128-outstanding limit. Captures contain
+no keys, credentials or request bodies. Client timings do not establish
+server-side cause or hosted behavior. Collect them without in-window polling,
+keep every strict exit and compare the original six windows independently.
