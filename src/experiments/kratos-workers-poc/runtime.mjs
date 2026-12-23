@@ -54,7 +54,7 @@ async function deadline(work, timeout, close) {
   } finally { clearTimeout(timer); }
 }
 
-export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schema, secret, dial, verifier, storage = 'postgres', sqlite, signal, abortBeforeDevice = false, telemetry = false }) {
+export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schema, secret, dial, verifier, storage = 'postgres', sqlite, signal, probe, abortBeforeDevice = false, telemetry = false }) {
   const observations = timing(telemetry, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], undefined, storage === 'postgres' ? [9, 11] : [9, 10, 11]);
   const fixtureAbort = abortBeforeDevice ? new AbortController() : undefined;
   if (fixtureAbort) signal = signal ? AbortSignal.any([signal, fixtureAbort.signal]) : fixtureAbort.signal;
@@ -67,17 +67,22 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     request: JSON.stringify(input), dsn, publicURL, uiURL, schema, secret, storage,
     faultDevice: input.faultDevice === true,
     signal,
+    checkpoint: probe?.checkpoint,
+    stageLogin: probe?.staged,
+    fenceId: probe?.fenceId,
+    goCanceled: probe ? () => probe.note('go-canceled') : undefined,
     abortBeforeDevice: fixtureAbort ? () => fixtureAbort.abort() : undefined,
     sql: sqlite?.sql,
     transaction: sqlite?.transaction,
     observeSQL: telemetry && storage === 'postgres' ? (ms, failed) => observations.record(10, ms, failed) : undefined,
     async verify(password, hash) {
-      const timeout = AbortSignal.timeout(60000);
+      const timeout = AbortSignal.timeout(probe ? 20000 : 60000);
       return observations.measure(4, async () => {
         const response = await verifier.fetch('http://verifier.internal/compare', {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ password, hash }), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
+        signal?.throwIfAborted();
         if (response.status === 204) return true;
         if (response.status === 401) { observations.reject(4); return false; }
         throw new Error('verifier unavailable');
@@ -114,7 +119,10 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
         const writer = socket.writable.getWriter();
         return {
           read: ms => observations.measure(7, () => deadline(reader.read(), ms, close)),
-          write: (bytes, ms) => observations.measure(8, () => deadline(writer.write(bytes), ms, close)),
+          write: (bytes, ms) => observations.measure(8, () => {
+            signal?.throwIfAborted();
+            return deadline(writer.write(bytes), ms, close);
+          }),
           close,
         };
       });
@@ -127,6 +135,7 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
   const onAbort = () => {
     requests.delete(key);
     abortSocketCount = sockets.size;
+    probe?.note('host-canceled');
     closeSockets();
   };
   signal?.addEventListener('abort', onAbort, { once: true });
@@ -150,6 +159,8 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     await observations.measure(3, async () => {
       signal?.throwIfAborted();
       await go.run(instance);
+      probe?.memory(instance.exports.mem.buffer.byteLength);
+      if (probe) signal.throwIfAborted();
       if (exitCode !== 0 || host.failure || !host.response) throw new Error('Kratos Wasm failed');
     });
     return { ...JSON.parse(host.response), faultTriggered: host.faultTriggered === true, abortObserved: host.abortObserved === true, abortSocketCount };
@@ -158,5 +169,6 @@ export async function invokeKratos({ module, input, dsn, publicURL, uiURL, schem
     closeSockets();
     requests.delete(key);
     observations.flush();
+    if (probe) await probe.drain(sockets.size);
   }
 }

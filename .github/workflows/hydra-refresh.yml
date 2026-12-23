@@ -26,6 +26,7 @@ jobs:
           package-manager-cache: false
       - run: >-
           node --test src/workers/hydra-issuer/h13-refresh.test.mjs
+          src/workers/hydra-issuer/h13-automatic-recovery.test.mjs
           experiments/hydra-phase0/race-controller.test.mjs
           experiments/hydra-phase0/barrier-scope.test.mjs
       - name: Verify mint settlement across local workerd restarts

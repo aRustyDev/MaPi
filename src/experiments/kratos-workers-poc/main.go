@@ -118,7 +118,11 @@ func run(host js.Value) (reply, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if signal := host.Get("signal"); signal.Truthy() {
-		onAbort := js.FuncOf(func(js.Value, []js.Value) any { cancel(); return nil })
+		onAbort := js.FuncOf(func(js.Value, []js.Value) any {
+			cancel()
+			if host.Get("goCanceled").Truthy() && ctx.Err() == context.Canceled { host.Call("goCanceled") }
+			return nil
+		})
 		signal.Call("addEventListener", "abort", onAbort)
 		defer func() {
 			signal.Call("removeEventListener", "abort", onAbort)
@@ -211,6 +215,7 @@ func run(host js.Value) (reply, error) {
 	for name, values := range request.Headers { for _, value := range values { req.Header.Add(name, value) } }
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, req)
+	if host.Get("checkpoint").Truthy() && ctx.Err() != nil { return reply{}, ctx.Err() }
 	response := recorder.Result()
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)

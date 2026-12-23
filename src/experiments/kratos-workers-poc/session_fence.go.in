@@ -1,0 +1,93 @@
+//go:build js && wasm
+
+package sql
+
+import (
+	"context"
+	"errors"
+	"os"
+	"syscall/js"
+
+	"github.com/ory/kratos/session"
+)
+
+// Only the isolated matrix supplies a checkpoint. Nothing in the browser
+// request selects a hook or has the capability to abort another operation.
+type mapiFence struct {
+	checkpoint     js.Value
+	attempt        string
+	sqlite, staged bool
+}
+
+func mapiLoginFence() mapiFence {
+	host := js.Global().Get("mapiKratosRequests").Call("get", os.Getenv("MAPI_KRATOS_REQUEST"))
+	if host.IsUndefined() {
+		return mapiFence{}
+	}
+	f := mapiFence{checkpoint: host.Get("checkpoint"), sqlite: host.Get("storage").String() == "sqlite", staged: host.Get("stageLogin").Truthy()}
+	if id := host.Get("fenceId"); id.Truthy() {
+		f.attempt = id.String()
+	}
+	return f
+}
+
+// Await only outside transactionSync. The host promise settles on abort,
+// timeout or barrier release. Retain the callbacks until settlement.
+func (f mapiFence) check(ctx context.Context, phase string) error {
+	if !f.checkpoint.Truthy() {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	done := make(chan bool, 1)
+	ok := js.FuncOf(func(_ js.Value, a []js.Value) any {
+		done <- len(a) == 1 && a[0].Truthy()
+		return nil
+	})
+	fail := js.FuncOf(func(js.Value, []js.Value) any { done <- false; return nil })
+	defer ok.Release()
+	defer fail.Release()
+	f.checkpoint.Invoke(phase).Call("then", ok, fail)
+	if !<-done {
+		return errors.New("login publication refused")
+	}
+	return ctx.Err()
+}
+
+func mapiCopyString(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	x := *v
+	return &x
+}
+
+// Private intents are request-owned Go values. No storage, external I/O or
+// session cookie is published until the stock atomic callback consumes both.
+func (f mapiFence) stage(ctx context.Context, s *session.Session) (*session.Session, error) {
+	if err := f.check(ctx, "before"); err != nil {
+		return nil, err
+	}
+	if !f.staged {
+		return s, nil
+	}
+	if !f.sqlite || len(s.Devices) != 1 || s.IdentityID.IsNil() || !s.Active || s.Token == "" {
+		return nil, errors.New("unsupported staged login")
+	}
+	draft := *s
+	draft.Devices = nil
+	draft.AMR = append(session.AuthenticationMethods(nil), s.AMR...)
+	if err := f.check(ctx, "between"); err != nil {
+		return nil, err
+	}
+	device := s.Devices[0]
+	device.IPAddress = mapiCopyString(device.IPAddress)
+	device.Location = mapiCopyString(device.Location)
+	device.UserAgent = mapiCopyString(device.UserAgent)
+	draft.Devices = []session.Device{device}
+	if err := f.check(ctx, "precommit"); err != nil {
+		return nil, err
+	}
+	return &draft, nil
+}
