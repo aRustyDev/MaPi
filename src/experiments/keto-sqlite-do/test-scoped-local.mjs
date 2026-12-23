@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { parseScopedRecords } from './scoped-record-parser.mjs';
+import { validateGraphWitness } from './scoped-witness.mjs';
+import { DatabaseSync } from 'node:sqlite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const state = mkdtempSync(resolve(tmpdir(), 'keto-scoped-'));
@@ -31,6 +34,7 @@ async function waitForWorkerClose() {
   }
 }
 let stdout = '', stderr = '';
+const sentinels = ['redaction-sentinel', 'query-marker-sentinel', 'auth-marker-sentinel'];
 try {
   const port = await freePort(), inspector = await freePort();
   const envFile = resolve(state, 'empty.env');
@@ -57,12 +61,13 @@ try {
   if (!ready) throw new Error('worker did not start');
   const witnesses = [];
   async function call(identity, path, body) {
-    const response = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-identity': identity }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+    const query = path === '/fixture/check' ? '?probe=query-marker-sentinel' : '';
+    const response = await fetch(`${base}${path}${query}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-identity': identity, authorization: 'Bearer auth-marker-sentinel' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     const text = await response.text();
     if (path === '/fixture/check') {
       const trace = response.headers.get('x-keto-local-trace');
       assert.match(trace ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-      witnesses.push({ trace, identity, target: body.target, result: JSON.parse(text).decision });
+      witnesses.push({ trace, identity, target: body.target, result: JSON.parse(text).decision, fault: !!body.fault });
     }
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
@@ -100,43 +105,41 @@ try {
       (worker.signalCode !== null && worker.signalCode !== 'SIGTERM')) {
     throw new Error('worker did not shut down cleanly');
   }
-  if (stdout.includes('redaction-sentinel') || stderr.includes('redaction-sentinel')) {
+  if (sentinels.some(marker => stdout.includes(marker) || stderr.includes(marker))) {
     throw new Error('unsafe local capture');
   }
-  const lines = [stdout, stderr].flatMap((stream, index) =>
-    stream.split('\n').map(line => ({ line, index }))).map(({ line, index }) => {
-    const start = line.indexOf('{');
-    if (start < 0) {
-      if (line.includes('keto.') || line.includes('"event"')) throw new Error('malformed fixture observation');
-      return null;
-    }
-    const raw = line.slice(start);
-    let row;
-    try {
-      row = JSON.parse(raw);
-    } catch {
-      if (line.includes('keto.') || line.includes('"event"')) throw new Error('malformed fixture observation');
-      return null;
-    }
-    if (JSON.stringify(row) !== raw) throw new Error('malformed fixture observation');
-    const containsFixture = value => value && typeof value === 'object' &&
-      ((typeof value.event === 'string' && value.event.startsWith('keto.fixture.')) ||
-       Object.values(value).some(containsFixture));
-    if (typeof row.event !== 'string' || !row.event.startsWith('keto.fixture.')) {
-      if (containsFixture(row)) throw new Error('malformed fixture observation');
-      return null;
-    }
-    // A merged order across independent pipes cannot establish event order.
-    if (index !== 0) throw new Error('malformed fixture observation');
-    return row;
-  }).filter(Boolean);
+  const lines = parseScopedRecords(stdout, stderr);
   assert.equal(new Set(witnesses.map(row => row.trace)).size, witnesses.length);
   assert.equal(lines.filter(row => row.event === 'keto.fixture.ingress').length, witnesses.length);
   const expectedDispatches = [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1];
+  const journal = [];
+  // SQLite is opened read-only after the local runtime and its streams close.
+  for (const entry of readdirSync(resolve(state, 'storage'), { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.sqlite')) continue;
+    const db = new DatabaseSync(resolve(entry.parentPath, entry.name), { readOnly: true });
+    try {
+      if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_access_witness'").get()) {
+        journal.push(...db.prepare('SELECT trace, completed, callbacks, queries FROM local_access_witness').all());
+      }
+    } finally { db.close(); }
+  }
+  validateGraphWitness(witnesses, journal, expectedDispatches);
   const expectedStages = ['backend', 'backend', 'backend', 'scope', 'scope', 'scope',
     'backend', 'backend', 'backend', 'backend', 'backend', 'backend'];
   assert.equal(witnesses.length, expectedDispatches.length);
-  assert.equal(lines.length, witnesses.length + 2 * expectedDispatches.reduce((a, b) => a + b, 0));
+  assert.equal(lines.length, 2 * witnesses.length + 2 * expectedDispatches.reduce((a, b) => a + b, 0));
+  const metrics = lines.filter(row => row.event === 'keto.fixture.metric');
+  const counts = rows => rows.reduce((map, row) => {
+    const key = `${row.stage}:${row.outcome}`;
+    map.set(key, (map.get(key) ?? 0) + 1);
+    return map;
+  }, new Map());
+  for (const row of metrics) {
+    assert.deepEqual(Object.keys(row).sort(), ['event', 'outcome', 'stage']);
+    assert.ok(['allow', 'deny', 'unavailable'].includes(row.outcome));
+    assert.ok(['scope', 'backend', 'cancelled'].includes(row.stage));
+  }
+  assert.deepEqual(counts(metrics), counts(lines.filter(row => row.event === 'keto.fixture.ingress')));
   for (const [index, witness] of witnesses.entries()) {
     const events = lines.filter(row => row.trace === witness.trace);
     const ingress = events.filter(row => row.event === 'keto.fixture.ingress');
@@ -170,7 +173,7 @@ try {
   summary = { event: 'keto.fixture.summary', requests: witnesses.length,
     ingress: lines.filter(row => row.event === 'keto.fixture.ingress').length,
     graph: lines.filter(row => row.event === 'keto.fixture.graph').length,
-    redaction: 'passed' };
+    journal: journal.length, metrics: metrics.length, redaction: 'passed' };
 } catch (error) {
   if (error?.message === 'unsafe local capture') throw new Error('unsafe local capture');
   throw new Error('scoped fixture validation failed');
@@ -186,7 +189,14 @@ try {
       worker.kill('SIGKILL');
       closed = await waitForWorkerClose();
     }
-    unsafeCapture = stdout.includes('redaction-sentinel') || stderr.includes('redaction-sentinel');
+    unsafeCapture = sentinels.some(marker => stdout.includes(marker) || stderr.includes(marker));
+    if (closed) {
+      for (const entry of readdirSync(state, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const bytes = readFileSync(resolve(entry.parentPath, entry.name));
+        if (sentinels.some(marker => bytes.includes(marker))) unsafeCapture = true;
+      }
+    }
   } catch {
     cleanupFailed = true;
   }
