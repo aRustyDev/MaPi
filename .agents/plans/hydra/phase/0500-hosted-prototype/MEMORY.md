@@ -10,3 +10,7 @@
 | [H14](prompts/goal-14-prototype-review.md) | **Offline review complete.** After #539 the clean-main verifier and retained-pair controls pass. W-001 needs signer and trust custody, a reviewed caller and enforced release gate. The Prototype decision waits for H13 and the exit evidence matrix under the approved #133 rule. | [December 5 verifier check](../../../../../docs/src/reports/hydra-539-reconciliation.md#h14-artifact-verification) · [H14 W-001 review](../../../../../docs/src/reports/hydra-h14-artifact-ci-review.md) · [Prototype gate](../../../mapi/hydra/milestone/01-prototype.md) · [Exact-artifact CI](https://github.com/aRustyDev/MaPi/issues/190) |
 
 Record the result, artifact, environment, evidence link and remaining decision. Keep persistent evidence in the canonical reports. [Staging review and hosted app bootstrap](../../../../../docs/src/reports/hydra-staging-review-local.md)
+
+### Local H13 follow-up · December 23
+
+The [issuer wake comparison](../../../../../docs/src/reports/hydra-h13-automatic-recovery.md#independent-wake-after-a-missed-primary-alarm) checks an absent primary alarm and a duplicate wake in local workerd. Preserve the H13 budget and the hosted pair requirements. Next verify the selected authority composition and deployment identity before any hosted evidence is accepted.
