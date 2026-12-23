@@ -47,6 +47,14 @@ The separate test Worker uses fixed synthetic identity selectors and a temporary
 storage directory; it is not an authenticated production ingress. See the
 [scoped integration report](../../../docs/src/reports/keto-scoped-local.md).
 
+The local scoped runner also uses an outer fixture observer and separately
+stored access record to compare each synthetic attempt's graph binding with
+the physical SQLite file supplying its journal row. Its `pre-denial` and
+`misroute` command arguments are deliberately failing local controls. This
+fixture uses synthetic identity selectors, is not deployed, and observes calls
+through its instrumented namespace rather than all possible SQL access. See
+the [local binding report](../../../docs/src/reports/keto-p18-binding-local.md).
+
 Run `just -f src/experiments/keto-sqlite-do/.justfile verify-contract` for
 the native SQLite HTTP contract and the shared permission adapter tests. See
 the [MaPi permission adapter contract](../../../docs/src/reference/permission-adapter.md)

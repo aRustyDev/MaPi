@@ -10,6 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parseScopedRecords } from './scoped-record-parser.mjs';
 import { validateGraphWitness } from './scoped-witness.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { validateIndependentAccess } from './scoped-independent-witness.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const state = mkdtempSync(resolve(tmpdir(), 'keto-scoped-'));
@@ -41,7 +43,9 @@ try {
   writeFileSync(envFile, '');
   // The pinned local collector captures incoming URL queries. Keep it off until
   // a reviewed capture path can enforce the project's redaction requirements.
-  worker = spawn(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', resolve(root, 'src/experiments/keto-sqlite-do/scoped-test.wrangler.jsonc'), '--env-file', envFile, '--var', 'KETO_INGRESS_OBSERVE:1', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', resolve(state, 'storage')], { env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_TELEMETRY_DISABLED: '1', CLOUDFLARE_CF_FETCH_ENABLED: 'false', X_LOCAL_OBSERVABILITY: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const mode = process.argv[2] ?? 'baseline';
+  if (!['baseline', 'pre-denial', 'misroute'].includes(mode)) throw Error('invalid observer control');
+  worker = spawn(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', resolve(root, 'src/experiments/keto-sqlite-do/scoped-independent.wrangler.jsonc'), '--env-file', envFile, '--var', 'KETO_INGRESS_OBSERVE:1', '--var', `KETO_OBSERVER_CONTROL:${mode}`, '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', resolve(state, 'storage')], { env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_TELEMETRY_DISABLED: '1', CLOUDFLARE_CF_FETCH_ENABLED: 'false', X_LOCAL_OBSERVABILITY: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
   workerClosed = new Promise(resolveClosed => {
     worker.once('exit', () => { if (!stopping) unexpectedExit = true; });
     worker.on('error', () => { workerFailed = true; });
@@ -62,12 +66,13 @@ try {
   const witnesses = [];
   async function call(identity, path, body) {
     const query = path === '/fixture/check' ? '?probe=query-marker-sentinel' : '';
-    const response = await fetch(`${base}${path}${query}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-identity': identity, authorization: 'Bearer auth-marker-sentinel' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+    const observerAttempt = randomUUID();
+    const response = await fetch(`${base}${path}${query}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-identity': identity, 'x-local-observer-attempt': observerAttempt, authorization: 'Bearer auth-marker-sentinel' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     const text = await response.text();
     if (path === '/fixture/check') {
       const trace = response.headers.get('x-keto-local-trace');
       assert.match(trace ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-      witnesses.push({ trace, identity, target: body.target, result: JSON.parse(text).decision, fault: !!body.fault });
+      witnesses.push({ trace, observerAttempt, identity, target: body.target, result: JSON.parse(text).decision, fault: !!body.fault });
     }
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
@@ -75,6 +80,10 @@ try {
   const check = (identity, selected, extra = {}) => call(identity, '/fixture/check', { target: selected, ...extra });
   const alpha = target('tenant-a', 'project-a'), beta = target('tenant-a', 'project-b'), gamma = target('tenant-b', 'project-a');
   const decision = (value) => ({ status: value === 'unavailable' ? 503 : 200, body: { decision: value } });
+  const withoutObserver = await fetch(base + '/fixture/check', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-test-identity': 'alpha' },
+    body: JSON.stringify({ target: alpha }), signal: AbortSignal.timeout(10000) });
+  assert.equal(withoutObserver.status, 400);
   assert.equal((await call('alpha', '/fixture/grant', { grant: true })).status, 204);
   assert.deepEqual(await check('alpha', alpha), decision('allow'));
   assert.deepEqual(await check('beta', beta), decision('deny'));
@@ -85,8 +94,9 @@ try {
   assert.deepEqual(await check('alpha', { ...alpha, resourceType: 'unknown' }), decision('unavailable'));
   assert.deepEqual(await check('alpha', alpha, { fault: true }), decision('unavailable'));
   assert.deepEqual(await check('alpha', alpha), decision('allow'), 'recovery after backend fault');
+  const malformedAttempt = randomUUID();
   const malformed = await fetch(base + '/fixture/check', { method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-test-identity': 'alpha' },
+    headers: { 'content-type': 'application/json', 'x-test-identity': 'alpha', 'x-local-observer-attempt': malformedAttempt },
     body: '{redaction-sentinel', signal: AbortSignal.timeout(10000) });
   assert.equal(malformed.status, 400);
   assert.equal((await call('delta', '/fixture/grant', { grant: true })).status, 204);
@@ -112,21 +122,38 @@ try {
   assert.equal(new Set(witnesses.map(row => row.trace)).size, witnesses.length);
   assert.equal(lines.filter(row => row.event === 'keto.fixture.ingress').length, witnesses.length);
   const expectedDispatches = [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1];
-  const journal = [];
+  const journal = [], observations = [];
   // SQLite is opened read-only after the local runtime and its streams close.
   for (const entry of readdirSync(resolve(state, 'storage'), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.sqlite')) continue;
     const db = new DatabaseSync(resolve(entry.parentPath, entry.name), { readOnly: true });
     try {
       if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_access_witness'").get()) {
-        journal.push(...db.prepare('SELECT trace, completed, callbacks, queries FROM local_access_witness').all());
+        journal.push(...db.prepare('SELECT trace, completed, callbacks, queries FROM local_access_witness').all().map(row => ({ ...row, database: entry.name.slice(0, -7) })));
       }
+      if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'access_observations'").get()) observations.push(...db.prepare('SELECT attempt, expected, calls FROM access_observations').all());
     } finally { db.close(); }
   }
   // Pinned reactor and policy: these are fixture-specific expected completed
   // reads, not a universal performance or cancellation guarantee.
   const expectedQueries = [2, 7, 7, null, null, null, null, 0, 2, 2, 7, 7];
   validateGraphWitness(witnesses, journal, expectedDispatches, expectedQueries);
+  const observedAttempts = [...witnesses, { observerAttempt: malformedAttempt, identity: 'alpha' }];
+  const observedDispatches = [...expectedDispatches, 0];
+  validateIndependentAccess(observedAttempts, journal, observations, observedDispatches);
+  // Apply the eight historical equal-count swaps to the real readback, keeping
+  // each row's original physical database attribution and total count.
+  const equalCountSwaps = [[1, 2], [1, 10], [1, 11], [2, 10], [2, 11], [10, 11], [0, 9], [8, 9]];
+  for (const [a, b] of equalCountSwaps) {
+    const changed = journal.map(row => ({ ...row }));
+    const first = changed.find(row => row.trace === witnesses[a].trace);
+    const second = changed.find(row => row.trace === witnesses[b].trace);
+    assert.equal(first.queries, second.queries);
+    assert.notEqual(first.database, second.database);
+    [first.trace, second.trace] = [second.trace, first.trace];
+    assert.throws(() => validateIndependentAccess(observedAttempts, changed, observations, observedDispatches),
+      /graph database mismatch/);
+  }
   const expectedStages = ['backend', 'backend', 'backend', 'scope', 'scope', 'scope',
     'backend', 'backend', 'backend', 'backend', 'backend', 'backend'];
   assert.equal(witnesses.length, expectedDispatches.length);
@@ -177,9 +204,15 @@ try {
   summary = { event: 'keto.fixture.summary', requests: witnesses.length,
     ingress: lines.filter(row => row.event === 'keto.fixture.ingress').length,
     graph: lines.filter(row => row.event === 'keto.fixture.graph').length,
-    journal: journal.length, metrics: metrics.length, redaction: 'passed' };
+    journal: journal.length, observations: observations.length, metrics: metrics.length,
+    equalCountSwapsRejected: equalCountSwaps.length, redaction: 'passed' };
 } catch (error) {
   if (error?.message === 'unsafe local capture') throw new Error('unsafe local capture');
+  if (['observer count mismatch', 'observer attempt mismatch', 'observer graph id invalid',
+    'observer identity mismatch', 'observer calls invalid', 'access before scope denial',
+    'observer access mismatch', 'graph database mismatch', 'observer graph partition mismatch'].includes(error?.message)) {
+    console.error(error.message);
+  }
   throw new Error('scoped fixture validation failed');
 } finally {
   let closed = false, cleanupFailed = false, unsafeCapture = false;
