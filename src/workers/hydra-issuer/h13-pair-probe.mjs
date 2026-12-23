@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { attribution, boundary, replyEvidence, unavailableByBoundary } from "./h13-attribution.mjs";
+import { budgetEvidence } from "./h13-budget-evidence.mjs";
 import { orchestrateToken } from "./token-orchestration.js";
 
 const [root, option] = process.argv.slice(2);
@@ -272,9 +273,14 @@ async function sharedFence(code = false) {
       pending: Number(row.reuseChecks && faults[1] === "issuer-deadline"),
     });
     const trace = crypto.randomUUID();
-    const unavailable = row.statuses.filter(s => s === 503).length;
-    results.push({firstReuse:faults[1], unavailable, withinLimit:unavailable <= 1,
-      released:row.after.released, reuseChecks:row.reuseChecks, lostReplies:row.lostReplies, replies,
+    const budget = budgetEvidence(row);
+    // Preserve the whole response vector and actual observed state alongside
+    // the derived budget. A passing diagnostic must not conceal a failing
+    // response, an unobserved suppressed call, or a credential escape.
+    results.push({firstReuse:faults[1], ...budget,
+      before:row.before, after:row.after,
+      schedules:row.schedules, reuseChecks:row.reuseChecks,
+      reuseInvokes:row.reuseInvokes, lostReplies:row.lostReplies, replies,
       trace, authority:row.authority.map(r => {
         assert.ok(Number.isFinite(r.elapsedMs) && r.elapsedMs >= 0);
         return {slot:r.slot, boundary:boundary(r), settlement:r.settlement, elapsedMs:r.elapsedMs};
