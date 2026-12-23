@@ -10,5 +10,5 @@ export function emitScopedObservation(sink, record) {
 // A failed local witness must not change the protected operation's outcome.
 // The independent readback treats an absent or incomplete witness as a failure.
 export async function persistScopedWitness(write) {
-  try { await write(); } catch {}
+  try { await write(); return true; } catch { return false; }
 }

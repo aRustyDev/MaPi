@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseScopedRecords } from './scoped-record-parser.mjs';
+import { FRAME, parseScopedRecords } from './scoped-record-parser.mjs';
+import { fixtureIds, fixtureName } from './scoped-fixture-ids.mjs';
 import { validateGraphWitness } from './scoped-witness.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
@@ -44,7 +45,12 @@ try {
   // The pinned local collector captures incoming URL queries. Keep it off until
   // a reviewed capture path can enforce the project's redaction requirements.
   const mode = process.argv[2] ?? 'baseline';
-  if (!['baseline', 'pre-denial', 'misroute'].includes(mode)) throw Error('invalid observer control');
+  if (!['baseline', 'pre-denial', 'misroute', 'alternate', 'raw-alias', 'lookup-throws',
+    'deferred-deny', 'deferred-allow', 'deferred-observed', 'drain-timeout',
+    'observer-sync-reject', 'observer-sync-timeout', 'graph-sync-reject', 'graph-sync-timeout'].includes(mode)) {
+    throw Error('invalid observer control');
+  }
+  const ids = await fixtureIds();
   worker = spawn(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', resolve(root, 'src/experiments/keto-sqlite-do/scoped-independent.wrangler.jsonc'), '--env-file', envFile, '--var', 'KETO_INGRESS_OBSERVE:1', '--var', `KETO_OBSERVER_CONTROL:${mode}`, '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', resolve(state, 'storage')], { env: { ...process.env, WRANGLER_LOG_PATH: resolve(state, 'wrangler.log'), WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_TELEMETRY_DISABLED: '1', CLOUDFLARE_CF_FETCH_ENABLED: 'false', X_LOCAL_OBSERVABILITY: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
   workerClosed = new Promise(resolveClosed => {
     worker.once('exit', () => { if (!stopping) unexpectedExit = true; });
@@ -104,6 +110,21 @@ try {
   assert.deepEqual(await check('epsilon', target('a', 'b:c')), decision('deny'));
   assert.equal((await call('alpha', '/fixture/grant', { grant: false })).status, 204);
   assert.deepEqual(await check('alpha', alpha), decision('deny'), 'first check after acknowledged revoke');
+  // HTTP completion is independent of witness settlement. Wait for each
+  // reference, including the malformed request, before stopping the runtime.
+  const expectedDispatches = [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1];
+  const observedAttempts = [...witnesses, { observerAttempt: malformedAttempt, identity: 'alpha', trace: null }];
+  const refs = [...observedAttempts.map(row => row.observerAttempt),
+    ...witnesses.filter((_, i) => expectedDispatches[i]).map(row => row.trace)];
+  const deadline = Date.now() + 5000;
+  while (true) {
+    const settled = new Set(stdout.split('\n').slice(0, -1)
+      .filter(line => line.startsWith(FRAME + '{"event":"keto.fixture.settlement",'))
+      .map(line => JSON.parse(line.slice(FRAME.length)).ref));
+    if (refs.every(ref => settled.has(ref))) break;
+    if (Date.now() >= deadline || unexpectedExit) throw Error('witness receipt missing');
+    await delay(20);
+  }
   // Close streams before validating the complete event sequence.
   if (unexpectedExit || workerFailed || worker.exitCode !== null || worker.signalCode !== null) {
     throw new Error('worker exited unexpectedly');
@@ -118,29 +139,41 @@ try {
   if (sentinels.some(marker => stdout.includes(marker) || stderr.includes(marker))) {
     throw new Error('unsafe local capture');
   }
-  const lines = parseScopedRecords(stdout, stderr);
+  const records = parseScopedRecords(stdout, stderr);
+  const receipts = records.filter(row => row.event === 'keto.fixture.settlement');
+  const lines = records.filter(row => row.event !== 'keto.fixture.settlement');
   assert.equal(new Set(witnesses.map(row => row.trace)).size, witnesses.length);
   assert.equal(lines.filter(row => row.event === 'keto.fixture.ingress').length, witnesses.length);
-  const expectedDispatches = [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1];
   const journal = [], observations = [];
+  let plainRead = false;
   // SQLite is opened read-only after the local runtime and its streams close.
   for (const entry of readdirSync(resolve(state, 'storage'), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.sqlite')) continue;
-    const db = new DatabaseSync(resolve(entry.parentPath, entry.name), { readOnly: true });
+    const file = resolve(entry.parentPath, entry.name);
+    const db = new DatabaseSync(file, { readOnly: true });
     try {
+      if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'unexpected_plain_read'").get()) plainRead = true;
       if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_access_witness'").get()) {
-        journal.push(...db.prepare('SELECT trace, completed, callbacks, queries FROM local_access_witness').all().map(row => ({ ...row, database: entry.name.slice(0, -7) })));
+        if (entry.parentPath !== resolve(state, 'storage/v3/do', fixtureName + '-KetoGraph')) throw Error('graph database mismatch');
+        const rows = db.prepare('SELECT * FROM local_access_witness').all();
+        if (rows.some(row => Object.hasOwn(row, 'database'))) throw Error('graph database mismatch');
+        journal.push(...rows.map(row => ({ ...row, database: entry.name.slice(0, -7) })));
       }
-      if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'access_observations'").get()) observations.push(...db.prepare('SELECT attempt, expected, calls FROM access_observations').all());
+      if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'access_observations'").get()) {
+        if (file !== resolve(state, 'storage/v3/do', fixtureName + '-LocalAccessWitness', ids.witness + '.sqlite')) {
+          throw Error('observer database mismatch');
+        }
+        observations.push(...db.prepare('SELECT * FROM access_observations').all());
+      }
     } finally { db.close(); }
   }
   // Pinned reactor and policy: these are fixture-specific expected completed
   // reads, not a universal performance or cancellation guarantee.
   const expectedQueries = [2, 7, 7, null, null, null, null, 0, 2, 2, 7, 7];
   validateGraphWitness(witnesses, journal, expectedDispatches, expectedQueries);
-  const observedAttempts = [...witnesses, { observerAttempt: malformedAttempt, identity: 'alpha' }];
   const observedDispatches = [...expectedDispatches, 0];
-  validateIndependentAccess(observedAttempts, journal, observations, observedDispatches);
+  validateIndependentAccess(observedAttempts, journal, observations, observedDispatches, ids, receipts);
+  if (plainRead || lines.some(row => row.event === 'keto.fixture.unattributed')) throw Error('unattributed graph access');
   // Apply the eight historical equal-count swaps to the real readback, keeping
   // each row's original physical database attribution and total count.
   const equalCountSwaps = [[1, 2], [1, 10], [1, 11], [2, 10], [2, 11], [10, 11], [0, 9], [8, 9]];
@@ -151,7 +184,7 @@ try {
     assert.equal(first.queries, second.queries);
     assert.notEqual(first.database, second.database);
     [first.trace, second.trace] = [second.trace, first.trace];
-    assert.throws(() => validateIndependentAccess(observedAttempts, changed, observations, observedDispatches),
+    assert.throws(() => validateIndependentAccess(observedAttempts, changed, observations, observedDispatches, ids, receipts),
       /graph database mismatch/);
   }
   const expectedStages = ['backend', 'backend', 'backend', 'scope', 'scope', 'scope',
@@ -205,12 +238,14 @@ try {
     ingress: lines.filter(row => row.event === 'keto.fixture.ingress').length,
     graph: lines.filter(row => row.event === 'keto.fixture.graph').length,
     journal: journal.length, observations: observations.length, metrics: metrics.length,
-    equalCountSwapsRejected: equalCountSwaps.length, redaction: 'passed' };
+    settlements: receipts.length, equalCountSwapsRejected: equalCountSwaps.length, redaction: 'passed' };
 } catch (error) {
   if (error?.message === 'unsafe local capture') throw new Error('unsafe local capture');
   if (['observer count mismatch', 'observer attempt mismatch', 'observer graph id invalid',
     'observer identity mismatch', 'observer calls invalid', 'access before scope denial',
-    'observer access mismatch', 'graph database mismatch', 'observer graph partition mismatch'].includes(error?.message)) {
+    'observer access mismatch', 'graph database mismatch', 'observer graph partition mismatch',
+    'witness count mismatch', 'observer database mismatch', 'witness receipt missing', 'witness receipt mismatch',
+    'witness write failed', 'witness timeout', 'unattributed graph access'].includes(error?.message)) {
     console.error(error.message);
   }
   throw new Error('scoped fixture validation failed');
