@@ -120,23 +120,31 @@ export class KetoGraph extends DurableObject {
       const pointer = reactor.keto_alloc(input.length);
       new Uint8Array(reactor.memory.buffer, pointer, input.length).set(input);
       const entered = local && performance.now();
-      let result;
-      try {
-        result = reactor.keto_check();
-      } catch (error) {
+      const finish = result => {
+        if (signal?.aborted || reader.failed() || (result !== 0 && result !== 1)) return { status: 503 };
+        const answer = { status: 200, allowed: result === 1 };
+        if (this.#generation && answer.allowed) answer.generation = this.#generation;
+        return answer;
+      };
+      const rejected = error => {
         local?.onTrap?.(error);
         return { status: 503 };
-      } finally {
+      };
+      const record = () => {
         if (local) {
           local.initMs += entered - start;
           local.invokeMs += performance.now() - entered;
           local.memory = Math.max(local.memory, reactor.memory.buffer.byteLength);
         }
+      };
+      // Only the isolated cancellation DO supplies a suspending import.
+      // Ordinary callers retain the synchronous guest and return shape.
+      if (local?.suspend) {
+        return WebAssembly.promising(reactor.keto_check)().then(finish, rejected).finally(record);
       }
-      if (signal?.aborted || reader.failed() || result > 1) throw new Error("evaluation failed");
-      const answer = { status: 200, allowed: result === 1 };
-      if (this.#generation && answer.allowed) answer.generation = this.#generation;
-      return answer;
+      try { return finish(reactor.keto_check()); }
+      catch (error) { return rejected(error); }
+      finally { record(); }
     } catch { return { status: 503 }; }
   }
 }

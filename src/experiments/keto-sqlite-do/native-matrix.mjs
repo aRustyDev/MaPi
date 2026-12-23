@@ -14,8 +14,8 @@ async function sample(base, mode, phase) {
   throw Error('missing ' + phase + ' observation for ' + mode);
 }
 
-async function exercise(base, mode) {
-  const url = base + '/native/' + mode;
+async function exercise(base, mode, guarded) {
+  const url = base + '/native/' + mode + (guarded ? '?guarded' : '');
   const native = ['close', 'reset', 'client'].includes(mode);
   const controller = new AbortController();
   let client, replied = false;
@@ -37,6 +37,7 @@ async function exercise(base, mode) {
     }
     const ready = await sample(base, mode, 'ready');
     assert.equal(ready.done, false);
+    if (native) assert.equal(ready.joined, false);
     if (mode === 'reset') client.socket.resetAndDestroy();
     if (mode === 'close') client.destroy();
     if (mode === 'client') controller.abort();
@@ -47,7 +48,8 @@ async function exercise(base, mode) {
     assert.equal(row.native, row.nativeFinal);
     assert.equal(row.joined, row.joinedFinal);
     assert.equal((await fetch(base + '/native/clear', {method:'POST'})).status, 204);
-    return { ...row, pass: native ? row.native && row.joined :
+    return { ...row, pass: native ? row.joined && (guarded
+      ? row.guarded && ['native','deadline'].includes(row.cause) : row.native && !row.guarded) :
       !row.native && row.joined === (mode !== 'normal') };
   } finally {
     controller.abort();
@@ -55,7 +57,7 @@ async function exercise(base, mode) {
   }
 }
 
-export async function nativeMatrix(wrangler) {
+export async function nativeMatrix(wrangler, guarded=false) {
   const source = await readFile(new URL('./native-probe.js', import.meta.url), 'utf8');
   const rows = [];
   for (const transport of ['wrangler', 'direct', 'direct-passthrough']) {
@@ -77,7 +79,7 @@ export async function nativeMatrix(wrangler) {
       }
       assert.equal(new URL(base).hostname, '127.0.0.1');
       for (const mode of ['normal','explicit','deadline','client','close','reset']) {
-        const row = await exercise(base,mode);
+        const row = await exercise(base,mode,guarded);
         rows.push(row);
         console.log(JSON.stringify({event:'keto.local.ingress',transport,...row}));
       }

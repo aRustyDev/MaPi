@@ -1,4 +1,4 @@
-import { exercise, sampleArm } from './cancellation-cases.js';
+import { exercise, sampleArm, verifySuspension } from './cancellation-cases.js';
 import handler from './staging-worker.js';
 import { nativeProbe } from './native-probe.js';
 export { KetoGraph } from './cancellation-graph.js';
@@ -14,6 +14,8 @@ function request(path, method, body, signal) {
 let releaseTransport;
 let transportCommitted = false;
 let transportSignalAborted = false;
+let joinedStop = false;
+let releasedStatus = null;
 function assert(value, message) { if (!value) throw new Error(message); }
 export default {
   async fetch(requestIn, env, ctx) {
@@ -22,20 +24,23 @@ export default {
     if (path === '/sample' && ['sync','restart'].includes(env.KETO_LOCAL_SAMPLE)) {
       return sampleArm(env);
     }
-    if (path === '/safety') {
-      try { return Response.json(await exercise(env)); }
+    if (path === '/safety' || path === '/suspension') {
+      try { return Response.json(await (path === '/safety' ? exercise(env) : verifySuspension(env))); }
       catch (error) {
         // Only bounded, known test names may leave the local runtime.
         return new Response(error.name === 'CaseFailure' ? error.message : 'runtime failure', {status:500});
       }
     }
     if (path === "/health") return new Response("ok");
-    if (path === "/transport/status") return Response.json({ committed: transportCommitted, aborted: transportSignalAborted });
+    if (path === "/transport/status") return Response.json({ committed: transportCommitted, aborted: transportSignalAborted, joinedStop, releasedStatus });
     if (path === "/transport/release") { releaseTransport?.(); return new Response(null, { status: 204 }); }
     if (path === "/transport/hold") {
       const actual = env.GRAPH.getByName('staging-smoke');
       requestIn.signal.addEventListener('abort', () => { transportSignalAborted = true; });
       const proxy = { ...env, GRAPH: { getByName: () => ({ patch: async (...args) => {
+        const signal = args.at(-1);
+        assert(signal instanceof AbortSignal, 'local transport signal');
+        signal.addEventListener('abort', () => { joinedStop = true; }, {once:true});
         const result = await actual.patch(...args);
         assert(result.status === 204, `transport patch failed: ${result.status}`);
         transportCommitted = true;
@@ -50,10 +55,12 @@ export default {
         });
         return result;
       } }) } };
-      return handler.fetch(new Request('https://private/admin/relation-tuples', {
+      const pending = handler.fetch(new Request('https://private/admin/relation-tuples', {
         method: 'PATCH', headers: { ...headers, 'idempotency-key': 'transport-loss' },
         body: JSON.stringify(transportDelta('insert')), signal: requestIn.signal,
       }), proxy);
+      ctx.waitUntil(pending.then(response => { releasedStatus = response.status; }));
+      return pending;
     }
     if (path === "/transport/replay") {
       const changed = new URL(requestIn.url).searchParams.has('changed');

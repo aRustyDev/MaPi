@@ -211,6 +211,47 @@ export async function exercise(env) {
     require(lookups === 1 && fresh.status === 200 && (await fresh.json()).allowed, 'fresh');
     span('ingress',mode,'recovered',{lookups:1,elapsedMs:performance.now()-recovered});
   }
+  // A positive generation check can arrive after a different transaction
+  // has already replaced the queried graph. Exercise the exact RPC gap.
+  for (const mode of ['withdraw','change-back','abort','unchanged']) {
+    const controller = new AbortController();
+    let samples = 0;
+    const binding = {
+      check: (...args) => graph.check(...args),
+      async current(generation) {
+        const allowed = await graph.current(generation);
+        if (++samples === 1) {
+          require(allowed, 'initial scope');
+          if (mode === 'abort') controller.abort();
+          if (mode === 'withdraw' || mode === 'change-back') {
+            require((await graph.patch(change('delete',chain.slice(-1)))).status === 204,'release revoke');
+            const denied = await graph.check(check);
+            require(denied.status === 200 && !denied.allowed,'release first denial');
+            if (mode === 'change-back') require((await graph.patch(change('insert'))).status === 204,'release change-back');
+          }
+        }
+        return allowed;
+      },
+    };
+    const result = await handler.fetch(scoped(controller.signal), {
+      ...env, GRAPH:{getByName(name) { require(name === 'soak-' + selector, 'release project'); return binding; }},
+    });
+    if (mode === 'unchanged') require(result.status === 200 && (await result.json()).allowed,'release recovery');
+    else require(result.status === 503 && !await result.text(),'release stale result');
+    require(samples === (mode === 'abort' ? 1 : 2), 'release sample bound');
+    if (mode === 'withdraw') require((await graph.patch(change('insert'))).status === 204,'restore release');
+    span('ingress','release-' + mode,mode === 'unchanged' ? 'recovered' : 'unavailable',{samples});
+  }
+  // Measure queued task delivery around a bounded synchronous CPU slice.
+  // No Wasm/SQL cancellation is inferred from this event-loop control.
+  const cpu = new AbortController();
+  const queuedStop = new Promise(resolve => setTimeout(() => { cpu.abort(); resolve(); }, 0));
+  let work = 0;
+  for (let step = 0; step < 65536 && !cpu.signal.aborted; step++) work++;
+  const beforeYield = cpu.signal.aborted;
+  await queuedStop;
+  require(cpu.signal.aborted, 'queued cpu stop never delivered');
+  span('evaluation','cpu-slice','unavailable',{work,beforeYield,afterYield:cpu.signal.aborted});
   const runs = spans.filter(row => row.role === 'evaluation' && row.fixtureDepth);
   const timedOut = runs.filter(row => row.operation === 'checkpoint-deadline' && row.cancelled);
   const metrics = {
@@ -221,4 +262,44 @@ export async function exercise(env) {
     bounds:{ calls:512, rows:1000, requestBytes:65536 },
   };
   return {event:'keto.local.cancellation',trace,spans,metrics};
+}
+
+// Same reactor and graph as the synchronous control. Exercise the live
+// suspending import, including RPC withdrawal while its Wasm stack is paused.
+export async function verifySuspension(env) {
+  const graph = env.GRAPH.getByName('suspending');
+  const cold = env.GRAPH.getByName('suspending-neighbor');
+  for (const owner of [graph,cold]) {
+    require((await owner.patch(change('insert'))).status === 204,'seed graph');
+  }
+  const spans = [];
+  const trace = crypto.randomUUID();
+  const reference = await graph.measured(check,'normal');
+  require(reference.status === 200 && reference.allowed && reference.queries > 4,'sync control');
+  for (const mode of ['healthy','queued','later','rpc','revoke','restore','budget','fault','recovered']) {
+    const abort = new AbortController();
+    const entered = async () => {
+      if (mode === 'rpc') { abort.abort(); return; }
+      require((await graph.patch(change('delete',chain.slice(-1)))).status === 204,'withdraw');
+      const fresh = await graph.check(check);
+      require(fresh.status === 200 && !fresh.allowed,'fresh denial');
+      if (mode === 'restore') require((await graph.patch(change('insert'))).status === 204,'restore');
+    };
+    const barrier = ['rpc','revoke','restore'].includes(mode);
+    const [row,neighbor] = await Promise.all([
+      graph.suspended(check,mode,abort.signal,barrier ? entered : undefined),cold.check(check),
+    ]);
+    const success = mode === 'healthy' || mode === 'recovered';
+    const cancelled = ['queued','later','rpc'].includes(mode);
+    require(neighbor.status === 200 && neighbor.allowed,'neighbor');
+    require(row.status === (success ? 200 : 503) && row.allowed === success,'suspend status '+mode);
+    require(row.cancelled === cancelled && row.restarts === 0 && row.memory > 0,'suspend cancellation '+mode);
+    require(row.queries === (success ? reference.queries : mode === 'later' ? 4 : 1),'query boundary '+mode);
+    require(row.suspensions === row.queries && row.traps === Number(mode === 'fault') &&
+      row.unwinds === Number(!success && mode !== 'fault'),'single invocation '+mode);
+    if (mode === 'queued' || mode === 'later') require(row.afterRequestQueries === 0,'extra read');
+    if (mode === 'revoke') require((await graph.patch(change('insert'))).status === 204,'re-seed');
+    spans.push({trace,role:'evaluation',operation:mode,neighbor:true,...row});
+  }
+  return {event:'keto.local.suspension',trace,normalQueries:reference.queries,spans};
 }

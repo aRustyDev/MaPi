@@ -33,6 +33,76 @@ function sample(counts) {
 // Only the loopback configuration exports this subclass. No fixture control
 // is selected by an HTTP header or by an untrusted graph identifier.
 export class KetoGraph extends Graph {
+  // Only this isolated DO opts into JS Promise Integration. Suspend the same
+  // Wasm invocation at a tuple boundary. No cursor or transaction spans a
+  // yield. A mutation invalidates both positive and negative in-flight reads.
+  async #evaluate(body, signal, counts, hook) {
+    const unavailable = { status:503 };
+    if (!WebAssembly.Suspending || !WebAssembly.promising) return unavailable;
+    counts.suspend = true;
+    counts.suspensions = 0;
+    counts.yieldMs = 0;
+    let revision;
+    observe(counts, () => {});
+    counts.wrapRead = (reader, generation) => {
+      revision = generation;
+      const guard = () => {
+        if (signal?.aborted || !this.current(generation)) throw checkpoint;
+      };
+      return new WebAssembly.Suspending(async (...args) => {
+        guard();
+        const start = performance.now();
+        const size = reader.read(...args);
+        counts.hostMs += performance.now() - start;
+        if (reader.failed()) throw checkpoint;
+        const pause = performance.now();
+        counts.suspensions++;
+        if (hook) await hook(counts.queries);
+        await tick();
+        counts.yieldMs += performance.now() - pause;
+        guard();
+        return size;
+      });
+    };
+    const answer = await super.check(body, undefined, signal, counts);
+    if (signal?.aborted || (revision && !this.current(revision))) return unavailable;
+    return answer;
+  }
+
+  check(body, fault, signal) {
+    if (fault !== undefined) return {status:503};
+    return this.#evaluate(body, signal, measurements());
+  }
+
+  async suspended(body, mode, signal, entered) {
+    const counts = measurements();
+    const controller = new AbortController();
+    const joined = AbortSignal.any([controller.signal,signal]);
+    const start = performance.now();
+    let timer, requested, watchdog;
+    try {
+      if (mode === 'budget') counts.queryLimit = 1;
+      const result = await this.#evaluate(body, joined, counts, async n => {
+        if (mode === 'fault') throw new WebAssembly.RuntimeError('redaction-sentinel');
+        if (n !== (mode === 'later' ? 4 : 1)) return;
+        if (mode === 'queued' || mode === 'later') {
+          requested = n;
+          timer = setTimeout(() => controller.abort(), 0);
+        } else if (entered) {
+          const timeout = new Promise((_, reject) => {
+            watchdog = setTimeout(() => reject(Error('checkpoint timeout')), 3000);
+          });
+          await Promise.race([entered(),timeout]);
+          if (mode === 'rpc' && !joined.aborted) await Promise.race([timeout,
+            new Promise(resolve => joined.addEventListener('abort',resolve,{once:true}))]);
+        }
+      });
+      return {...sample(counts), status:result.status, allowed:result.allowed === true,
+        cancelled:joined.aborted, afterRequestQueries:requested ? counts.queries-requested : null,
+        elapsedMs:performance.now()-start};
+    } finally { clearTimeout(timer); clearTimeout(watchdog); }
+  }
+
   counts() {
     const count = table => this.ctx.storage.sql.exec('SELECT count(*) AS n FROM ' + table).one().n;
     return { tuples: count('tuples'), receipts: count('tuple_mutation_receipts') };

@@ -177,3 +177,7 @@ Temporary selectors, fault controls, bootstrap bindings, loopback relays, D3 dia
 ## Worker observability acceptance
 
 Require the Observed checkpoint for each working slice before refinement and at each stage exit. Schedule isolated hosted observation at first deployment and by Prototype exit for serving Workers. Keep pilot and release gates separate. See [Keto OBS-v1](../observability.md#task-observe).
+
+### K19 local follow-up · December 23
+
+[Single-invocation cancellation and ingress tests](../../../../docs/src/reports/keto-k19-cancellation-local.md#suspending-tuple-imports-and-a-bounded-ingress-signal) cover the isolated graph only. Retain the synchronous guest, native disconnect, final release and D3 holds. Compare costs and test the serving composition before selecting a runtime change.
