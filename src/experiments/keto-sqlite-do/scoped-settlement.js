@@ -13,6 +13,10 @@ export async function receiptDigest(fields) {
 // cannot upgrade a timeout. The HTTP decision does not await this work.
 export function settleWitness(ctx, source, ref, write, close = () => {}, timeoutMs = 1500) {
   let timer, registered = false;
+  // A timer callback can be delayed by synchronous work. Check elapsed time
+  // when the acknowledgement is processed as well as racing the timer.
+  // This is a local diagnostic clock, not an independent provider deadline.
+  const started = performance.now();
   const deadline = new Promise(resolve => {
     timer = setTimeout(() => resolve({ status: 'timeout' }), timeoutMs);
   });
@@ -24,6 +28,7 @@ export function settleWitness(ctx, source, ref, write, close = () => {}, timeout
     clearTimeout(timer);
     close();
     if (!registered) return;
+    if (performance.now() - started >= timeoutMs) result = { status: 'timeout' };
     emitScopedObservation(row => console.log(FRAME + JSON.stringify(row)),
       { event: 'keto.fixture.settlement', source, ref, ...result });
   });
