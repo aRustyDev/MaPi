@@ -82,3 +82,11 @@ test-orchestration:
 
 # Intermediate checks; the composed OAuth/Nextgen acceptance suite is still required.
 verify: test-config test-size test-candidate-manifest test-cookie-names abi-check test-fence test-cleanup test-auth-fault test-recovery test-schema-upgrade test-settlement test-client-auth test-access-receipt test-rpc-visibility test-hooks test-real-cleanup test-orchestration smoke size-check
+
+# Requires the allowlisted MAPI_H13_WASM_REFERENCE checkout. Local fixtures only.
+test-h13-automatic:
+    MAPI_H13_AUTOMATIC=1 MAPI_H13_WASM_CONTROL=candidate WRANGLER_SEND_METRICS=false node src/workers/hydra-issuer/access-receipt-hydra.test.mjs
+
+# Issue 130 distinct grants and stop between two 32-job batches.
+test-h13-backlog:
+    MAPI_H13_AUTOMATIC=1 MAPI_H13_WASM_CONTROL=candidate WRANGLER_SEND_METRICS=false node src/workers/hydra-issuer/access-receipt-hydra.test.mjs --backlog
