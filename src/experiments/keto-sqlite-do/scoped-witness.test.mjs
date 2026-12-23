@@ -9,7 +9,13 @@ const entries = [
 ];
 
 test('reconciles allowed, denied and failed attempts', () => {
-  assert.doesNotThrow(() => validateGraphWitness(attempts, entries, [1, 0, 1]));
+  assert.doesNotThrow(() => validateGraphWitness(attempts, entries, [1, 0, 1], [2, null, 0]));
+});
+
+test('rejects a crossed query profile even when totals remain plausible', () => {
+  assert.throws(() => validateGraphWitness(attempts, [
+    { ...entries[0], callbacks: 7, queries: 7 }, entries[1],
+  ], [1, 0, 1], [2, null, 0]), /query profile mismatch/);
 });
 
 test('rejects missing, duplicate, crossed, incomplete and malformed journal evidence', () => {
@@ -21,6 +27,8 @@ test('rejects missing, duplicate, crossed, incomplete and malformed journal evid
     [entries[0], { ...entries[1], queries: -1 }],
     [entries[0], { ...entries[1], queries: 1, callbacks: 1 }],
     [entries[0], { ...entries[1], callbacks: 1 }],
+    [{ ...entries[0], callbacks: 513, queries: 512 }, entries[1]],
+    [{ ...entries[0], callbacks: 3, queries: 2 }, entries[1]],
     [{ ...entries[0], callbacks: 513, queries: 513 }, entries[1]],
   ]) assert.throws(() => validateGraphWitness(attempts, rows, [1, 0, 1]));
 });

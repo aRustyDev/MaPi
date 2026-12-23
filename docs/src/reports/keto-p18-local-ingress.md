@@ -75,3 +75,12 @@ reserved frame to occupy the whole line, checks graph-to-ingress order and
 integer duration, and bounds query counters. The owner reran the 13 tests and
 the synthetic fixture successfully. These changes do not close the access gap;
 independent review of this follow-up is pending.
+
+The independent follow-up review of `ee116a318fa685f281f3b7849a73b4b5a9167baf`
+passed those five controls but found that 513 callbacks with 512 queries could
+be accepted for a successful result, and that differently sized successful
+rows could be swapped. A later local revision caps callbacks at 512 and checks
+the expected per-attempt query profile for the pinned synthetic fixture. The
+owner reran 14 tests and the fixture successfully. Independent review of this
+later revision is pending. The per-attempt profile is not an independent access
+witness and must not be applied to a different reactor or workload unchanged.

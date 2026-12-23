@@ -123,7 +123,10 @@ try {
       }
     } finally { db.close(); }
   }
-  validateGraphWitness(witnesses, journal, expectedDispatches);
+  // Pinned reactor and policy: these are fixture-specific expected completed
+  // reads, not a universal performance or cancellation guarantee.
+  const expectedQueries = [2, 7, 7, null, null, null, null, 0, 2, 2, 7, 7];
+  validateGraphWitness(witnesses, journal, expectedDispatches, expectedQueries);
   const expectedStages = ['backend', 'backend', 'backend', 'scope', 'scope', 'scope',
     'backend', 'backend', 'backend', 'backend', 'backend', 'backend'];
   assert.equal(witnesses.length, expectedDispatches.length);
