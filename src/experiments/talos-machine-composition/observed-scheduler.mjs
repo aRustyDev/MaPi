@@ -80,18 +80,22 @@ export async function runMixedLoad({ operations, durationMs, maxOutstanding = 16
           // Evaluate the deadline at actual admission, never backfill expired work.
           const checked = clock.now();
           if (observation) observation.checkedMs = checked - start;
-          const skipped = skipReason({
+          let skipped = skipReason({
             now: checked, scheduled, interval, deadline,
             atCapacity: active.size >= maxOutstanding,
             serialBusy: op.serial && running.has(name), available: op.available,
           });
+          // available() can consume the rest of this slot. Use the same
+          // timestamp for the final decision and the recorded admission.
+          const started = clock.now();
+          if (!skipped && (started >= deadline || started - scheduled >= interval)) skipped = 'late';
+          if (observation) observation.decisionMs = started - start;
           if (skipped) {
             m.skipped++;
             m.skips[skipped]++;
             if (observation) { observation.skipped = skipped; observe(observation); }
             continue;
           }
-          const started = clock.now();
           m.attempted++;
           if (observation) observation.admittedMs = started - start;
           if (op.serial) running.add(name);

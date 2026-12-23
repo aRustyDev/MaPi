@@ -43,3 +43,19 @@ test('an expired slot is rejected when time advances between wake and admission'
   assert.equal(rows[0].checkedMs, 10);
   assert.equal(rows[0].skipped, 'late');
 });
+
+test('time consumed by availability cannot create an expired admission', async () => {
+  for (const decision of [9, 10, 11]) {
+    let time = 0, called = 0;
+    const rows = [];
+    const clock = { now: () => time, sleep: async delay => { time += delay; } };
+    const result = await runMixedLoad({ durationMs: 10, clock, observe: row => rows.push(row),
+      operations: { verify: { rate: 100, available() { time = decision; return true; },
+        async run() { called++; } } } });
+    assert.equal(rows[0].checkedMs, 0);
+    assert.equal(rows[0].decisionMs, decision);
+    assert.equal(rows[0].admittedMs, decision < 10 ? decision : undefined);
+    assert.equal(called, decision < 10 ? 1 : 0);
+    assert.equal(result.operations.verify.skips.late, decision < 10 ? 0 : 1);
+  }
+});
