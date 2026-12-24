@@ -59,6 +59,8 @@ Private case/effect matrix, reconciled journals and before/after exact inventory
 
 ## W-005-D · Authorize and verify the OWNER commitment
 
+Apply [ADR 0018](../../adrs/0018-registry-continuity.md) to the exact candidate. Require matching independent evidence from both live owners, complete paginated audit readback and unchanged authority across any Registry reconstruction. Retain the strict process verdict. No local comparison can create or replace the authenticated OWNER commitment.
+
 Issue closure and the current exact private admission pass are separate from the OWNER line that the canonical load fixture authenticates. Earlier comments can attest earlier candidates.
 
 **Observable contract**

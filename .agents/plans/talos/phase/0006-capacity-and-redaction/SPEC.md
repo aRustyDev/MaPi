@@ -22,6 +22,8 @@ Reviewed run manifest, preflight and observation checklist. [Stage plan and prom
 
 ## W-006-B · Run full load and held-revocation probes
 
+Apply [ADR 0018](../../adrs/0018-registry-continuity.md). Record strict lifetime, durable authorization and traffic separately for each window. Only verified Registry reconstruction may pass despite a strict lifetime failure. Owner restarts, evidence gaps and missed slots still fail the window.
+
 The successor fixture authenticates the exact accepted admission build and uses an exclusive protected journal. Control probes must be attributable apart from scheduled traffic.
 
 **Observable contract**

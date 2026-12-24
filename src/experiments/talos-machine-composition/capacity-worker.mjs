@@ -3,8 +3,15 @@ import app from '../../../worker/app.js';
 import { capacityNoop } from './capacity-noop.mjs';
 import { changeFixtureKey } from '../../workers/talos/staging-keys/control.mjs';
 import { authorityScope } from './authority-scope.mjs';
-import { ProjectRegistry as Registry } from '../../../worker/app.js';
-export { NextgenApplication } from '../../../worker/app.js';
+import { ProjectRegistry as Registry, NextgenApplication as Owner } from '../../../worker/app.js';
+
+export class NextgenApplication extends Owner {
+  async machineEvidence(project, origin) {
+    const value = await super.machineEvidence(project, origin);
+    if (this.env.MAPI_LOCAL_CONTINUITY !== '1') return value;
+    return { ...value, fixtureAlarm: await this.ctx.storage.getAlarm() };
+  }
+}
 
 // The two projects address one named registry. Compare an independent
 // constructor marker on the existing evidence reads, never via a keepalive.
@@ -19,7 +26,8 @@ export class ProjectRegistry extends Registry {
   }
   async machineEvidence() {
     const row = await super.machineEvidence();
-    return { ...row, fixtureConstruction: this.#constructed };
+    return { ...row, fixtureConstruction: this.#constructed,
+      ...(this.env.MAPI_LOCAL_CONTINUITY === '1' ? { fixtureAlarm: await this.ctx.storage.getAlarm() } : {}) };
   }
 }
 
@@ -38,7 +46,16 @@ export default {
         const registry = env.PROJECT_REGISTRY.getByName('projects');
         const route = await registry.resolveMachine(url.origin);
         const owner = env.NEXTGEN_APPLICATION.getByName(route.object_name);
-        return Response.json({ registry: await registry.machineEvidence(), owner: await owner.machineEvidence(route.project_id, url.origin), fixtureRoute: route });
+        const { fixtureAlarm: registryAlarm, ...registryRow } = await registry.machineEvidence();
+        const { fixtureAlarm: ownerAlarm, ...ownerRow } = await owner.machineEvidence(route.project_id, url.origin);
+        const result = { registry: registryRow, owner: ownerRow, fixtureRoute: route };
+        if (env.MAPI_LOCAL_CONTINUITY === '1' && request.headers.get('x-continuity-boundary') === '1') {
+          const scope = JSON.parse(env.MAPI_CAPACITY_ORIGINS).find(item => item.origin === url.origin);
+          if (!scope || scope.projectId !== route.project_id) throw Error('Wrong project');
+          const { alarm, ...talos } = await env.PROJECTS.getByName(scope.projectId).continuityEvidence();
+          result.boundary = { talos, alarms: {registry: registryAlarm, owner: ownerAlarm, talos: alarm} };
+        }
+        return Response.json(result);
       }
       if (request.method !== 'POST') return new Response(null, { status: 404 });
       const { operation, input } = await request.json();

@@ -45,3 +45,7 @@ The workstream passes when each required stage has a reviewed pass for the same 
 **Downstream** [W-007-A](../../phase/0007-replacement-primary-recovery/prompts/goal-a-design-acknowledgement-and-fence.md).
 
 [Workstream specification](SPEC.md) · [Orchestrator prompt](PROMPT.md) · [Run notes](NOTES.md)
+
+## Wave 1I · 2026-12-22
+
+[Registry continuity evaluation and preflight](../../../../../docs/src/reports/talos-registry-continuity.md) on `codex/wave1i-talos-continuity` measured `71dab94a560565e89da6911baadf4585515a6c22`. Both owner readbacks and post-drain recovery passed all six local windows. The strict lifetime check passed two and complete traffic passed four. Keep all earlier losses and review obligations. The virtual schedule covered all 180,000 positions. Hold W-006 for W-005-D readback, private authorization and the full profile. No hosted run or release was authorized.
