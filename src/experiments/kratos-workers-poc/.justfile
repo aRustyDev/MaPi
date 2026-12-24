@@ -38,3 +38,6 @@ measure-guest-memory build:
 
 test-cancellation build profile:
     node cancellation-run.mjs '{{build}}' '{{profile}}'
+
+compare-builds first second:
+    python3 compare-builds.py '{{first}}' '{{second}}'

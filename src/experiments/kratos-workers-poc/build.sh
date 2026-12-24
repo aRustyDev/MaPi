@@ -27,7 +27,7 @@ export GOCACHE="${MAPI_KRATOS_GO_CACHE:-$output/go-cache}"
 docker_module=$("$go_command" -C "$source_dir" list -mod=readonly -m -f '{{.Dir}}' github.com/docker/go-connections)
 cp -R "$docker_module" "$scratch/docker-connections"
 chmod -R u+w "$scratch/docker-connections"
-"$go_command" -C "$source_dir" mod edit -replace "github.com/docker/go-connections=$scratch/docker-connections"
+"$go_command" -C "$source_dir" mod edit -replace "github.com/docker/go-connections=../docker-connections"
 python3 - "$source_dir" "$scratch/docker-connections" "$experiment" <<'PY'
 from pathlib import Path
 import sys
@@ -167,18 +167,20 @@ verifier.mkdir()
 PY
 
 python3 "$experiment/session-fence.py" "$source_dir"
-CGO_ENABLED=0 GOOS=js GOARCH=wasm "$go_command" -C "$source_dir" build -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos.wasm" ./cmd/mapi-kratos
+CGO_ENABLED=0 GOOS=js GOARCH=wasm "$go_command" -C "$source_dir" build -trimpath -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos.wasm" ./cmd/mapi-kratos
+cp "$output/kratos.wasm" "$output/kratos.raw.wasm"
 if [[ -n "${MAPI_KRATOS_WASM_OPT:-}" ]]; then
   "$MAPI_KRATOS_WASM_OPT" --version | grep -Eq 'version 133([ (]|$)'
   "$MAPI_KRATOS_WASM_OPT" --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
     --vacuum --remove-unused-module-elements -Oz "$output/kratos.wasm" -o "$output/kratos.optimized.wasm"
   mv "$output/kratos.optimized.wasm" "$output/kratos.wasm"
 fi
+cp "$output/kratos.wasm" "$output/kratos.unpacked.wasm"
 python3 "$experiment/pack-memory.py" "$output/kratos.wasm" "$output/kratos.packed.wasm" "$output/kratos.memory.txt" "$output/memory-manifest.json"
 node "$experiment/verify-memory.mjs" "$output/kratos.wasm" "$output/kratos.packed.wasm" "$output/kratos.memory.txt"
 mv "$output/kratos.packed.wasm" "$output/kratos.wasm"
-CGO_ENABLED=0 "$go_command" -C "$source_dir" build -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos-verifier" ./cmd/mapi-verifier
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 "$go_command" -C "$source_dir" build -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos-verifier-linux" ./cmd/mapi-verifier
+CGO_ENABLED=0 "$go_command" -C "$source_dir" build -trimpath -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos-verifier" ./cmd/mapi-verifier
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 "$go_command" -C "$source_dir" build -trimpath -mod=readonly -ldflags="-s -w -buildid=" -o "$output/kratos-verifier-linux" ./cmd/mapi-verifier
 install -m 0644 "$go_root/lib/wasm/wasm_exec.js" "$output/wasm_exec.js"
 cp "$experiment/worker.mjs" "$experiment/runtime.mjs" "$experiment/../../workers/kratos/telemetry.mjs" "$output/"
 cp "$experiment/identity.schema.json" "$output/identity.schema.txt"
