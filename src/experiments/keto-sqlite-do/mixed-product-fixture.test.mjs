@@ -15,6 +15,7 @@ function relays(interruptedRevoke = false, stale = false) {
   let nextGrant = 0;
   let failMutation = false;
   let failFreshRead = false;
+  let badAudit = false;
   const status = (status) => new Response(null, { status });
 
   async function fetchRequest(url, request) {
@@ -50,7 +51,7 @@ function relays(interruptedRevoke = false, stale = false) {
       assert.equal(json.action, 'grant-audit');
       const project = Array.from(projects.values()).find(({ origin }) => origin === json.origin);
       const grant = project.grants.get(json.grantId);
-      return Response.json({ result: { granted: 1, revoked: grant.revoked ? 1 : 0 } });
+      return Response.json({ result: { granted: 1, revoked: badAudit ? 0 : grant.revoked ? 1 : 0 } });
     }
     const [, run, lane, path] = /^\/([a-f0-9]{32})\/([ab])(\/.*)$/.exec(url.pathname);
     const key = run + '-' + lane;
@@ -126,6 +127,7 @@ function relays(interruptedRevoke = false, stale = false) {
     fixture, graphs, mutations, adminCalls,
     loseMutation: () => { failMutation = true; },
     loseFreshRead: () => { failFreshRead = true; },
+    corruptAudit: () => { badAudit = true; },
   };
 }
 
@@ -176,6 +178,20 @@ test('withheld revoke requires the same delegate before, between and after keyed
   assert.equal(calls[0].userId, calls[4].userId);
   assert.notEqual(calls[0].userId, calls[1].userId);
   assert.equal(fixture.report().preRetryDenied, 1);
+  assert.equal(fixture.report().preRetryAuditVerified, 1);
+  assert.equal(fixture.report().postRetryAuditVerified, 1);
+});
+
+test('missing revoke audit stops before an identical retry can hide it', async () => {
+  const { fixture, mutations, corruptAudit } = relays(true);
+  await fixture.prepareAdmin();
+  await fixture.operations.mutation();
+  corruptAudit();
+  await assert.rejects(fixture.operations.mutation(), /audit/);
+  assert.deepEqual(mutations, ['POST', 'DELETE']);
+  assert.equal(fixture.report().preRetryDenied, 1);
+  assert.equal(fixture.report().preRetryAuditVerified, 0);
+  assert.equal(fixture.operations.mutationAvailable(), false);
 });
 
 test('a pre-retry allow or unavailable read fails before reconciliation can mask it', async () => {

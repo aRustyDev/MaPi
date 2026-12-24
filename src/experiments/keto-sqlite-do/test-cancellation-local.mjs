@@ -128,6 +128,16 @@ async function verifyGraph(base) {
   assert.equal(metrics.evaluations, 12);
   assert.equal(metrics.injectedTimeouts, 1);
   assert.ok(spans.length && spans.every((row,i) => row.trace === trace && row.sequence === i + 1));
+  for (const mode of ['withdraw','change-back','abort','unchanged']) {
+    const rows = spans.filter(row => row.operation === 'release-' + mode);
+    assert.equal(rows.length, 1);
+    const row = rows[0];
+    assert.deepEqual(row.fenceSamples, mode === 'abort' ? [true] :
+      [true, mode === 'unchanged']);
+    assert.equal(row.samples, row.fenceSamples.length);
+    assert.equal(row.suppressed, mode !== 'unchanged');
+    assert.equal(row.outcome, mode === 'unchanged' ? 'recovered' : 'unavailable');
+  }
   for (const role of ['ingress','authority','evaluation']) {
     const rows = spans.filter(row => row.role === role);
     assert.ok(rows.some(row => ['allow','recovered'].includes(row.outcome)));

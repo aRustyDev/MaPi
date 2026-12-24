@@ -216,10 +216,12 @@ export async function exercise(env) {
   for (const mode of ['withdraw','change-back','abort','unchanged']) {
     const controller = new AbortController();
     let samples = 0;
+    const fenceSamples = [];
     const binding = {
       check: (...args) => graph.check(...args),
       async current(generation) {
         const allowed = await graph.current(generation);
+        fenceSamples.push(allowed);
         if (++samples === 1) {
           require(allowed, 'initial scope');
           if (mode === 'abort') controller.abort();
@@ -239,8 +241,11 @@ export async function exercise(env) {
     if (mode === 'unchanged') require(result.status === 200 && (await result.json()).allowed,'release recovery');
     else require(result.status === 503 && !await result.text(),'release stale result');
     require(samples === (mode === 'abort' ? 1 : 2), 'release sample bound');
+    require(fenceSamples[0] === true && (mode === 'abort' ||
+      fenceSamples[1] === (mode === 'unchanged')), 'release fence observations');
     if (mode === 'withdraw') require((await graph.patch(change('insert'))).status === 204,'restore release');
-    span('ingress','release-' + mode,mode === 'unchanged' ? 'recovered' : 'unavailable',{samples});
+    span('ingress','release-' + mode,mode === 'unchanged' ? 'recovered' : 'unavailable',
+      {samples,fenceSamples,suppressed:mode !== 'unchanged'});
   }
   // Measure queued task delivery around a bounded synchronous CPU slice.
   // No Wasm/SQL cancellation is inferred from this event-loop control.

@@ -36,6 +36,10 @@ For each active role, trace the normal path below to its owner-confirmed outcome
 | <a id="sig-control"></a>Control via fixture or operator | generation check → hold or reopen | Lose the fence and verify readmission only on a verified generation | held graphs, reopen latency |
 | <a id="sig-audit"></a>Owner audit then Audit Delivery | owner receipt → audit readback or export | Disable traces and verify one authoritative audit after replay | unsettled records, export lag |
 
+KET-P-18 local ingress remains open. The [binding fixture](../../../docs/src/reports/keto-p18-binding-local.md)
+and [deferred-read and settlement controls](../../../docs/src/reports/keto-p18-settlement-local.md)
+need independent assessment of the final candidate before any evidence credit.
+
 <a id="gate-observed"></a>
 ## OBS-v1 · Evidence before refinement
 

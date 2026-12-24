@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const reasons = new Set(['response', 'decision', 'membership', 'timeout', 'transport', 'state']);
+const reasons = new Set(['response', 'decision', 'membership', 'timeout', 'transport', 'state', 'audit']);
 
 export class MixedLoadFailure extends Error {
   constructor(reason) {
