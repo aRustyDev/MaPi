@@ -15,7 +15,7 @@ const adminUnavailableReasons = new Map([
   ['owner_preliminary', new Set(['reactor_initialization', 'request_execution'])],
   ['snapshot', new Set(['capture', 'prepare'])],
   ['evaluator_binding', new Set(['fetch', 'http_status', 'invalid_response'])],
-  ['owner_replay', new Set(['exception', 'response'])],
+  ['owner_replay', new Set(['exception', 'response', 'contention'])],
 ]);
 
 // Keep the marker safe to retain on its own. Exceptions and request details
