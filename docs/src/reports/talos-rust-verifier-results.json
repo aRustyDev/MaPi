@@ -1,0 +1,236 @@
+{
+  "cases": [
+    {
+      "label": "cold malformed key",
+      "decision": "deny"
+    },
+    {
+      "label": "cold other project storage error",
+      "decision": "unavailable"
+    },
+    {
+      "label": "neighbor key in own project",
+      "decision": "allow"
+    },
+    {
+      "label": "project mismatch",
+      "decision": "deny"
+    },
+    {
+      "label": "foreign key on warm scope",
+      "decision": "deny"
+    },
+    {
+      "label": "outside credential family",
+      "decision": "deny"
+    },
+    {
+      "label": "changed authentication proof",
+      "decision": "deny"
+    },
+    {
+      "label": "issued key with scopes",
+      "decision": "allow"
+    },
+    {
+      "label": "expired persisted row",
+      "decision": "deny"
+    },
+    {
+      "label": "invalid persisted scopes",
+      "decision": "unavailable"
+    },
+    {
+      "label": "actor is required",
+      "decision": "deny"
+    },
+    {
+      "label": "invalid persisted generation",
+      "decision": "unavailable"
+    },
+    {
+      "label": "IP restricted key without private client address",
+      "decision": "deny"
+    },
+    {
+      "label": "issued-key read fault",
+      "decision": "unavailable"
+    },
+    {
+      "label": "after read-fault recovery",
+      "decision": "allow"
+    },
+    {
+      "label": "rotated predecessor",
+      "decision": "deny"
+    },
+    {
+      "label": "rotation successor",
+      "decision": "allow"
+    },
+    {
+      "label": "revoked successor",
+      "decision": "deny"
+    },
+    {
+      "label": "revoked successor after restart",
+      "decision": "deny"
+    },
+    {
+      "label": "neighbor still allowed after restart",
+      "decision": "allow"
+    },
+    {
+      "label": "retired neighbor",
+      "decision": "deny"
+    },
+    {
+      "label": "retired timing key",
+      "decision": "deny"
+    }
+  ],
+  "issueReplayRedacted": true,
+  "rotationReceiptScoped": true,
+  "restarted": true,
+  "fixtureRetired": true,
+  "comparison": [
+    [
+      {
+        "arm": "go",
+        "coldMs": 243.86099999999988,
+        "coldCompleted": 1,
+        "warm": {
+          "scheduled": 96,
+          "completed": 96,
+          "failures": 0,
+          "timeouts": 0,
+          "concurrency": 4,
+          "elapsedMs": 191.7965820000004,
+          "p50Ms": 6.5637910000000375,
+          "p95Ms": 10.122749999999996,
+          "p99Ms": 10.632666999999856
+        },
+        "workerCpuSeconds": 1.2200000000000002,
+        "sampledPeakProcessTreeRssBytes": 1281720320,
+        "linearBytes": {
+          "go": 48234496,
+          "rust": 0
+        }
+      },
+      {
+        "arm": "rust",
+        "coldMs": 4.937165999999706,
+        "coldCompleted": 1,
+        "warm": {
+          "scheduled": 96,
+          "completed": 96,
+          "failures": 0,
+          "timeouts": 0,
+          "concurrency": 4,
+          "elapsedMs": 134.69445499999802,
+          "p50Ms": 4.926249999999527,
+          "p95Ms": 7.010874999999942,
+          "p99Ms": 7.249499999999898
+        },
+        "workerCpuSeconds": 0.20999999999999996,
+        "sampledPeakProcessTreeRssBytes": 1115389952,
+        "linearBytes": {
+          "go": 0,
+          "rust": 1179648
+        }
+      }
+    ],
+    [
+      {
+        "arm": "rust",
+        "coldMs": 4.376792000000023,
+        "coldCompleted": 1,
+        "warm": {
+          "scheduled": 96,
+          "completed": 96,
+          "failures": 0,
+          "timeouts": 0,
+          "concurrency": 4,
+          "elapsedMs": 124.1471700000011,
+          "p50Ms": 4.616791999999805,
+          "p95Ms": 7.212333000000399,
+          "p99Ms": 7.535667000000103
+        },
+        "workerCpuSeconds": 0.17999999999999994,
+        "sampledPeakProcessTreeRssBytes": 1110884352,
+        "linearBytes": {
+          "go": 0,
+          "rust": 1179648
+        }
+      },
+      {
+        "arm": "go",
+        "coldMs": 246.77450000000044,
+        "coldCompleted": 1,
+        "warm": {
+          "scheduled": 96,
+          "completed": 96,
+          "failures": 0,
+          "timeouts": 0,
+          "concurrency": 4,
+          "elapsedMs": 191.20225000000391,
+          "p50Ms": 7.09020800000053,
+          "p95Ms": 11.06775000000016,
+          "p99Ms": 12.440500000000611
+        },
+        "workerCpuSeconds": 1.2499999999999998,
+        "sampledPeakProcessTreeRssBytes": 1279508480,
+        "linearBytes": {
+          "go": 48234496,
+          "rust": 0
+        }
+      }
+    ],
+    [
+      {
+        "arm": "go",
+        "coldMs": 247.93570799999998,
+        "coldCompleted": 1,
+        "warm": {
+          "scheduled": 96,
+          "completed": 96,
+          "failures": 0,
+          "timeouts": 0,
+          "concurrency": 4,
+          "elapsedMs": 198.72962599999846,
+          "p50Ms": 7.441666999999143,
+          "p95Ms": 10.086833999999726,
+          "p99Ms": 10.875249999999141
+        },
+        "workerCpuSeconds": 1.2599999999999998,
+        "sampledPeakProcessTreeRssBytes": 1278476288,
+        "linearBytes": {
+          "go": 48234496,
+          "rust": 0
+        }
+      },
+      {
+        "arm": "rust",
+        "coldMs": 3.8756670000002487,
+        "coldCompleted": 1,
+        "warm": {
+          "scheduled": 96,
+          "completed": 96,
+          "failures": 0,
+          "timeouts": 0,
+          "concurrency": 4,
+          "elapsedMs": 114.3620840000076,
+          "p50Ms": 4.328792000000249,
+          "p95Ms": 5.750584000001254,
+          "p99Ms": 5.924750000000131
+        },
+        "workerCpuSeconds": 0.17999999999999994,
+        "sampledPeakProcessTreeRssBytes": 1110097920,
+        "linearBytes": {
+          "go": 0,
+          "rust": 1179648
+        }
+      }
+    ]
+  ]
+}
