@@ -22,6 +22,8 @@
 
 - [Ory Keto on Cloudflare](reports/keto-cloudflare-feasibility.md)
   - [Keto scoped adapter local integration](reports/keto-scoped-local.md)
+  - [Keto P18 local binding and access observation](reports/keto-p18-binding-local.md)
+  - [Keto P18 deferred reads and witness settlement](reports/keto-p18-settlement-local.md)
   - [Keto SQLite Durable Object PoC](reports/keto-sqlite-do-poc.md)
   - [Keto Admin owner verification](reports/keto-owner-snapshot-local.md)
   - [Keto A1 owner commit authority map](reports/keto-a1-035a710.md)

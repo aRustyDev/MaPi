@@ -59,7 +59,7 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
   const tenantRuns = [run, randomUUID().replaceAll('-', '')];
   const projects = new Map();
   const fixture = { run, adminProjects: 0, indexedGraphs: 0, acknowledgedSeedRows: 0 };
-  const outcomes = { createAcknowledged: 0, revokeAcknowledged: 0, firstProductRevocationDenied: 0, indexedRevocationDenied: 0, productRevocationProbeFailed: 0, postRevokeAllows: 0, auditsVerified: 0 };
+  const outcomes = { createAcknowledged: 0, revokeAcknowledged: 0, firstProductRevocationDenied: 0, indexedRevocationDenied: 0, productRevocationProbeFailed: 0, postRevokeAllows: 0, auditsVerified: 0, preRetryAuditVerified: 0, postRetryAuditVerified: 0 };
   const samples = { create: [], revoke: [] };
 
   function pathFor(scope, path) {
@@ -235,6 +235,14 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
     await consumeStatus(response, 403, 404);
   }
 
+  // Product-owner audit readback, independent of diagnostic telemetry. Do
+  // not export the grant identifier or any audit row contents to the report.
+  async function verifyRevocationAudit(project, id) {
+    const response = await control({ action: 'grant-audit', origin: project.origin, grantId: id });
+    const { result } = await requireStatus(response, 200).json();
+    if (result?.granted !== 1 || result?.revoked !== 1) throw new MixedLoadFailure('audit');
+  }
+
   async function mutation() {
     if (writeFailed) throw new MixedLoadFailure('state');
     const project = projects.get(hot);
@@ -265,8 +273,14 @@ export function createMixedProductFixture({ adminRelay, graphRelay, operatorToke
             outcomes.productRevocationProbeFailed++;
             throw error;
           }
+          await verifyRevocationAudit(project, revoked);
+          outcomes.preRetryAuditVerified = 1;
         }
         requireStatus(await remove(interruptedRevoke ? 'reconcile' : 'revoke'), 204);
+        if (interruptedRevoke) {
+          await verifyRevocationAudit(project, revoked);
+          outcomes.postRetryAuditVerified = 1;
+        }
         samples.revoke.push(performance.now() - started);
         outcomes.revokeAcknowledged++;
         grantId = undefined;

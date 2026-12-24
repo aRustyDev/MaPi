@@ -1,0 +1,14 @@
+{
+  "name": "mapi-keto-scoped-independent-local",
+  "main": "scoped-independent-observer.js",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "vars": { "KETO_LOCAL_CANCELLATION": "1" },
+  "durable_objects": { "bindings": [
+    { "name": "GRAPH", "class_name": "KetoGraph" },
+    { "name": "ACCESS_WITNESS", "class_name": "LocalAccessWitness" }
+  ] },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["KetoGraph", "LocalAccessWitness"] }
+  ]
+}

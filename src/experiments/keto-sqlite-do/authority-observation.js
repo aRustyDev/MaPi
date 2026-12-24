@@ -5,12 +5,16 @@ export async function observeMutation(enabled, mutate, sink = event => console.l
   let outcome = 'unavailable';
   try {
     const result = await mutate();
-    outcome = result?.status === 204 ? 'acknowledged' : result?.status === 409 ? 'conflict' : result?.status === 400 ? 'invalid' : 'unavailable';
+    outcome = [200, 201, 204].includes(result?.status) ? 'acknowledged' : result?.status === 409 ? 'conflict' : result?.status === 400 ? 'invalid' : 'unavailable';
     return result;
   } finally {
     if (enabled) {
       const duration_ms = Math.min(3600000, Math.max(0, Date.now() - started));
-      try { sink({ event: 'keto.authority.mutation', outcome, duration_ms }); } catch {}
+      try {
+        // A diagnostic sink has no authority over the mutation. Observe an
+        // asynchronous rejection too, without delaying the protected result.
+        Promise.resolve(sink({ event: 'keto.authority.mutation', outcome, duration_ms })).catch(() => {});
+      } catch {}
     }
   }
 }

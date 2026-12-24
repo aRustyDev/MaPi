@@ -1,15 +1,35 @@
 // Local-only harness: fixture identities stand in for verified caller/routing state.
 import { createPermissionAdapter } from '../../../worker/permission-adapter.js';
 import { KetoGraph as Graph } from './worker.js';
-import { emitScopedObservation } from './scoped-observation.js';
+import { emitScopedObservation, persistScopedWitness } from './scoped-observation.js';
+import { FRAME } from './scoped-record-parser.mjs';
+import { receiptDigest, settleWitness, syncWitness } from './scoped-settlement.js';
 
-const emit = record => emitScopedObservation(value => console.log(JSON.stringify(value)), record);
+const emit = record => emitScopedObservation(value => console.log(FRAME + JSON.stringify(value)), record);
 
 // This witness is confined to the synthetic local fixture.
 export class KetoGraph extends Graph {
   async observedCheck(tuple, fault, trace) {
+    // Separate graph-owned journal, read directly after shutdown by the test
+    // process. The journal contains only an opaque reference and counts.
+    const sql = this.ctx.storage.sql;
+    const started = persistScopedWitness(async () => {
+      sql.exec('CREATE TABLE IF NOT EXISTS local_access_witness (trace TEXT PRIMARY KEY, completed INTEGER NOT NULL, callbacks INTEGER NOT NULL, queries INTEGER NOT NULL)');
+      sql.exec('INSERT INTO local_access_witness VALUES (?, 0, 0, 0)', trace);
+      await syncWitness(this.ctx.storage, this.env.KETO_OBSERVER_CONTROL, 'graph');
+    });
     emit({ event: 'keto.fixture.graph', trace, phase: 'dispatch' });
-    const result = await super.check(tuple, fault);
+    const counts = { queries: 0, rows: 0, requestBytes: 0, callbacks: 0, memory: 0, initMs: 0, invokeMs: 0 };
+    const result = await super.check(tuple, fault, undefined, counts);
+    const finished = persistScopedWitness(async () => {
+      sql.exec('UPDATE local_access_witness SET completed = 1, callbacks = ?, queries = ? WHERE trace = ?', counts.callbacks, counts.queries, trace);
+      await syncWitness(this.ctx.storage, this.env.KETO_OBSERVER_CONTROL, 'graph');
+    });
+    settleWitness(this.ctx, 'graph', trace, async () => {
+      const success = await Promise.all([started, finished]);
+      if (!success.every(Boolean)) throw Error('incomplete graph write');
+      return receiptDigest([trace, 1, counts.callbacks, counts.queries, this.ctx.id.toString()]);
+    });
     emit({ event: 'keto.fixture.graph', trace, phase: 'return',
       outcome: result.status === 200 ? 'completed' : 'unavailable' });
     return result;
@@ -84,6 +104,8 @@ export default {
       emit({ event: 'keto.fixture.ingress', trace,
         outcome: observation.outcome, stage: observation.stage, durationMs: observation.durationMs,
         lookups, dispatches });
+      // The metric sample deliberately excludes the per-attempt reference.
+      emit({ event: 'keto.fixture.metric', outcome: observation.outcome, stage: observation.stage });
     }
     return Response.json({ decision }, { status: decision === 'unavailable' ? 503 : 200,
       headers: observing ? { 'x-keto-local-trace': trace } : {} });

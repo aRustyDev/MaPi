@@ -47,6 +47,16 @@ The separate test Worker uses fixed synthetic identity selectors and a temporary
 storage directory; it is not an authenticated production ingress. See the
 [scoped integration report](../../../docs/src/reports/keto-scoped-local.md).
 
+The local scoped runner compares the graph file for each synthetic check to a
+separate local namespace reference. It requires a sync receipt for each access
+record and graph row. With cached prerequisites and loopback-only networking,
+run `node src/experiments/keto-sqlite-do/test-scoped-controls-local.mjs` from
+the repository root. Each of the 13 child runs must exit 1 with its expected
+reason. The parent exits 0 only if every reason matches. See the
+[original binding report](../../../docs/src/reports/keto-p18-binding-local.md)
+and [settlement follow-up](../../../docs/src/reports/keto-p18-settlement-local.md)
+for the limits of this local observation.
+
 Run `just -f src/experiments/keto-sqlite-do/.justfile verify-contract` for
 the native SQLite HTTP contract and the shared permission adapter tests. See
 the [MaPi permission adapter contract](../../../docs/src/reference/permission-adapter.md)
