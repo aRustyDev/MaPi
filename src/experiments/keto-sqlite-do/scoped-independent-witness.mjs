@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const hex = /^[0-9a-f]{64}$/;
@@ -35,40 +36,52 @@ function checkCalls(row, dispatched) {
 
 // The runner supplies a separate, immutable namespace reference and receipts
 // captured outside both SQLite files. An insert alone cannot satisfy a check.
-export function validateIndependentAccess(attempts, graphRows, observations, dispatches, ids, receipts) {
-  // Failed or timed out writes can leave no row at all. Preserve their
-  // explicit disposition ahead of the more general missing-row diagnosis.
-  if (receipts?.some(row => row.status === 'timeout')) throw Error('witness timeout');
-  if (receipts?.some(row => row.status === 'failed')) throw Error('witness write failed');
-  if (observations.length !== attempts.length || dispatches.length !== attempts.length) throw Error('observer count mismatch');
-  if (!exact(ids, ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'witness']) ||
-      Object.values(ids).some(id => typeof id !== 'string' || !hex.test(id)) ||
-      new Set(Object.values(ids)).size !== 6) throw Error('observer graph partition mismatch');
-  if (!Array.isArray(receipts) || receipts.length !== attempts.length + graphRows.length) throw Error('witness receipt mismatch');
-  const seen = new Set(), traces = new Set();
-  for (const [index, attempt] of attempts.entries()) {
-    const { observerAttempt: ref, identity, trace } = attempt;
-    const found = observations.filter(row => row.attempt === ref);
-    if (found.length !== 1 || !uuid.test(ref) || seen.has(ref) ||
-        (trace !== null && (!uuid.test(trace) || traces.has(trace))) ||
-        ![0, 1].includes(dispatches[index]) || (trace === null && dispatches[index])) {
-      throw Error('observer attempt mismatch');
+export function createIndependentAccessValidator(captured) {
+  // Capture before collecting worker rows. A subsequent caller cannot replace
+  // the comparison reference. The harness that creates this validator remains
+  // trusted; its control or uninstrumented reads are not independently proved.
+  if (!exact(captured, ['attempts', 'dispatches', 'ids'])) throw Error('independent reference mismatch');
+  const reference = structuredClone(captured);
+  return function validateIndependentAccess(attempts, graphRows, observations, dispatches, ids, receipts) {
+    if (!isDeepStrictEqual(attempts, reference.attempts) ||
+        !isDeepStrictEqual(dispatches, reference.dispatches) ||
+        !isDeepStrictEqual(ids, reference.ids)) {
+      throw Error('independent reference mismatch');
     }
-    seen.add(ref);
-    if (trace !== null) traces.add(trace);
-    const row = found[0], group = identity === 'bob' ? 'alpha' : identity;
-    if (!exact(row, ['attempt', 'trace', 'expected', 'calls']) || row.trace !== trace) throw Error('observer attempt mismatch');
-    if (!Object.hasOwn(ids, group) || group === 'witness' || row.expected !== ids[group]) throw Error('observer identity mismatch');
-    checkCalls(row, dispatches[index]);
-    checkReceipt(receipts, 'observer', ref, [ref, trace, row.expected, row.calls]);
-    const graph = graphRows.filter(entry => entry.trace === trace);
-    if (graph.length !== dispatches[index]) throw Error('graph database mismatch');
-    if (dispatches[index]) {
-      const [entry] = graph;
-      if (!exact(entry, ['trace', 'completed', 'callbacks', 'queries', 'database']) ||
-          entry.database !== ids[group]) throw Error('graph database mismatch');
-      checkReceipt(receipts, 'graph', trace, [trace, entry.completed, entry.callbacks, entry.queries, entry.database]);
+    // Failed or timed out writes can leave no row at all. Preserve their
+    // explicit disposition ahead of the more general missing-row diagnosis.
+    if (receipts?.some(row => row.status === 'timeout')) throw Error('witness timeout');
+    if (receipts?.some(row => row.status === 'failed')) throw Error('witness write failed');
+    if (observations.length !== attempts.length || dispatches.length !== attempts.length) throw Error('observer count mismatch');
+    if (!exact(ids, ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'witness']) ||
+        Object.values(ids).some(id => typeof id !== 'string' || !hex.test(id)) ||
+        new Set(Object.values(ids)).size !== 6) throw Error('observer graph partition mismatch');
+    if (!Array.isArray(receipts) || receipts.length !== attempts.length + graphRows.length) throw Error('witness receipt mismatch');
+    const seen = new Set(), traces = new Set();
+    for (const [index, attempt] of attempts.entries()) {
+      const { observerAttempt: ref, identity, trace } = attempt;
+      const found = observations.filter(row => row.attempt === ref);
+      if (found.length !== 1 || !uuid.test(ref) || seen.has(ref) ||
+          (trace !== null && (!uuid.test(trace) || traces.has(trace))) ||
+          ![0, 1].includes(dispatches[index]) || (trace === null && dispatches[index])) {
+        throw Error('observer attempt mismatch');
+      }
+      seen.add(ref);
+      if (trace !== null) traces.add(trace);
+      const row = found[0], group = identity === 'bob' ? 'alpha' : identity;
+      if (!exact(row, ['attempt', 'trace', 'expected', 'calls']) || row.trace !== trace) throw Error('observer attempt mismatch');
+      if (!Object.hasOwn(ids, group) || group === 'witness' || row.expected !== ids[group]) throw Error('observer identity mismatch');
+      checkCalls(row, dispatches[index]);
+      checkReceipt(receipts, 'observer', ref, [ref, trace, row.expected, row.calls]);
+      const graph = graphRows.filter(entry => entry.trace === trace);
+      if (graph.length !== dispatches[index]) throw Error('graph database mismatch');
+      if (dispatches[index]) {
+        const [entry] = graph;
+        if (!exact(entry, ['trace', 'completed', 'callbacks', 'queries', 'database']) ||
+            entry.database !== ids[group]) throw Error('graph database mismatch');
+        checkReceipt(receipts, 'graph', trace, [trace, entry.completed, entry.callbacks, entry.queries, entry.database]);
+      }
     }
-  }
-  if (graphRows.length !== dispatches.reduce((n, d) => n + d, 0)) throw Error('graph database mismatch');
+    if (graphRows.length !== dispatches.reduce((n, d) => n + d, 0)) throw Error('graph database mismatch');
+  };
 }

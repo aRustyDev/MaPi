@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseScopedRecords } from './scoped-record-parser.mjs';
-import { validateIndependentAccess } from './scoped-independent-witness.mjs';
+import { createIndependentAccessValidator } from './scoped-independent-witness.mjs';
 
 // Exercise the actual wrapper, scoped handler, permission adapter and witness.
 // Only the Worker base and graph are replaced. No sockets or private inputs.
@@ -68,6 +68,7 @@ async function probe(t, { inject, sync, lookupThrows, insertThrows, absent, time
   assert.deepEqual(await response.json(), { decision: 'deny' });
   const attempt = { observerAttempt: ref, trace: response.headers.get('x-keto-local-trace'), identity: 'alpha' };
   const receipts = () => parseScopedRecords(logs.join('\n'), '').filter(row => row.event === 'keto.fixture.settlement');
+  const validateIndependentAccess = createIndependentAccessValidator({ attempts: [attempt], dispatches: [0], ids });
   return { hits, rows, receipts, done: Promise.all(background),
     validate: () => validateIndependentAccess([attempt], [], rows, [0], ids, receipts()) };
 }

@@ -119,3 +119,56 @@ test('availability diagnostics distinguish fixed sources and remain disabled by 
   }
   assert.doesNotMatch(JSON.stringify(warning.mock.calls), /good|project\.example|proj_a|tenant-a|actor-a|key-a|gen-4|private registry failure/);
 });
+
+test('caller cancellation during permission checking prevents owner dispatch', async () => {
+  const { env, state } = fixture();
+  const controller = new AbortController();
+  env.MAPI_MACHINE_PERMISSION.decide = async () => { controller.abort(); return 'allow'; };
+  const req = new Request(origin + '/_mapi/machine/project/status', { headers: { authorization: 'Bearer good' }, signal: controller.signal });
+  assert.equal((await handleMachineIngress(req, env)).status, 503);
+  assert.equal(state.dispatches, 0);
+  assert.equal(state.reads, 0);
+});
+
+test('machine timing contains ordinary rejection and ignores inherited serialization', async t => {
+  const { env, state } = fixture();
+  env.MAPI_MACHINE_TIMING = '1';
+  const lines = [];
+  const log = t.mock.method(console, 'log', line => { lines.push(line); return Promise.reject(Error('private-marker')); });
+  Object.defineProperty(Object.prototype, 'toJSON', { configurable: true, value() { return 'private-marker'; } });
+  try {
+    assert.equal((await handleMachineIngress(request(), env)).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(state.dispatches, 1);
+    assert.equal(log.mock.callCount(), 2);
+    assert.ok(lines.some(line => line.includes('mapi.permission.decision')));
+    assert.ok(lines.every(line => !line.includes('private-marker')));
+  } finally {
+    delete Object.prototype.toJSON;
+  }
+});
+
+
+test('cancellation during owner lookup prevents dispatch', async () => {
+  const { env, state } = fixture();
+  const controller = new AbortController();
+  const get = env.NEXTGEN_APPLICATION.getByName;
+  env.NEXTGEN_APPLICATION.getByName = name => { controller.abort(); return get(name); };
+  const req = new Request(origin + '/_mapi/machine/project/status', { headers: { authorization: 'Bearer good' }, signal: controller.signal });
+  assert.equal((await handleMachineIngress(req, env)).status, 503);
+  assert.equal(state.dispatches, 0);
+  assert.equal(state.reads, 0);
+});
+
+test('cancellation while owner response is pending suppresses result release', async () => {
+  const { env, state } = fixture();
+  const controller = new AbortController();
+  env.NEXTGEN_APPLICATION.getByName = () => ({ machineProjectStatus: async () => {
+    state.dispatches++;
+    controller.abort();
+    return { decision: 'allow', ready: true };
+  } });
+  const req = new Request(origin + '/_mapi/machine/project/status', { headers: { authorization: 'Bearer good' }, signal: controller.signal });
+  assert.equal((await handleMachineIngress(req, env)).status, 503);
+  assert.equal(state.dispatches, 1);
+});

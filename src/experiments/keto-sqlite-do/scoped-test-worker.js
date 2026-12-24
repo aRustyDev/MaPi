@@ -2,10 +2,9 @@
 import { createPermissionAdapter } from '../../../worker/permission-adapter.js';
 import { KetoGraph as Graph } from './worker.js';
 import { emitScopedObservation, persistScopedWitness } from './scoped-observation.js';
-import { FRAME } from './scoped-record-parser.mjs';
 import { receiptDigest, settleWitness, syncWitness } from './scoped-settlement.js';
 
-const emit = record => emitScopedObservation(value => console.log(FRAME + JSON.stringify(value)), record);
+const emit = emitScopedObservation;
 
 // This witness is confined to the synthetic local fixture.
 export class KetoGraph extends Graph {
@@ -86,7 +85,6 @@ export default {
     let lookups = 0, dispatches = 0, observation;
     const check = createPermissionAdapter({
       actions: ['read'],
-      observe: value => { observation = value; },
       decide: async ({ resourceType, resourceId, principalId, action }) => {
         if (resourceType !== 'file' || action !== 'read') return 'unavailable';
         const tuple = { ...owner(resourceId, principalId), relation: 'view' };
@@ -99,7 +97,9 @@ export default {
         return result.allowed ? 'allow' : 'deny';
       },
     });
-    const decision = await check(caller, input.target, { signal: request.signal });
+    const checked = await check.withObservation(caller, input.target, { signal: request.signal });
+    const decision = checked.decision;
+    observation = checked.observation;
     if (observing) {
       emit({ event: 'keto.fixture.ingress', trace,
         outcome: observation.outcome, stage: observation.stage, durationMs: observation.durationMs,

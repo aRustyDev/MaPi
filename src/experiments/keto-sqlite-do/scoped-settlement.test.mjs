@@ -16,3 +16,38 @@ test('a synchronous stall cannot turn a late acknowledgement into evidence', asy
   assert.equal(receipts[0].status, 'timeout');
   assert.equal('digest' in receipts[0], false);
 });
+
+for (const [label, clock] of [
+  ['frozen', [100, 100]], ['backward', [100, 99]], ['invalid', [100, NaN]],
+]) {
+  test(`a ${label} monotonic clock cannot certify an acknowledgement`, async t => {
+    const logs = [], pending = [];
+    t.mock.method(console, 'log', line => logs.push(line));
+    let count = 0;
+    t.mock.method(performance, 'now', () => clock[Math.min(count++, 1)]);
+    settleWitness({ waitUntil: p => pending.push(p) }, 'observer', 'local', () => 'a'.repeat(64), () => {}, 100);
+    await Promise.all(pending);
+    const [receipt] = parseScopedRecords(logs.join('\n'), '');
+    assert.equal(receipt.status, 'timeout');
+    assert.equal('digest' in receipt, false);
+  });
+}
+
+test('a frozen wall clock cannot certify an acknowledgement', async t => {
+  const logs = [], pending = [];
+  t.mock.method(console, 'log', line => logs.push(line));
+  t.mock.method(Date, 'now', () => 100);
+  settleWitness({ waitUntil: p => pending.push(p) }, 'observer', 'local', () => 'a'.repeat(64), () => {}, 100);
+  await Promise.all(pending);
+  assert.equal(parseScopedRecords(logs.join('\n'), '')[0].status, 'timeout');
+});
+
+test('a failed write keeps its failure disposition even with a frozen clock', async t => {
+  const logs = [], pending = [];
+  t.mock.method(console, 'log', line => logs.push(line));
+  t.mock.method(performance, 'now', () => 100);
+  t.mock.method(Date, 'now', () => 100);
+  settleWitness({ waitUntil: p => pending.push(p) }, 'observer', 'local', () => { throw Error('synthetic'); }, () => {}, 100);
+  await Promise.all(pending);
+  assert.equal(parseScopedRecords(logs.join('\n'), '')[0].status, 'failed');
+});
