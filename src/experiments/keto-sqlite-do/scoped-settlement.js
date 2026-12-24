@@ -4,7 +4,8 @@ import { emitScopedObservation } from './scoped-observation.js';
 // consistency receipt, not a signature or a substitute for independent custody.
 export async function receiptDigest(fields) {
   const bytes = new TextEncoder().encode(JSON.stringify(fields));
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toHex();
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 // A bounded, single disposition on the outer channel. Never turn a successful

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { settleWitness } from './scoped-settlement.js';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { parseScopedRecords } from './scoped-record-parser.mjs';
 
 test('a synchronous stall cannot turn a late acknowledgement into evidence', async t => {
@@ -50,4 +52,17 @@ test('a failed write keeps its failure disposition even with a frozen clock', as
   settleWitness({ waitUntil: p => pending.push(p) }, 'observer', 'local', () => { throw Error('synthetic'); }, () => {}, 100);
   await Promise.all(pending);
   assert.equal(parseScopedRecords(logs.join('\n'), '')[0].status, 'failed');
+});
+
+
+test('receipt digest uses the same hexadecimal bytes without Uint8Array.toHex', () => {
+  const moduleUrl = new URL('./scoped-settlement.js', import.meta.url).href;
+  const fields = ['synthetic-attempt', 0, 'scope'];
+  const source = `delete Uint8Array.prototype.toHex;
+import { receiptDigest } from ${JSON.stringify(moduleUrl)};
+` +
+    `process.stdout.write(await receiptDigest(${JSON.stringify(fields)}));`;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', source], { encoding: 'utf8', timeout: 2000 });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, createHash('sha256').update(JSON.stringify(fields)).digest('hex'));
 });
