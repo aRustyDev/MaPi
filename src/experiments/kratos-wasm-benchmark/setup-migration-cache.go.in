@@ -1,0 +1,85 @@
+package popx
+
+import (
+	"fmt"
+
+	"github.com/ory/pop/v6"
+)
+
+// SetupMigration contains only artifact data. In particular, it cannot hold the
+// request logger, a database connection, a migration runner or schema status.
+type SetupMigration struct {
+	Path, Version, Name, Direction, Type, DBType, Content string
+	Autocommit                                            bool
+}
+
+type SetupMigrationInventory struct {
+	Up, Down []SetupMigration
+}
+
+func WithSetupMigrationInventory(inventory *SetupMigrationInventory) MigrationBoxOption {
+	return func(box *MigrationBox) { box.setupInventory = inventory }
+}
+
+func setupMetadata(m Migration) SetupMigration {
+	return SetupMigration{
+		Path: m.Path, Version: m.Version, Name: m.Name, Direction: m.Direction,
+		Type: m.Type, DBType: m.DBType, Content: m.Content, Autocommit: m.Autocommit,
+	}
+}
+
+// SetupInventory is called by the generator after the stock constructor
+// reads, sorts and validates embedded migrations.
+func (mb *MigrationBox) SetupInventory() SetupMigrationInventory {
+	describe := func(migrations Migrations) []SetupMigration {
+		entries := make([]SetupMigration, 0, len(migrations))
+		for _, migration := range migrations {
+			entries = append(entries, setupMetadata(migration))
+		}
+		return entries
+	}
+	return SetupMigrationInventory{Up: describe(mb.migrationsUp), Down: describe(mb.migrationsDown)}
+}
+
+func (mb *MigrationBox) loadSetupMigrations(
+	inventory *SetupMigrationInventory,
+	sqlRunner func(string) func(Migration, *pop.Connection) error,
+) error {
+	bind := func(entries []SetupMigration, custom Migrations) (Migrations, error) {
+		customByMetadata := make(map[SetupMigration]Migration, len(custom))
+		for _, migration := range custom {
+			customByMetadata[setupMetadata(migration)] = migration
+		}
+		result := make(Migrations, 0, len(entries))
+		for _, entry := range entries {
+			if entry.Type == "go" {
+				migration, ok := customByMetadata[entry]
+				if !ok || migration.Runner == nil {
+					return nil, fmt.Errorf("embedded Go migration changed: %s", entry.Version)
+				}
+				result = append(result, migration)
+				delete(customByMetadata, entry)
+				continue
+			}
+			result = append(result, Migration{
+				Path: entry.Path, Version: entry.Version, Name: entry.Name, Direction: entry.Direction,
+				Type: entry.Type, DBType: entry.DBType, Content: entry.Content, Autocommit: entry.Autocommit,
+				Runner: sqlRunner(entry.Content),
+			})
+		}
+		if len(customByMetadata) != 0 {
+			return nil, fmt.Errorf("embedded migration inventory omits %d Go migrations", len(customByMetadata))
+		}
+		return result, nil
+	}
+	up, err := bind(inventory.Up, mb.migrationsUp)
+	if err != nil {
+		return err
+	}
+	down, err := bind(inventory.Down, mb.migrationsDown)
+	if err != nil {
+		return err
+	}
+	mb.migrationsUp, mb.migrationsDown = up, down
+	return nil
+}
