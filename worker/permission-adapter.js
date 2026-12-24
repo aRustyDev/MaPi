@@ -3,14 +3,13 @@
  * Resolve caller and target scope from trusted routing and credential state.
  * Recheck authority at the owning write boundary.
  */
-export function createPermissionAdapter({ actions, decide, observe }) {
+export function createPermissionAdapter({ actions, decide }) {
   const allowedActions = new Set(actions);
 
-  return async function check(caller, target, { signal } = {}) {
+  async function details(caller, target, { signal } = {}) {
     const started = Date.now();
     const finish = (outcome, stage) => {
-      try { observe?.({ outcome, stage, durationMs: Math.min(3600000, Math.max(0, Date.now() - started)) }); } catch {}
-      return outcome;
+      return { decision: outcome, observation: { outcome, stage, durationMs: Math.min(3600000, Math.max(0, Date.now() - started)) } };
     };
     if (signal?.aborted) return finish('unavailable', 'cancelled');
     if (!caller?.principalId || !caller.tenantId || !caller.projectId ||
@@ -35,5 +34,12 @@ export function createPermissionAdapter({ actions, decide, observe }) {
       return finish('unavailable', 'backend');
     }
     return finish('unavailable', 'backend');
-  };
+  }
+  // Diagnostics are returned as bounded data, never dispatched to a callback
+  // supplied by the caller on the authorization path.
+  async function check(caller, target, options) {
+    return (await details(caller, target, options)).decision;
+  }
+  check.withObservation = details;
+  return check;
 }

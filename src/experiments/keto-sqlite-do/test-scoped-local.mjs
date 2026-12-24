@@ -10,9 +10,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { FRAME, parseScopedRecords } from './scoped-record-parser.mjs';
 import { fixtureIds, fixtureName } from './scoped-fixture-ids.mjs';
 import { validateGraphWitness } from './scoped-witness.mjs';
+import { validateExternalReceiptTimes } from './scoped-external-time.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { validateIndependentAccess } from './scoped-independent-witness.mjs';
+import { createIndependentAccessValidator } from './scoped-independent-witness.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const state = mkdtempSync(resolve(tmpdir(), 'keto-scoped-'));
@@ -36,7 +37,8 @@ async function waitForWorkerClose() {
     clearTimeout(timer);
   }
 }
-let stdout = '', stderr = '';
+let stdout = '', stderr = '', partial = '';
+const arrivals = new Map();
 const sentinels = ['redaction-sentinel', 'query-marker-sentinel', 'auth-marker-sentinel'];
 try {
   const port = await freePort(), inspector = await freePort();
@@ -57,7 +59,24 @@ try {
     worker.on('error', () => { workerFailed = true; });
     worker.once('close', resolveClosed);
   });
-  worker.stdout.on('data', (data) => { stdout += data; });
+  worker.stdout.setEncoding('utf8');
+  worker.stdout.on('data', (data) => {
+    const now = process.hrtime.bigint();
+    stdout += data;
+    const parts = (partial + data).split('\n');
+    partial = parts.pop();
+    for (const line of parts) {
+      if (!line.startsWith(FRAME)) continue;
+      try {
+        const row = JSON.parse(line.slice(FRAME.length));
+        if (row.event !== 'keto.fixture.settlement' || typeof row.ref !== 'string' ||
+            !['observer', 'graph'].includes(row.source)) continue;
+        const key = `${row.source}:${row.ref}`;
+        if (!arrivals.has(key)) arrivals.set(key, []);
+        arrivals.get(key).push(now);
+      } catch { /* The full record parser reports malformed frames. */ }
+    }
+  });
   worker.stderr.on('data', (data) => { stderr += data; });
   worker.stdout.on('error', () => { workerFailed = true; });
   worker.stderr.on('error', () => { workerFailed = true; });
@@ -69,16 +88,18 @@ try {
     await delay(100);
   }
   if (!ready) throw new Error('worker did not start');
-  const witnesses = [];
+  const witnesses = [], timingAttempts = [];
   async function call(identity, path, body) {
     const query = path === '/fixture/check' ? '?probe=query-marker-sentinel' : '';
     const observerAttempt = randomUUID();
+    const startedNs = process.hrtime.bigint();
     const response = await fetch(`${base}${path}${query}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-identity': identity, 'x-local-observer-attempt': observerAttempt, authorization: 'Bearer auth-marker-sentinel' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     const text = await response.text();
     if (path === '/fixture/check') {
       const trace = response.headers.get('x-keto-local-trace');
       assert.match(trace ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       witnesses.push({ trace, observerAttempt, identity, target: body.target, result: JSON.parse(text).decision, fault: !!body.fault });
+      timingAttempts.push({ trace, observerAttempt, startedNs });
     }
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
@@ -101,6 +122,7 @@ try {
   assert.deepEqual(await check('alpha', alpha, { fault: true }), decision('unavailable'));
   assert.deepEqual(await check('alpha', alpha), decision('allow'), 'recovery after backend fault');
   const malformedAttempt = randomUUID();
+  const malformedStartedNs = process.hrtime.bigint();
   const malformed = await fetch(base + '/fixture/check', { method: 'POST',
     headers: { 'content-type': 'application/json', 'x-test-identity': 'alpha', 'x-local-observer-attempt': malformedAttempt },
     body: '{redaction-sentinel', signal: AbortSignal.timeout(10000) });
@@ -116,6 +138,17 @@ try {
   const observedAttempts = [...witnesses, { observerAttempt: malformedAttempt, identity: 'alpha', trace: null }];
   const refs = [...observedAttempts.map(row => row.observerAttempt),
     ...witnesses.filter((_, i) => expectedDispatches[i]).map(row => row.trace)];
+  // Retain a separate runner-owned snapshot before any worker journal is read.
+  // Its custody is outside the observed Worker, but not outside this process.
+  const freeze = value => {
+    if (value && typeof value === 'object') {
+      Object.values(value).forEach(freeze);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  const reference = freeze(JSON.parse(JSON.stringify({ attempts: observedAttempts, dispatches: [...expectedDispatches, 0], ids })));
+  const validateIndependentAccess = createIndependentAccessValidator(reference);
   const deadline = Date.now() + 5000;
   while (true) {
     const settled = new Set(stdout.split('\n').slice(0, -1)
@@ -173,6 +206,7 @@ try {
   validateGraphWitness(witnesses, journal, expectedDispatches, expectedQueries);
   const observedDispatches = [...expectedDispatches, 0];
   validateIndependentAccess(observedAttempts, journal, observations, observedDispatches, ids, receipts);
+  validateExternalReceiptTimes([...timingAttempts, { observerAttempt: malformedAttempt, trace: null, startedNs: malformedStartedNs }], observedDispatches, arrivals, 1500000000n);
   if (plainRead || lines.some(row => row.event === 'keto.fixture.unattributed')) throw Error('unattributed graph access');
   // Apply the eight historical equal-count swaps to the real readback, keeping
   // each row's original physical database attribution and total count.
@@ -245,7 +279,7 @@ try {
     'observer identity mismatch', 'observer calls invalid', 'access before scope denial',
     'observer access mismatch', 'graph database mismatch', 'observer graph partition mismatch',
     'witness count mismatch', 'observer database mismatch', 'witness receipt missing', 'witness receipt mismatch',
-    'witness write failed', 'witness timeout', 'unattributed graph access'].includes(error?.message)) {
+    'witness write failed', 'witness timeout', 'unattributed graph access', 'independent reference mismatch', 'external receipt deadline'].includes(error?.message)) {
     console.error(error.message);
   }
   throw new Error('scoped fixture validation failed');

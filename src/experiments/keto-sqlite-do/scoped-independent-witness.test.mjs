@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { receiptDigest } from './scoped-settlement.js';
-import { validateIndependentAccess } from './scoped-independent-witness.mjs';
+import { createIndependentAccessValidator } from './scoped-independent-witness.mjs';
 
 const identities = ['alpha', 'beta', 'gamma', 'alpha', 'alpha', 'alpha', 'alpha', 'alpha', 'alpha', 'delta', 'epsilon', 'alpha', 'alpha'];
 const dispatches = [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0];
@@ -23,8 +23,10 @@ const receipts = await Promise.all([
   ...observations.map(row => acknowledgement('observer', row.attempt, Object.values(row))),
   ...graphRows.map(row => acknowledgement('graph', row.trace, [row.trace, 1, 2, 2, row.database])),
 ]);
-const verify = (rows = graphRows, obs = observations, acks = receipts) =>
-  validateIndependentAccess(attempts, rows, obs, dispatches, ids, acks);
+const reference = JSON.parse(JSON.stringify({ attempts, dispatches, ids }));
+const validateIndependentAccess = createIndependentAccessValidator(reference);
+const verify = (rows = graphRows, obs = observations, acks = receipts, candidateAttempts = attempts, candidateIds = ids) =>
+  validateIndependentAccess(candidateAttempts, rows, obs, dispatches, candidateIds, acks);
 
 test('matches each local attempt and receipt to its graph database independently of row order', () => {
   verify(graphRows.toReversed(), observations.toReversed(), receipts.toReversed());
@@ -98,4 +100,32 @@ test('visible rows cannot replace missing, failed, late, duplicate or ambiguous 
   const rows = structuredClone(graphRows);
   rows[0].queries++;
   assert.throws(() => verify(rows), /receipt mismatch/);
+});
+
+
+test('rejects coordinated substitution against the runner-owned reference', async () => {
+  const obs = structuredClone(observations), rows = structuredClone(graphRows), acks = structuredClone(receipts);
+  const forgedIds = structuredClone(ids);
+  forgedIds.beta = 'f'.repeat(64);
+  obs[1].expected = rows[1].database = forgedIds.beta;
+  obs[1].calls = obs[1].calls.replaceAll(ids.beta, forgedIds.beta);
+  acks[1].digest = await receiptDigest(Object.values(obs[1]));
+  acks[obs.length + 1].digest = await receiptDigest([rows[1].trace, 1, 2, 2, forgedIds.beta]);
+  assert.throws(() => verify(rows, obs, acks, attempts, forgedIds), /independent reference mismatch/);
+  const altered = structuredClone(attempts);
+  altered[3].identity = 'beta';
+  assert.throws(() => verify(rows, obs, acks, altered), /independent reference mismatch/);
+  altered[3] = { ...attempts[3], trace: null };
+  assert.throws(() => verify(rows, obs, acks, altered), /independent reference mismatch/);
+});
+
+
+test('comparison reference cannot be replaced or mutated after validator creation', () => {
+  const source = structuredClone(reference);
+  const validator = createIndependentAccessValidator(source);
+  source.ids.beta = 'f'.repeat(64);
+  source.attempts[3].trace = null;
+  const altered = structuredClone(attempts);
+  altered[3].trace = null;
+  assert.throws(() => validator(altered, graphRows, observations, dispatches, source.ids, receipts), /independent reference mismatch/);
 });

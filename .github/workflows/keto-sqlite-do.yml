@@ -57,7 +57,7 @@ jobs:
           node src/experiments/keto-sqlite-do/compare-policy-variant.mjs union
       - name: Verify scoped checks, cancellation, and policy replacement
         run: |
-          node --test src/experiments/keto-sqlite-do/scoped-record-parser.test.mjs src/experiments/keto-sqlite-do/scoped-witness.test.mjs src/experiments/keto-sqlite-do/scoped-observation.test.mjs
+          node --test src/experiments/keto-sqlite-do/scoped-*.test.mjs worker/machine-ingress.test.js
           node src/experiments/keto-sqlite-do/test-scoped-local.mjs
           node src/experiments/keto-sqlite-do/test-cancellation-local.mjs
           node src/experiments/keto-sqlite-do/test-cancellation-local.mjs --suspend

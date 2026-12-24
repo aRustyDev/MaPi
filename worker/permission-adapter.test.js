@@ -73,20 +73,34 @@ test('bounded observations distinguish foreign scope, backend denial and recover
   const check = createPermissionAdapter({
     actions: ['read'],
     decide: () => { calls++; return decision; },
-    observe: event => events.push(event),
   });
-  assert.equal(await check(caller, target), 'allow');
-  assert.equal(await check(caller, { ...target, projectId: 'private-foreign-project' }), 'deny');
+  const observed = async (c, t) => { const result = await check.withObservation(c, t); events.push(result.observation); return result.decision; };
+  assert.equal(await observed(caller, target), 'allow');
+  assert.equal(await observed(caller, { ...target, projectId: 'private-foreign-project' }), 'deny');
   assert.equal(calls, 1);
   decision = 'deny';
-  assert.equal(await check(caller, target), 'deny');
+  assert.equal(await observed(caller, target), 'deny');
   decision = 'allow';
-  assert.equal(await check(caller, target), 'allow');
+  assert.equal(await observed(caller, target), 'allow');
   assert.deepEqual(events.map(({ outcome, stage }) => [outcome, stage]), [
     ['allow', 'backend'], ['deny', 'scope'], ['deny', 'backend'], ['allow', 'backend'],
   ]);
   assert.ok(events.every(e => Number.isInteger(e.durationMs) && e.durationMs >= 0 && e.durationMs <= 3600000));
   assert.doesNotMatch(JSON.stringify(events), /tenant|project|alice|resource/);
-  const failedObserver = createPermissionAdapter({ actions: ['read'], decide: () => 'allow', observe: () => { throw Error('sink failure'); } });
-  assert.equal(await failedObserver(caller, target), 'allow');
+  const ignoredObserver = createPermissionAdapter({ actions: ['read'], decide: () => 'allow', observe: () => { throw Error('must not be invoked'); } });
+  assert.equal(await ignoredObserver(caller, target), 'allow');
+});
+
+
+test('does not invoke arbitrary observation callbacks on the authorization path', async () => {
+  let calls = 0;
+  for (const observe of [
+    () => { calls++; throw Error('private-marker'); },
+    () => { calls++; return Promise.reject(Error('private-marker')); },
+    () => { calls++; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40); },
+  ]) {
+    const check = createPermissionAdapter({ actions: ['read'], decide: () => 'allow', observe });
+    assert.equal(await check(caller, { ...target, projectId: 'other' }), 'deny');
+  }
+  assert.equal(calls, 0);
 });

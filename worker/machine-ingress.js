@@ -4,10 +4,22 @@ import { isManagementRouteUnavailable, isValidManagementRoute } from './manageme
 const headers = { 'cache-control': 'no-store' };
 const reply = (status) => new Response(null, { status, headers });
 
+// Only internal, bounded primitive records are passed here. The runtime console
+// remains trusted: an in-process synchronous stall cannot be preempted.
+function machineDiagnostic(method, fields) {
+  try {
+    const record = Object.assign(Object.create(null), fields);
+    const result = console[method](JSON.stringify(record));
+    if (result && (typeof result === 'object' || typeof result === 'function')) {
+      Promise.resolve(result).then(undefined, () => {});
+    }
+  } catch { /* diagnostic loss */ }
+}
+
 // Private opt-in composition only; no public entry mounts this.
 export async function handleMachineIngress(request, env, ctx) {
   let stage = 'credentials';
-  const timing = env.MAPI_MACHINE_TIMING === '1' ? {} : null;
+  const timing = env.MAPI_MACHINE_TIMING === '1' ? Object.create(null) : null;
   let started = timing ? Date.now() : 0;
   const elapsed = () => {
     if (!timing) return;
@@ -32,11 +44,11 @@ export async function handleMachineIngress(request, env, ctx) {
     elapsed();
     record(outcome);
     if (timing) {
-      try { console.log(JSON.stringify({ event: 'mapi.machine.timing', outcome, ms: timing })); } catch {}
+      machineDiagnostic('log', { event: 'mapi.machine.timing', outcome, ms: timing });
     }
     if (outcome === 'unavailable' && env.MAPI_MACHINE_DIAGNOSTICS === '1') {
       try {
-        console.warn(JSON.stringify({ event: 'mapi.machine.unavailable', stage, reason, timestamp: Date.now() }));
+        machineDiagnostic('warn', { event: 'mapi.machine.unavailable', stage, reason, timestamp: Date.now() });
       } catch {
         // Observability never governs admission.
       }
@@ -74,17 +86,20 @@ export async function handleMachineIngress(request, env, ctx) {
     const check = createPermissionAdapter({
       actions: ['project.read'],
       decide: (input) => env.MAPI_MACHINE_PERMISSION.decide(input),
-      observe: timing ? (observation) => {
-        console.log(JSON.stringify({ event: 'mapi.permission.decision', ...observation }));
-      } : undefined,
     });
     const target = { tenantId: tenant.tenantId, projectId: route.project_id, action: 'project.read', resourceType: 'project', resourceId: route.project_id };
-    const decision = await check({ tenantId: tenant.tenantId, projectId: route.project_id, principalId: verified.actorId }, target);
+    const checked = await check.withObservation({ tenantId: tenant.tenantId, projectId: route.project_id, principalId: verified.actorId }, target, { signal: request.signal });
+    const decision = checked.decision;
+    if (timing) {
+      machineDiagnostic('log', { event: 'mapi.permission.decision', ...checked.observation });
+    }
     if (decision === 'deny') return finish(reply(403));
-    if (decision !== 'allow') return finish(reply(503), 'permission_unavailable');
+    if (decision !== 'allow' || request.signal.aborted) return finish(reply(503), 'permission_unavailable');
     advance('owner_gate');
     const owner = env.NEXTGEN_APPLICATION.getByName(route.object_name);
+    if (request.signal.aborted) return finish(reply(503), 'permission_unavailable');
     const result = await owner.machineProjectStatus({ projectId: route.project_id, origin: route.origin, objectName: route.object_name, generation: route.generation }, { project: route.project_id, keyId: verified.keyId, generation: verified.generation });
+    if (request.signal.aborted) return finish(reply(503), 'owner_unavailable');
     if (result?.decision === 'deny') return finish(reply(401));
     if (result?.decision !== 'allow' || typeof result.ready !== 'boolean') return finish(reply(503), 'owner_unavailable');
     return finish(Response.json({ ready: result.ready }, { headers }));

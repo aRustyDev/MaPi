@@ -3,7 +3,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import handler, { KetoGraph as ScopedGraph } from './scoped-test-worker.js';
 import { receiptDigest, settleWitness, syncWitness } from './scoped-settlement.js';
-import { FRAME } from './scoped-record-parser.mjs';
 import { emitScopedObservation } from './scoped-observation.js';
 
 const graphNames = {
@@ -18,7 +17,7 @@ const reference = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a
 // directly, so this tripwire does not count legitimate evaluations twice.
 export class KetoGraph extends ScopedGraph {
   check(...args) {
-    emitScopedObservation(row => console.log(FRAME + JSON.stringify(row)), { event: 'keto.fixture.unattributed' });
+    emitScopedObservation({ event: 'keto.fixture.unattributed' });
     // Leave a durable marker even when stdout drops this diagnostic.
     try { this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS unexpected_plain_read (seen INTEGER)'); } catch {}
     return super.check(...args);
